@@ -1,0 +1,82 @@
+<% 
+  dkim_verified_domains = current_account.dkim_configs.verified_domains.pluck(:email_domain)
+  dkim_exclusion_list = dkim_verified_domains + Admin::DkimConfigConstants::INVALID_DOMAINS 
+  dkim_invalid_public_domain = MailboxConstants::PUBLIC_EMAIL_DOMAINS
+%>
+<div class="dkim-info-content hide">
+  <div class="dkim-info">
+    <span class="ficon-info_icon"></span>
+    <span class="alert-content">
+      <ul>
+        <li><%= sanitize t(:'email_configs.dkim.recommend_info1').html_safe%></li>
+        <li><i class="ficon-checkmark-round-g mr5"></i><%= sanitize t('email_configs.dkim.recommend_info2_v2').html_safe%></li>
+        <li><i class="ficon-checkmark-round-g mr5"></i><%= sanitize t(:'email_configs.dkim.recommend_info3').html_safe%></li>
+        <li><a class="btn-hyperlink" target="_blank" href="https://support.freshservice.com/a/solutions/articles/50000003933"><%=t(:'email_configs.dkim.learn_how')%><i class="ficon-new_window1 ml5"></i></a></li>
+        <li class="domain-note"><%=t(:'email_configs.dkim.domain_info').html_safe%></li>
+      </ul>
+    </span>
+  </div>
+</div>
+
+<% content_for :pagefixed do -%>
+  <%= javascript_tag do %>
+    jQuery(document).ready(function() {
+      showNudge(jQuery("#reply_to_id")[0]);
+
+      jQuery("#reply_to_id, #reply_to_id.error")
+      .off("change keyup").on("change keyup", 
+      function() {
+        showNudge(this);
+      });
+
+      jQuery("#DisableMailbox").click(function() {
+        showNudge(jQuery("#reply_to_id")[0]);
+      });
+
+      jQuery("#EnableMailbox").click(function() {
+        jQuery("#email_config_submit").removeClass("disable-events");
+        jQuery(".dkim-warning").hide();
+        jQuery("#reply_to_id").removeClass('error-input');
+      })
+    });
+
+    function showNudge(replyToElement) {
+      if(replyToElement.classList.contains('error')) {
+        jQuery(".dkim-info-content").hide();
+        return;
+      }
+      email_domain = replyToElement.value.split('@')[1];
+      exclusion_list = <%= dkim_exclusion_list.to_json.html_safe %>;
+      if(email_domain) {
+        email_domain = email_domain.toLowerCase();
+        if(jQuery("#DisableMailbox").is(':checked')) {
+          validatePublicDomain(email_domain);
+        };
+        if(!exclusion_list.some(function(domain) {
+          domain = RegExp.escape(domain);
+          return email_domain.match(new RegExp("(^.*\\." + domain + "$)|(^" + domain + "$)"));
+          })) {
+          jQuery(".dkim-info-content").show();
+          return;
+        }
+      }
+      jQuery(".dkim-info-content").hide();
+    }
+    function validatePublicDomain(email_domain){
+      invalid_public_domains = <%= dkim_invalid_public_domain.to_json.html_safe %>
+      var has_public_domain = invalid_public_domains.some(function(domain) {
+        domain = RegExp.escape(domain);
+        return email_domain.match(new RegExp("(^.*\\." + domain + "$)|(^" + domain + "$)"));
+      });
+      if(has_public_domain) {
+        jQuery("#email_config_submit").addClass("disable-events");
+        jQuery("#reply_to_id").addClass('error-input');
+        jQuery(".dkim-warning").show();
+        return;
+      };
+      jQuery("#email_config_submit").removeClass("disable-events");
+      jQuery("#reply_to_id").removeClass('error-input');
+      jQuery(".dkim-warning").hide();
+    }
+  <% end %>
+<%- end %>

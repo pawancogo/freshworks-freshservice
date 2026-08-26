@@ -1,0 +1,121 @@
+<%= form_for :cmdb_config_item, :remote => true, :url => add_product_asset_itil_product_path, :html => {:method => :post, :id => "add_asset_form", :class => "ui-form cmdb_item_new_form "} do |f|%>
+  <div id="cmdb_new_item">
+    <div class = "product_type_form" id="accordion">
+      <% if Account.current.multi_workspace_mode? %>
+        <div class="row-fluid fields_row">
+          <label>
+            <%= required_star(I18n.t('cmdb.items.new.workspace')) %>
+            <i class="ficon-info_icon info-icon"></i>
+          </label>
+        </div>
+        <div class="row-fluid fields_row">
+          <div class="span6">
+            <%= render :partial => "/helpdesk/tickets/containers/workspace", locals:  { name: 'cmdb_config_item[workspace_id]', options: Workspace.dropdown_choices_by_privilege(:manage_ci), selected_val: nil, css_class: 'required w100' } %>
+          </div>
+        </div>
+      <% end %>
+      <% @field_hash.each do |ci_type_name, fields| %>
+        <% count = 0 %>
+        <% required_fields = fields.select { |f| f.required } %>
+        <% dependent_fields = fields.select { |f| !f.required } %>
+        <% if !required_fields.empty? && ci_type_name!="default_fields" %>
+          <h3 class = "field_header ci_type"><span class = "add_symbol icon-caret-down"></span><%= ci_type_name %></h3>
+        <% end %>
+        <div>
+          <div class = "row-fluid fields_row">
+            <% required_fields.each do |field| %>
+                <% if field.field_type == "custom_paragraph" %> 
+                  </div>
+                  <div class = "row-fluid fields_row">
+                  <% count = 1 %>    
+                <% elsif count==0 %>
+                  </div>
+                  <div class = "row-fluid fields_row">    
+                <% end %>
+                <%= construct_fields(field,0,ci_type_name)  %>
+                <% count = (count+1)%2 %>
+            <% end %>
+          </div> <!-- row-fluid end -->
+          <div id="<%= ci_type_name.downcase %>_dependent_fields" class="hide">
+            <% dependent_fields.select { |f| !f.required }.each do |field| %>
+              <%= construct_fields(field,0,ci_type_name)  %>
+            <% end %>
+          </div>
+        </div> <!--  ci_type div end -->
+      <% end %>
+    </div>
+    <div class="row-fluid fields_row">&nbsp;</div>
+  </div>
+   <div class="clear"></div>
+
+<%end%>
+
+<%= javascript_tag do %>
+  jQuery(".ci_type").click(function(){
+    jQuery(this).next("div").toggle();
+    jQuery("span",this).toggleClass('icon-caret-right icon-caret-down');
+  });
+
+  jQuery("#add_asset_form").on('change', "select#warranty_years, select#warranty_months, .acquisition", function(){
+      if(jQuery("#warranty_years").length > 0)  {
+        var warranty_yrs = +jQuery("#warranty_years").val() || 0;
+        var warranty_mths = +jQuery("#warranty_months").val() || 0;
+        var warranty = (warranty_yrs*12) + (warranty_mths);
+        jQuery("#warranty_years").parent().parent().next().val(warranty);
+      }
+      updateExpiry(jQuery(".acquisition"), jQuery("select#warranty_years"), jQuery("select#warranty_months"), jQuery(".expiry"));
+  });
+
+  jQuery("#add_asset_form").on('change', "select#validity_years, select#validity_months, .software_installation", function(){
+    if(jQuery("#validity_years").length > 0)  {
+        var validity_yrs = +jQuery("#validity_years").val() || 0;
+        var validity_mths = +jQuery("#validity_months").val() || 0;
+        var validity = (validity_yrs*12) + (validity_mths);
+        jQuery("#validity_years").parent().parent().next().val(validity);
+      }
+        updateExpiry(jQuery(".software_installation"), jQuery("select#validity_years"), jQuery("select#validity_months"), jQuery(".software_expiry"));
+  });
+
+  jQuery("#add_asset_form").on('change', ".vendor", function () {
+      var vendorSelectorType = '<%= Account.current.itam_vendor_component? ? 'input.vendor' : 'select.vendor' %>';
+      jQuery("#add-asset-submit").attr("disabled","disabled");
+      var _vendor_id = jQuery(vendorSelectorType).val();
+      var _product_id = <%= @item.id %>;
+      jQuery.ajax({
+          url: "/itil/products/fetch_product_vendor_info",
+          data: { product_id: _product_id, vendor_id: _vendor_id } ,
+          type: "post",
+        success: function(result){
+        var cost = result.product_vendor.price;
+        var quantity = result.product_vendor.quantity;
+        jQuery(".cost").val((quantity > 1) ? (cost/quantity) : cost);
+            jQuery("#warranty_years").select2('val',Math.floor(result.product_vendor.warranty / 12));
+            jQuery("#warranty_months").select2('val',result.product_vendor.warranty % 12);
+            if(jQuery(".acquisition").length > 0) {
+              jQuery("#warranty_years").change();
+            }
+            jQuery("#validity_years").select2('val',Math.floor(result.product_vendor.warranty / 12));
+            jQuery("#validity_months").select2('val',result.product_vendor.warranty % 12);
+            if(jQuery(".software_installation").length > 0) {
+              jQuery("#validity_years").change();
+            }
+            jQuery("#add-asset-submit").removeAttr("disabled");
+          } 
+      });
+    });
+
+  jQuery("body").on("change", ".datepair", function(){
+    if(jQuery(this).val() && !jQuery(this).next().val())
+      jQuery(this).next().val(current_user_time_format['set_midnight'])
+  });
+
+  jQuery(document).ready(function(){
+    ItilUtil.redefineWsSelect2("#cmdb_new_asset_workspace_dropdown");
+    if(jQuery('.acquisition').length > 0) { datetime_pair_automation('.acquisition', '.acquisition ~ .time', '.expiry', '.expiry ~ .time'); }
+    if(jQuery('.software_installation').length > 0) { datetime_pair_automation('.software_installation', '.software_installation ~ .time', '.software_expiry', '.software_expiry ~ .time'); }
+
+    jQuery('#add_asset_form').on('ajax:complete', function(evt, xhr, status){
+      if_error(xhr, 'Add', 'cmdb_config_item_submit');
+    });
+  });
+<% end %>

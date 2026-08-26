@@ -1,0 +1,270 @@
+<% curr_time = DateTime.now %>
+<% placeholder = @item.workspace.change_fields_from_cache.detect{|f| f.field_type.eql?("default_change_window")}.placeholder %>
+<% placeholder = ApplicationHelper::INCLUDE_BLANK unless placeholder.present? %>
+<%= javascript_tag do %>
+  	var initialChangeType, isTypeChanged = false, change_type_res, change_window_list = null, change_window_data, new_change_form, isNewChangePage, change_status,
+    handleTypeChange = function(elm){
+        var typeNode = jQuery(".default_change_type"),
+        	changeTypeVal = jQuery(elm).val();
+
+        typeNode.children("#type_change_warning").remove();
+
+        if(!isNewChangePage && initialChangeType == changeTypeVal){
+        	isTypeChanged = false;
+        }
+        else{
+        	isTypeChanged = true;
+        	getMatchingLifecycle(changeTypeVal, typeNode);
+        }
+        change_status.trigger('change'); // Apply mandatory fields validation	        
+    };
+
+    getMatchingLifecycle = function(val, typeNode){
+    	privateApiAjax({
+            type: "POST",
+            url: API_V2_PATH + "<%=url_generator("/change_management/matching_lifecycle/", workspace_id: @item.workspace_id)%>",
+            data: ItilUtil.protoJSONStringify({'criteria': {'change_type': parseInt(val) }}),
+            contentType: "application/json",
+            success: function (res) {
+                if(!jQuery.isEmptyObject(res.state_flow)){
+                	change_type_res = res.state_flow.transitions;
+                	if(isNewChangePage){
+                		change_status.val(res.state_flow.state_list[0][0]).prop('disabled', true).trigger('change');
+                	}
+                	else{
+                		typeNode.append('<div id="type_change_warning" class="mt5 type-change-message">' +
+	                                    I18n.t("js_translations.change_lifecycle.type_change_inline_message") +
+	                                    '<span><i class="ficon-info_icon ml5"></i>'+
+	                                    '<div class="m5">'+I18n.t("js_translations.change_lifecycle.type_change_message")+'</div></span>' +
+	                                '</div>');
+                	} 
+                }
+                else{
+                	change_status.prop('disabled', false);
+                }
+            }
+        });
+    };
+
+    getMatchingWindow = function(type,element){
+        var change_window_select2_params = {   formatResult: formatWindowOptions,
+                                                formatSelection: formatWindowOptions,
+                                                escapeMarkup: function(m) { return m; }
+                                            };
+        data = {"type": type};
+        if (isNewChangePage){
+                var disabled_fields = new_change_form.find('input:disabled, select:disabled, textarea:disabled').removeAttr('disabled');
+                data["itil_change"] = new_change_form.serializeObject()["itil_change"];
+                disabled_fields.attr('disabled', 'disabled');
+                data["itil_change"]["status"] = jQuery('#itil_change_status').val();
+                var planningArray = [];
+                <% @item.workspace.change_planning_fields_from_cache.each do |a|%>
+                    planningArray.push("<%=a.name%>_attributes");
+                <% end %>
+                planningArray.push("change_analysis_plans_attributes");
+                jQuery.each(planningArray, function(index, value) {
+                    delete data["itil_change"][value];
+                });
+                if(data.itil_change.hasOwnProperty("custom_field_attributes")){
+                    jQuery.each(data.itil_change.custom_field_attributes, function(key, value) {
+                    // handled for multiselect custom fields.
+                    if ((key.startsWith('msf_') || key.startsWith('lf_')) && (typeof value === 'object')){
+                        value = value.filter(function(choice) { return choice; });
+                        return data.itil_change.custom_field_attributes[key] = value.map(Number).toString();
+                    }
+                 });
+               }
+        }else{
+            data["itil_change"] = {"id": "<%=@item.id%>"};
+            data["itil_change"]["workspace_id"] = <%=@item.workspace_id%>;
+            change_window_list = null;
+        }
+
+        if(change_window_list == null){
+            privateApiAjax({
+                type: "POST",
+                url: API_V2_PATH + "/change_windows/matching_windows/",
+                data: ItilUtil.protoJSONStringify(data),
+                contentType: "application/json",
+                success: function (res) {
+                var windowId = jQuery("#itil_change_window_value").attr('data-value');
+                    change_window_data = (res && res.change_windows) || [];
+                    var li = "<option value=''><%= placeholder %></option>";
+                    if(change_window_data && change_window_data.length){
+                        for(var i =0;i< change_window_data.length;i++){
+                            var changeWindow = change_window_data[i];
+                            if((!changeWindow.locked && moment(changeWindow.start_time).isAfter("<%=curr_time%>")) || changeWindow.id == windowId)
+                                li = li + '<option value="'+changeWindow.id+'" data-duration="'+ getDurationText(changeWindow)+'">' + 
+                                changeWindow.name  +'</option>';
+                        }
+                    }
+                    change_window_list = li;
+                    
+                    jQuery(element).html(change_window_list).select2('destroy').select2(change_window_select2_params);
+
+                    if(isNewChangePage){
+                        jQuery(element).trigger('change', true).select2(change_window_select2_params).select2('open', true);
+                    }
+                    else{
+                        validateChangeWindow();
+                        renderChangeWindow(windowId);
+                    }
+                }
+            });
+        }else{
+            if(!isNewChangePage){
+                jQuery(element).html(change_window_list).select2(change_window_select2_params);
+                validateChangeWindow();
+            }
+        }  
+    };
+
+    resetChangeWindowField = function(event, element){
+        if(event.currentTarget.id != "itil_change_change_window_id"){
+            change_window_list = null;
+            element.val('').trigger('change.window_field', true);
+        }
+    };
+
+    <%# This method is used render the maintenance window side widget on page load %>
+
+    renderChangeWindow = function(changeWindowId) {
+        if(!(window.maintenanceWindowData && maintenanceWindowData.showPage)) return;
+        if(change_window_data && change_window_data.length) {
+            var changeMaintenanceWindow = change_window_data.find(function(window) {
+                return window.id == changeWindowId;
+            });
+            if(changeMaintenanceWindow) {
+                updateChangeWindowData(changeWindowId, changeMaintenanceWindow);
+                renderMaintenanceWindowSideWidget();
+            } else {
+                updateChangeWindowData(changeWindowId);
+                renderMaintenanceWindowSideWidget();
+            }
+        } else {
+            updateChangeWindowData(changeWindowId);
+            renderMaintenanceWindowSideWidget();
+        }
+    }
+
+    <%# This method is used to add the maintenance window data on page load %>
+    updateChangeWindowData = function(changeWindowId, newWindow) {
+        maintenanceWindowData.noMisMatchError = true;
+        if(newWindow && newWindow.id) {
+            maintenanceWindowData.id = newWindow.id;
+            maintenanceWindowData.name = newWindow.name;
+            maintenanceWindowData.startTime = moment(newWindow.start_time).utcOffset('<%=Time.now.in_time_zone(current_user.time_zone)%>');
+            maintenanceWindowData.endTime = moment(newWindow.end_time).utcOffset('<%=Time.now.in_time_zone(current_user.time_zone)%>');
+            maintenanceWindowData.statusPageRefId = newWindow.status_page_ref_id;
+            maintenanceWindowData.statusMaintenanceId = newWindow.status_page_ref_id;
+        } else {
+            maintenanceWindowData.id = null;
+            maintenanceWindowData.statusPageRefId = null;
+            maintenanceWindowData.statusMaintenanceId = null;
+            if(changeWindowId) {
+                maintenanceWindowData.noMisMatchError = false;
+            }
+        }
+    }
+
+    validateChangeWindow = function(){
+        var change_window_value = jQuery("#itil_change_window_value").attr('data-value');
+        if (change_window_value){
+            var match_window = _.filter(change_window_data, function(obj){ return obj["id"] == change_window_value; });
+            if(match_window.length){
+                jQuery("#itil_change_window_mismatch").hide();
+            }else{
+                jQuery("#itil_change_window_mismatch").show();
+            }
+        }
+
+    };
+
+    getDurationText = function(data){
+        return ItilUtil.getDateOrTime(data.start_time, false) + ' '+ ItilUtil.getDateOrTime(data.start_time, true) + ' '+ I18n.t('js_translations.change_windows.to') + ' ' + ItilUtil.getDateOrTime(data.end_time, false) + ' '+ ItilUtil.getDateOrTime(data.end_time, true);
+    };
+
+    formatWindowOptions = function(res){
+        var originalOption = res.element,
+            duration = jQuery(originalOption).data('duration');
+        if(duration)
+            return res.text + '<p class="change-window-duration muted">' + duration +'</p>';
+
+        return res.text;
+    };
+
+    handleEmptyOptionStyle = function() {
+      var eleList = jQuery(".new_itil_change, #custom_ticket_form").find("select option[value='']").addClass("dd-placeholder");
+      eleList.parent('select').select2({
+        minimumResultsForSearch: 10,
+        formatSelection: formatBlankOption
+      });
+
+      function formatBlankOption(state, optionElm) {
+        if (state.id === ""){
+          optionElm.addClass('dd-placeholder');
+        } else {
+          optionElm.removeClass('dd-placeholder');
+        }
+         return state.text;
+        }
+    }
+
+    jQuery(document).ready(function(){
+        var change_window_field = jQuery('#itil_change_change_window_id');
+            new_change_form = jQuery('#NewChange');
+        	isNewChangePage = new_change_form.length;
+        	change_status = jQuery('#itil_change_status');
+        	initialChangeType = jQuery("#itil_change_change_type").val();
+
+    	jQuery(document).off('change.type').on('change.type','#itil_change_change_type', function(){ handleTypeChange(this); });
+
+    	if(isNewChangePage){
+    		getMatchingLifecycle(jQuery('#itil_change_change_type').val());
+    		
+			new_change_form.submit(function(){ // Disable select while submitting
+				jQuery('#itil_change_status').prop('disabled', false);
+			});
+    	}
+      setTimeout(function() {
+        handleEmptyOptionStyle()
+      }, 100);
+        // Reset when other field values are changed
+        new_change_form.find('input, select').on("change", function(event){
+            jQuery('#mw_warning_msg').remove();
+            resetChangeWindowField(event, change_window_field);
+        });
+        
+        // Set options while opening field
+        change_window_field.on("select2-open", function(e){
+            if(jQuery('#trigger_change_window-submit').length == 0){
+                getMatchingWindow("maintenance_events", this);
+            }
+        });
+        
+        // Set planned date and time values after selecting window option
+        // Added event namespace to prevent re-execution of business rule
+        change_window_field.on("change.window_field", function(e, is_trigger){
+            var value = jQuery(this).val();
+            if(value && value != '' && !is_trigger){
+                var data = _.filter(change_window_data, function(obj){ return obj.id == value; });
+                if(data && data.length){
+                    data = data[0];
+                     var info_msg = isNewChangePage ? "<%=I18n.t('js_translations.change_windows.planned_dates_updated_msg',Planned_start: Itil::ChangeField.change_fields_custom_labels[:planned_start_date] ,end_dates: Itil::ChangeField.change_fields_custom_labels[:planned_end_date])%>" : "<%=I18n.t('js_translations.change_windows.planned_dates_will_updated_msg',Planned_start: Itil::ChangeField.change_fields_custom_labels[:planned_start_date] ,end_dates:Itil::ChangeField.change_fields_custom_labels[:planned_end_date])%>";
+                    jQuery('#itil_change_planned_start_date_date').val(ItilUtil.getDateOrTime(data.start_time, false));
+                    jQuery('#itil_change_planned_start_date_time').val(ItilUtil.getDateOrTime(data.start_time, true));
+                    jQuery('#itil_change_planned_end_date_date').val(ItilUtil.getDateOrTime(data.end_time, false));
+                    jQuery('#itil_change_planned_end_date_time').val(ItilUtil.getDateOrTime(data.end_time, true));
+                    jQuery('#mw_warning_msg').remove();
+                    jQuery(this).after('<label id="mw_warning_msg" class="error"><i class="ficon-info_icon mr5"></i>'+info_msg+'</label>');
+                }
+            }
+        });
+
+        // Type change info msg
+        jQuery(document).off('hover.change_type_info').on('hover.change_type_info','#type_change_warning span', function(event){
+            event.stopPropagation();
+            jQuery(this).parent().find('div').toggle();
+        });
+    });
+<% end %>

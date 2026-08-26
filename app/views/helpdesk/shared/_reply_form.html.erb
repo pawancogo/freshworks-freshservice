@@ -1,0 +1,199 @@
+<%
+  hide_class = conv_id.nil? ? "hide" : "" 
+  note_details_id = conv_id.nil? ? "" : "note_details_#{@note.id}"
+  %>
+<div class="request_panel <%=hide_class%>" id="<%=cntid%>" rel="emitter" data-node-name="agent_replying">
+  <div class="reply_box">
+    <%= form_for note, :url => reply_helpdesk_ticket_conversations_path(@ticket), :html => {:multipart => true, :id => "HelpdeskReply" } do |f| %>
+    <%= f.error_messages %>
+    <ul class="ui-form dont-validate">
+      <div class="request_form_options">
+        <a href="#" class="slim-button" rel="cc_button_<%=cntid%>" data-input="#include_cc" data-parent="#cc-form-container-<%=cntid%>" data-show-text="<%= t(".addcc")%>" data-hide-text="<%= t(".removecc")%>" id="add_cc_btn_<%=cntid%>">
+          <%= t(".addcc") %>
+        </a>
+        <a href="#" class="slim-button"  rel="cc_button_<%=cntid%>" data-input="#include_bcc" data-parent="#bcc-form-container-<%=cntid%>" data-show-text="<%= t(".addbcc")%>" data-hide-text="<%= t(".removebcc")%>" id="add_bcc_btn" >
+          <%= (bcc_drop_box_email.blank?)? t(".addbcc"): t(".removebcc")  %>
+        </a>
+
+        <a href="#" id="reply_response" class="slim-button"><%= t('canned_folders.responses') %> &raquo;</a>
+
+      </div>
+
+      <%= content_tag( :h4, t(".title", :email => @ticket.from_email || h(@ticket.requester.name)), :class => "title", :id => "reply_email_id" ) %>
+        <li class="inline-field field" >
+            <%= f.label(:reply_email, t('ticket.from'), :class => "caption" ) %>
+            <div class="fields">
+              <%= select :reply_email, :id, options_for_select(@reply_emails, @selected_reply_email) %>
+              <input type="checkbox" class="hide" id="include_cc" name="include_cc"  />              
+              <input type="checkbox" class="hide" id="include_bcc" name="include_bcc" <%=bcc_drop_box_email.blank? ? "" : "checked" %> />
+          </div>
+        </li>
+        <li class="inline-field field hide" id="cc-form-container-<%=cntid%>">
+            <label class="caption">
+                <%= t(".cc").html_safe %>:
+            </label>
+      <div class="fields" id="reply_cc_emails_id" rel="cc_div" data-button="#add_cc_btn_<%=cntid%>" data-parent="#cc-form-container-<%=cntid%>">
+        <input type="text" id="cc_emails_<%=cntid%>" name="helpdesk_note[cc_emails]" />
+          <%= javascript_tag do %>
+            new Autocompleter.MultiValue("cc_emails_<%=cntid%>", cachedLookup, $A(<%= @to_cc_emails.map{|item|[item, item]}.to_json.html_safe %>), {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/});
+          <% end %>
+      </div>
+    </li>
+    <%= javascript_tag do %>
+      jQuery('a[rel=cc_button_<%=cntid%>]').click(function(ev){
+        ev.preventDefault();
+        jQuery(jQuery(this).data("parent")).toggle();
+        jQuery(this).trigger("textChange");
+        
+      }).bind("textChange", function(ev){
+        _condition = (jQuery(jQuery(this).data("parent")).css("display") != "none");
+        jQuery(this).text( _condition ? jQuery(this).data("hideText") : jQuery(this).data("showText")); 
+        jQuery(jQuery(this).data("input")).prop("checked", _condition);
+      });
+
+      jQuery('[rel=cc_div]').bind("cc_visibility", function(eo){
+        _condition = (jQuery(this).find("input[type=hidden]").size() > 0)
+        jQuery(jQuery(this).data("parent")).toggle(_condition);
+        jQuery(jQuery(this).data("button")).trigger("textChange");
+      }).trigger('cc_visibility');
+    <% end %>
+        <li class="inline-field field" id="bcc-form-container-<%=cntid%>" style='display:<%= bcc_drop_box_email.blank? ? "none": "block" %>;'>
+          <label class="caption">
+            <%= t(".bcc").html_safe %>:
+          </label>
+
+          <div class="fields">
+            <input type="text" id="bcc_emails_<%=cntid%>" name="helpdesk_note[bcc_emails]" />
+            <%= javascript_tag do %>
+              new Autocompleter.MultiValue("bcc_emails_<%=cntid%>", cachedLookup, $A(<%= bcc_drop_box_email.to_json.html_safe unless bcc_drop_box_email.blank? %>), {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/});
+            <% end %>
+          </div>
+        </li>
+        <li class="inline-field field">
+            <label class="caption">
+                <%= t("message").html_safe %>:
+            </label>
+            <div class="fields">
+              <% conv_item = conv_id.nil? ? @ticket : @note %>
+              <%= f.fields_for(:note_body, Helpdesk::NoteBody.new) do |ff| %>
+                <%= ff.text_area :body_html, :class => "required", :id => "#{cntid}-body", :value => bind_last_reply(conv_item, @signature,false,true) %>
+                <%= ff.text_area :full_text_html, :id => "#{cntid}-body-fulltext" , :value => "", :style => "display:none;"%>
+              <% end %>
+            </div>
+        </li>
+        <!-- reply will be always public -->
+        <%= f.hidden_field :private , :value => false %>
+        <!--reply source will be always email-->
+        <%= f.hidden_field :source , :value => Helpdesk::Note::SOURCE_KEYS_BY_TOKEN["email"] %>
+        <%= f.hidden_field :to_emails , :value =>  @ticket.from_email %>
+        <%= f.hidden_field :from_email, :id => "reply_from_email_#{cntid}", :value => @selected_reply_email%>
+        <%= hidden_field_tag(:page , params[:page], :id=>:page  ) unless params[:page].nil? %>
+        <%= hidden_field_tag(:ticket_status , params[:ticket_status], :id=> "reply_ticket_status_#{cntid}"  )%>
+        <%= hidden_field_tag :redirect_to %>
+        <li class="inline-field field">
+          <div class="attachment-options fields" id="attachment-options-reply">
+            <div class="floatr fields">
+              <% show_satisfaction_survey_checkbox = Survey.active.present? ? Survey.active.can_send?(@ticket,
+                                                      Survey::SPECIFIC_EMAIL_RESPONSE) : false
+                 show_surveymonkey_checkbox = Integrations::SurveyMonkey.show_surveymonkey_checkbox? @ticket.account
+              %>
+              
+              <% if show_satisfaction_survey_checkbox and show_surveymonkey_checkbox %>
+                <div class="btn-group survey-button floatr">
+                   <a rel="click-popover-below-left" class="btn dropdown-toggle" data-widget-container="survey-checkbox-container">
+                    <%= t("integrations.surveymonkey.include_survey") %>&nbsp;<span class="caret"></span>
+                  </a>
+                  <div class="survey-dropdown hide" id="survey-checkbox-container">
+                      <label class="checkbox">
+                        <input type="checkbox" name="send_survey" survey-checkbox="true">
+                        <%= t("ticket.reply_form.send_satisfaction_survey") %>
+                      </label>
+                      <label class="checkbox">
+                        <input type="checkbox" name="include_surveymonkey_link" survey-checkbox="true">
+                        <%= t("integrations.surveymonkey.include_surveymonkey_link") %>
+                      </label>
+                  </div>
+                </div>
+                <input type="hidden" id="send_survey" name="send_survey" value="false"> 
+                <input type="hidden" id="include_surveymonkey_link" name="include_surveymonkey_link" value="false"> 
+                <script type="text/javascript">
+                  jQuery(document).ready(function(){
+                    jQuery("body div.popover input[survey-checkbox=true]").live('click', function(){
+                      jQuery('#' + jQuery(this).attr('name')).val(jQuery(this)[0].checked?1:0);
+                    });
+                  });
+                </script>
+              <% elsif show_satisfaction_survey_checkbox %>
+                <div class="floatr fields survey_check">
+                  <%= check_box_tag :send_survey %>
+                  <%= t("ticket.reply_form.send_satisfaction_survey") %>
+                </div>
+              <% elsif show_surveymonkey_checkbox %>
+                <div class="floatr fields survey_check">
+                  <%= check_box_tag :include_surveymonkey_link %>
+                  <%= t("integrations.surveymonkey.include_surveymonkey_link") %>
+                </div>
+              <% end %>
+              <div class="reply-draft" id="reply-draft">
+                <%= content_tag :div, t("saving_draft"), :class => "sav tooltip", :id => "draft-save", "title" => t("last_draft") %>
+                <div class="close-img" title="Clear saved draft" id="clear-draft"><span></span></div>
+              </div>
+            </div>
+            <% unless local_assigns[:no_attachments] %>
+            <%= render :partial => "/helpdesk/shared/attachment_form", :locals => { :attach_id => id , :nsc_param => "helpdesk_note" } %>
+            <% end %>            
+          </div>            
+        </li>
+    </ul>
+    <div class="button-container">        
+      <%= submit_tag(t('ticket.reply_form.send'), :class => "uiButton special" ) %>
+      <% if privilege?(:edit_ticket_properties,@ticket) %>
+        <%= submit_tag(t('ticket.reply_form.send_and_resolve'), :onclick => "jQuery('#reply_ticket_status_#{cntid}').val('4');" , :class => "uiButton", :id => "send_resolve_btn") %>
+      <% end %>
+      <%= button_to_function(t('cancel'), "jQuery('##{cntid}').hide().trigger('visibility');jQuery('##{note_details_id}').show();cleardraft();jQuery('##{cntid}-body').destroyEditor();", :class => "uiButton cancel" ) %>
+    </div>
+
+
+    <% end %>
+</div>
+</div>
+<textarea id="default_reply_text" class="hide"><%= bind_last_conv(@ticket, @signature, false, true) %></textarea>
+<% content_for :pagefixed do %>
+  <%= javascript_tag do %>
+
+    jQuery("#send_resolve_btn").bind("click",function(){
+      jQuery('[name="redirect_to"]').val("helpdesk_ticket_index");
+  });
+    jQuery("#HelpdeskReply")      
+      .bind("submit", function(ev){
+      var body_text = jQuery('<div>'+jQuery('#<%=cntid%>-body').val()+'</div>');
+      
+      if(!jQuery('#include_cc').is(':checked'))
+          jQuery('[name="helpdesk_note[cc_emails][]"]').val('');
+      if(!jQuery('#include_bcc').is(':checked'))
+          jQuery('[name="helpdesk_note[bcc_emails][]"]').val('');
+      jQuery('#<%=cntid%>-body-fulltext').val(body_text.html());
+      body_text.find('div.freshdesk_quote').remove();
+      jQuery('#<%=cntid%>-body').val(body_text.html());
+      isDirty = false;
+      })
+      .validate();  
+
+    jQuery('#HelpdeskReply select#reply_email_id').live('change',function(e){
+      var selectObj = jQuery(e.target),
+          form = e.target.form,
+          fromEmail = selectObj.val();
+          form['helpdesk_note[from_email]'].value = fromEmail;
+    });
+
+    jQuery("#reply_response").click(function(ev){
+    ev.preventDefault();
+    jQuery("#canned_response_show").attr('data-tiny-mce-id', "#{cntid}-body");
+    jQuery("#canned_response_show").trigger('click');
+  });
+
+    <%= render(:partial => '/helpdesk/shared/reply_draft') %>
+   
+
+  <% end %>
+<% end %>

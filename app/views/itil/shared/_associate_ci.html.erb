@@ -1,0 +1,420 @@
+<% unless Cmdb::AssetAssociationConstants::ASSET_ASSOCIATION_MODULE_TO_FILTER_ID.include?(moduleName.to_sym) && !(defined?(loanerServiceReq) && loanerServiceReq) %>
+	<div class="sideModal-wrapper hide associate-ci-form" id="sideModal-wrapper">
+		<a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+		<div class="sideModal">
+			<div class="associate-ci">
+				<div class="header-sideModal">
+					<h2 class="attach-heading"><%= t(ci_type_to_asset_type('cmdb.add_ci')) %></h2>
+				</div>
+				<div id="itil-item-list">
+					<div class="sideModal-content itil_item second_add_link modal-body"></div>
+				</div>
+				<div class="footer-sideModal">
+					<button type="reset" class="btn close-sideModal-btn" id="associate-ci-close"><%= t('itil.ci_type.close') %></button>
+					<button type="submit" class="disabled btn btn-primary" id="associate-ci-submit"><%= t('itil.ci_type.submit') %></button>
+				</div>
+				<div id="associate-error-list" class="hide">
+					<div class="server-error"></div>
+					<div id="something-went-wrong"><%=t('cmdb.applications.list.SAM_list_ajax_error')%></div>
+					<div class="please-try-later"><%=t('cmdb.applications.list.please_try_later')%></div>
+				</div>
+			</div>
+		</div>
+	</div>
+	<%= javascript_tag do %>
+		if(jQuery(document).find('.sideModal-wrapper.associate-ci-form').length > 1){
+			jQuery(document).find('.sideModal-wrapper.associate-ci-form:last').remove();
+		}
+		var associate_ci_sidepanel = new sideModal();
+		var show_associate_asset_panel = function(url, is_loaner_request){
+		jQuery(this).addClass('disabled');
+		var _that = this;
+		jQuery.ajax({
+			url: url ,
+			type: 'GET',
+			dataType: 'json',
+			success: function(data) {
+				if(data.success){
+					associate_ci_sidepanel.initialize('associate-ci-form');
+					jQuery('.associate-ci-form .sideModal .sideModal-content').html(data.content);
+					jQuery('.associate-ci-form .sideModal-content,.associate-ci-form .footer-sideModal').show();
+					if(is_loaner_request){
+						jQuery('.associate-ci-form #s2id_ci_type_id').addClass('disabled');
+					}
+				}
+				else{
+					window.location.href = document.URL;
+				}
+			},
+			error: function(err){
+				associate_ci_sidepanel.initialize('associate-ci-form');
+				jQuery('.associate-ci-form .sideModal-content,.associate-ci-form .footer-sideModal').hide();
+				jQuery('#associate-error-list').show();
+			},
+			complete: function(){
+				jQuery(_that).removeClass('disabled');
+			}
+
+
+		});
+
+		var oldFjaxFunc = Fjax.afterNextPage;
+		Fjax.afterNextPage = function() {    
+			if(typeof oldFjaxFunc == "function")    
+				oldFjaxFunc();
+			associate_ci_sidepanel.destroy('associate-ci-form');                
+		}      
+	}
+	<% end %>
+<% else %>
+	<script type="text/javascript">
+		(function($) {
+			var isD42Enabled = <%= itam_powered_from_d42? %>;
+			var CONTRACT_NEW_PATH = '/cmdb/contracts/new';
+			var CONTRACT_EDIT_PATH = '/edit';
+			var CONTRACT_BASE_PATH = '/cmdb/contracts/';
+			
+			var AssociateAssetPanel = function(opts) {
+				this.triggerBtn = $("<%= triggerBtnId %>");
+				this.iframeManager;
+
+				this.constant = {
+					URL: window.location.origin + "/a/assets/associate?",
+					eventChannel: 'assetAssociation',
+					eventActions: {
+						OPEN: 'open',
+						CLOSE: 'close',
+						UPDATED: 'updated'
+					},
+					MAX_ASSOCIATIONS: 100
+				};
+				this.updateServerSide = <%= defined?(updateServerSide) ? true : false %>;
+				this.associationInputVal = "<%= moduleName %>" === "ticket" ? "#<%= associationInputVal %>".replace('itil', 'helpdesk') : "#<%= associationInputVal %>";
+				this.triggerBtn.toggleClass('action_disabled', true); // using different class name since disabled class is toggled in otherplaces
+
+				this.initIframe(opts);
+				this.onDestroyEvent();
+			};
+
+			AssociateAssetPanel.prototype = {
+
+				initIframe(opts) {
+					this.iframeManager = new IframeManager({
+						iframeId: opts.iframeId,
+						appendToCont: opts.appendToCont,
+						url: this.getIframeUrl(),
+						eagerLoad: true,
+						eventChannel: this.constant.eventChannel,
+						eventActions: {
+							[this.constant.eventActions.CLOSE]: this.onModalClose.bind(this),
+							[this.constant.eventActions.UPDATED]: this.addAssociatedList.bind(this) 
+						},
+						triggerBtn: this.triggerBtn
+					});
+				},
+
+				getIframeUrl: function() {
+					var qParams = {
+						moduleName: "<%= moduleName %>",
+						entityId: "<%= entityId %>",
+						assetTypeId: "all"
+					};
+					qParams.displayIdsAssociated = $(this.associationInputVal).val();
+					<% if moduleName.eql?("ticket") %>
+						qParams.requesterId = "<%= defined?(requesterId) ? requesterId : nil %>";
+						<% if defined?(loanerServiceReq) && loanerServiceReq %>
+							qParams.isLoaner = true;
+							qParams.assetTypeId = "<%= assetTypeId %>";
+						<% end %>
+					<% end %>
+
+					return this.constant.URL + Object.keys(qParams).map(function(q) {
+						return `${q}=${qParams[q]}`;
+					}).join('&');
+				},
+
+				getDisplayIdsList: function() {
+					return $('.associate_ci_list').find('.associate_ci_item').map(function(_, ele) { 
+						return $(this).data().displayId;
+					}).toArray();
+				},
+
+				onModalClose: function() {
+					this.iframeManager.toggleIframe(false);
+				},
+
+				addAssociatedList: function(associatedList) {
+					
+					if ( this.updateServerSide ) {
+						
+					// Check if D42 is enabled for this account
+					if (isD42Enabled) {
+							// D42 mode - make API call to associate-ci endpoint immediately
+							this.makeD42ApiCall(associatedList);
+							return;
+						} else {
+							// Traditional mode - process the data first, then submit form
+							this.processAssetData(associatedList);
+							
+							// Submit form
+							$('form.ci_for_modules').submit();
+							$('form.ci_for_modules').off('ajax:complete.assetAssociation').on('ajax:complete.assetAssociation', function() {
+								this.iframeManager.triggerIframeEvent(this.constant.eventActions.UPDATED);
+								ItilUtil.showToastr(I18n.t('js_translations.asset_associate.asset_associated_successfully'), "success");
+							}.bind(this));
+							var itemTable = jQuery("#itil-item-list .modal-body").find('table#ci_items_table tbody');
+							add_no_ci_row(itemTable);
+						}
+					} else {
+						// Client-side mode - process data and update UI
+						var processedData = this.processAssetData(associatedList);
+						
+						var associatedListCont = $('.associate_ci_list');
+						// Use the processed data (already converted to template format)
+						var templateHtml = HBSUtils.getTemplate("asset_association/asset_associated_list")({asset: processedData});
+						associatedListCont.append(templateHtml);
+						this.iframeManager.triggerIframeEvent(this.constant.eventActions.UPDATED, { displayIds: this.getDisplayIdsList() });
+					}
+				},
+
+				processAssetData: function(associatedList) {
+					var existingInputVal = $(this.associationInputVal).val().split(',');
+					
+					// Check if this is D42 format: object with keys like device_ids, asset_ids, etc.
+					var existingInputVal = ($(this.associationInputVal).val() || '').split(',');
+
+				// Check if this is D42 format: object with keys like device_ids, asset_ids, etc.
+				var isD42Format = isD42Enabled &&
+					  typeof associatedList === 'object' &&
+					  !Array.isArray(associatedList) &&
+					  Object.keys(associatedList).some(key =>
+						Array.isArray(associatedList[key]) &&
+						associatedList[key].length &&
+						associatedList[key][0].hasOwnProperty('type')
+					  );
+					
+				if (isD42Format) {
+					// D42 format: [{id: 1, name: "Laptop 1", type: "device_ids"}]
+					// Find the contract form - it has ID like "edit_cmdb_contract" or "new_cmdb_contract"
+					var form = $('form[id*="cmdb_contract"]');
+					
+					// Read existing values from form fields before removing them
+					var existingValuesByType = {};
+					var existingFields = form.find('input[name*="[device_ids]"], input[name*="[asset_ids]"], input[name*="[resource_ids]"], input[name*="[businessapp_ids]"]');
+					existingFields.each(function() {
+						var fieldName = $(this).attr('name');
+						// Extract type from field name: cmdb_contract[contract_items_attributes][device_ids]
+						var match = fieldName.match(/\[contract_items_attributes\]\[([^\]]+)\]/);
+						if (match && match[1]) {
+							var type = match[1];
+							var existingVal = $(this).val();
+							if (existingVal) {
+								existingValuesByType[type] = existingVal.split(',').filter(function(id){ return id.length; });
+							}
+						}
+					});
+					
+					// Remove existing fields
+					existingFields.remove();
+					
+					// Get existing items from UI to check for duplicates
+					var existingItemsInUI = {};
+					$('.associate_ci_list').find('.associate_ci_item').each(function() {
+						var $item = $(this);
+						var itemId = $item.attr('id').replace('row_', '');
+						var itemType = $item.data('asset-type') || $item.data('d42-type');
+						if (itemId && itemType) {
+							if (!existingItemsInUI[itemType]) {
+								existingItemsInUI[itemType] = [];
+							}
+							existingItemsInUI[itemType].push(itemId.toString());
+						}
+					});
+					
+					// Process D42 data: group by type for form fields and flatten for template
+					var groupedByType = {};
+					var flatList = [];
+					var seenItems = {}; // Track items to avoid duplicates within the same batch
+					
+					Object.keys(associatedList).forEach(function(assetType) {
+						if (Array.isArray(associatedList[assetType])) {
+							associatedList[assetType].forEach(function(asset) {
+								var itemKey = asset.type + '_' + asset.id;
+								
+								// Skip if already processed in this batch
+								if (seenItems[itemKey]) return;
+								
+								// Skip if already exists in UI
+								if (existingItemsInUI[asset.type] && existingItemsInUI[asset.type].indexOf(asset.id.toString()) > -1) {
+									return;
+								}
+								
+								// Mark as seen
+								seenItems[itemKey] = true;
+								
+								// Group by type for form fields
+								if (!groupedByType[asset.type]) {
+									groupedByType[asset.type] = [];
+								}
+								groupedByType[asset.type].push(asset.id);
+								
+								// Flatten for template
+								flatList.push({
+									id: asset.id,
+									name: asset.name,
+									displayId: asset.id,
+									type: asset.type
+								});
+							});
+						}
+					});
+					
+					// Deduplicate within groupedByType (in case of any duplicates)
+					Object.keys(groupedByType).forEach(function(assetType) {
+						groupedByType[assetType] = _.unique(groupedByType[assetType]);
+					});
+					
+					// Merge new IDs with existing IDs for each type
+					Object.keys(groupedByType).forEach(function(assetType) {
+						if (existingValuesByType[assetType]) {
+							// Merge and deduplicate
+							var allIds = existingValuesByType[assetType].concat(groupedByType[assetType]);
+							groupedByType[assetType] = _.unique(allIds);
+						}
+					});
+					
+					// Also preserve existing types that aren't in the new data
+					Object.keys(existingValuesByType).forEach(function(assetType) {
+						if (!groupedByType[assetType]) {
+							groupedByType[assetType] = existingValuesByType[assetType];
+						}
+					});
+					
+					// Create form fields for each type
+					Object.keys(groupedByType).forEach(function(assetType) {
+						var fieldName = 'cmdb_contract[contract_items_attributes][' + assetType + ']';
+						var hiddenField = $('<input>')
+							.attr({ type: 'hidden', name: fieldName })
+							.val(groupedByType[assetType].join(','));
+						form.append(hiddenField);
+					});
+						
+						
+						// Use flattened data for template
+						associatedList = flatList;
+						
+					} else {
+						// Non-D42 format: existing logic
+						associatedList = associatedList.filter(function(asset) {
+							return !(existingInputVal.indexOf(asset.id.toString()) > -1);
+						});
+						var assetIdsList = associatedList.map(function(asset) {
+							return asset.id;
+						});
+						assetIdsList = existingInputVal ? assetIdsList.concat(existingInputVal) : assetIdsList;
+						$(this.associationInputVal).val(_.unique(assetIdsList).join(","));
+					}
+					
+					return associatedList; // Return the processed data
+				},
+
+				refreshContractAssets: function(contractId) {
+					$.ajax({
+						url: '/cmdb/contracts/' + contractId + '/list_assets',
+						type: 'GET',
+						success: function(refreshResponse) {
+							// The response contains the updated HTML for the tables
+							// We need to extract and update the cmdb-request-container
+							var $response = $('<div>').html(refreshResponse);
+							var updatedContent = $response.find('#cmdb-request-container').html();
+							if (updatedContent) {
+								$('#cmdb-request-container').html(updatedContent);
+								jQuery('.ci-add-link').show();
+								// Update asset count in the tab
+								jQuery('#AssetCount').html(jQuery('table.cmdb_requests tr.rows').length);
+							}
+						},
+						error: function(xhr, status, error) {
+							console.error('Failed to refresh tables:', error);
+						}
+					});
+				},
+
+				makeD42ApiCall: function(associatedList) {
+					var contractId = "<%= entityId %>";
+					
+					// The payload is already in the correct format from onD42AssetAssociate
+					// e.g., {"device_ids": [1, 2]} or {"asset_ids": [3, 4]}
+					var payload = associatedList;
+					
+					
+					$.ajax({
+						url: '/api/_/contracts/' + contractId + '/associate-ci',
+						type: 'PUT',
+						contentType: 'application/json',
+						data: JSON.stringify(payload),
+						success: jQuery.proxy(function(response) {
+							
+							// Close the modal first
+							jQuery('.associate-ci-form .close-sideModal').trigger('click');
+							
+							// Refresh the inventory tables by calling list_assets endpoint
+							// This will fetch fresh data from D42 and re-render the tables
+							this.refreshContractAssets(contractId);
+							
+							ItilUtil.showToastr(I18n.t('js_translations.asset_associate.d42_asset_associated_successfully'), "success");
+						}, this),
+						error: function(xhr, status, error) {
+							ItilUtil.showToastr(I18n.t('js_translations.something_went_wrong_msg'), "error");
+						}
+					});
+				},
+
+				showIframePanel: function(c, url, is_loaner_request) {
+					var displayIdList = this.getDisplayIdsList();
+					if ( displayIdList.length >= this.constant.MAX_ASSOCIATIONS ) {
+						toastr.error("<%= t('js_translations.asset_associate.max_associations') %>");
+						return;
+					}
+					this.iframeManager.toggleIframe(true);
+					var context = {};
+					if ( !this.updateServerSide ) {
+						context.displayIds = displayIdList;
+					}
+					
+					// Check if this is called from create/edit contract page vs inventory tab
+					// Create/Edit pages: /cmdb/contracts/new or /cmdb/contracts/{id}/edit
+					// Inventory tab: /cmdb/contracts/{id} (view page)
+					var currentUrl = window.location.pathname;
+					
+					var isCreateEditPage = currentUrl.includes(CONTRACT_NEW_PATH) || 
+										  currentUrl.includes(CONTRACT_BASE_PATH) && currentUrl.includes(CONTRACT_EDIT_PATH);
+					
+					if (isCreateEditPage) {
+						context.sendSelectedAsRecord = true;
+					}
+					
+					this.iframeManager.triggerIframeEvent(this.constant.eventActions.OPEN, context);
+				},
+
+				onDestroyEvent: function() {
+					var wrapperList = '#ci, #ticket-fields-wrapper, #problem-fields-wrapper, #release-fields-wrapper, #change-fields-wrapper';
+					var eventList = 'refresh-ci-tab refresh-workspace';
+					$(wrapperList).off(eventList).on(
+						eventList,
+						this.iframeManager.destroyIframe.bind(this.iframeManager)
+					);
+				}
+			};
+
+			$LAB.script(LAB_URL_LIST.iframe_manager).wait(function(){
+				var associateAssetPanel = new AssociateAssetPanel({
+					appendToCont: $('body'),
+					iframeId: "asset_association_pane"
+				});
+
+				window.show_associate_asset_panel = associateAssetPanel.showIframePanel.bind(associateAssetPanel);
+			});
+		})(jQuery);
+	</script>
+<% end %>

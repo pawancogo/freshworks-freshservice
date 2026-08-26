@@ -1,0 +1,397 @@
+<%
+  is_agent_assignability_enabled = current_account.agent_assignability_enabled?
+  is_freshid_enabled = current_account.freshid_integration_enabled?
+  is_clone = params[:action].eql?("clone")
+  is_edit_page = !(@agent.new_record? or is_clone)
+  cloned_agent_id = @agent.id
+  is_freshid_v2_enabled = current_account.freshid_org_v2_enabled?
+  is_freshid_v1_enabled = current_account.freshid_enabled?
+  agent_limit_reached = !current_account.subscription_from_cache.trial? && current_account.reached_agent_limit?
+  agent_user_departments = @agent.user.departments
+  agent_limit_exceeded = agents_exceeded?(@agent, is_clone)
+  is_freshid_v2_enabled_edit_page = is_freshid_v2_enabled && is_edit_page
+  business_agent_addon = Account.current.business_agent_type_addon?
+  license_types = Agent.license_types
+  is_it_agent, is_fulltime_agent = license_type_agent_type(@agent)
+  edit_own = is_edit_page && @agent&.user_id == User.current.id
+  sandbox_account = Account.current.is_sandbox? || Account.current.im_sandbox?
+  not_old_sandbox = !current_account.old_sandbox?
+  fields = agent_profile? ? self_agent_custom_fields : custom_fields
+
+  if not_old_sandbox
+    user_field_groups = ordered_user_field_groups(fields)
+    fields_by_group_id = fields_by_group_id(fields)
+    basic_details_field_group_name = 'fg_basic_information'
+    additional_info_field_group_name = 'fg_additional_information'
+    additional_info_group_id = user_field_groups.find { |fg| fg[:name] == additional_info_field_group_name }[:id]
+    additional_info_fields = fields_by_group_id[additional_info_group_id]
+    default_field_group_names = [basic_details_field_group_name, additional_info_field_group_name]
+  end
+%>
+
+<% 
+  if is_clone && Account.current.freddy_copilot_addon?
+    copilot_limit_exceeded = Account.current.available_co_pilot_count <= 0
+    copilot_enabled_roles = Account.current.copilot_enabled_roles
+    user = @agent.user
+    workspace_roles = []
+    user.workspaces.visible.each do |workspace|
+      user_roles = user.user_roles_with_scope(workspace.display_id)
+      copilot_roles = user_roles.select { |user_role| copilot_enabled_roles.include?(user_role[:role_id]) }.pluck(:role_name)
+      workspace_roles << "#{workspace.name}: #{copilot_roles.join(', ')}" if copilot_roles.present?
+    end
+  end 
+%>
+
+<% if is_clone %>
+  <p class="caption">
+    <% if !current_account.workspaces.single_workspace_mode %>
+      <%= sanitize t('agent.clone_caption_esm') %>
+    <% else %>
+      <%= sanitize t('agent.clone_caption') %>
+    <% end %>
+  </p>
+<% end %>
+
+<% if copilot_limit_exceeded && @agent.user.copilot_abilities_role?%>
+  <div id="copilot-banner" class="inline-banner">
+    <div class="fs-banner warning">
+      <div class="banner-content">
+        <% if current_user&.privilege?(:manage_account) && !sandbox_account %>
+          <%= t('agent.copilot_license_exceeded_buy_more', workspace_roles: workspace_roles.join(', '), subscription_url: current_account.subscription_url).html_safe %>
+        <% else %>
+          <%= t('agent.copilot_license_exceeded', workspace_roles: workspace_roles.join(', ')) %>
+        <% end %>
+      </div>
+    </div>
+  </div>
+<% end %>
+
+<%= form_for @agent, :html => { :id => "agent_form", :rel => "validate", :multipart => true, "data-focus-invalid" => false,  "data-ignore" => "", :class => "form-unsaved-changes-trigger"  } do |f| %>
+
+  <%= fields_for "user", @agent.user, :html => {:id => 'agent_form'} do |usr| %>
+
+    <% if @existing_user %>
+      <div id="errorExplanation" class="errorExplanation">
+        <%= "#{t('agent.info2')} " %>
+        <%= link_to(t('agent.view_user') , @existing_user ) %>
+      </div>
+    <%else%>
+      <%= error_messages_for :user, id: 'errorExplanation', class: 'errorExplanation' %>
+    <%end%>
+    
+    <% if is_clone %>
+      <%= hidden_field_tag 'cloned_agent_id', cloned_agent_id %>
+    <% end %>
+
+    <% if @agent.deactivated? %><div id="deactivated-agent-warning"></div><% end %>
+
+    <div class="row-fluid agent_edit">
+
+      <div class="span12">
+
+        <%= hidden_field(:user, :helpdesk_agent, :id=> "helpdesk_agent", :value => true ) %>
+
+        <% if !agent_profile? %>
+        <%= render :layout => "/agents/form_fields/section", :locals => { title: t('agent.basic_details') } do %>
+          <%= render :partial => "/agents/form_fields/basic_fields",
+            :locals => {
+              is_freshid_v2_enabled_edit_page: is_freshid_v2_enabled_edit_page,
+              is_freshid_v2_enabled: is_freshid_v2_enabled,
+              is_freshid_enabled: is_freshid_enabled,
+              is_freshid_v1_enabled: is_freshid_v1_enabled,
+              is_edit_page: is_edit_page,
+              is_clone: is_clone
+            }
+          %>
+        <% end %>
+        
+        <%= render :layout => "/agents/form_fields/section", :locals => { title: t('agent.additional_information') } do %>
+
+          <div class="agents-limit-info hide">
+            <i class="ficon ficon-info-small"></i>
+            <span class="info" id='limit-exceeded-msg'></span>
+          </div>
+
+          <ul class="unstyled">
+            <% if business_agent_addon && !Account.current.msp? %>
+              <li class="control-group">
+                <%= label(:agent, :license_type, t('agent.license_type'), :class => "control-label") %>
+                <div class="controls  margin-bottom">
+                  <select class="select2 input-xlarge" name="agent[license_type]" id="license_type">
+                    <option
+                      value="<%= license_types[:it_agent] %>"
+                      <%=  is_it_agent ? ' selected' : '' %>
+                      data-desc="<%= it_agent_available_text %>">
+                        <%= t('agent.it_agent') %>
+                    </option>
+                    <option
+                      value="<%= license_types[:business_agent] %>"
+                      <%= business_agent_licenses? || @agent&.business_agent? ? '' : 'disabled' %>
+                      <%= !is_it_agent ? ' selected' : '' %>
+                      data-desc="<%= business_available_text %>">
+                        <%= t('agent.business_agent') %>
+                    </option>
+                  </select>
+                </div>
+              </li>
+              <li class="control-group <%=  is_it_agent ? '' : 'hide' %>" id='business-type-occasional'>
+                <div class="controls  margin-bottom">
+                  <label class="radio">
+                    <%= radio_button("agent", 'occasional', false, { id: 'agent-fulltime-radio-btn', checked: is_fulltime_agent, disabled: @agent.deactivated? ? true : full_time_disabled?(@agent, is_clone), checked: !agent_limit_exceeded }) %>
+                    <%= full_time_text(is_edit_page, @agent).html_safe %>
+                  </label>
+                </div>
+                <div class="controls  margin-bottom">
+                  <label class="radio">
+                    <%= radio_button("agent", 'occasional', true, { id: 'agent-occasional-radio-btn', checked: !is_fulltime_agent, disabled: @agent.deactivated?, checked: agent_limit_exceeded }) %>
+                    <%= occasional_text(is_edit_page).html_safe %>
+                  </label>
+
+                </div>
+              </li>
+            <% else %>
+              <li class="control-group">
+                <div class="controls mb20">
+                  <label class="radio cursor-pointer">
+                    <%= radio_button("agent", 'occasional', false, { id: 'agent-fulltime-radio-btn', disabled: @agent.deactivated? ? true : full_time_disabled?(@agent, is_clone), checked: !agent_limit_exceeded }) %>
+                    <%= full_time_text(false, @agent).html_safe %>
+                  </label>
+                </div>
+                <div class="controls mb20">
+                  <label class="radio cursor-pointer">
+                    <%= radio_button("agent", 'occasional', true, { id: 'agent-occasional-radio-btn', disabled: @agent.deactivated?, checked: agent_limit_exceeded }) %>
+                    <%= occasional_text(false).html_safe %>
+                  </label>
+                </div>
+              </li>
+            <% end %>
+
+            <%= render :partial => "/agents/form_fields/advanced_fields",
+              :locals => {
+                usr: usr,
+                is_agent_assignability_enabled: is_agent_assignability_enabled,
+                is_clone: is_clone,
+                agent_user_departments: agent_user_departments,
+                custom_fields: not_old_sandbox ? additional_info_fields : fields
+              }
+            %>
+          </ul>
+        <% end %>
+        <% else %>
+          <% advanced_fields_content = capture do %>
+            <ul class="unstyled">
+              <%= render :partial => "/agents/form_fields/advanced_fields",
+                :locals => {
+                  usr: usr,
+                  is_agent_assignability_enabled: is_agent_assignability_enabled,
+                  is_clone: is_clone,
+                  agent_user_departments: agent_user_departments,
+                  custom_fields: not_old_sandbox ? additional_info_fields : fields
+                }
+              %>
+            </ul>
+          <% end %>
+          <% if not_old_sandbox %>
+            <%= render :layout => "/agents/form_fields/section", :locals => { title: t('agent.additional_information') } do %>
+              <%= advanced_fields_content %>
+            <% end %>
+          <% else %>
+            <%= advanced_fields_content %>
+          <% end %>
+        <% end %>
+        <% if not_old_sandbox %>
+          <% user_field_groups.each do |field_group| %>
+            <% 
+              group_fields = fields_by_group_id[field_group.id]
+              is_custom_field_group = default_field_group_names.exclude?(field_group.name)
+              show_field_group = is_custom_field_group && group_fields&.size
+            %>
+            <% if show_field_group %>
+              <%= render :layout => "/agents/form_fields/section", :locals => { title: field_group.label } do %>
+                <ul>
+                  <% group_fields.each do |field|%>
+                    <%= render_as_list usr, field  %>
+                  <% end %>
+                </ul>
+              <% end %>
+            <% end %>
+          <% end %>
+        <% end %>
+      </div>
+    </div>
+  <% end %>
+
+  <%= render :partial => "/agents/form_fields/script",
+    :locals => {
+      is_agent_assignability_enabled: is_agent_assignability_enabled,
+      is_freshid_enabled: is_freshid_enabled,
+      is_clone: is_clone,
+      is_edit_page: is_edit_page,
+      is_freshid_v2_enabled: is_freshid_v2_enabled,
+      is_freshid_v1_enabled: is_freshid_v1_enabled,
+      agent_user_departments: agent_user_departments,
+      is_freshid_v2_enabled_edit_page: is_freshid_v2_enabled_edit_page
+    }
+  %>
+
+  <%= render :partial => "/agents/form_fields/role_group_modal_container" %>
+
+<%end%>
+
+<% if is_freshid_v2_enabled_edit_page %>
+  <%= render :partial => "/shared/user_email_change" %>
+<% end %>
+
+<% if is_edit_page && business_agent_addon %>
+  <%= render partial: 'agents/license_type_convert_modal',
+  locals: {
+    user: @agent.user,
+    agent:@agent }
+  %>
+  <%= render partial: 'agents/license_type_upgrade_modal',
+    locals: {
+    user: @agent.user,
+    agent:@agent }
+  %>
+<% end %>
+
+
+<script>
+  (function($) {
+    var selectedLicenseType = $('#license_type').val();
+    if (selectedLicenseType == <%= Agent.license_types[:it_agent].to_s %>){
+      <% if (@agent.occasional? or @agent.new_record? or is_clone) && agent_limit_reached %>
+        renderLicenseExceeded(<%= Agent.license_types[:it_agent].to_s %>)
+      <% end %>
+    }
+
+    <% if is_clone %>
+      $('form#agent_form').attr('action', '<%= agents_path %>');
+      $('form#agent_form [name="_method"]').val('post');
+      $('#agent-form-modal .modal-title').html('<%= t('agent.clone_agent') %>');
+    <% elsif is_edit_page %>
+      $('#agent-form-modal .modal-title').html('<%= t('agent.edit_details') %>');
+    <% end %>
+    <% if agent_profile? %>
+      $('#agent-form-modal .modal-title').html('<%= not_old_sandbox ? t('profile.edit') : t('agent.edit_additional_info') %>');
+      $('form#agent_form').attr('action', '<%= profile_path(:id => @profile.is_a?(Agent) ? @profile.user_id : @profile.id) %>');
+    <% end %>
+
+    $('.agent-fields-section').on('click', '.toggle-agent-fields-section', function() {
+      $(this).closest('.agent-fields-section').toggleClass('expanded');
+    });
+
+    <% if business_agent_addon %>
+      $('#license_type').select2({
+        containerCssClass: 'agent-type-input',
+        dropdownCssClass: 'agent-type-dropdown',
+        minimumResultsForSearch: 10,
+        formatResult: function(option) {
+          var element = $(option.element[0]);
+          return '<div class="agent-type"><span class="type">' + option.text + '</span>'
+            + '<p class="desc">' + element.data("desc") + '</p></div>';
+        }
+      });
+      $('#license_type').on('change', function (e) {
+        var selectedType = $('#license_type').val();
+        renderLicenseExceeded(selectedType);
+        jQuery('#business-type-occasional').toggleClass('hide', selectedType != <%= license_types[:it_agent] %>);
+        if(selectedType == <%= license_types[:business_agent] %> && <%= @agent.it_agent? %>){
+          jQuery('#license-type-conversion-modal').show();
+        } else {
+          if(selectedType == <%= license_types[:it_agent] %> && <%= @agent.business_agent? %>){
+            jQuery('#license-type-conversion-modal--upgrade-to-IT').show();
+          }
+        }
+      });
+      <% if edit_own || @agent.deactivated? %>
+        $('#license_type').prop("disabled", true);
+      <% end %>
+    <% end %>
+
+    if(localStorage.getItem('show_edit_agent_section')) {
+      var isBasicDetails = localStorage.getItem('show_edit_agent_section') === 'basic_details';
+      localStorage.removeItem('show_edit_agent_section');
+      jQuery('.agent_edit .span12 section:first').toggleClass('expanded', isBasicDetails);
+      jQuery('.agent_edit .span12 section:not(:first-of-type)').toggleClass('expanded', !isBasicDetails);
+      }
+
+    $('#agent-form-modal').on('click', '#agent-form-modal-submit', function(event) {
+      var form = jQuery("#agent_form");
+      if (form.valid()) {
+        // to update group input value (to be listened & handled at select2_row_construct.js)
+        $(form).trigger("agentFormSubmit");
+
+        var submitBtn = jQuery(this);
+        submitBtn.addClass('disabled');
+
+        jQuery.ajax({
+          url: form.attr('action'),
+          type: "POST",
+          <% if is_freshid_enabled %>
+            data: form.serializeJSON(),
+          <% else %>
+            data: new FormData(form[0]),
+            contentType: false,
+            processData: false,
+          <% end %>
+          success: function(response){
+            if(response.success){
+              if(response.agent_id) {
+                window.sessionStorage.setItem('showAgentPageTabSelection', 'permissions');
+                window.location.href = '/agents/' + response.agent_id; // after successful create redirect to agent show page
+              } else {
+                if(response.message) {
+                  toastr.success(response.message);
+                }
+                window.location.reload();
+              }
+            } else {
+              toastr.error(response.message);
+            }
+          },
+          error: function(err){
+            toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+          },
+          complete: function(err){
+            submitBtn.removeClass('disabled');
+          }
+        });
+      } else {
+        // expand collapsed section having invalid field
+        jQuery('.agent-fields-section:not(.expanded)').each(function() {
+          var section = jQuery(this);
+          if (section.find('.error').length) section.addClass('expanded');
+        });
+        // scroll to 1st invalid field
+        jQuery('#agent-form-modal .modal-body').scrollTop(form.find('.error:visible').first().offset().top);
+      }
+    });
+
+    function renderLicenseExceeded(selectedType) {
+      // when IT agent is selected, check whether IT agent limit is exhausted or not
+      // On creating new agent, if limit is reached, we have to disable selecting of full time and select occasional option in It agent
+      // On editing IT agent, if limit is reached, we have to disable selecting of full time and select occasional option in It agent
+      // On editing Business agent, when IT agent is selected, if limit is reached, we have to disable selecting of full time and select occasional option in It agent
+      // On editing IT agent, if limit is not reached, we shouldn't do anything
+      if(selectedType == '<%= Agent.license_types[:it_agent] %>' && <%= agent_limit_reached %> && 
+        (<%= is_edit_page %> && selectedType != <%= Agent.license_types[@agent&.license_type] %>)) {
+        jQuery('#agent-occasional-radio-btn').attr('checked', true);
+        jQuery('#agent-fulltime-radio-btn').attr('disabled', true);
+      }
+      if (<%= agent_limit_reached %> && <%= !business_agent_licenses? %>) {
+        $('.agents-limit-info').toggleClass('hide');
+        $('#limit-exceeded-msg').html("<%=fetch_upgrade_error_msg.html_safe %>");
+      } else {
+        $('.agents-limit-info').addClass('hide');
+      }
+    }
+  })(jQuery);
+</script>
+<script type="text/javascript">
+  jQuery(document).ready(function(ev){
+    invokeRedactor('<%= "user_binfo" %>','signature');
+    jQuery("#agent-form-modal").removeAttr('tabindex');
+  });
+</script>

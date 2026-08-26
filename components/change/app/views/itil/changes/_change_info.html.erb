@@ -1,0 +1,381 @@
+<div id="change-info" class="ticket-subject">
+  <div class="ticket-actions <%= 'hide' if @item.deleted %>">
+
+    <ul class="pull-right">
+      <%if edit_privilege?(@item)%>
+        <li class="ticket-btns">
+          <div class="btn-group">
+            <a id="update-planning-toggle" class="btn dropdown-toggle" data-toggle="dropdown">
+              <%= t('update') %>
+              <span class="caret"></span>
+            </a>
+            <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel">
+              <div id="analysis_menu_changes">
+                  <%= render :partial => "itil/shared/update_menu" , :locals => { :mod => "changes"} %>
+              </div>
+            </ul>
+          </div>
+        </li>
+      <%end%>
+
+      <% if edit_privilege?(@item) %>
+        <li class="ticket-btns itil-association-container <% if is_freshrelease_enabled %> freshrelease-enabled <% end %>" id="associate_container">
+          <div class="btn-group">
+            <a class="btn dropdown-toggle" data-toggle="dropdown">
+             <%= t('itil.ticket.associate') %>
+             <span class="caret"></span>
+            </a>
+            <%= render :partial => "change_associate_menu", :locals => {:location => "top_nav" } %>
+          </div>
+        </li>
+      <% end %>
+
+      <% if privilege?(:view_changes) || edit_privilege?(@item) || privilege?(:delete_changes, @item)%>
+        <% workspace_options = Workspace.dropdown_choices_by_privilege(:create_changes) %>
+        <% if Workspace.multi_workspace_mode? && workspace_options.length > 1 %>
+          <script type="text/javascript">
+            var handleMoveWorkspaceBR = true;
+          </script>
+          <%= render partial: "itil/shared/move_workspace", locals: {module_type: 'change', move_ws_path: move_workspace_itil_change_path({id: @item.display_id}), workspace_options: workspace_options} %>
+        <% end %>
+       <li class="ticket-btns">
+            <div class="btn-group">
+               <a class="btn dropdown-toggle" data-toggle="dropdown">
+                 <%= t("itil.more") %>
+                 <span class="caret"></span>
+               </a>
+               <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel">
+                  <%= content_tag(:li, link_to( t('print'), print_itil_change_path(@item), :target => "_blank")) if privilege?(:view_changes)%>
+                  <%= content_tag(:li, link_to(t('ticket.delete_btn'), itil_change_path({:id => @item.display_id, :page => params[:page]}), :method => :delete)) if privilege?(:delete_changes, @item)%>
+                  
+                  <% show_close = (!@item.closed? && (!@item.state_flow_id.present? || (@item.state_flow_id.present? && @item.possible_states.include?(Itil::ChangeConstants::CLOSED)))) ? 'show' : 'hide'%>
+                  <%= content_tag(:li, link_to(t('ticket.close_btn'), "#",
+                        :id => "close_ticket_btn", "data-href" => close_itil_change_path(@item)), :class => "status_check #{show_close}") if edit_privilege?(@item)%>
+                  <% if Workspace.multi_workspace_mode? && edit_privilege?(@item) %>
+                    <% workspace_edit_options = Workspace.dropdown_choices_by_privilege(:edit_changes) %>
+                    <% check_edit_create_options = workspace_options.length >= 2 && workspace_edit_options.length >= 2 %>
+                    <% move_ws_cls = check_edit_create_options ? '' : 'disabled' %>
+                    <% move_ws_tooltip = check_edit_create_options ? '' : I18n.t('js_translations.workspace.move_disable_msg') %>
+                    <%= content_tag(:li, link_to(I18n.t('js_translations.workspace.move'), "#", 
+                        id: "moveChange", 
+                        "data-title": "#{I18n.t("js_translations.workspace.move_ws_mod", module: I18n.t("js_translations.workflow_apps.change"))}", 
+                        rel: "freshdialog", "data-target" => "#move_workspaces", 
+                        "data-submit-label" => "#{t('js_translations.workspace.move')}", 
+                        "data-close-label" => "#{t('general.cancel')}", 
+                        "data-classes" => "side-modal associate-modal",
+                        "data-submit-class" => "btn btn-primary",
+                        :class => "#{move_ws_cls}"), 
+                      :class => "#{move_ws_cls} tooltip", :title => "#{move_ws_tooltip}") %>
+                  <% end %>
+               </ul>
+            </div>
+        </li>
+      <%end%>
+    </ul>
+  </div>
+</div>
+
+<% content_for :onload_script do %>
+
+  jQuery('#close_ticket_btn').live('click', function(ev){
+    ev.preventDefault();
+    jQuery('#itil_change_status option').prop('selected', false);
+    jQuery('#itil_change_status option[value=6]').prop('selected', true);
+    jQuery('#itil_change_status').trigger('change');
+    if(jQuery('#custom_ticket_form').valid())
+    {
+      var action_attr = jQuery('#custom_ticket_form').attr("action");
+      jQuery('#custom_ticket_form').attr("action", action_attr +"?disable_notification=" + ev.shiftKey + "&redirect=true" );
+      jQuery('#custom_ticket_form').submit();
+    }
+    else
+    {
+      var errorLabel = jQuery("label[class='error'][style!='display: none;']");
+      var elem = errorLabel.parent().children().first();
+      setTimeout(function() { jQuery.scrollTo(elem); }, 100 );      
+    }
+    // to close the dropdown
+    jQuery(this).parent().parent().click();
+    return false;
+  });
+
+  jQuery('body').on('submit.ticket_details', '#custom_ticket_form', function(ev) {
+    ev.preventDefault(); 
+    ev.stopPropagation();
+
+    var tkt_form = jQuery('#custom_ticket_form');
+    if (tkt_form.valid()) {
+      window.collisionDetectorChangeInfo.execute();
+    } else {
+      var errorLabel = jQuery("label[class='error'][style!='display: none;']");
+        var elem = errorLabel.parent().children().first();
+        setTimeout(function() { jQuery.scrollTo(elem); }, 100 );   
+    }
+      
+  });
+
+  var submitTicketProperties = function(callback) {
+    var tkt_form = jQuery('#custom_ticket_form');
+    var submit = jQuery('#custom_ticket_form .btn-primary');
+    submit.button('loading');
+    submit.attr('disabled','disabled');
+
+    callback = callback || function(){};
+
+    var cbList = tkt_form.find("input.checkbox:disabled").removeAttr('disabled');
+    var formData =  tkt_form.serialize();
+    if (cbList.length) {
+      cbList.attr("disabled", "disabled")
+    }
+
+    jQuery.ajax({
+      type: 'POST',
+      url: tkt_form.attr('action'),
+      data: formData,
+      dataType: 'json',
+      success: function(response) {
+        callback();
+
+        /* if change is reopened & it assigned to deactivated agent in that case we are nullifying owner id in 
+         the backend */
+        if(typeof response.item !== "undefined" && response.item.itil_change.owner_id === null){
+          tkt_form.find("#itil_change_owner_id").val(response.item.itil_change.owner_id).trigger('change');
+        }
+        if(typeof response.item !== "undefined" && response.item.itil_change.planned_effort !== null) {
+          tkt_form.find("#itil_change_planned_effort").val(response.item.itil_change.planned_effort);
+        }
+
+        if(response.redirect)
+        {
+          jQuery('[rel=link_change_list]').click();
+        } 
+        else if (!response.status)
+        {
+          var errorContent = '';
+          
+          if(!_.isEmpty(response.errors)){
+            errorArr = [];
+            if (response.business_rule_errors != undefined)
+            {
+              errorArr.push(response.business_rule_errors);
+            }
+            else{
+              for (error in response.errors){
+                errorArr.push(error.fs_gsub("_"," ").fs_capitalize() + " " + response.errors[error]);
+              }
+            }
+            errorArr.each(function(val){
+              errorContent += '<li>'+val+'</li>'
+            });
+            errorContent = '<div class="errorExplanation change-errors-list"><p>'+I18n.t("js_translations.change_lifecycle.error_fields_list")+'</p><ul>'+errorContent+'</ul></div>';
+            toastr.error(errorContent, "", {extendedTimeOut : 0, timeOut : 0 });
+          }
+          else{
+            // Planning fields validation
+            var planning_error_fields = jQuery('#itil_analysis_options .analysis_row > h3 > sup')
+                                          .closest('.analysis_row').find('.add_option > textarea').length;
+
+            if(window.mandatory_planning_fields != undefined && window.mandatory_planning_fields.length && planning_error_fields){
+              jQuery.each(window.mandatory_planning_fields, function(k, v){
+                if(!jQuery('#'+v+ ' > label.error').length)
+                    jQuery('#'+v).append('<label class="error"><%=t("validation.required")%></label>');
+              });
+              errorContent = I18n.t("js_translations.change_lifecycle.fill_planning_fields_msg");
+              toastr.error(errorContent);
+            }
+            else{
+              errorContent = '';
+              jQuery.each(response.errors, function(key, val){
+                errorContent += '<li>'+key+'</li>'
+              });
+              errorContent = '<div class="errorExplanation change-errors-list"><p>'+I18n.t("js_translations.change_lifecycle.error_fields_list")+'</p><ul>'+errorContent+'</ul></div>';
+              toastr.error(errorContent, "", {extendedTimeOut : 0, timeOut : 0 });
+            }
+          }
+          
+          submit.button('reset').removeClass('done');
+        }
+        else 
+        {
+          if(parseInt(jQuery('#itil_change_status').val()) == 6)
+          {
+            jQuery('.status_check').hide();
+            jQuery("#itil_add_cab").css("display", "none");
+            jQuery(".add_cab").css("display", "none");
+            refreshApprovals();
+          }
+          else if (!jQuery("#itil_add_cab").hasClass("hide")){
+           <!-- used to identify business rule executed for approval link -->
+            jQuery("#itil_add_cab").css("display", "inline-block");
+          }
+          afterTktPropertiesUpdate();
+          submit.val(submit.data('saved-text')).addClass('done');
+          setTimeout( function() {
+            submit.button('reset').removeClass('done');
+          }, 2000);
+
+          if(typeof removeMandatoryFieldsCheck != 'undefined'){
+            removeMandatoryFieldsCheck();
+          }
+          initialChangeType = jQuery("#itil_change_change_type").val(); // Save Change Type for validation
+          jQuery("#type_change_warning").remove();
+          if(isTypeChanged){
+            transition_data = change_type_res; // Update new change type response
+            isTypeChanged = false;
+          }
+          //Update business rule form value
+          trigger_event("ticket_fields_updated", response.item.itil_change);
+        }
+      },
+      error: function(jqXHR, textStatus, errorThrown) {
+        submit.text(submit.data('default-text')).prop('disabled',false);
+      }
+    });
+  }
+
+  var afterTktPropertiesUpdate = function() {
+    var postProcess = false,
+    tkt_form = jQuery('#custom_ticket_form');
+    //Priority, Status, Group, Type, Product
+    var fields_to_check = ['priority', 'status'];
+    for(i in fields_to_check) {
+      if (typeof(fields_to_check[i]) == 'string') {
+        postProcess = true; 
+        break;
+      }
+    }
+    tkt_form.find('input, select, textarea').each(function() {
+      jQuery(this).data('updated', false);
+    });
+
+    if(postProcess) {
+      jQuery('.ticket_details .source-badge-wrap .source')
+          .attr('class','')
+          .addClass('source')
+          .addClass('priority_color_' + jQuery('.ticket_details #itil_change_priority').val());
+
+      refreshStatusBox();
+      afterTicketStatusUpdate(jQuery("#itil_change_status").val());
+    }
+    current_department =  jQuery("#ticket_details_sidebar #itil_change_department_id").select2("data");
+    window.collisionDetectorChangeInfo.setInitialData();
+  }
+
+  refreshStatusBox = function() {
+    jQuery('#trigger_change_window').remove();
+    jQuery.ajax({
+      url: "<%= change_summary_itil_change_path(@item) %>",
+      success: function(result){
+        //Execute Change business rule on change of window ID
+        window.businessRulesFormValidator && window.businessRulesFormValidator.executeBusinessRules();
+        getMatchingWindow("maintenance_events", '#itil_change_change_window_id');
+      }
+    });
+  }
+
+  var changeStatus = jQuery('#itil_change_status').val();
+  var closedStatus = '<%= Itil::ChangeConstants::CLOSED %>';
+  afterTicketStatusUpdate = function(statusVal) {
+    if (statusVal != changeStatus && (statusVal == closedStatus || changeStatus == closedStatus)) {
+      jQuery("#tasks").load('<%= @item.display_id %>' + '/view_tab?tab_type=tasks');
+    }
+    changeStatus = statusVal;
+  }
+
+  refreshApprovals = function() {
+    // if there are any pending approvals
+    if(jQuery(".fixed-width-container").length > 0)
+    {
+      jQuery.ajax({
+        url: "<%= update_approvals_on_close_itil_approvals_path %>",
+        data: {
+          id: <%= @item.display_id %>, 
+          type: "itil_change"
+        },
+        success: function(response) {
+          if(parseInt(jQuery('#itil_change_status').val()) == 6)
+          {
+            //updating approvals adds the add cab element back.
+            jQuery("#itil_add_cab").css("display", "none");
+          }
+          jQuery("#cab_sent").show('highlight',3000);
+        }
+      });
+    }
+  }
+
+  updateChangeWindowID = function(url,data_json){
+    privateApiAjax({
+        url: url,
+        type: 'put',
+        data: data_json,
+        contentType: "application/json",
+        success: function(res) {
+          refreshStatusBox();
+        },
+        error: function (res) {
+            if (res.status === 400) {
+                var errorMsg = JSON.parse(res.responseText).errors[0];
+                ItilUtil.showToastr(errorMsg.message, 'error');
+            }
+        }
+    });
+  };
+
+  var paramsId = '<%= params[:id] %>';
+  var manageAll = <%= manage_all? %>;
+  var manageOwn = <%= manage_own? %>;
+  var currentUserId = '<%= current_user.id %>';
+  var isProjectAttached = <%= current_account.features_included?(:project) && @item.project_id? %>;
+
+  jQuery(document).ready(function($){ // document ready
+    var assetExists = (parseInt(jQuery("#ciCount").text().match(/\((.*?)\)/)[1]) > 0);
+    getMatchingWindow("maintenance_events", '#itil_change_change_window_id');
+  
+    window.collisionDetectorChangeInfo = new SubmitCollisionDetector(collisionUrlUpdate, submitTicketProperties);
+    window.collisionDetectorChangeInfo.setInitialData(true, context, assetExists);
+
+    if(isProjectAttached){
+      $.ajax({
+            type: "GET",
+            url: "<%= @item.project_id && get_project_project_path(:id => @item.project_id, :trigger => 'sidebar') %>",
+              data: "",
+              success: function(project){
+                  var $projectLinkSection = jQuery('#linked_project');
+
+                  var canDetachProject = '#{}'
+                  if(project && (manageAll || (manageOwn && currentUserId == project['owner_id']) )){
+
+                    $projectLinkSection.append('<li class="seperator"></li>');
+                    $projectLinkSection.append('<li class="disabled"><a><%= t("itil.change.associated_project") %></a></li>');
+
+                    <%# TODO [CLEANUP_CLASSIC_UI]: Remove width from the modal config below %>
+                    var detachLink = jQuery('<a/>').text('')
+                            .attr({
+                          href: '/itil/changes/' + paramsId + '/detach/project/' + project['display_id'],
+                          title: '<%=  t('project.link.detach_project_initiating_change') %>',
+                          "data-target" : "#detach-initiating-project",
+                          "data-submit-loading" : '<%= I18n.t("portalcss.please_wait") %>' ,
+                          "data-submit-label" : "<%= I18n.t('project.link.detach') %>",
+                          "data-classes" : "itil_new_dialog modal-medium",
+                          "data-width" : "600px",
+                          "rel" : "freshdialog" 
+                        })
+                        .text( "<%= I18n.t("project.link.detach") %>" + " #PRJ-" + project['display_id'] );
+
+                    detachLink.appendTo($projectLinkSection);
+                  }
+              }
+      });
+    }
+
+    jQuery(document).on("click", "#trigger_change_window-submit",function(e){
+      var window_id = parseInt(jQuery("#itil_change_change_window_id").val()),
+      url = API_V2_PATH + "/changes/<%= @item.display_id %>",
+      data_json = ItilUtil.jsonStringifyWrapper({maintenance_window: {id: window_id}});
+      updateChangeWindowID(url, data_json);
+    });
+  });
+<% end %>
+
+<%= render :partial => "change_mandatory_check", :locals => { :isEditPage => false } %>

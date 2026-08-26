@@ -1,0 +1,77 @@
+<% form_disable = params[:format] == 'widget' ? {:onsubmit=> 'return false'} : {} %>
+<%= form_for @ticket, url: url_for(controller: "helpdesk/tickets", action: "update_ticket_properties", id: @ticket.display_id), 
+	method: :put, html: { id: 'custom_ticket_form', class: 'ui-form content dont-validate'}.merge(form_disable) do |f| %>
+	<% if Workspace.multi_workspace_mode? %>
+		<input type="hidden" name="helpdesk_ticket[workspace_id]" value="<%= @ticket.workspace.display_id %>">
+	<% end %>
+	<% if privilege?(:edit_ticket_properties,@ticket) %>
+		<div class="button-container top">
+			<%= f.submit t('update'), :class => "btn btn-primary", :id => "helpdesk_ticket_submit_dup",
+			"data-loading-text" => "#{t('ticket.updating')}...", 
+			"data-saved-text" => "✔ #{t('ticket.update_done')}", 
+			"data-domhelper-name" => "propertiesUpdated",
+			"data-default-text" => t('update') %>
+		</div>
+		<% if @ticket.show_ml_tfs? %>
+			<div class="toggle_prediction_state">
+				<%= check_box_tag(:ml_prediction, true, @ticket.show_prediction?, {:rel => "toggle"}) %>
+				<div class="toggle_prediction_state_helptext">
+					<span><%= t("tfs.toggle_state.suggested_fields") %></span>
+					<span><%= @ticket.show_prediction? ? t("tfs.toggle_state.toggle_off") : t("tfs.toggle_state.toggle_on") %></span>
+				</div>
+			</div>
+		<% end %>
+	<% end %>
+	<ul class="cnt dont-validate" id="TicketPropertiesFields">
+
+		<!--form values starts here-->
+		<%= render :partial => '/helpdesk/tickets/show/ticket_field_elements', 
+									:locals => {:form_builder => f} %>
+		<!--form values ends here-->
+		<!-- Custom fields ends here-->
+	</ul>
+	<%= hidden_field_tag 'send_and_set', 'true', disabled: true %>
+	<%= hidden_field_tag 'send_and_set_for_br' %>
+	<% if privilege?(:edit_ticket_properties,@ticket) %>
+		<div class="button-container bottom">
+			<%= f.submit t('update'), :class => "btn btn-primary", :id => "helpdesk_ticket_submit",
+			"data-loading-text" => "#{t('ticket.updating')}...", 
+			"data-saved-text" => "✔ #{t('ticket.update_done')}", 
+			"data-domhelper-name" => "propertiesUpdated",
+			"data-default-text" => t('update') %>
+		</div>
+	<% end %>
+<% end %>
+<script type="text/javascript">
+jQuery('#helpdesk_ticket_status').trigger('change');
+	var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+	jQuery(document).ready(function(){
+		if (isWLMEnabled) {
+			if(jQuery('#helpdesk_ticket_planned_start_date_date').length && jQuery('#helpdesk_ticket_planned_end_date_date').length) {
+				datetime_pair_automation('#helpdesk_ticket_planned_start_date_date', '#helpdesk_ticket_planned_start_date_time', '#helpdesk_ticket_planned_end_date_date', '#helpdesk_ticket_planned_end_date_time');
+			}
+			if (jQuery('#helpdesk_ticket_planned_effort').val().length === 0) {
+				jQuery('#helpdesk_ticket_planned_effort').attr('placeholder', '--');
+			}
+		}
+  	});
+	if (isWLMEnabled) {
+		var plannedEffort = jQuery('#helpdesk_ticket_planned_effort');
+		plannedEffort.on('focus', function() {
+			plannedEffort.attr('placeholder', '<%=t('workload-management.effort_placeholder')%>');
+		}).on('blur', function() {
+			if (_.isEmpty(plannedEffort.value)){
+				plannedEffort.attr('placeholder', '--');
+			}
+		})
+	}
+</script>
+
+<% if @has_business_rules.present? %>
+  <%
+    rules_filters = {form_type: :edit_form, user_type: :agent}
+    form_options = {formSelector: '#custom_ticket_form', submitSelector: '#helpdesk_ticket_submit, #helpdesk_ticket_submit_dup', moduleName: 'helpdesk_ticket', form_type: 'edit_form', isTicketEditPageInit: true}
+    @current_entity = @ticket
+  %>
+  <%= render partial: "helpdesk/shared/business_rules_validator", locals: {rules_filters: rules_filters, form_fields: ticket_fields_with_picklists(preload_nested: true, workspace: @ticket.workspace), form_options: form_options} %>
+<% end %>

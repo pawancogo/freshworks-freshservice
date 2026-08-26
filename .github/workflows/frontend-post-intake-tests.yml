@@ -1,0 +1,275 @@
+name: Frontend Post-Intake Tests
+
+on:
+  workflow_dispatch:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: frontend-post-intake-${{ github.event_name == 'issue_comment' && github.event.issue.number || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  Frontend-post-intake-tests:
+    runs-on: [fs-frontend]
+    # Only run if triggered by workflow_dispatch or valid PR comment
+    if: |
+      github.event_name == 'workflow_dispatch' || 
+      (github.event_name == 'issue_comment' && 
+       github.event.issue.pull_request && 
+       contains(github.event.comment.body, 'run frontend_post_intake_tests') &&
+       github.event.comment.user.type != 'Bot')
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3.5.0
+      with: 
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+        ref: ${{ github.event_name == 'issue_comment' && format('refs/pull/{0}/head', github.event.issue.number) || github.ref }}
+
+    - name: Use Last Commit ID
+      run: |
+        echo "The last commit ID is ${{ github.sha }}"
+
+    - name: Set up SSH key and known_hosts
+      run: |
+        sudo mkdir -p /home/runner/.ssh
+        sudo ssh-keyscan github.com | sudo tee -a /home/runner/.ssh/known_hosts
+        echo "${{ secrets.SSH_PRIVATE_KEY }}" | sudo tee /home/runner/.ssh/id_rsa > /dev/null
+        sudo chmod 600 /home/runner/.ssh/id_rsa
+        sudo chown -R runner: /home/runner/.ssh
+
+    - name: Setup node
+      uses: actions/setup-node@v3
+      with:
+        node-version: '16.20.2'
+
+    - name: Install dependencies with fixed GPG and mirrors
+      run: |
+        # Force IPv4 to avoid IPv6-related mirror failures
+        echo 'Acquire::ForceIPv4 "true";' | sudo tee /etc/apt/apt.conf.d/99force-ipv4
+
+        # Use a reliable mirror (Cloudflare or Kakao)
+        sudo sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirror.kakao.com/ubuntu|g' /etc/apt/sources.list
+        sudo sed -i 's|http://security.ubuntu.com/ubuntu|http://mirror.kakao.com/ubuntu|g' /etc/apt/sources.list
+
+        # Fix GPG key for GitHub CLI
+        curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | gpg --dearmor -o githubcli.gpg
+        sudo mv githubcli.gpg /usr/share/keyrings/githubcli-archive-keyring.gpg
+        echo "deb [arch=amd64 signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list
+
+        # Fix GPG key for Google Chrome
+        curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o google-chrome.gpg
+        sudo mv google-chrome.gpg /usr/share/keyrings/google-chrome.gpg
+        echo "deb [signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list
+
+        # Update package lists
+        sudo apt-get update
+
+        # Install all required dependencies
+        sudo apt-get install -y software-properties-common
+        sudo apt-get install -y \
+          libgconf-2-4 libatk1.0-0 libatk-bridge2.0-0 libgdk-pixbuf2.0-0 libgtk-3-0 \
+          libgbm-dev libnss3-dev libxss-dev libasound2 xvfb \
+          openssh-server dpkg gnupg gnupg2 libxi6 curl dnsutils ca-certificates \
+          lsb-release libpq-dev libxml2-dev libxslt-dev libffi-dev cmake \
+          build-essential lsof libcurl4-openssl-dev openssl zlib1g zlib1g-dev \
+          libssl-dev libyaml-dev libncurses5-dev libsqlite3-0 libnss3-tools \
+          libsqlite3-dev sqlite3 autoconf libc6-dev libgdbm-dev ncurses-dev \
+          automake libtool bison libicu-dev libxtst-dev screen default-jdk xsel wget
+
+    - name: Install AWS CLI v2
+      run: |
+        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+        unzip -q /tmp/awscliv2.zip -d /tmp
+        rm /tmp/awscliv2.zip
+        sudo /tmp/aws/install --update
+        rm -rf /tmp/aws/
+
+    - name: frontend-commit-id
+      id: frontend_commit_id
+      run: |
+        DIRECTORY="./frontend"
+        LATEST_COMMIT_SHA=$(git log -1 --format=format:%H --full-diff $DIRECTORY)
+        echo "LATEST_COMMIT_SHA=$LATEST_COMMIT_SHA"
+        echo "LATEST_COMMIT_SHA=$LATEST_COMMIT_SHA" >> $GITHUB_OUTPUT
+      continue-on-error: true
+
+    - name: NPM install step
+      run: |
+        npm install > /dev/null 2>&1
+      working-directory: ./frontend 
+    
+    - name: Cache frontend/dist-test
+      id: cache-frontend-dist
+      uses: actions/cache@v3
+      with:
+        path: ./frontend/dist-test
+        key: ${{ runner.os }}-Frontend-tests-${{ steps.frontend_commit_id.outputs.LATEST_COMMIT_SHA }}
+        restore-keys: |
+          ${{ runner.os }}-Frontend-tests-${{ steps.frontend_commit_id.outputs.LATEST_COMMIT_SHA }}
+      continue-on-error: true
+
+    - name: Build with test environment
+      if: steps.cache-frontend-dist.outputs.cache-hit != 'true'
+      run: |
+        FROALA_EDITOR_KEY=${{ secrets.FROALA_EDITOR_KEY }} npm run build-test
+      working-directory: ./frontend
+    
+    - name: Frontend-Tests for Post-Intake
+      id: post_intake_tests
+      run: |
+        google-chrome --version
+        sudo -- sh -c "echo 127.0.0.1 localhost.freshservice-dev.com >> /etc/hosts"
+        sudo -- sh -c "echo tmpfs      /dev/shm      tmpfs   defaults,size=4g   0   0  >> /etc/fstab"
+        sudo mount -o remount /dev/shm
+        df -k | grep shm
+        
+        # Initial test run
+        npm run coverage-test-env-post-intake | tee frontend_tests_log_post_intake.txt > /dev/null 2>&1 
+        aws s3 cp frontend_tests_log_post_intake.txt s3://fservice-test/frontend-logs-post-intake${{ github.run_id }}.txt
+        
+        # Check if tests failed and retry is needed
+        if [ -f "reRunFailedTests.txt" ] && [ -s "reRunFailedTests.txt" ]; then
+          echo "Below tests failed. Attempting retry..."
+          cat reRunFailedTests.txt
+          echo ""
+          
+          # Create directory for retry logs
+          mkdir -p ./retry_logs_post_intake
+          
+          # Collect the failed tests to be run again into an array
+          mapfile -t lines < reRunFailedTests.txt
+          
+          # Run each failed test individually
+          index=1
+          for test_name in "${lines[@]}"; do
+            if [ ! -z "$test_name" ]; then
+              echo "Running failed test: $test_name"
+              # Run test and save to individual file with index
+              npm run coverage-test-env-post-intake -- --filter="$test_name" --split=1 | tee ./retry_logs_post_intake/test_${index}.tap > /dev/null 2>&1
+              index=$((index + 1))
+            fi
+          done
+          
+          # Upload all retry logs to S3
+          aws s3 cp retry_logs_post_intake/ s3://fservice-test/retry-logs-post-intake${{ github.run_id }}/ --recursive
+          echo "post_intake_retry_performed=true" >> $GITHUB_ENV
+          echo "has_flaky_failures=true" >> $GITHUB_OUTPUT
+          # reRunFailedTests.txt will be removed in flakiness update step
+        else
+          echo "post_intake_retry_performed=false" >> $GITHUB_ENV
+          echo "has_flaky_failures=false" >> $GITHUB_OUTPUT
+        fi
+      working-directory: ./frontend
+    
+    - name: Error trace for Post-Intake
+      id: error_trace_post_intake
+      run: |
+        # Download initial test logs
+        aws s3 cp s3://fservice-test/frontend-logs-post-intake${{ github.run_id }}.txt frontend-logs-post-intake${{ github.run_id }}.txt
+        
+        # Check initial test results
+        numberOfFailed=$(grep '# fail ' frontend-logs-post-intake${{ github.run_id }}.txt || echo "0")
+        numberOfFailed=${numberOfFailed##* }
+        numberOfFailed=${numberOfFailed##* }
+        numberOfFailed=${numberOfFailed%% *}
+        numberOfFailed=${numberOfFailed:-0}
+        # Extract the failed test cases from the logs and escape newlines
+        test_failures=$((grep 'not ok' frontend-logs-post-intake${{ github.run_id }}.txt || echo 'NIL') | sed ':a;N;$!ba;s/\n/\\n/g')
+        echo "Number of failed lines: $numberOfFailed"
+        cat frontend-logs-post-intake${{ github.run_id }}.txt
+        
+        # If initial tests failed, check retry results
+        if [[ "$numberOfFailed" -ne "0" ]]; then
+          if [ "$post_intake_retry_performed" = "true" ]; then
+            # Download retry logs
+            aws s3 cp s3://fservice-test/retry-logs-post-intake${{ github.run_id }}/ ./retry_logs_post_intake/ --recursive
+            
+            # Process all retry logs
+            total_failed=0
+            total_tests=0
+            all_failures=""
+            
+            for tap_file in ./retry_logs_post_intake/*.tap; do
+              if [ -f "$tap_file" ]; then
+                echo "Processing re-run logs in $tap_file"
+                cat $tap_file
+                # Count failed tests in this file
+                failed_in_file=$(grep '# fail ' "$tap_file" || echo "0")
+                failed_in_file=${failed_in_file##* }
+                failed_in_file=${failed_in_file##* }
+                failed_in_file=${failed_in_file%% *}
+                failed_in_file=${failed_in_file:-0}
+                total_failed=$((total_failed + failed_in_file))
+                
+                # Count total tests
+                tests_in_file=$(grep '# tests ' "$tap_file" || echo "0")
+                tests_in_file=${tests_in_file##* }
+                tests_in_file=${tests_in_file##* }
+                tests_in_file=${tests_in_file%% *}
+                tests_in_file=${tests_in_file:-0}
+                total_tests=$((total_tests + tests_in_file))
+                
+                # Collect failures
+                failures=$(grep 'not ok' "$tap_file" || echo '')
+                if [ ! -z "$failures" ]; then
+                  all_failures="${all_failures}${failures}\n"
+                fi
+              fi
+            done
+            
+            if [[ "$total_failed" -eq "0" ]]; then
+              status_value="success"
+              numberOfFailed=0
+            else
+              status_value="failure"
+              numberOfFailed=$total_failed
+            fi
+            
+            # Escape newlines in failures
+            test_failures=$(echo -e "$all_failures" | sed ':a;N;$!ba;s/\n/\\n/g')
+            echo "Number of failed lines: $numberOfFailed"
+            
+          else
+            status_value="failure"
+          fi
+        else
+          status_value="success"
+        fi
+        # Store the status value, number of failed lines and run id in GITHUB_OUTPUT
+        echo "test_failures=$test_failures" >> $GITHUB_OUTPUT
+        echo "status_value=$status_value" >> $GITHUB_OUTPUT
+        echo "number_of_failed_cases=$numberOfFailed" >> $GITHUB_OUTPUT
+        echo "run_id=${{ github.run_id }}" >> $GITHUB_OUTPUT
+        echo "GIT_RUN_ID - ${{ github.run_id }}"
+        echo "status value - $status_value"
+        if [[ "$status_value" == "failure" ]]; then
+          echo "status_value is: $status_value"
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "Mandatory CI. Can't be bypassed. If irrelevant failure, reach out to frontend tech archs in #fs-ui-team channel. Kindly check with Preethi Sathiyanarayanan / Vignesh K \n"
+          echo -e "Rerun intake bot after getting exception: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/Frontend-tests\033[0m\n"
+          exit 1
+        fi
+      shell: bash
+    
+    - name: Send data to Slack workflow
+      if: always() && github.event_name != 'issue_comment'
+      id: slack-send
+      uses: slackapi/slack-github-action@v1.26.0
+      with:
+        payload: |
+          {
+            "test_status": "${{ steps.error_trace_post_intake.outputs.status_value }}",
+            "number_of_failed_cases": "${{ steps.error_trace_post_intake.outputs.number_of_failed_cases }}",
+            "run_id": "${{ steps.error_trace_post_intake.outputs.run_id }}",
+            "test_failures": "${{ steps.error_trace_post_intake.outputs.test_failures }}"
+          }
+      env:
+        SLACK_WEBHOOK_URL: ${{ secrets.EMBER_POST_INTAKE_TEST_SLACK_WEBHOOK_URL }}
+

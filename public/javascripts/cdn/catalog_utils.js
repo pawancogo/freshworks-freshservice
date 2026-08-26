@@ -1,0 +1,1 @@
+//= require_tree ../app/catalog_items

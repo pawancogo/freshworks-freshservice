@@ -1,0 +1,30 @@
+// Keeping separate file for page urls as Prabha will extend this
+
+var PAGE_URLS = {
+  new_ticket                                    : '/support/tickets/new',
+  ticket_show                                   : '/support/tickets/',
+  post_incident_reports                          : '/support/post-incident-reports',
+  solutions                                     : '/support/solutions',
+  solutions_folder                              : '/support/solutions/folders/',
+  announcements                                 : '/support/announcements',
+  solution_show                                 : '/support/solutions/articles/',
+  catalog_item_show                             : '/support/catalog/items',
+  search_show                                   : '/support/search',
+  login                                         : '/support/login',
+  signup                                        : '/support/signup',
+  employee_onboarding                           : '/support/employee_onboarding',
+  new_employee_onboarding                       : '/support/employee_onboarding/new',
+  employee_offboarding                          : '/support/employee_offboarding',
+  new_employee_offboarding                      : '/support/employee_offboarding/new',
+  changes                                       : '/support/changes',
+  new_change                                    : '/support/changes/new',
+  show_change                                   : '/support/changes/',
+  journey_requests                              : '/support/journey_requests',
+  journey_config_show                           : '/support/journeys',
+  journeys_guest_action_items                   : '/support/guests',
+  home                                          : '/support/home',
+  approvals                                     : '/support/approvals/pending',
+  complete_action_items                         : '/support/action_items',
+  profile                                       : '/support/profile/edit',
+  freddy_agent                                  : '/support/freddy'
+}

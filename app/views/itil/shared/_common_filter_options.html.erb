@@ -1,0 +1,600 @@
+<div id='filter-list' class='sloading loading-small loading-block hide'></div>
+<div id="filter-options">
+   <div id="all-views-tmpl" class="hide">
+      <%= render :partial => "/helpdesk/tickets/filters", :locals =>{ :selected => @current_view, :custom_filters => @filters_options } %>
+  </div>
+<script type="text/javascript">
+  var locationDatasource = <%= LookupFields::Constants::DATA_SOURCES_BY_TOKEN[:locations].to_s %>;
+  var view_type = getParameterByName('type', window.location.href);
+  var view_value = getParameterByName('value', window.location.href);
+  var lookup_value = <%= @lookup_options.to_json.html_safe %>;
+  var dep_search = <%= department_search_enabled? %>
+  var changeCalFilterHash; //change calendar filter
+  var query_hash;
+  function getFilterData(){
+    query_hash = $A();
+    changeCalFilterHash = $A();
+    jQuery("div.ff_item").map(function () {
+      var condition = this.getAttribute("condition"),
+          container = this.getAttribute("container"),
+          operator  = this.getAttribute("operator");
+      _selector = 'input:checkbox:checked';
+      var value, autoSelectFieldVal;
+
+      var getAutoSelectFieldValue = function (element, value) {
+        var result = [];
+        value = value.split(',');
+        jQuery(element).find('.select2-choices .select2-search-choice').each(function (index, $elm) {
+          result.push({
+            id: value[index],
+            name: $elm.textContent
+          });
+        });
+        return result;
+      }
+      if(container == "multi_select" || container == "change_window") _selector = 'option:selected';
+
+      if(container == "nested_field") {
+        value = jQuery(this).children().children('select').val();
+        if (value  == undefined)
+          value = jQuery(this).children('select').val();
+        if(value)
+          value = value.replace(/,/g,"$$$$$$");
+      }
+      else if(container == "requester"){
+        value = jQuery('#requester_filter').val().toString() || '';
+        autoSelectFieldVal = getAutoSelectFieldValue(this, value);
+      }
+      else if(container == "department" && dep_search == true){
+        value = jQuery('#department_filter').val().toString() || '';
+        autoSelectFieldVal = getAutoSelectFieldValue(this, value);
+      }
+      else if(container == "customers"){
+        value = jQuery('#customers_filter').val().toString() || '';
+        autoSelectFieldVal = getAutoSelectFieldValue(this,value);
+      }
+      else if(container == 'workspace'){
+        value = jQuery(this).find('select#workspace').val();
+      }
+      else if(container == "single_select"){
+        if(jQuery(this).find('.date_options option:selected').val() != "any_time")
+            value = jQuery(this).find('.date_options option:selected').val();
+      } 
+      else if(container == 'lookup') {
+          var val = <%= @current_options.to_json.html_safe %>;
+            if((this.getAttribute("datasource") == locationDatasource) && val[condition] && document.readyState == 'interactive') {
+            value = val[condition].map(function(obj) {
+                      return {
+                          id: obj.id,
+                          value: obj.text
+                      };
+                  })
+        } else if(!jQuery(this).is(":hidden")){
+          value = jQuery(this).find('.filter_item:first').select2('data');
+        }
+        if(jQuery(this).attr('ff_name') == view_type) {
+           value = [JSON.parse(lookup_value)]
+        }
+      }
+      else {
+        value = jQuery(this).find(_selector).map(function(){ return this.value.replace(/,/g,"$$$$$$"); }).get();
+      }
+
+      if(value && value.length && ((container != "nested_field") || ((container == "nested_field") && (value != -1))) && ((container != "change_window") || ((container == "change_window") && (value[0] != ""))) ) {
+        if(((condition.indexOf('created_at')!= -1 || condition.indexOf('planned_start_date')!= -1 || condition.indexOf('planned_end_date')!= -1) || (condition.indexOf('datetime')!= -1)) && value == "set_date"){
+          value = jQuery(this).find('.date_value').val();
+        }
+        query_hash.push(query_params(this,value,container));
+        changeCalFilterHash.push(formatedQueryHash(this,value,container,autoSelectFieldVal));
+      }
+    });
+    jQuery("#FilterOptions input[name=page]").val(1);
+    function query_params(element,value,container){
+      value =  container == 'lookup' ? value : value.toString();
+      return {
+        condition   : element.getAttribute("condition"),
+        operator    : element.getAttribute("operator"),
+        ff_name     : element.getAttribute("ff_name"),
+        datasource  : element.getAttribute("datasource"),
+        value       : value
+      }
+    }
+    function formatedQueryHash(element,value,container,autoSelectFieldVal) {
+      var filterValue = query_params(element,value,container);
+      filterValue["field_type"] = container;
+      if(["requester", "department", "customers"].indexOf(container) !== -1) {
+        filterValue["value"] = autoSelectFieldVal;
+      }
+      return filterValue;
+    }
+    window.FreshdeskNode.getValue('faye_realtime').new_ticket_ids = [];
+    window.FreshdeskNode.getValue('faye_realtime').updated_ticket_ids = [];
+  }
+  //update localStorage change filter key
+  function updateLocalStorageFilterValue(values) {
+    var mod = "<%= mod.singularize %>";
+    var changeFilterValueKey = '<%= current_account.id %>_change_filter_value_' + current_user_id;
+    if(mod === 'change') {
+      localStorage.setItem(changeFilterValueKey, values);
+    }
+  }
+  function refresh_tickets() {
+    if(jQuery("#active_filter").hasClass('unsaved')){
+      if (selectedWorkspace && selectedWorkspace !== jQuery('#workspace').val()) {
+        showSaveAsOnly();
+      } else {
+        showSave();
+        jQuery('#flag_unsaved_view').prop('disabled', false).val('true');
+      }
+    }
+    else
+      showEditAndDelete();
+    setDivider();
+    getFilterData();
+    updateLocalStorageFilterValue(changeCalFilterHash.fs_toJSON());
+    jQuery("#FilterOptions input[name=data_hash]").val(query_hash.fs_toJSON()).trigger("change");
+  }
+
+  function toggle_save_and_refresh() {
+    jQuery("#active_filter").addClass('unsaved');
+    refresh_tickets();
+  }
+
+  function showSave() {
+    jQuery('.view_filters').addClass('disable-hover');
+    jQuery("#save_as_filter,#cancel_filter,#save_filter,.unsaved_star").removeClass("hide").addClass("vertical-alignment");
+    jQuery('#edit_filter,#delete_filter').switchClass('vertical-alignment','hide');
+  }
+
+  function showSaveAsOnly() {
+    jQuery('.view_filters').addClass('disable-hover');
+    jQuery("#save_as_filter,#cancel_filter,.unsaved_star").removeClass("hide").addClass("vertical-alignment");
+    jQuery('#edit_filter,#delete_filter').removeClass("vertical-alignment").addClass("hide");
+  }
+
+  function showEditAndDelete() {
+    jQuery('.view_filters').removeClass('disable-hover');
+    jQuery("#save_as_filter,#cancel_filter,#save_filter,.unsaved_star").switchClass('vertical-alignment','hide');
+    jQuery('#edit_filter,#delete_filter').switchClass('hide','vertical-alignment');
+  }
+
+  function setDivider() {
+    jQuery(document).ready(function(){
+      jQuery("#view_manage_links a").removeClass("left-border right-border");
+      jQuery("#view_manage_links a:visible:eq(0)").addClass("left-border");
+      jQuery("#view_manage_links a:visible:eq(1)").addClass("right-border");
+    });
+  }
+  function getDurationText(start_time, end_time){
+    return ItilUtil.getDateOrTime(start_time, false) + ' '+ ItilUtil.getDateOrTime(start_time, true) + ' '+ I18n.t('js_translations.change_windows.to') + ' ' + ItilUtil.getDateOrTime(end_time, false) + ' '+ ItilUtil.getDateOrTime(end_time, true);
+  }
+  function formatWindowOptions(res){
+      var $option = jQuery(res.element),
+          duration = (res.text == '...') ? '' : getDurationText($option.data('start-time'), $option.data('end-time'));
+
+      return res.text + '<p class="change-window-duration muted">' + duration +'</p>';
+  }
+</script>
+  <% special_case_views = ['deleted','spam','monitored_by']
+     non_val_arr = []
+  %>
+    <h5 class="current_page_lead">
+      <span><%= t("filter") %></span>
+    </h5>
+    <%#= itil_ticket_filters.html_safe %>
+    <form id="FilterOptions" action="#">
+      <input type="hidden" name="data_hash" value="" />
+      <input type="hidden" name="filter_name" value="<%= %Q(#{@current_view}) %>" />
+      <input type="hidden" name="wf_order" value="<%= current_wf_order %>" />
+      <input type="hidden" name="wf_order_type" value="<%= current_wf_order_type %>" />
+      <input type="hidden" name="page" value="1" />
+      <input type="hidden" name="total_entries" value="0">
+      <input type="hidden" name="total_entries" value="0">
+      <input type="hidden" name="unsaved_view" id="flag_unsaved_view" <%= "disabled" unless params[:unsaved_view] %> value="true" />
+    </form>
+      <% @show_options.each_with_index do |c_hash, i| %>
+        <%
+          if ((!c_hash[:field_type].nil?) && (c_hash[:field_type] == "nested_field"))
+            container = "nested_field"
+          elsif c_hash[:name] == 'created_at' || c_hash[:container].to_s == "time"
+            container = "single_select"
+          elsif ['requester', 'customers'].include?(c_hash[:name])
+            container = c_hash[:name]
+          elsif c_hash[:name] == 'department' && department_search_enabled?
+            container = 'department'
+          elsif c_hash[:name] == 'change_window_id'
+            container = 'change_window'
+          elsif c_hash[:field_type] == 'custom_lookup'
+            container = 'lookup'
+          elsif c_hash[:name].eql?('workspace')
+            container = 'workspace'
+          else
+            container = "multi_select"
+          end
+        %>
+        <%
+          title = if c_hash[:f_type] == :default
+            if Account.current.change_fields_rename? && mod.eql?('changes') && Itil::ChangeConstants::DEFAULT_EDITABLE_FIELDS.include?(c_hash[:name].to_sym)
+              Itil::ChangeField.change_fields_custom_labels[c_hash[:name].gsub('_id','').to_sym]
+            else
+              field_name = if msp_enabled? && c_hash[:name].eql?('department')
+                'company'
+              elsif itam_powered_from_d42?
+                c_hash[:name].eql?('resource') ? 'alert_resource' : (c_hash[:name].eql?('impacted_service') ? 'impacted_business_service' : c_hash[:name])
+              else
+                c_hash[:name]
+              end
+              t("filter_options.#{field_name}").html_safe.capitalize
+            end
+          elsif c_hash[:ff_name].eql?('category')
+            t("filter_options.#{c_hash[:ff_name]}")
+          else
+            CGI.unescapeHTML(CustomTranslate.label(c_hash[:name])).capitalize
+          end
+        %>
+        <%
+        if c_hash[:options].present? || c_hash[:field_type].eql?('custom_lookup')%>
+         <%= content_tag :div,{ :id          => "div_ff_#{c_hash[:condition]}",
+                                :class       => "ff_item #{@current_options[c_hash[:condition].to_s].to_s.split(",").blank? ? 'hide':'show'}",
+                                :condition   => c_hash[:condition],
+                                :operator    => c_hash[:operator],
+                                :ff_name     => c_hash[:ff_name],
+                                :container   => container,
+                                :datasource  => c_hash[:datasource] } do %>
+            <% if @current_options[c_hash[:condition].to_s].to_s.split(",").blank?
+                non_val_arr << [title, c_hash[:condition]]
+             end %>
+            <div class="<%=@current_options[c_hash[:condition].to_s].to_s.split(",").blank? ? 'hide':'show'%>" >
+              <h4 class="title" title="<%=title%>"><%= title %></h4>
+              <% if container == 'lookup'
+                  selected_val = c_hash[:datasource].eql?(LookupFields::Constants::DATA_SOURCES_BY_TOKEN[:locations].to_s) ?  @current_options[c_hash[:condition].to_s]&.map{ |f| f['id'] } : @current_options[c_hash[:condition].to_s]
+                else
+                  selected_val = @current_options[c_hash[:condition].to_s].to_s.split(",")
+                end %>
+              <%= render :partial => "/helpdesk/tickets/containers/#{container}", :locals => { :custom_translation => true, :container => container, :options => c_hash[:options], :name => c_hash[:name], :selected_val => selected_val, :field_id => c_hash[:field_id], :nested_fields => c_hash[:nested_fields], :current_options => @current_options, :c_hash => c_hash, :mod => mod} %>
+            </div>
+            <% if c_hash[:name].eql?('workspace') %>
+              <hr/>
+            <% end %>
+          <% end
+          end
+        end %>
+        <% unless non_val_arr.blank? %>
+          <%= select_tag :more_options, "<option></option>".html_safe << options_for_select(non_val_arr), :class =>"select2 hide","data-placeholder" => t('problem_fields.choose_field') %>
+          <div id="more"><i class="ficon-add-white"></i><a><%= t('itil.tabs.show_more') %></a></div>
+        <% end %>
+
+<%= javascript_tag do%>
+  var view_value, view_type, containerDom, dom;
+  jQuery(document).ready(function(){
+      if(jQuery('#div_ff_change_window_id').length){
+        jQuery('#change_window_id').select2('destroy').select2({formatResult: formatWindowOptions,
+                                      formatSelection: formatWindowOptions,
+                                      escapeMarkup: function(m) { return m; }
+                                  });
+      }
+
+      ACCOUNT_FORMAT = getDateFormat("filter_format");
+
+      //Timeout given to override global select call
+      setTimeout(function(){
+        jQuery('#more_options').select2({
+            minimumResultsForSearch: 1
+        });
+      }, 1000);
+
+      jQuery('#more_options').on("change", function(event){
+        var len = jQuery('.ff_item.show').length;
+        var target = jQuery(jQuery('.ff_item.show')[len-1]);
+        if(len == 0){
+          target = jQuery('#FilterOptions');
+        }
+        var condition_id = jQuery(this).val();
+        target.after(jQuery("[condition='"+ condition_id  +"']"));
+        target.next().addClass('show').removeClass('hide');
+        target.next().find('div:first').show();
+        if(condition_id == "requester_id"){
+            jQuery('#s2id_requester_filter .select2-input').mousedown();
+        }
+        else if(condition_id == "change_window_id"){
+          jQuery('#change_window_id').select2({formatResult: formatWindowOptions,
+                                        formatSelection: formatWindowOptions,
+                                        escapeMarkup: function(m) { return m; }
+                                    }).select2('open');
+        }
+        else{
+            jQuery("[condition='"+ condition_id  +"']").find('.select2').select2('open');
+        }
+        if(condition_id == "created_at" || (condition_id.indexOf("datetime")!= -1)){
+          jQuery('[condition="'+condition_id+'"]').find('.date_value_container').hide();
+        }
+        jQuery(this).find('option:selected').remove();
+        jQuery(this).select2("val", "");
+        jQuery('#s2id_more_options').removeClass("show");
+        if(jQuery(this).find('option').length == 1){
+            jQuery('#s2id_more_options').removeClass("show");
+            jQuery('#more').hide();
+        }
+    });
+
+    jQuery('#more *').click(function(){
+        jQuery('#s2id_more_options').addClass("show");
+        jQuery('#more_options').select2('open')
+    });
+
+    jQuery(".date_value_container").hide();
+    jQuery('.date_options').each(function(index, item){
+      if (jQuery(item).data("selectedValue")!= undefined){
+        if(jQuery(item).data("selectedValue").toString().split("-").length ==2){
+          jQuery(item).next().find('.date_value').val(jQuery(item).data("selectedValue"));
+          jQuery(item).val("set_date").change();
+          jQuery(item).next().show();
+
+        }
+      }
+    });
+    // fill default values or format existing values in current format
+    jQuery(".date_value").each(function(index, item){
+      if(jQuery(item).val() == ""){
+        // daterangepicker expects dates in default eng format
+        <% if load_updated_jquery_plugins? %>
+          value = moment().locale('en').subtract(1,'month').format(ACCOUNT_FORMAT) + " - " + moment().locale('en').subtract(1,'day').format(ACCOUNT_FORMAT);
+        <% else %>
+          value = moment().lang('en').subtract(1,'month').format(ACCOUNT_FORMAT) + " - " + moment().lang('en').subtract(1,'day').format(ACCOUNT_FORMAT);
+        <% end %>
+        
+        jQuery(item).val(value);
+      } else {
+        // daterangepicker expects dates in default eng format
+        startDate = new Date(jQuery(item).val().split("-")[0]);
+        endDate = new Date(jQuery(item).val().split("-")[1]);
+        var momentStartDateWithLocale, momentEndDateWithLocale;
+        <% if load_updated_jquery_plugins? %>
+          momentStartDateWithLocale = moment(startDate).locale('en');
+          momentEndDateWithLocale = moment(endDate).locale('en');
+        <% else %>
+          momentStartDateWithLocale = moment(startDate).lang('en');
+          momentEndDateWithLocale = moment(endDate).lang('en');
+        <% end %>
+        value = momentStartDateWithLocale.format(ACCOUNT_FORMAT) + " - " + momentEndDateWithLocale.format(ACCOUNT_FORMAT);
+        jQuery(item).val(value);
+      }
+    });
+    jQuery('.date_value').each(function(index,item){
+        var options = {
+          ranges:{},
+          startDate: new Date(jQuery(item).val().split("-")[0]),
+          endDate: new Date(jQuery(item).val().split("-")[1]),
+          minDate: Date.parse('1/1/2010'),
+          format: ACCOUNT_FORMAT
+        };
+        if(item.id == "created_date_range" )
+            options['maxDate'] = new Date();
+        jQuery(item).bootstrapDaterangepicker(options);
+    });
+
+    jQuery(".date_value").on("clickdate",function(){
+        refresh_tickets();
+    });
+
+    jQuery(".range_inputs").hide();
+    jQuery(".ranges").hide();
+
+
+    jQuery(".date_value").bind('keypress keyup keydown', function(ev) {
+      ev.preventDefault();
+      return false;
+    });
+
+    jQuery('.date_value').on("show",function(){
+      jQuery(".ranges .active").click();
+    });
+
+    setDivider();
+    LookupUtils.lookupAutocompleteChoices();
+    jQuery("#FilterOptions input[name=data_hash]").val($A(<%= (@common_filter.query_hash.to_json.sub('</','<\/')).html_safe %>).fs_toJSON());
+
+    getFilterData();
+    <%= 'jQuery("#FilterOptions input[name=data_hash]").val(query_hash.fs_toJSON());'.html_safe unless special_case_views.include?(@current_view) %>
+
+    jQuery(".filter_item").bind("change", function(){
+      jQuery("#active_filter").addClass('unsaved');
+      if(this.classList.contains('date_options')){
+        if(jQuery(this).val() == "set_date"){
+          jQuery(this).next().show();
+          jQuery(this).next().children().focus();
+        }
+        else{
+          jQuery(this).next().hide();
+        }
+      }
+      refresh_tickets();
+    });
+
+    if (jQuery("#active_filter").hasClass('unsaved')) {
+      if("<%= defined?(workspace_changed) && workspace_changed %>" == 'false'){
+        showSave();
+      }else{
+        showSaveAsOnly();
+      }
+    }
+
+    jQuery('#save_filter').die('click');
+    jQuery('#save_filter').live("click",function(e){
+      preventDefault(e);
+      jQuery(this).addClass('tkt-filter-loading');
+      // switchClass if used here is not working in IE8!
+      jQuery('.ticket-view-save').removeClass('ticket-view-save').addClass('sloading loading-tiny');
+      jQuery.ajax({
+        url: "/wf/itil_filter/update_filter",
+        type: "PUT",
+        data: {
+          <% if @current_view%>
+           id: <%= @current_view %>,
+          <% end %>
+          data_hash: query_hash.fs_toJSON(),
+          filter_name: jQuery('#active_filter').text(),
+          wf_model: "Itil::"+"<%= mod.singularize.camelize %>"  ,
+          wf_order: jQuery('#FilterOptions input[name=wf_order]').val(),
+          wf_order_type: jQuery('#FilterOptions input[name=wf_order_type]').val(),
+          mod : "<%= mod.singularize.camelize %>",
+          custom_ticket_filter: {
+          visibility: ""
+          }
+        },
+        success: function(msg){}
+      });
+    });
+    
+
+
+    jQuery(".wf_order_type, .wf_order").die();
+    jQuery(".wf_order_type, .wf_order").live("click", function(ev){
+      ev.preventDefault();
+      var className = this.className.replace('active','').trim();
+      var $parentContainer = jQuery(this).closest('#SortMenu').find('a.'+className);
+      $parentContainer.removeClass('active');
+      jQuery(this).addClass('active');
+      jQuery("#FilterOptions input[name='"+className.trim()+"']").val(this.getAttribute(className)).trigger("change");
+    }); 
+    jQuery(".toolbar_pagination a, .toolbar_pagination_full a").die();
+    jQuery(".toolbar_pagination a, .toolbar_pagination_full a").live("click", function(ev){
+      ev.preventDefault();
+      jQuery(document).scrollTop(0);
+      count = +jQuery('#ticket_list_count').html();
+      jQuery("#FilterOptions input[name=total_entries]").val(count);
+      jQuery("#FilterOptions input[name=page]").val(getParameterByName("page", this.href)).trigger("change");
+    });
+
+    if (jQuery('#<%="#{mod.singularize}"%>-list table tr').not('.headings').length == 0) {
+      jQuery('#export_tickets').show();
+      jQuery('#empty_trash').show();
+    }
+
+    jQuery('#all-views').html($J('#all-views-tmpl').html());
+    jQuery('#all-views-tmpl').html('');
+    // BARCHARTS - when clicked on a bar lands on the particular view with selected dropdown and option
+
+
+      if(view_type == 'group'){
+        view_type = 'group_id';
+      }else if(view_type == 'agent'){
+        view_type = 'owner_id';
+      }else if(view_type == 'department'){
+        view_type = 'department_id';
+      }
+      containerDom = jQuery('[condition="'+view_type+'"]').length ? jQuery('[condition="'+view_type+'"]'): jQuery('[ff_name="'+view_type+'"]');
+      dom = containerDom.find('[value="'+view_value+'"]');
+
+      if(dom.is('input')){
+        dom.attr('checked', true).trigger('change');
+      }else if(dom.is('option')){
+        dom.parent().select2('val', view_value).trigger('change');
+      }
+      containerDom.addClass("show").removeClass("hide");
+      containerDom.find('div:first').show();
+
+       if(view_type && view_type.startsWith('lf_')){
+        if(containerDom.attr('datasource') == locationDatasource) {
+          elem = containerDom.find('.filter_item.select2.location_lookup:last');
+          elem.attr('lookup_value', [view_value]);
+          LookupUtils.initLocLookupAutocompleteChoices(elem);
+          containerDom.find('.filter_item:first').select2().trigger('change');
+        } else {
+          containerDom.find('.filter_item:first').select2('data', JSON.parse(lookup_value)).trigger('change');
+        }
+      }
+
+      // BARCHARTS - changes end
+
+      //Save filter values into localStorage as it's required for change calendar filter
+      function saveFilterData() {
+        var filterObj = <%= @common_filter.to_json.html_safe %>;
+        var changeFilterValueKey = '<%= current_account.id %>_change_filter_value_' + current_user_id;
+        if(filterObj.custom_change_filter) {
+          initialFilterValue = changeCalFilterHash.fs_toJSON();
+          localStorage.setItem(changeFilterValueKey, initialFilterValue);
+        }
+      }
+      saveFilterData();
+      <% if Workspace.multi_workspace_mode? %>
+        setTimeout(function(){
+          ItilUtil.redefineWsSelect2("#workspace");
+        },200);
+      <% end %>
+    });
+
+  var selectedWorkspace = jQuery('#workspace').val();
+  <% if @is_default_filter && Workspace.multi_workspace_mode? %>
+    var curr_ws = <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>
+  <% else %>
+    var curr_ws = <%= Workspace.primary_workspace_display_id %>
+  <% end %>
+  jQuery("#FilterOptions").change(function(e){
+
+    for(var i=0;i<window.FreshdeskNode.getValue('faye_realtime').faye_subscriptions.length;i++)
+    {
+      window.FreshdeskNode.getValue('faye_realtime').faye_subscriptions[i].cancel();
+    }
+    window.ticket_table_view_const.cached_filters = null;  
+    if(window.ticket_view_pref=="table"){
+      jQuery("#ticket-toolbar-bottom").empty();
+      var workspace_value = jQuery('#workspace').val(),
+          payload = jQuery(this).serializeObject(),
+          dataPayload = {'cached_filter': payload},
+          sortOrder = "<%= current_wf_order %>"
+          sortOrderType = "<%= current_wf_order_type %>"
+      payload['workspace_id'] = workspace_value || curr_ws;
+      if (payload.wf_order !== sortOrder || payload.wf_order_type !== sortOrderType) {
+        payload.unsaved_view = "true"
+      }
+      if (workspace_value !== selectedWorkspace){
+        jQuery('#export_tickets').attr('href', "/itil_export/configure_export/"+module_str+"?workspace_id="+workspace_value);
+        jQuery('#filter-list').removeClass('hide');
+        jQuery('#filter-options').hide();
+        jQuery('#edit_filter,#delete_filter').removeClass('vertical-alignment').removeClass('hide');
+        dataPayload["itil_"+module_str] = {
+          workspace_id: workspace_value
+        }
+        payload['workspace_changed'] = 'true';
+        jQuery.ajax({
+          url: "/itil/"+module_name+"/refresh_filter_fields.js",
+          type: 'get',
+          data: dataPayload,
+          success: function(data){
+            jQuery('#filter-list').addClass('hide');
+            jQuery('#filter-options').show();
+          },
+          error: function(data){
+            jQuery('#filter-list').addClass('hide');
+          }
+        });
+      }
+      $LAB.script(LAB_URL_LIST.itil_table_list).wait(function(){
+        ticketTableView.init(true,payload);
+      });
+
+    }else{
+    jQuery('#<%="#{mod.singularize}"%>-list').html("<div class='sloading loading-small loading-block'></div>");
+    jQuery.ajax({
+      url: "<%= ("/itil/#{mod}/custom_search") %>",
+      type: "POST",
+      dataType: "script",
+      data: jQuery(this).serializeArray(),
+      success: function(script){
+        jQuery("#FilterOptions input[name=total_entries]").val(0);
+
+        if (jQuery('#<%="#{mod.singularize}"%>-list table tr').not('.headings').length == 0) {
+          jQuery('#export_tickets').hide();
+        } else {
+          jQuery('#export_tickets').show();
+        }
+        // For highlighting updated and new tickets
+        if(!updated_tickets) var updated_tickets = [];
+        window.FreshdeskNode.addSubscriptions();
+      }
+    });
+  }
+  });
+<% end %>
+</div>

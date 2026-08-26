@@ -1,0 +1,258 @@
+<div id="tasks_tabs" class="<%= 'hide' if tasks_size.zero? %>">
+ <div id="open-task" class="active"><%= t('itil.it_tasks.unresolved_tasks').html_safe %></div>
+ <div id="closed-task"><%= t('itil.it_tasks.closed_tabs') %></div>
+ <div class="clear"></div>
+</div>
+
+<%
+  open_tasks = @item.itil_tasks.non_completed_tasks.exclude_archived_ws.latest.includes([:owner, :group]).all()
+  open_tasks_size = open_tasks.size
+%>
+<div id="open_tasks_container">
+<div class="<%= 'hide' if !open_tasks_size.zero? || tasks_size == open_tasks_size %> content-status" id="empty_tasks_open">
+  <span class='no_data'><%= t('itil.tabs.no_open_tasks') %></span>
+</div>
+  <ul id="open_tasks">
+    <% open_tasks.each do |open_task| %>
+      <%= render partial: "itil/it_tasks/details", locals: { task: open_task } %>
+    <% end %>
+  </ul>
+</div>
+
+<%
+  completed_tasks = all_tasks - open_tasks
+  completed_tasks_size = completed_tasks.size 
+%>
+<div id="closed_tasks_container">
+  <div id="empty_tasks_completed" class="<%= 'hide' if !completed_tasks_size.zero? || tasks_size == completed_tasks_size %> content-status" > 
+    <span class='no_data'><%= t('itil.tabs.no_completed_tasks') %></span>
+  </div>
+  <ul id="completed_tasks">
+    <% completed_tasks.each do |completed| %>
+      <%= render partial: "itil/it_tasks/details", locals: { task: completed } %>
+    <% end %>
+  </ul>
+</div>
+
+<%= javascript_tag do %>
+
+  // Function added as global as its being used in rjs files
+  function sortListByItemID(listId){
+    var ls = jQuery(listId), li = ls.children("li");        
+    li.sort(function(a,b){
+        if(a.id < b.id)
+          return -1;
+        else if(a.id > b.id)
+          return 1;                       
+    }).appendTo(ls);
+  }
+
+  jQuery(function($){
+    var fetchSidePaneCall;
+
+    $('#task_list_description').off('.task-events');
+    $(document).off('.custom-task-events .task-status-change');
+
+    function taskClickAction() {
+      $(this).find('.edit-custom-task').trigger('click');
+    };
+
+    $(document).on('hide.custom-task-events', '.task-custom-form', function() {
+      var taskForm = $(this).find('form');
+      var isEdit = taskForm.hasClass('edit_itil_it_task');
+      var notesField = taskForm.find('#it_task_description');
+      var notesRedactor = notesField.data('redactor');
+      var editForm = $('.edit-task-form').find('form');
+
+      if(taskForm.length) {
+        taskForm.validate().resetForm();
+        taskForm.find('select').trigger('change.select2');
+        taskForm.find('.ui-timepicker-input').trigger('change.timepicker');
+        taskForm.find('#error_dom').hide();
+        notesRedactor.setCode(notesField.text());
+      }
+      
+      editForm.remove();
+
+      // abort the call on close
+      if(fetchSidePaneCall) {
+        fetchSidePaneCall.abort();
+      }
+
+      if($('#tasks_tabs').hasClass('hide')){
+        $('#empty_tasks').show();
+      } else {
+        $('#add_new_task').show();
+      }
+    });
+
+    $(document).on('show.custom-task-events', '.task-custom-form', function() {
+      $(this).find('[data-submit=modal]').addClass('disabled');
+    });
+
+    $(document).on('shown.custom-task-events', '.task-custom-form', function() {
+      var form = $(this);
+      var ownerField = form.find('#task_owner_id');
+      var editFormContainer = form.find('.edit_form_container');
+
+      // for edit scenario, side pane content loaded lazily
+      if(editFormContainer.length) {
+        fetchSidePaneData(editFormContainer, form);
+      } else {
+        form.find('[data-submit=modal]').removeClass('disabled');
+      }
+
+      form.find('#it_task_title').focus();
+      form.find('#it_task_status').trigger('change.task-status-change');
+      form.find('.datepair').trigger('change');
+
+      form.find('.time_removed').each(function() {
+        var field = $(this);
+
+        // handling date only field
+        if(!field.find('.date').val()) {
+          field.find('.time').val('');
+          field.find('.clear_date_time').removeClass('active');
+        }
+      });
+
+      // owner separately set as it is a dependant field
+      if(ownerField.data('selected')) {
+        ownerField.select2('val', ownerField.data('selected'))
+      }
+    });
+
+    $(document).on('change.task-status-change', '.task-custom-form #it_task_status', function() {
+      var requiredClosureElements = $(this).parents("form").find(".required_closure");
+      var isCompleted = $(this).val() === '<%= Itil::ItTask::STATUS_KEYS_BY_TOKEN[:completed] %>';
+
+      if(requiredClosureElements.length == 0)
+        return
+
+      requiredClosureElements.each(function(){
+        var element = $(this);
+        element.parents("li").find('label .required_star').remove();
+        element.toggleClass('required', isCompleted);
+
+        if(isCompleted) {
+          if(element.prop("type") == "checkbox")
+            element.prev().remove();
+
+          element.parents("li").find("label").append('<span class="required_star">*</span>');
+        } else {
+          element.parents("li").find('label.error').remove();
+          element.removeClass('error');
+
+          if(element.prop("type") == "checkbox" && element.prev().attr('name') != element.attr('name')){
+            var hiddenCheckboxInput = FactoryUI.hidden(element.attr('name'), "0");
+
+            element.before(hiddenCheckboxInput);
+            element.parent().siblings('label.error').remove();
+          }
+        }
+      });
+    });
+
+    function fetchSidePaneData(editFormContainer, form) {
+      var loader = form.find('.edit-task-loader');
+      var formContainer = form.find('.edit-task-form');
+      var submitBtn = form.find('[data-submit=modal]');
+      var data = editFormContainer.data();
+
+      fetchSidePaneCall = $.ajax({
+        url: '/itil/it_tasks/' + data.itemId + '/edit_task?module=' + data.itemType + '&task_id=' + data.taskId,
+        type: 'GET',
+        beforeSend: function() {
+          loader.show();
+        },
+        success: function(html) {
+          loader.hide();
+          formContainer.append(html);
+          submitBtn.removeClass('disabled');
+
+          if(editFormContainer.hasClass('restrict-edit')) {
+            form.find('input, select, textarea, [data-submit=modal]').attr('disabled', true);
+            form.find('.redactor_editor').attr('contenteditable', false);
+            form.find('.redactor_toolbar').hide();
+          }
+        },
+        error: function(request) {
+          // avoid error notification on call abort
+          if(request.statusText !== 'abort') {
+            toastr.error(I18n.t('js_translations.common.something_went_wrong'));
+          }
+        }
+      });
+    }
+
+    $('#task_list_description').on('click.task-events', 'li.task .task-details', function(e) {
+        var clickedElem = $(e.target);
+
+        // this skip required as few events of these child elems are controlled by rails 
+        if(clickedElem.hasClass('delete_task') || clickedElem.hasClass('icon-undo') || clickedElem.hasClass('toggle-task-status') || clickedElem.hasClass('edit-custom-task')) return;
+
+        taskClickAction.call(this);
+    });
+
+    $('#task_list_description').on('click.task-events', '[rel=task-toggle]', function(e){
+      $this = $(this)
+      $this.attr("disabled", true);
+      $.ajax({
+        url: $this.data("remoteUrl"),
+        type: $this.data("method")
+      })
+    });
+
+    $('#task_list_description').on('click.task-events', '[rel=tasks-edit]', function(e){
+      var form_id = $(this).data("editTaskContainer");
+      e.preventDefault();
+      $(form_id).show();
+      invokeRedactor(form_id.substr(1)+" #it_task_description",'task');
+      setTimeout(function(){
+        jQuery.scrollTo(form_id)
+      }, 10);
+      $(this).parent().hide();
+    });
+
+    $('#task_list_description').on('click.task-events', '#open-task', function(e){
+      e.preventDefault();
+      $(this).addClass('active');
+      $('#closed-task').removeClass('active');
+      $('#open_tasks_container').show();
+      $('#closed_tasks_container').hide();
+    });
+
+    $('#task_list_description').on('click.task-events', '#closed-task', function(e){
+      e.preventDefault();
+      $(this).addClass('active');
+      $('#open-task').removeClass('active');
+      $('#open_tasks_container').hide();
+      $('#closed_tasks_container').show();
+    });
+
+  });
+
+<% end %>
+
+<!--
+<div id="task_owner_id" class="taskOptions hide">
+  <% agents_array = current_account.agents_from_cache.map { |agent| [agent.user.id, agent.user.name] } %>
+  <ul>
+    <% agents_array.each do |agent| %>
+      <li data-val=<%= agent[0] %>>
+        <%= h agent[1] %>
+       </li>
+    <% end %>
+  </ul>
+</div>
+<div id="task_status" class="taskOptions hide">
+  <% select_array =[['Open', 2], ['In Progress', 1], ['Completed', 0]] %>
+  <ul>
+    <% select_array.each do |status| %>
+      <li data-val=<%= status[1] %>>
+        <%= status[0] %>
+      </li>
+    <% end %>
+  </ul>
+</div>
+ -->

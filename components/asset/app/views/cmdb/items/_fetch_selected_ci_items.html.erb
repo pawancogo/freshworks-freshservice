@@ -1,0 +1,103 @@
+<div id="table_scroll">	
+	<table id="ci_items_table">
+		<thead>
+			<tr>
+				<td>
+					<div class="check_box_container">
+						<input id="add_assets_select_all" type="checkbox">
+						<label></label>
+					</div>
+				</td>
+				<td> <%= t('cmdb.contract_type.name')%> </td>
+				<%unless @ticket %><td><%= t('cmdb.modules.used_by')%></td><%end%>
+				<td><%= t('cmdb.items.new.location')%></td>
+				<% if Workspace.multi_workspace_mode? %>
+					<td><%= t('cmdb.contract.workspace') %></td>
+				<% end %>
+			</tr>	
+		</thead>
+		<tbody>
+			<% unless @items.blank?%>
+			<%= render :partial => "itil/shared/ci_item_row", :locals =>{:items => @items} %>
+			<%end%>
+		</tbody>
+	</table>
+</div>
+<% pagination_params = {:controller => "cmdb/items", :action => "fetch_ci_items_data"}
+   pagination_params[:ci_type] = "" if @action == :list_ci_items_for_module || @action == :link_relationship %>
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+<%= will_paginate @items,   :params => pagination_params,
+                                            :renderer => Itil::BootstrapPjaxPaginationRenderer,
+                                            :previous_label => (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+                                            :next_label => (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+                                            :class => "pagination pagination-right",
+                                            :target =>"ci_items_table_container", loading_target: "ci_items_table" %>
+
+
+<%= javascript_tag do %>
+	<%if @ticket && @ticket.loaner_service_request?%>
+		if(jQuery("#ci_type_id option").length == 1){
+			jQuery("#ci_type_id").attr('disabled','disabled');
+		}
+	<%end%>
+	jQuery(document).ready(function() {
+		if(typeof isLinkRelationship !== 'undefined'){
+			jQuery('#add_assets_select_all').parent().remove();
+		}
+	});
+	jQuery(document).on('change', "#add_assets_select_all", function() {
+		if (jQuery(this).prop("checked") && jQuery('input[name="config_items"]').length) {
+			jQuery('input[name="config_items"]').prop('checked', true);
+			jQuery("#associate-ci-submit").removeClass("disabled");
+		} else {
+			jQuery('input[name="config_items"]').prop('checked', false);
+			jQuery("#associate-ci-submit").addClass("disabled");
+		}
+	})
+
+	function hide_selected_ci(){
+		jQuery("div.associate_ci_list").find('div.associate_ci_item').each(function(){
+	     	jQuery('.'+jQuery(this).attr('id')).hide();
+		 });
+        
+      var cmdbRows = '<%= "table.cmdb_#{params[:impacted_services] ? "service_" : ""}requests"  %>';
+       if(jQuery(cmdbRows).length){
+        jQuery(cmdbRows).find('tr.rows').each(function(){
+          jQuery('.'+jQuery(this).attr('id')).hide();
+       })
+      }
+	}
+	hide_selected_ci();
+	function check_cmdb_option(){
+		if(model_name == "cmdb"){
+			//jQuery('.radio_button_container').removeClass('hide');
+			jQuery('.check_box_container_new').removeClass('hide')
+			jQuery('#items_of_ci').find('table#ci_items_table').show();
+			var table_body = jQuery('table#ci_items_table').find('tbody');
+			table_body.find("tr.row_item_" + config_item_id).hide();
+		}
+		else{
+		  jQuery('.check_box_container').removeClass('hide');
+		}
+	}
+	check_cmdb_option();
+
+	jQuery('#ci_items_table').off('click', 'input[name="config_item"], input[name="config_items"]');
+	jQuery('#ci_items_table').on('click', 'input[name="config_item"], input[name="config_items"]', function(){
+		if(jQuery('input[name="config_item"]').is(':checked')){
+			jQuery('.modal-footer #itil_item_attach, #itil-item-list-submit').removeClass('disabled');
+		}
+		else if(jQuery('input[name="config_items"]').is(':checked')){
+			jQuery('.modal-footer #itil_item_attach, #itil-item-list-submit').removeClass('disabled');
+		}
+		else{
+	 		jQuery('.modal-footer #itil_item_attach, #itil-item-list-submit').addClass('disabled');
+        	jQuery('#add_assets_select_all').prop('checked', false);
+		}
+	})
+
+	jQuery('#ci_items_table_container .pjax-pagination li').on("click",function(){
+		jQuery('#associate-ci-submit').addClass('disabled');
+	});
+
+<%end%>

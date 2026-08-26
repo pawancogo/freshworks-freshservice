@@ -1,0 +1,115 @@
+     <div id="fc-model-msg-error" class="fc-model-msg-error"> </div>
+    <div id="ticket-fields-wrapper">
+	    <%= form_for @item, :html => {:multipart => true, :id => "FreshcallerTicket", :ignore => "" , :rel=>"validate"} do |f| %>
+		      <ul class="ui-form">
+		        <%= render :partial => "/itil/sidepanel/ticket_form", :object => f, :locals => { :is_edit => false, :f => f } %>
+		      </ul>
+	      <input type="hidden" id="fc_call_id"/>
+		  <input type="hidden" id="redirect_to" name="redirect_to" value="#"/>
+	      <div class="btn-toolbar pull-right">
+	          <input type="button" values=<%= t('save') %> />
+	      </div>
+	    <% end %>
+	  </div>
+
+    <%= render partial: 'itil/shared/apply_workspace', locals: { mod: :ticket, name_space: 'helpdesk_ticket', page_format: 'sidepanel' } %>
+
+<script>
+var sideModalCreateTicketsUtils = {}
+ 
+sideModalCreateTicketsUtils.sendToFreshcallerWindow=function(created_ticket_data){
+		const url = "<%= Ticket::PathHelper.ticket_show_path %>"
+		var addFcResourceObj={
+			detail:{
+				id:created_ticket_data.display_id,
+				subject:created_ticket_data.subject,
+				type:created_ticket_data.ticket_type,
+				createdAt:created_ticket_data.created_at,
+				link: window.location.origin + url + created_ticket_data.display_id
+			}
+		};
+		window.dispatchEvent(new CustomEvent('addFreshcallerResource',addFcResourceObj))
+							jQuery("#sidepanel-createticket-cancel").trigger('click')
+	}
+
+sideModalCreateTicketsUtils.initInputs=function(){
+	handleDynamicSection();
+	invokeRedactor("helpdesk_ticket_ticket_body_attributes_description_html",'ticket-sidePanel');
+	jQuery('.datepair.time_input').timepickerinput();
+    jQuery("select").select2({
+        minimumResultsForSearch: 10
+    });
+    jQuery(".sidepanel-createticket-submit").off('off').on('click', function () {
+		jQuery("#FreshcallerTicket").on("submit");
+	});
+}
+
+ sideModalCreateTicketsUtils.associate_call_ticket = function (callId, createdTicketData) {
+	jQuery.ajax({
+		type: "POST",
+		url: "/api/_/channel/phone/settings/ticket_call_assoc",
+		data: ItilUtil.protoJSONStringify({
+			'associate': {
+				'fc_call_id': callId,
+				'tkt_id': createdTicketData.id,
+				'tkt_display_id': createdTicketData.display_id
+			}
+		}),
+		contentType: "application/json",
+		success: function (res) {
+				sideModalCreateTicketsUtils.sendToFreshcallerWindow(createdTicketData);
+		},
+		error: function (err) {
+            var errMsg = I18n.t("js_translations.freshcaller.unknown_error")
+			jQuery("#fc-model-msg-error").html(errMsg).show();
+		}
+	});
+};
+
+sideModalCreateTicketsUtils.postToCreateTicket = function (createTicketJsonObj) {
+	jQuery.ajax({
+		type: "POST",
+		url: "/helpdesk/tickets.json",
+		data: ItilUtil.protoJSONStringify(createTicketJsonObj),
+		contentType: "application/json",
+		success: function (res) {
+			if (res.status) {
+				var fc_call_id = window.fcCallId;
+				jQuery("#fc_call_id").val(fc_call_id);
+                sideModalCreateTicketsUtils.associate_call_ticket(jQuery("#fc_call_id").val(), res.item.helpdesk_ticket)
+				 }
+			else {
+				if(res.closure_rules_errors){
+					toastr.error(res.closure_rules_errors, "", {extendedTimeOut : 0, timeOut : 0 });
+				}else if(res.errors && res.errors.max_limit_reached) {
+					toastr.error(res.errors.max_limit_reached[0]);
+				}
+			}
+		},
+		error: function (err) {
+			jQuery("#fc-model-msg-error").html(err.statusText).show();
+		}
+	});
+};
+
+/*to uncomment when on window message available*/
+//jQuery("#helpdesk_ticket_email").val("ahamed.kabeer@freshworks.com")
+//jQuery("#helpdesk_ticket_subject").val("test")
+
+sideModalCreateTicketsUtils.initInputs();
+jQuery('#FreshcallerTicket').on("submit", function (e) {
+    jQuery("#fc-model-msg-error").hide()
+    e.preventDefault();
+    var createTicketJsonObj = jQuery('#FreshcallerTicket').serializeJSON();
+    sideModalCreateTicketsUtils.postToCreateTicket(createTicketJsonObj)
+    return false;
+});
+</script>
+
+     <% if @has_business_rules.present? %>
+       <%
+         rules_filters = {form_type: :new_form, user_type: :agent}
+         form_options = {formSelector: '#FreshcallerTicket', submitSelector: '#sidepanel-createticket-submit', moduleName: 'helpdesk_ticket', form_type: 'new_form'}
+       %>
+       <%= render partial: "helpdesk/shared/business_rules_validator", locals: {rules_filters: rules_filters, form_fields: current_portal.optimised_ticket_fields_scoper, form_options: form_options} %>
+     <% end %>

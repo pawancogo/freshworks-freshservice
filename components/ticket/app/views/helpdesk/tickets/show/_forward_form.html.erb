@@ -1,0 +1,193 @@
+<% hide_class = conv_id.nil? ? "hide" : ""
+  note_details_id = conv_id.nil? ? "" : "note_details_#{@note.id}" 
+  bcc_emails =  @note&.private ? [] : bcc_drop_box_email
+%>
+<script type="text/javascript">
+  function lookup(searchString, callback) { 
+    new Ajax.Request('<%=search_autocomplete_requesters_path%>?q='+encodeURIComponent(searchString), 
+                                              { 
+                                              method : "GET",
+                                              onSuccess: function(response) {
+                                                var choices = $A();
+                                                response.responseJSON.results.each(function(item){
+                                                  if(item.email){
+                                                    choices.push([item.details, item.details]);
+                                                  }
+                                                });                                                
+                                                callback(choices);
+                                              } });
+                                            }
+  var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 10});
+  var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+
+</script>
+<%= form_for note,
+            :url => forward_helpdesk_ticket_conversations_path(@ticket),
+            :html => {
+              :multipart => true, 
+              :id => "HelpdeskFwd_#{cntid}", 
+              :rel => 'forward_form', 
+              "data-panel" => conv_id.nil? ? "cnt-fwd" : "cnt-fwd-#{@note.id}",
+              "data-show-pseudo-reply" => conv_id.nil?.to_s,
+              "data-fetch-latest" => 'true',
+              "data-destroy-editor" => conv_id.nil?.to_s,
+              "data-domhelper-name" => "submitForward",
+              "data-cnt-id" => cntid,
+              "data-fulltext" => true,
+              "data-domain-based-filter" => true
+            } do |f| %>
+
+<%= content_tag( :div, t("fwd_to"), :class => "form_title", :id => "fwd_title" ) %>
+<% if conv_id.nil? %>
+<div class="list_agents_replying" class="hide"></div>
+<% end %>
+<%= f.error_messages %>       
+<ul class="ui-form dont-validate botm-space">
+  <li class="inline-field field from_email">
+      <%= f.label(:reply_email, t('ticket.from'), :class => "mailaddr-label from" ) %>
+      <%#= select :reply_email, :id, options_for_select(@reply_emails, @selected_reply_email), {}, {:class => 'select2 responder_field'} %>
+      <select id="reply_email_id" name="reply_email[id]" class="select2 responder_field" data-domhelper-name="from_email">
+        <% @reply_emails.each do |re| %>
+          <% if re[1].downcase == @selected_reply_email.downcase %>
+            <% @selected_email_config_id = re[0]%>
+            <option value="<%=re[1]%>" data-email-config-id="<%=re[0]%>" selected="selected"><%= h re[1]%></option>
+          <% else %>
+            <option value="<%=re[1]%>" data-email-config-id="<%=re[0]%>"><%= h re[1]%></option>
+          <% end %>  
+        <%end%>
+      </select>
+  </li>
+
+  <li class="inline-field field cc_fields" data-domhelper-name="to_emails">
+     <%= f.label(:forward_email, t('helpdesk.tickets.to'), :class => "caption mailaddr-label" ) %>
+      
+      <div class="request_form_options">
+        <a  href="#" rel="toggle_email_container" id="fwd_add_cc_btn_<%=cntid%>"
+            data-container="fwd_cc-form-container-<%=cntid%>" 
+            data-toggle-button="fwd_add_cc_btn_<%=cntid%>"
+            data-toggle-checkbox="fwd_include_cc_<%=cntid%>"
+            data-domhelper-name="add_cc_btn" >
+          <%= t(".cc") %>
+        </a>
+        <a  href="#" rel="toggle_email_container" id="fwd_add_bcc_btn-<%=cntid%>" 
+            class="<%= bcc_emails.blank? ? '' : 'hide' %> "
+            data-container="fwd_bcc-form-container-<%=cntid%>"
+            data-toggle-button="fwd_add_bcc_btn-<%=cntid%>" 
+            data-toggle-checkbox="fwd_include_bcc_<%=cntid%>" 
+            data-domhelper-name="add_bcc_btn" >
+          <%= t(".bcc") %>
+        </a>
+      </div>
+
+      <div class="email_container forward_email">
+        <input type="text" id="to_emails_<%=cntid%>" name="helpdesk_note[to_emails]" />
+        <script type="text/javascript">
+          new Autocompleter.DomainBasedSearch("to_emails_<%=cntid%>", cachedLookup, $A(), {frequency: 0.1, acceptNewValues: true,allowSpaces: true,separatorRegEx:/;|,/});
+        </script>
+      </div>
+
+      <input type="checkbox" class="hide" id="fwd_include_cc_<%=cntid%>" name="include_cc" />              
+      <input type="checkbox" class="hide" id="fwd_include_bcc_<%=cntid%>" name="include_bcc" <%= bcc_emails.blank? ? "" : "checked" %> />
+
+  </li>
+  <li class="inline-field field hide cc_fields" id="fwd_cc-form-container-<%=cntid%>" data-domhelper-name="cc_emails">
+    <label class = "mailaddr-label" for="cc_emails_<%=cntid%>"><%= t(".cc") %>:</label>
+    <a href="#" class="clear_emails" rel='toggle_email_container' 
+        data-container="fwd_cc-form-container-<%=cntid%>" 
+        data-toggle-button="fwd_add_cc_btn_<%=cntid%>" 
+        data-clear="true"><%= t('clear') %></a>
+        <div class="email_container">
+          <input type="text" id="fwd_cc_emails_<%=cntid%>" name="helpdesk_note[cc_emails]" />
+          <script type="text/javascript">
+             new Autocompleter.DomainBasedSearch("fwd_cc_emails_<%=cntid%>", cachedLookup, $A(), {frequency: 0.1, acceptNewValues: true,allowSpaces: true,separatorRegEx:/;|,/});
+          </script>
+        </div>
+  </li>
+  <li class="inline-field field <%= bcc_emails.blank? ? "hide" : '' %>  cc_fields" id="fwd_bcc-form-container-<%=cntid%>" data-domhelper-name="bcc_emails">
+    <label class = "mailaddr-label" for="cc_emails_<%=cntid%>"><%= t(".bcc") %>:</label>
+    <a href="#" class="clear_emails" rel='toggle_email_container' 
+        data-container="fwd_bcc-form-container-<%=cntid%>" 
+        data-toggle-button="fwd_add_bcc_btn-<%=cntid%>" 
+        data-clear="true"><%= t('clear') %></a>
+        <div class="email_container">
+          <input type="text" id="fwd_bcc_emails_<%=cntid%>" name="helpdesk_note[bcc_emails]" />
+          <script type="text/javascript">
+            new Autocompleter.DomainBasedSearch("fwd_bcc_emails_<%=cntid%>", cachedLookup, $A(<%= bcc_emails.to_json.html_safe unless bcc_emails.blank? %>), {frequency: 0.1, acceptNewValues: true,allowSpaces: true,separatorRegEx:/;|,/});
+          </script>
+        </div>
+  </li>
+  <li class="inline-field field clearField message">
+    <%= render :partial => 'helpdesk/tickets/show/editor_insert_buttons', :locals => { :cntid => cntid } %>
+    <% conv_item = conv_id.nil? ? @ticket : @note %>
+    <%= f.fields_for(:note_body, Helpdesk::NoteBody.new) do |ff| %>
+            <%= ff.text_area :body_html, :class => "body_html required required_redactor", :id => "#{cntid}-body", :"data-domhelper-name" => "#{cntid}-body", :value => bind_last_conv(conv_item, @signature, true), :"data-wrap-font-family" => true %>
+            <%= ff.text_area :full_text_html, :id => "#{cntid}-body-fulltext", :value => "", 
+                                  :style => "display:none;"%>
+    <% end %>
+  </li>
+  <li class="inline-field field continous file_size_alert hide" id="file_size_alert_<%= cntid %>">
+    <span class="alert-text"><%= t('helpdesk.tickets.show.forward_form.not_sent') %></span>
+    <%= t('helpdesk.tickets.note.attachment_size.exceed', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+  </li>
+  <li class="inline-field field attachment-options continous" id="attachment-options-reply">
+      <% unless local_assigns[:no_attachments] %>
+        <% attached= conv_item.class.name=="Helpdesk::Note" ? conv_item.all_attachments : conv_item.attachments %> 
+        <% attachments = {:regular => attached, :cloud_files => conv_item.cloud_files } %>
+        <%= render :partial => "/helpdesk/tickets/show/attachment_form", :locals => { :attach_id => id , :nsc_param => "helpdesk_note", :original_attachments => attachments} %>
+      <% end %>    
+  </li>
+
+
+    <!-- forward will be always private -->
+    <%= f.hidden_field :private , :value => true %>
+    <%= f.hidden_field :source , :value => Helpdesk::Note::SOURCE_KEYS_BY_TOKEN["forward_email"] %>
+    <%= f.hidden_field :from_email , :id => "fwd_from_email_#{cntid}", :value => @selected_reply_email %>
+    <%= f.hidden_field :email_config_id, :value => @selected_email_config_id %>
+    <%= f.hidden_field :conv_id, :value => conv_id %>
+    <%= f.hidden_field :private_note_forward, :value => true  if conv_id && @note.private %>
+    <%= hidden_field_tag(:page , params[:page], :id=>:page  ) unless params[:page].nil? %>
+
+
+</ul>
+
+<div class="ticket-convo-editor forward"></div>
+      
+<div class="btn-toolbar">
+
+  <span>
+    <a class="btn cancel_btn reply_agent_collision" data-show-pseudo-reply="<%=conv_id.nil?.to_s %>" data-cnt-id="<%=cntid%>">
+      <%= t('cancel') %>
+    </a>
+  </span>
+
+  <span class="btn-group">
+    <button class="btn btn-primary submit_btn reply_agent_collision has_attachment_form"><%= t('forward') %></button>
+  </span>
+
+</div>
+<div class="clearfix overflowh clear"></div>
+<% if conv_id.present? %>
+<script type="text/javascript">
+jQuery(document).ready(function(){
+  invokeRedactor('<%= "#{cntid}-body" %>', 'cnt-fwd');
+})
+</script>
+<% end %>
+
+<script type="text/javascript">
+    jQuery("#HelpdeskFwd_<%=cntid%>").bind("submit", function(ev){}).validate()
+</script>
+
+<% end %>
+<% content_for :pagefixed do %>
+  <script type="text/javascript">
+    jQuery('#HelpdeskFwd_<%=cntid%> select#reply_email_id').live('change',function(e){
+    var selectObj = jQuery(e.target),
+        form = e.target.form,
+        fromEmail = selectObj.val();
+        form['helpdesk_note[from_email]'].value = fromEmail;
+        email_config_id = jQuery(selectObj).find(":selected").data().emailConfigId;
+        form['helpdesk_note[email_config_id]'].value = email_config_id;
+  })
+  </script>
+<% end %>

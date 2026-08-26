@@ -1,0 +1,352 @@
+<%= form_for :freshdesk, 
+			:url=>{:controller=>"subscription_admin/imports", :action=>"import_data", :source => "freshdesk"}, 
+			:html => { :multipart => true, :class =>"form-horizontal", :rel => 'validate' } do |f| -%>
+<div class="row-fluid cnt left-aligned">
+	<div id="errordisplay" class="alert alert-block alert-warning hide"></div>
+	<h5 class="lead"><strong>Freshdesk Account Details</strong></h5>
+	<div class="control-group">
+		<label class="control-label">Freshdesk URL</label>
+		<div class="controls">
+			<%= f.text_field :url, :required => true, :class => "text url required", id: 'url' %>
+			<label class="muted">http://example.freshdesk.com or https://example.freshdesk.com</label>
+		</div>
+	</div>
+
+	<div>
+		<label class="control-label"><%= t('fd_zen_api_key') %></label>
+		<div class="controls">
+			<%= f.text_field :api_key, required: true, class: "text required", id: 'api_key' %>
+			<label class="muted">Fetch your API Key from the Freshdesk account's Profile</label>
+		</div>
+	</div>
+	<br><br>
+
+	<div class="control-group">
+		<label class="control-label">Backup file</label>
+		<div class="controls">
+			<% max_file_size = Import::Constants::MAX_IMPORT_FILE_SIZE %>
+ 			<%= f.file_field :file, :onchange => "validate_file_size(this, #{max_file_size})",  :required => true, :accept => '.zip', :class =>"required zip-file zendesk_size_validity"%>
+ 			<label class="muted"><%= t('backup_file_info', :source => "Freshdesk", :attachment_limit => max_file_size) %></label>
+ 			<div class="hide error" id="file_size_limit" ><%= t('backup_error_msg').html_safe %></div>
+		</div>
+	</div>
+
+	<%= render partial: 'subscription_admin/imports/delta_migration_conditions', locals: {src: 'fd'} %>
+
+	<h5 class="lead"><strong>Freshservice Account Details</strong></h5>
+
+	<div class="control-group">
+		<label class="control-label">Freshservice Domain without http:// and trailing slash Eg : mydomain.freshservice.com</label>
+		<div class="controls">
+			<%= f.text_field :fs_domain, :required => true ,:class => "text email required", id: 'fs_domain', onchange: 'display_workspaces()' %>
+		</div>
+	</div>
+    <div class="control-group">
+		<label class="control-label">Approximate Number of Items</label>
+		<div class="controls">
+			<%= f.text_field :no_of_items, :required => true, :class => "text number required"  %>
+		</div>
+	</div>
+
+	<div id="wserrordisplay" class="alert alert-block alert-warning hide"></div>
+
+	<label class="control-label" id="select_ws"><strong>Select the Workspace</strong></label>
+	<div class="control-group" id="workspace_dropdown">
+	<%= select_tag :selected_ws, options_for_select([]), include_blank: true, id: 'selected_ws', class: 'dropdown', placeholder: 'Select the Workspace', style: "width: 230px; margin: 1%" %>
+	</div>
+
+	<%= render partial: 'subscription_admin/imports/alternate_email', locals: {f: f} %>
+	
+	<h5 class="lead"><strong>Additional options</strong></h5>
+
+	<%= render partial: 'subscription_admin/imports/limit_group_status', locals: {f: f, src: "fd"} %><br><br>
+
+	<h5 class="lead"><strong>Opt for Ticket-fields mapping</strong></h5>
+	<div class="control-group">
+		<%= check_box(:freshdesk, 'custom_ticket_field_mapping', { onchange: 'display_field_mapping_warning()', multiple: false, checked: false, rel: 'toggle', 'data-checked-label' => 'YES', 'data-unchecked-label' => 'NO', id: 'field_mapping_toggle' }, true, false) %>
+	</div>
+
+	<div id="fieldmapping" class="alert alert-block alert-warning hide">
+	</div>
+
+	<h5 class="lead hide"><%= t('zendesk_import_files') %></h6>
+    <div class="pull-right">
+      <%= submit_tag "Start", :class => "btn btn-primary", :id => "submit_button", :disabled => true %>
+    </div>
+</div>
+<% end -%>
+
+<%= javascript_tag do %>
+	jQuery("input[type='submit']").on("click", function(e){
+		if(jQuery("#freshdesk_url").val() && jQuery("#freshdesk_url").val().indexOf("http") < 0) {
+			e.preventDefault();
+			alert("Please enter URL by appending http or https");
+			return;
+		}
+
+		jQuery("input[type='checkbox']:checked").each(function(){
+			if(jQuery(this).siblings(".details").find("input[type='text']").val() == "") {
+				e.preventDefault();
+				alert("Please provide required values or disable limited imports");
+				return false;
+			}
+		});
+	});
+<% end %>
+
+<script type="text/javascript">
+	function display_workspaces()
+	{
+		var fs_domain = jQuery('#fs_domain').val();
+		if(fs_domain != "")
+		{
+			jQuery("#workspace_dropdown").addClass("hide");
+			jQuery("#select_ws").addClass("hide");
+			function makeAjaxCall() {
+				jQuery.ajax({
+					url: "/imports/fields_mapping/get_workspaces",
+					type: "GET",
+					dataType: "html",
+					data: {
+						fs_domain: fs_domain,
+						source: "freshdesk"
+					},
+					success: function (resultHtml) {
+						jQuery("#wserrordisplay").addClass("hide");
+						jQuery("#select_ws").removeClass("hide");
+						jQuery("#workspace_dropdown").removeClass("hide");
+						document.getElementById("workspace_dropdown").innerHTML = resultHtml;
+					},
+					failure: function(resultHtml){
+						alert("Issue in fetching workspaces, Please try again!");
+						jQuery("#workspace_dropdown").addClass("hide");
+						jQuery("#select_ws").addClass("hide");
+						window.location.reload();
+					},
+					error: function (resultHtml){
+						jQuery("#workspace_dropdown").addClass("hide");
+						jQuery("#select_ws").addClass("hide");
+						jQuery("#wserrordisplay").removeClass("hide");
+						document.getElementById("wserrordisplay").innerText = "Please check destination account details";
+					}
+				});
+			}
+			makeAjaxCall();
+		}
+		else
+		{
+			selected_workspace.checked = false;
+			selected_workspace.value = false;
+			alert('Please fill the destination account details to display workspaces');
+		}
+	}
+
+  function makeAjaxCall(url, api_key, fs_domain, selected_ws_id) {
+    jQuery.ajax({
+      url: "/imports/fields_mapping/get_fd_ticket_fields",
+      type: "GET",
+      dataType: "html",
+      data: {
+        url: url,
+        api_key: api_key,
+        fs_domain: fs_domain,
+        selected_ws_id: selected_ws_id,
+        source: "freshdesk"
+      },
+      success: function (resultHtml) {
+      	jQuery("#fieldmapping").removeClass("hide");
+      	document.getElementById("fieldmapping").innerHTML = resultHtml;
+      },
+      failure: function(resultHtml){
+      	alert("Mapping cannot be proceeded!");
+      	window.location.reload();
+      },
+      error: function (resultHtml){
+      	alert("Mapping cannot be proceeded!");
+      	jQuery("#errordisplay").removeClass("hide");
+      	document.getElementById("errordisplay").innerText = "Please check both the account details";
+      }
+    });
+	}
+
+	function is_primary_workspace(fs_domain, selected_ws_id, callback) {
+    jQuery.ajax({
+      url: "/imports/fields_mapping/check_primary_workspace",
+      type: "GET",
+      dataType: "json",
+      data: {
+        fs_domain: fs_domain,
+        selected_ws_id: selected_ws_id
+      },
+      success: function(result) {
+        callback(result.primary);
+      },
+      failure: function() {
+        callback(false);
+      },
+      error: function() {
+        callback(false);
+      }
+    });
+	}
+
+	function display_field_mapping_warning() {
+    var field_mapping_toggle = document.getElementById('field_mapping_toggle');
+    var toggleEnabled = field_mapping_toggle.checked;
+
+    if (toggleEnabled) {
+        var url = jQuery('#url').val();
+        var api_key = jQuery('#api_key').val();
+        var fs_domain = jQuery('#fs_domain').val();
+        var selected_ws_id = jQuery('#selected_ws').val();
+
+        if (url != "" && api_key != "" && fs_domain != "" && selected_ws_id != "") {
+            // Use callback to handle is_primary value
+            is_primary_workspace(fs_domain, selected_ws_id, function(is_primary) {
+              if (is_primary) {
+                  if (confirm("Ticket fields will not be migrated. Are you sure you want to map the ticket fields?") == true) {
+                      makeAjaxCall(url, api_key, fs_domain, selected_ws_id);
+                  } else {
+                      field_mapping_toggle.checked = false;
+                      field_mapping_toggle.value = false;
+                      jQuery("#fieldmapping").addClass("hide");
+                      document.getElementById("fieldmapping").innerHTML = "";
+                      return false;
+                  }
+              } else {
+              		//alert("Fields have to be mapped for non-primary workspace");
+                  field_mapping_toggle.checked = true;
+                  field_mapping_toggle.value = true;
+                  makeAjaxCall(url, api_key, fs_domain, selected_ws_id);
+              }
+            });
+        } else {
+        	  field_mapping_toggle.checked = false;
+            field_mapping_toggle.value = false;
+            jQuery("#fieldmapping").addClass("hide");
+            document.getElementById("fieldmapping").innerHTML = "";
+            alert('Please fill required details for field mapping');
+        }
+    } else {
+        jQuery("#fieldmapping").addClass("hide");
+        document.getElementById("fieldmapping").innerHTML = "";
+    }
+	}
+
+function before_submit_warning(callback) {
+  var selected_ws_id = jQuery('#selected_ws').val();
+  var fs_domain = jQuery('#fs_domain').val();
+  var field_mapping_toggle = document.getElementById('field_mapping_toggle');
+  var submitButton = jQuery("#submit_button");
+  var url = jQuery('#url').val();
+  var api_key = jQuery('#api_key').val();
+
+  // Check if all required fields are filled
+  if (!url || !api_key || !fs_domain) {
+    alert("Please fill all required fields.");
+    callback(false);
+    return;
+  }
+
+  // Check if it's a primary workspace or not
+  is_primary_workspace(fs_domain, selected_ws_id, function (is_primary) {
+    // If it's a primary workspace, ask for confirmation to proceed
+    if (is_primary) {
+      if (confirm("Are you sure you want to proceed?")) {
+        callback(true);
+      } else {
+        callback(false);
+      }
+    } else {
+      // For non-primary workspaces, check for additional conditions
+      if (!selected_ws_id) {
+        alert("Workspace selection is required");
+        callback(false);
+      } else if (!field_mapping_toggle.checked) {
+        alert("You cannot proceed without mapping after selecting a non-primary workspace.");
+        callback(false);
+      } else {
+        if (confirm("Are you sure you want to proceed?")) {
+          callback(true);
+        } else {
+          callback(false);
+        }
+      }
+    }
+  });
+}
+
+	function validate_file_size(input, max_file_size) {
+		document.getElementById("submit_button").disabled = true;
+	  var fileSize = input.files[0].size / 2**20; // in megabytes
+	  if (fileSize > max_file_size) {
+	    alert(`File size limit Exceeded.\nPlease attach a file less than ${max_file_size} MB.`);
+	    input.value="";
+	    return;
+	  }
+	  else
+	  	document.getElementById("submit_button").disabled = false;
+	}
+
+	// Wait until the DOM is fully loaded
+	jQuery(document).ready(function () {
+	  // Attach an event listener to the form's submit button
+	  jQuery("#submit_button").on("click", function (e) {
+	    // Prevent form from submitting immediately
+	    e.preventDefault();
+
+	    // Run the before_submit_warning function to check for any validation errors
+	    before_submit_warning(function (canSubmit) {
+	      // If the form passes all checks, allow the submission
+	      if (canSubmit) {
+	        jQuery("form").submit();
+	      }
+	    });
+	  });
+
+	jQuery("body").on("change", "#selected_ws", function() {
+		var selected_ws_id = jQuery('#selected_ws').val();
+		var fs_domain = jQuery('#fs_domain').val();
+		var field_mapping_toggle = document.getElementById('field_mapping_toggle');
+		if(selected_ws_id && fs_domain) {
+			is_primary_workspace(fs_domain, selected_ws_id, function(is_primary) {
+				if(!is_primary) {
+					alert("Fields have to be mapped for non-primary workspace!!!");
+					field_mapping_toggle.checked = true;
+					field_mapping_toggle.value = true;
+					field_mapping_toggle.disabled = true;
+					display_field_mapping_warning();
+				}
+				else {
+					field_mapping_toggle.checked = false;
+					field_mapping_toggle.value = false;
+					field_mapping_toggle.disabled = false;
+					jQuery("#fieldmapping").addClass("hide");
+          document.getElementById("fieldmapping").innerHTML = "";
+				}
+			});
+		}
+	});
+
+	  // Add event listeners for input changes to dynamically enable/disable the submit button
+	  jQuery('#selected_ws, #url, #api_key, #fs_domain', '#alternate_email').on('change input', validateForm);
+	  jQuery('#field_mapping_toggle').on('change', validateForm);
+	  jQuery('input[type="file"]').on('change', function () {
+	    validate_file_size(this, <% Import::Constants::MAX_IMPORT_FILE_SIZE %>);
+	  });
+	});
+
+	function validateForm() {
+	  var selected_ws_id = jQuery('#selected_ws').val();
+	  var field_mapping_toggle = document.getElementById('field_mapping_toggle');
+	  var submitButton = jQuery("#submit_button");
+	  var fs_domain = jQuery('#fs_domain').val();
+
+	  if (selected_ws_id && fs_domain && (field_mapping_toggle.checked || is_primary_workspace(fs_domain, selected_ws_id, function() {}))) {
+	    submitButton.prop("disabled", false);
+	  } else {
+	    submitButton.prop("disabled", true);
+	  }
+	}
+
+</script>

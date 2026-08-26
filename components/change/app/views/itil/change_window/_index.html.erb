@@ -1,0 +1,67 @@
+<% content_for :layoutType do %>change-window-config-page<% end %>
+<%= stylesheet_link_tag_with_rtl :'cdn/filter-component' %>
+
+<% window_type = params[:controller_name] %>
+
+<% if window_type.eql?"cab_meetings" %>
+  <% @notification_type = "cab_agenda" %>
+  <%= render :partial => "itil/email_notifications/notification_placeholder" %>
+<% else %>
+  <% content_for :sidebar do %>
+  	<%= render :partial => "itil/change_window/sidebar", :locals => { :window_type => window_type } %>
+  <% end %>
+<% end %>
+
+<input type="hidden" value="<%=(Time.zone.now).strftime('%Y-%m-%d')%>" id="todayDate">
+<div id="render-hbs">
+	<div class="fs-animation"></div>
+</div>
+
+<script type="application/javascript">
+  var isMultiWs = <%= Workspace.multi_workspace_mode? %>;
+  $LAB.script(LAB_URL_LIST["change_window"]).wait(function(){
+    changeWindowData.global_workspace_id = <%=Workspace::GLOBAL_WORKSPACE_DISPLAY_ID%>;
+    changeWindowData.single_worksapce_mode = <%=Account.current.workspaces.single_workspace_mode%>;
+    changeWindowData.primary_ws_id = <%=Workspace::PRIMARY_WORKSPACE_DISPLAY_ID%>;
+    changeWindowData.isMSP = <%= msp_enabled? %>;
+    changeWindowData.window_type = "<%= window_type %>";
+    changeWindowData.servicesCiType = "<%= Account.current.ci_types.services.id %>"
+    changeWindowData.get_change_window_condition_label = <%= Itil::ChangeField.change_fields_custom_labels.to_json.html_safe %>; //To access editable chnage fields
+    changeWindowData.amsEnabledWorkspaces = <%= ams_enabled_workspaces %>;
+      window.raw_store_data = <%= get_store_data.html_safe %>;
+      var pageParams = {
+          window_title: '<%= window_type.eql?("maintenance_windows") ? Itil::ChangeField.change_fields_custom_labels[:change_window] : I18n.t("js_translations.change_windows.#{window_type}")%>',
+          change_window_label: '<%= Itil::ChangeField.change_fields_custom_labels[:change_window]%>',
+          frequency: CHANGE_WINDOW_CONSTANTS.INTERVAL_LIST,
+          daylist: CHANGE_WINDOW_CONSTANTS.DAY_LIST,
+          new_page: true,
+          isD42Enabled: <%= itam_powered_from_d42? ? true : false %>,
+          google_calendar: <%=Account.current.installed_app_data("google_calendar")&.configs_cab_meetings.present?%>,
+          office_calendar: <%=Account.current.installed_app_data("office365")&.configs_cab_meetings.present?%>,
+          permitted: <%=privilege?(:manage_change_lifecycle)%>,
+          changes_permitted: <%=privilege?(:view_changes)%>,
+          window_type: "<%= window_type %>",
+          isMultiWs: isMultiWs,
+          WsOptionsTag: '<%= construct_ws_options_tag(User.current.user_workspaces_exclude_global(:manage_change_lifecycle)).html_safe %>'
+      };
+    <% if current_account.cab_meeting_enabled? && (window_type.eql?"cab_meetings") && privilege?(:manage_change_lifecycle)%>
+      changeWindowData.meta = {user_info: [{email: '<%=current_user.email%>', id: <%=current_user.id%>, name: '<%=current_user.name%>'}]};
+      pageParams["user_list"] = {user: [<%=current_user.id%>]};
+    <% end %>
+    
+    if (pageParams["window_type"] === CHANGE_WINDOW_CONSTANTS.WINDOW_TYPES.MAINTENANCE_WINDOWS) {
+      pageParams["alert_suppression"] = true;
+    }
+
+    changeWindowMethods.renderForm(pageParams);
+    jQuery(document).ready(function() {
+      ItilUtil.redefineWsSelect2("#visibility-select-workspaces");
+    });
+    // Select Duration END value based on Duration START value
+    if(jQuery('#duration_start_date').length){
+        datetime_pair_automation('#duration_start_date', '#duration_start_time', '#duration_end_date', '#duration_end_time');
+    }
+  });
+
+</script>
+

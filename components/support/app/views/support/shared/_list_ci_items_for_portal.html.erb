@@ -1,0 +1,287 @@
+<div id="ci-container">
+	<div class="clear"></div>
+	<div id="ci_items_table_container">
+		<div class="ci-items-section">
+			<!-- Tabs -->
+			<ul id="ci-items-tabs" class="tabs nav-tabs" data-tabs="tabs">
+				<li>
+					<a href="#" data-href='#my-assets' data-toggle="tab" data-type="forms" id="my-assets-tab">
+						<%= t(ci_type_to_asset_type('cmdb.my_cis')) %> <span id="my-assets-count"></span>
+					</a>
+				</li>
+				<% if (module_type == "ticket" && Helpdesk::TicketField.portal_ci_search_enabled?(current_account)) || (module_type == "change" && Itil::ChangeField.attach_all?(current_account.id)) %>
+					<li>
+						<a href="#" data-href='#search-other-assets' data-toggle="tab" id="search-other-assets-tab">
+							<%= t(ci_type_to_asset_type('cmdb.search_other_ci')) %> <span id="other-assets-count"></span>
+						</a>
+					</li>	
+				<% end %>				
+			</ul>
+
+			<!-- Tab Content -->
+			<div class="tab-content ci-items-tabs-content">
+				<div class="tab-pane active" id="my-assets">
+					<div id="table_scroll">	
+						<table id="ci_items_table">
+							<thead>
+								<tr>
+									<td></td>
+									<td> <%= t('cmdb.contract_type.name')%> </td>
+									<td><%= t('cmdb.import.asset_tag')%></td>
+									<td><%= t(ci_type_to_asset_type('export_data.fields.ci.ci_type')) %></td>
+								</tr>		
+							</thead>
+							<tbody>
+								<% unless items.blank?%>
+									<% items.each do |item|%>
+										<tr class="row_<%= item.id%> row_item_<%=item.display_id%>" >
+											<td>
+									  			<div class="check_box_container">
+													<%= check_box_tag "config_items", item.id, false, :id => "request_ids_#{item.id}", "data-name" => "#{item.name}"%>
+													<label></label>
+												</div>
+											</td>
+											<td><%= item.name %></td>
+											<td><%= item.asset_tag %></td>
+											<td><%= item.ci_type.label %></td>
+										</tr>
+									<% end %>
+								<%end%>
+							</tbody>
+						</table>
+					</div>
+				</div>
+				<% if (module_type == "ticket" && Helpdesk::TicketField.portal_ci_search_enabled?(current_account)) || (module_type == "change" && Itil::ChangeField.attach_all?(current_account.id)) %>
+					<div class="tab-pane" id="search-other-assets">
+						<div class="search_bar active" id="asset-search-bar">
+							<span class="ficon ficon-search" id="search-assets"></span>
+							<input value="" type="text" id="search-other-assets-autocomplete" autocomplete="off" placeholder="<%= t('cmdb.search_other_ci_placeholder') %>">
+	                        <span class="ficon-close"></span>
+						</div>
+						<input type="text" id="search-other-assets-input">
+						<div id="search-assets-error" class="hide"></div>
+						<div id="other_assets_table_scroll">	
+							<table id="other-assets-table" class="hide">
+								<thead>
+									<tr>
+										<td></td>
+										<td> <%= t('cmdb.contract_type.name')%> </td>
+										<td><%= t('cmdb.import.asset_tag')%></td>
+										<td><%= t(ci_type_to_asset_type('export_data.fields.ci.ci_type')) %></td>
+									</tr>		
+								</thead>
+								<tbody>
+									
+								</tbody>
+							</table>
+							<div id="no-assets-section">
+								<div class="no-assets-in-search"></div>
+								<div class="search_assets_text"><%= t(ci_type_to_asset_type('cmdb.search_other_ci_caption')) %></div>
+							</div>
+						</div>
+					</div>
+				<% end %>
+			</div>
+		</div>
+	</div>
+</div>
+
+<%= javascript_tag do %>
+var asset_value_field_id = '<%= "##{asset_value_field_id}" %>' ;
+jQuery(document).ready(function(){
+		var url = <%= module_type == "ticket" %> ? "/support/tickets/get_all_cis" : "/support/changes/get_all_cis";
+		jQuery('#search-other-assets-autocomplete').on('focus', function(){
+			jQuery("#search-other-assets-input").autocomplete({
+				source: function(request, response) {
+					jQuery.ajax({
+						url: url,
+						data: {
+							search_term: request.term
+						},
+						method: 'get',
+						success: function(data) {	
+						jQuery('input#search-other-assets-autocomplete').removeClass('loading-right');
+						if(data.success){
+							if(data.config_items.length != 0){
+								response(jQuery.map(data.config_items,
+								function(item) {
+									return {
+										value: item.config_item.id,
+										id: item.config_item.id,
+										name: item.config_item.name,
+										asset_tag: item.config_item.asset_tag,
+										ci_type_name: item.config_item.ci_type_name
+									}
+								}));
+							}
+							else{
+								jQuery('.search-assets-dropdown').hide();
+								jQuery('#search-assets-error').text("<%= t('search.no_results_msg')%>").removeClass('error-msg').show().delay(5000).fadeOut();
+							}
+						}
+						else{
+							jQuery('#search-assets-error').text(data.err_msg).addClass('error-msg').show().delay(5000).fadeOut();
+						}
+					}
+				});
+			},
+			select: function(event, ui) {
+			  var other_assets_table = jQuery('#other-assets-table tbody');
+			  other_assets_table.append("<tr class='other-assets-associated row_"+ui.item.value+"' data-asset-id='"+ui.item.value+"' data-name='"+ui.item.name+"'><td><div class='icon-minus remove-association'></div></td><td>"+ui.item.name+"</td><td>"+ui.item.asset_tag+"</td><td>"+ui.item.ci_type_name+"</td></tr>");
+			  calculate_associate_ci_count();
+			  jQuery('#asset-search-bar').removeClass('active_bar');
+			  jQuery('#other-assets-table').show();
+			  jQuery('#no-assets-section').hide();
+			},
+			open: function() {
+				jQuery(".search-assets-dropdown").width(jQuery(this).innerWidth());
+				jQuery(this).removeClass('ui-corner-all');
+				jQuery('#asset-search-bar').addClass('active_bar');
+				jQuery('.other-assets-associated').each(function(){
+					jQuery('.dropdown_row_'+jQuery(this).data('assetId')).parent().remove();
+				});
+				jQuery("div.associate_ci_list").find('div.associate_ci_item').each(function(){
+			     	jQuery('.dropdown_'+jQuery(this).attr('id')).parent().remove();
+				 });
+				if(jQuery('.dropdown_assets').length == 0){
+					jQuery(".search-assets-dropdown").hide();
+					jQuery('#search-assets-error').text("<%= t('search.no_results_msg')%>").removeClass('error-msg').show().delay(5000).fadeOut();
+				}
+			}
+		}).data("autocomplete")
+		._renderItem = function(ul, item) {
+		ul.addClass('search-assets-dropdown');
+		return jQuery("<li></li>")
+		.data("item.autocomplete", item)
+		.append("<a id='ci-dropdown-container' class='dropdown_assets dropdown_row_"+item.value+"'><div><span class='ci-dropdown-row'>" + item.name +"</span><span class='ci-dropdown-row'>"+item.asset_tag+"</span><span class='ci-dropdown-row'>"+item.ci_type_name+"</span></div></a>")
+		.appendTo(ul);
+		}
+	});
+		
+	jQuery('body').on('click','.remove-association', function(){
+		jQuery(this).parent().parent().remove();
+		calculate_associate_ci_count();
+	});
+
+	jQuery('#search-assets').on('click', function(){
+		trigger_search();
+	});
+
+	jQuery('#search-other-assets-autocomplete').keypress(function(event){
+	    var keycode = (event.keyCode ? event.keyCode : event.which);
+	    if(keycode == '13'){
+	        trigger_search();
+	    }
+	});
+
+	jQuery('#asset-search-bar .ficon-close').on('click',function(){
+		jQuery('.search-assets-dropdown').hide();
+		jQuery('#search-other-assets-autocomplete').val('');
+		jQuery('#asset-search-bar').removeClass('active_bar');
+	});
+
+	function trigger_search(){
+		jQuery('input#search-other-assets-autocomplete').addClass('loading-right');
+		jQuery('#asset-search-bar').addClass('active_bar');
+		jQuery('input#search-other-assets-input').val(jQuery('input#search-other-assets-autocomplete').val());
+		jQuery('input#search-other-assets-input').autocomplete("search");
+	}
+
+	jQuery('#search-other-assets-autocomplete').bind("focusin", function(ev){
+		jQuery('#asset-search-bar').addClass('active_bar');
+	});
+	jQuery('#search-other-assets-autocomplete').bind("focusout", function(ev){
+		jQuery('#asset-search-bar').removeClass('active_bar');
+		jQuery('.search-assets-dropdown').hide();
+	});
+
+	jQuery("#my-assets-tab").click(function(){
+		jQuery("#my-assets").addClass('active');
+		jQuery("#search-other-assets").removeClass('active');
+	});
+	jQuery("#search-other-assets-tab").click(function(){
+		jQuery("#search-other-assets").addClass('active');
+		jQuery("#my-assets").removeClass('active');
+		jQuery('#search-other-assets-autocomplete').focus();
+	});
+	jQuery("#my-assets-tab").trigger('click');
+});
+
+	function calculate_associate_ci_count(){
+		jQuery('#no_of_sel_assets').text(jQuery('input[name="config_items"]:checked').length + jQuery('.remove-association').length);
+		jQuery('#my-assets-count').text('('+jQuery('input[name="config_items"]:checked').length+')');
+		jQuery('#other-assets-count').text('('+jQuery('.remove-association').length+')');
+		if(jQuery('input[name="config_items"]').is(':checked') || jQuery('.remove-association').length != 0){
+			jQuery('#associate-ci-submit').removeClass('disabled');
+		}
+		else{
+	 		jQuery('#associate-ci-submit').addClass('disabled');
+		}
+		if(jQuery('.remove-association').length == 0){
+			jQuery('#other-assets-table').hide();
+			jQuery('#no-assets-section').show();
+		}
+	}
+
+	jQuery('#no_of_sel_assets').text(jQuery('input[name="config_items"]:checked').length);
+	
+	jQuery('input[name="config_items"]').die('click').live('click', function(){
+		calculate_associate_ci_count();
+	});
+
+	function hide_selected_ci(){
+		jQuery("div.associate_ci_list").find('div.associate_ci_item').each(function(){
+	     	jQuery('.'+jQuery(this).attr('id')).hide();
+		 });
+	}
+	hide_selected_ci();
+	jQuery('#associate-ci-submit').live('click', function(){
+      var cis_container = jQuery('.item-list').find('div.associate_ci_list');
+      var arr = jQuery(asset_value_field_id).val().split(",");
+      if(arr.length == 1 && arr[0] == "") { // for an empty string, split(",") returns an array with one empty string
+        arr = [];
+      }
+      jQuery('.item-list').find('span.no-data').hide();
+      jQuery("input:checkbox[name=config_items]:checked").each(function(){
+        if(cis_container.find('#row_' +jQuery(this).val()).length == 0 ){
+          arr.push(jQuery(this).val());
+          cis_container.prepend("<div class='associate_ci_item' id='row_"+ jQuery(this).val() +"'><span>"+escapeHtml(jQuery(this).data('name'))+"</span><span class='icon-minus delete-row delete_btn'></span>");
+          jQuery('button.second_add_link').show();
+          jQuery(this).closest('tr').hide();
+          jQuery(this).removeAttr('checked');
+        }
+        jQuery(asset_value_field_id).val(arr.uniq().join(','));
+        jQuery(asset_value_field_id).valid();
+      });
+      jQuery(".other-assets-associated").each(function(){
+      	if(cis_container.find('#row_' +jQuery(this).data('assetId')).length == 0 ){
+      	  arr.push(jQuery(this).data('assetId'));
+      	  cis_container.prepend("<div class='associate_ci_item' id='row_"+ jQuery(this).data('assetId') +"'><span>"+escapeHtml(jQuery(this).data('name'))+"</span><span class='icon-minus delete-row delete_btn'></span>");
+      	}
+      	jQuery(asset_value_field_id).val(arr.uniq().join(','));
+      	jQuery(asset_value_field_id).valid();
+  	  });
+      jQuery('h3.main-title').show();
+      jQuery('#associate-ci-close').trigger('click');
+  })
+
+  jQuery('.delete-row').live('click', function(){
+    after_delete(jQuery(this));
+    new_arr = jQuery(asset_value_field_id).val().split(",");
+    var removed_item = jQuery(this).closest('div.associate_ci_item').attr('id').split('_')[1];
+    new_arr = jQuery.grep(new_arr, function(value){
+      return value != removed_item;
+    });
+    jQuery(asset_value_field_id).val(new_arr.uniq().join(","));
+    jQuery(asset_value_field_id).valid();
+  })
+
+ function after_delete(element){
+    row = element.closest('div.associate_ci_item');
+    if(row.parent().find('div.associate_ci_item').length == 1){
+      jQuery('#itil_item_sec, h3.main-title').hide();
+      jQuery('.item-list').find('span.no-data').show();
+    }
+    row.remove();
+ }
+<%end%>

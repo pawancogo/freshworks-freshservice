@@ -1,0 +1,208 @@
+<% is_self_edit_page = defined?(self_edit_page) && self_edit_page %>
+<% v2_enabled = current_account.freshid_org_v2_enabled? %>
+<% v1_enabled = current_account.freshid_enabled? %>
+<% integration_enabled = current_account.freshid_integration_enabled? %>
+<%only_leader_groups = helpdesk_agent? ? user.agent.only_leader_groups : false%>
+<%show_restricted_info = current_account.secret_groups_enabled? && only_leader_groups.present?%>
+
+<div class="agent-basic-details-wrapper">
+  <% if current_account.old_sandbox? %>
+    <div class="display-flex mb24">
+      <h3 class="tab-title"><%=t('agent.additional_information')%></h3>
+      <% if helpdesk_agent? && (current_user.privilege?(:manage_agents) && can_edit?(@agent)) || agent_profile? %>
+        <span class="sep-dot ml10 mr10 mt10"></span>
+        <% unless user.blocked? %> 
+          <%# TODO [CLEANUP_CLASSIC_UI]: Remove width-970 class from rel="freshdialog" below %>
+          <a id = "agent_additional_details_edit"  
+            class="tooltip"
+            data-backdrop="static"
+            data-keyboard="false"
+            data-original-title="<%= t('edit')%>"
+            data-offset="-7"
+            href="<%= agent_profile? ? edit_profile_path(user.agent, version: 'sidemodal') : edit_agent_path(user.agent, version: 'sidemodal') %>"
+            data-target="#agent-form-modal"
+            data-classes="side-modal slider-large width-970"
+            data-submit-label="<%= t('update') %>"
+            data-close-label="<%= t('cancel') %>"
+            data-destroy-on-close="true"
+            rel="freshdialog">
+            <i class="ficon-edit mr5"></i><%= t('edit')%>
+          </a>
+        <% end %>
+      <% end %>
+    </div>
+  <% end %>
+    <div class="non-freshid-fields-info-new">
+      <ul class='non-freshid-fields-info-new'>
+        <!-- Agent department  -->
+        <% if helpdesk_agent? && !agent_profile? %>
+          <li class="show-field">
+            <% type_label, agent_type = agent_type_label_and_text(user.agent) %>
+            <p class="field-label break-word"><%= type_label %></p>
+            <p class="field-value"><%= agent_type %></p>
+          </li>
+        <% end %>
+
+        <% unless user.time_format.blank? %>
+          <li class="show-field">
+            <p class="field-label break-word"><%=t('account.time_format.label')%></p>
+            <p class="field-value break-word"><%=h(user.time_format)%></p>
+          </li>
+        <%end%>
+
+        <li class="show-field">
+          <p class="field-label break-word"><%=t('user.reporting_manager')%></p>
+          <p class="field-value break-word"><%= user.reporting_manager.present? ? h(user.reporting_manager.name) : "-" %></p>
+        </li>
+
+        <% if !agent_profile? %>
+        <li class="show-field">
+          <p class="field-label break-word"><%=t('export_data.agents.fields.vip_user')%></p>
+          <p class="field-value break-word"><%=h(user.vip_user ? I18n.t('plain_yes') : I18n.t('plain_no'))%></p>
+        </li>
+
+        <li class="show-field">
+          <p class="field-label break-word"><%=t('user.back_info')%></p>
+          <p class="field-value break-word"><%= user.description.present? ? h(user.description) : "-" %></p>
+        </li>
+
+        <% if helpdesk_agent? %> 
+          <li class="show-field">
+            <p class="field-label break-word"><%=t('user.work_schedule')%></p>
+            <p class="field-value break-word"><%= user.work_schedule.present? ? h(user.work_schedule.name) : "-" %></p>
+          </li>
+        <% end %>
+        
+        <%if current_account.route_iq_enabled? && helpdesk_agent? %>
+          <li class="show-field">
+            <p class="field-label break-word"><%=t('user.ticket_load')%></p>
+            <p class="field-value break-word"><%= user.get_workload_limit('ticket') %> <%= t('admin.workflow.ticket') %></p>
+          </li>
+        <% end %>
+        <% end %>
+
+        <li class="show-field">
+          <p class="field-label break-word"><%=t('user.address')%></p>
+          <p class="field-value break-word"><%= user.address.present? ? h(user.address).html_safe : "-" %></p>
+        </li>
+
+        <li class="show-field">
+          <p class="field-label break-word"><%=t('user.location')%></p>
+          <p class="field-value break-word"><%= user.location_id.present? ? h(user.location.get_path) : "-" %></p>
+        </li>
+        
+        <%if (user_departments = user.departments.select(:id, :name)).present? %>
+          <% if current_user.user_workspaces(:view_department).present? %>
+            <li class="show-field">
+              <p class="field-label break-word"><%= msp_content_change('user.department') %></p>
+              <div class="department-list" data-departments='<%=user.departments.to_json%>' data-modal_title=<%=t('user.department')%>>
+                <%if user.departments.length < 5%>
+                  <% user_departments.each do |department|%>
+                    <p class="field-value break-word"><%=link_to CGI.unescapeHTML(department.name),itil_department_path(department.id), target: "_blank", rel: "noopener noreferrer" %></p>
+                  <% end %>
+                <%else%>
+                  <% user_departments.slice(0,4).each do |department|%>
+                  <span class="field-value break-word"><%= CGI.unescapeHTML(department.name) %></span>
+                <% end %>
+                <span>...</span>
+                <a href="javascript:void(0)" class="show-more-department-text semi-bold" id="show-more-departments">+<%= h user.departments.length - 4 %>  <%=I18n.t('js_translations.more')%></a>
+                <%end %>
+              </div>
+            </li>
+            <% if helpdesk_agent? %>
+               <li class="show-field">
+                <p class="field-label break-word"><%= msp_content_change('user.department_head')%></p>
+                <p class="field-value"><%=h(user.department_head ? I18n.t('plain_yes') : I18n.t('plain_no'))%></p>
+              </li>
+            <% end %>
+          <%end%>
+        <%else%>
+          <% if current_user.user_workspaces(:view_department).present? && !agent_profile? %>
+            <li class="show-field">
+              <p class="field-label break-word"><%= msp_content_change('user.department') %></p>
+              <p class="field-value break-word">-</p>
+            </li>
+          <%end%>
+        <% end %>
+
+        <% fields.each do |field|%>
+            <%=  render_as_list nil, field, true, true %>
+        <%end%>
+
+        <% if helpdesk_agent? %>
+          <li class="show-field">
+            <p class="field-label break-word"><%=t('agent.signature')%></p>
+            <p class="field-value break-word"><%= user.agent.signature_html.present? ? (user.agent.signature_html).html_safe : "-" %></p>
+          </li>
+        <%end%>
+
+        <% unless helpdesk_agent? || (g_names = group_names).blank? %>
+          <li class="show-field">
+            <p class="field-label break-word"><%=t('admin.groups')%></p>
+            <p class="field-value break-word"><%= CGI.unescapeHTML(g_names) %></p>
+          </li>
+        <% end %>
+      </ul>
+    </div>
+</div>
+
+<a id="agent-departments-trigger" href="javascript:void(0)"
+	class="hide" 
+	data-backdrop="static" rel="freshdialog"
+	data-target="#agent-departments"
+	data-title=" "
+	data-submit-class="hide"
+	data-classes="side-modal hide-modal-footer"></a>
+
+<!-- Departments modal -->
+<div id="agent-departments" class="mt25 hide">
+	<ul></ul>
+</div>
+
+<script type="text/javascript">
+jQuery(document).ready(function(){
+    //ALL ELEMENTS WITH RIGHT COLUMN CLASS WILL MOVE TO SECOND COLUMN
+    //USING THIS TO ADD RIGHT COLUMN CLASS DYNAMICALLY
+    //CHECKING HEIGHT OF EACH COLUMN AND ADDING THE ABOVE CLASS
+
+    function adjustArticleHeights () {
+      var leftColumnHeight = 0,
+          rightColumnHeight = 0,
+          $articles = jQuery('.non-freshid-fields-info-new .show-field');
+      for (var i = 0; i < $articles.length; i++) {
+        if (leftColumnHeight > rightColumnHeight) {
+          rightColumnHeight += $articles.eq(i).addClass('right-column-agent-details').outerHeight(true);
+        } else {
+          leftColumnHeight += $articles.eq(i).outerHeight(true);
+        }
+      }
+      return $articles;
+    }
+    adjustArticleHeights();
+
+    jQuery(document).on('click', '#show-more-departments', function(){
+        var modal_title = jQuery(".department-list").data().modal_title;
+        jQuery('#agent-departments-trigger').trigger('click');
+        jQuery('#agent-departments').find('.modal-header h3').text(modal_title).attr('title', modal_title);
+    });
+
+    jQuery(document).on('show.bs.modal', '#agent-departments', function(){
+        var department_list = jQuery('#agent-departments-content ul');
+        var departments = jQuery(".department-list").data().departments;
+        var all_departments = departments.map(function (item){
+            return item.itil_department;
+        });
+        department_list.empty();
+        all_departments.forEach(function (item){
+            var option= '<li><div class="entity-item w100 mb10">' +
+                        '<a target="_blank" href="/itil/departments/'+item.id+'">' +
+                        item.name+'</a></div></li>';
+            jQuery(department_list).append(option);
+        });
+    });
+
+    jQuery(document).on('click', '#agent_additional_details_edit', function(){
+        localStorage.setItem('show_edit_agent_section', 'additional_details');
+    });
+  });
+</script>

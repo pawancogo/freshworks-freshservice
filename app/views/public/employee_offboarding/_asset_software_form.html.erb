@@ -1,0 +1,759 @@
+<div class="initiator-form initiator-form-step-2 hide <%= 'submitted-form' if is_delegation_enabled_and_form_filled %>">
+    <%# Items section %>
+    <ul id="asset-software" class="tabs nav-tabs" data-tabs="tabs">
+        <li class="hide" id="asset">
+            <div class="tab-count">1</div>
+            <a href="#asset-tab" data-hash-url="false" data-toggle="tab"><%= t('js_translations.employee_offboarding.tabs.reclaim_assets') %></a>
+        </li>
+        <li id="software" class="hide">
+            <div class="tab-count" id="software-number"></div>
+            <a href="#software-tab" data-hash-url="false" data-toggle="tab"><%= t('js_translations.employee_offboarding.tabs.revoke_software') %></a>
+        </li>
+    </ul>
+    <div class="tab-content">
+        <div id="asset-tab" class="tab-pane">
+            <div class="tab-title mb8"> <%= t('js_translations.employee_offboarding.tabs.asset_tab_title') %></div>
+            <div class="tab-desc" id="asset-desc"></div>
+            <div id="asset-list" class="hide">
+                <div class="asset-software-row row-header">
+                    <div class="col_1"><%= t('js_translations.employee_offboarding.tabs.asset') %></div>
+                    <div class="col_2"><%= t('js_translations.employee_offboarding.tabs.choose_action') %></div>
+                </div>
+                <%= form_tag('', id: "hrAssetDataForm", class: "generic_custom_fields_form") do |f| %>
+                    <ul class="itemslist">
+                    <%# Items list appears here %>
+                    </ul>
+                <% end %>
+                <div class="eof-ticket-info alert alert-page alert-warning">
+                    <span class="ficon-info"></span>
+                    <%= I18n.t("js_translations.employee_offboarding.preview.asset.ticket_note") %>
+                </div>
+            </div>
+            <div id="asset-common-fields" class="hide">
+                <div class="tab-title common mb8"> <%= t('js_translations.employee_offboarding.tabs.common_fields') %></div>
+                <%= form_tag('', id: "hrCommonAssetDataForm", class: "generic_custom_fields_form", onsubmit: "return false") do |f| %>
+                    <div class='row-fluid fields-wrapper form-field-wrapper' id='custom_field_dropbox'>
+                        <div class='control-group'>
+                            <input type='hidden' name='jsonData' id='field_values' value=''/>
+                            <div class='ui-custom-form'>
+                                <ul id='hr-custom-item-field-form' class='ui-form'>
+                                    <ul class='accordion ui-form custom-fields new-onb-common-asset-form-fields' id='hr-form'></ul>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                <% end %>
+            </div>
+        </div>
+        <div id="software-tab" class="tab-pane">
+            <div class="tab-title mb8"> <%= t('js_translations.employee_offboarding.tabs.software_tab_title') %></div>
+            <div class="software-status"> <%= t('js_translations.employee_offboarding.tabs.managed_software') %><span id="managed_software_count"></span></div>
+            <div class="tab-desc" id="managed_software_desc"></div> 
+            <div id="software-list" class="hide">
+                <div class="asset-software-row row-header">
+                    <div class="col_1"><%= t('js_translations.employee_offboarding.tabs.software') %></div>
+                    <div class="col_2"><%= t('js_translations.employee_offboarding.tabs.choose_action') %></div>
+                </div>       
+                <%= form_tag('', id: "hrSoftwareDataForm", class: "generic_custom_fields_form") do |f| %>
+                    <ul class="softwarelist"></ul>
+                <% end %>
+                <div class="eof-ticket-info alert alert-page alert-warning">
+                    <span class="ficon-info"></span>
+                    <%= I18n.t("js_translations.employee_offboarding.preview.software.ticket_note") %>
+                </div>
+            </div>
+            <div class="software-status"> <%= t('js_translations.employee_offboarding.tabs.other_software') %><span id="other_software_count"></span></div>
+            <div class="tab-desc" id="other_software_desc"></div>
+            <ul class="softwarelist_all hide"></ul>
+            <div id="software-common-fields" class="hide">
+                <div class="tab-title common mb8"> <%= t('js_translations.employee_offboarding.tabs.common_fields') %></div>
+                <%= form_tag('', id: "hrCommonSoftwareDataForm", class: "generic_custom_fields_form", onsubmit: "return false") do |f| %>
+                    <div class='row-fluid fields-wrapper form-field-wrapper' id='custom_field_dropbox'>
+                        <div class='control-group'>
+                            <input type='hidden' name='jsonData' id='field_values' value=''/>
+                            <div class='ui-custom-form'>
+                                <ul id='hr-custom-item-field-form' class='ui-form'>
+                                    <ul class='accordion ui-form custom-fields new-onb-common-software-form-fields' id='hr-form'></ul>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                <% end %>
+            </div>
+        </div>
+        <div class="hide" id="no-asset-software">
+            <%= t('js_translations.employee_offboarding.no_asset_software') %>
+        <div>
+    </div>
+               
+</div>
+<script type="text/javascript">
+    var DATE_FORMATS = <%= AccountConstants::DATA_DATEFORMATS.to_json.html_safe %>;
+    var current_user_time_format = <%=FsTimeFormat.mappings_for_format(FsTimeFormat.fetch_account_format).to_json.html_safe%>;
+    var jsnStringifyFn = (typeof ItilUtil !== 'undefined') ? ItilUtil.protoJSONStringify : JSON.stringify;
+    
+    jQuery(document).ready(function($) {
+        // 12/24 hr format setting
+        jQuery.fn.timepicker.defaults.timeFormat = '<%=FsTimeFormat::FORMAT_MAPPINGS[:timepicker][FsTimeFormat.fetch_account_format]%>';
+        var catalog_field_type_map = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>;
+        var locationLfOptions = <%= location_tree(current_account&.cmdb_locations.arrange(:order => :name)).to_json.html_safe %>;
+        var customFields = <%= @fields.html_safe %>;
+        var assetCustomFields = <%= @asset_fields.html_safe %>;
+        var softwareCustomFields = <%= @software_fields.html_safe %>;
+        var isAssetFormActive = <%= current_account.offboarding_asset_form.active %>
+        var isDelegationEnabledAndFormFilled = <%= is_delegation_enabled_and_form_filled %>;
+        var fieldsData = {
+            asset: <%= @asset_fields_data.present? ? @asset_fields_data.to_json.html_safe : [] %>,
+            software: <%= @software_fields_data.present? ? @software_fields_data.to_json.html_safe : [] %>
+        };
+        var finalAssetCustomFields = [], finalSoftwareCustomFields = [], commonAssetFields = [], commonSoftwareFields = [];
+        var currentActorId = <%= @software_form_actor %>
+        var initiatorFields = <%= @initiator_hash.to_json.html_safe %>
+        var visibleInitiatorFieldIds = <%= (@visible_initiator_fields.to_json.html_safe) %>
+        var activeStep = "step1";
+        var fromStackholderMail = <%= from_secondstackholder_mail %>;
+        var offboardUserId, offboardUserNameWithEmail, offboardUserName;
+        var statusMapping = ["restricted", "ignored", "managed", "discovered", "disabled", "in_review"];
+        var reportingManagerInput = customFields.find(item => item.name.startsWith('actor_'));
+        var displayId;
+        var API_V2_PATH = "<%= API_V2_PATH %>";
+        var managedSwStatuses = [],otherSwStatueses = [];
+        var hasSoftwareTicketCreation = <%= current_account.employee_offboarding_form.form_data[:software_ticket_creation] %>;
+        var hasAssetTicketCreation = <%= current_account.employee_offboarding_form.form_data[:asset_ticket_creation] %>;
+        <%if @ofb_sw_form.software_statuses(@software_form_actor) %>
+            for (var i = 1; i <= statusMapping.length; i++) {
+                (<%= @ofb_sw_form.software_statuses(@software_form_actor) %>.find(id => i === id) ? managedSwStatuses : otherSwStatueses).push(i);
+            }
+        <%end%>
+
+        <%if from_secondstackholder_mail %>
+          offboardUserId = <%= @offboarding_request&.offboarding_user_id %>;
+          displayId = <%= @offboarding_request&.display_id %>;
+          offboardUserNameWithEmail = "<%= @offboarding_request&.offboarding_user_name&.html_safe %>";
+          offboardUserName = offboardUserNameWithEmail.slice(0, offboardUserNameWithEmail.lastIndexOf('<') - 1);
+        <%end%> 
+
+        var $pageContainer = $('#employee-offboarding-new, #public-offboarding-wrapper');
+        var assetListContainer = $pageContainer.find(".itemslist");
+        var softwareListContainer = $pageContainer.find(".softwarelist");
+        var softwareListAllContainer = $pageContainer.find(".softwarelist_all");
+        var terminateInitiator;
+        if(reportingManagerInput && !fromStackholderMail) {
+            $pageContainer.find("input[type='submit']").val(I18n.t('js_translations.employee_offboarding.submit'));
+        }
+        function renderSoftwareAllSelection(items) {
+            // Render items section
+            softwareListAllContainer.html('');
+            OnboardingPublicFormUtils.addEventForDynamicField();
+            $.each(items, function (index, item) {
+                var required = item.required;
+                var itemRowHtml = "<li id='itemid" + item.id + "'" +
+                    " class='custom-fields asset-software-row subitem" + index + "'" +
+                    " data-required=" + !!required + ">";
+                var itemName = "<span class='name col_1'>" + item.name + ("<span class='required'>" + (required ? "*" : "") + "</span>") + "</span>";
+                itemRowHtml += itemName;
+                itemRowHtml += "</li>";
+
+                // Append parent item
+                softwareListAllContainer.append(itemRowHtml);
+
+                softwareListAllContainer.find("#itemid" + item.id).data({'prefillData': item.prefillData, 'itemFields': item.item_fields, 'itemId': item.id});
+            });
+        }
+        //Render the employee information details filled on step-1 into employee-details container
+        function renderEmployeeDetails(fieldsData, userName) {
+            var $basicInfo, $detailsInfo, $visibleInfo, $hiddenInfo;
+            var $employeeDetails = $('.employee-details').html('');
+            var largerFields = [], smallerFields = [];
+
+            //Filter largerFields and smallerFields based on length of field value
+            fieldsData.forEach(function(field) {
+                getAllFields(field);
+                if(field.options_meta && field.options == 'dynamic') {
+                    field.options_meta.forEach(function(dynamicField){
+                        getAllFields(dynamicField);
+                    });
+                }
+            });
+
+            function getAllFields(field) {
+                if(catalog_field_type_map[field.type] !== 'custom_static_rich_text'){
+                    if(typeof field.value === 'string' && field.value.length > 100) {
+                        largerFields.push(field);
+                    } else {
+                        smallerFields.push(field);
+                    }
+                }
+            }
+
+            function ellipsize( str, len ){
+                if(typeof str != "string" || str.length < len) return str;
+                return str.slice(0,len-3)+"...";
+            }
+
+            //Get correct field value corresponding to different input type
+            // This Method should always return the unescaped value, to avoid double escaping while appending to the DOM
+            // When the initiator is second stakeholder, we populate the value from initiator from field directly instead of getting it from the backend,
+            // so using field['value_date'] for date and field['text'] for other fields.
+            function getFieldValue(field) {
+                var value;
+                switch (catalog_field_type_map[field.type]) {
+                    case "custom_date_time":
+                        value = (field['value_date'] || field['value'] || '-');
+                        break;
+                    case "custom_url":
+                        value = (field['value'] && $('<div>').append(field['value']).text()) || '-';
+                        break;
+                    default:
+                        value = (field['text'] || field['value'] || '-');
+                }
+                if(fromStackholderMail) {
+                    return unescapeHtml(value);
+                } else {
+                    // When the initiator is also the asset/software stakeholder the value of text and paragraph fields should not be unescaped 
+                    // Since it was already unescaped because those values are not yet sanitzed and saved in the db
+                    return ['custom_text', 'custom_paragraph'].includes(catalog_field_type_map[field.type]) ? value : unescapeHtml(value);
+                }
+            }
+
+            function populateHtmlContent(fields, isLargerField) {
+                var template = '';
+                fields.forEach(function(field) {
+                    if(catalog_field_type_map[field.type] === 'custom_attachment'){
+                        template += '<li><label>' + field.label +' </label>';
+                        if (field.value !== null && field.value.length) {
+                            template += '<div class="attachment-field-list">';
+                            field.value.forEach(function(attachment) {
+                                // When the initiator is also the asset/software stakeholder the value array would hold the attachment ids 
+                                if (typeof attachment === 'string') {
+                                    attachment = attachmentsMeta && attachmentsMeta[attachment] || {};
+                                }
+                                template += '<div class="attachment-item">' +
+                                '<img src="<%= asset_path("itil/eob/file-gray.svg") %>" class="attachment-icon" aria-hidden="true" alt="' + attachment.name + '">' +
+                                '<div class="attachment-name ellipsis ml8" title="' + attachment.name + '">' + attachment.name + '</div>' +
+                                '<a class="attachment-download" target="_blank" href="' + attachment.attachment_url + '" download>' +
+                                '<img class="attachment-download" src="<%= asset_path("portal_v2/download-hover.svg") %>">' +
+                                '</a>' +
+                                '</div>';
+                            });
+                            template += '</div>';
+                        } else {
+                            template += '-';
+                        }
+                        template += '</li>';
+                    } else if (catalog_field_type_map[field.type] !== 'custom_static_rich_text'){
+                        var fieldValue = getFieldValue(field);
+                        if(isLargerField) {
+                            template += '<div><label>'+field.label+'</label><span>'+ escapeHtml(fieldValue) +'</span></div>';
+                        } else {
+                            var title = (typeof fieldValue == 'string') ? PortalUtil.escapeQuotes(escapeHtml(fieldValue)) : fieldValue;
+                            template += '<div><label>'+field.label+'</label><span title="'+title+'">'+ escapeHtml(ellipsize(fieldValue,25)) +'</span></div>';
+                        }
+                    }
+                                    
+                    //Check if field is dependent field then populate html for nested field
+                    if(catalog_field_type_map[field.type] === 'custom_dropdown' && field.options === "dependent") {
+                        field.options_meta.forEach(function(subField) {
+                            template+= '<div><label>'+subField.label+'</label><span>'+ escapeHtml(getFieldValue(subField)) +'</span></div>';
+                        });
+                    }
+                });
+                return template;
+            }
+
+            var $basicInfo = '<div class="basic-info">'+
+                                '<div>'+
+                                    '<label>' + I18n.t('js_translations.employee_offboarding.tabs.employee_details_header', { userName: userName }) + '</label>'
+                                '</div>'+
+                                '</div>';
+
+            $visibleInfo = '<div class="visible-info">'+populateHtmlContent(smallerFields.slice(0,4), false)+'</div>';
+
+            $hiddenInfo = '<div class="hidden-info hide">'+
+                                populateHtmlContent(smallerFields.slice(4), false) +
+                                '<div class="long-field">' + populateHtmlContent(largerFields, true) + '</div>'+
+                            '</div>';
+
+            $detailsInfo = '<div class="details-info">' + $visibleInfo + $hiddenInfo + '</div>';
+            $employeeDetails.append($basicInfo);
+            $employeeDetails.append($detailsInfo);
+            $('<div class="view-more-link"><a href="#"><%= I18n.t("support.employee_onboarding.view_more")%></a></div>').appendTo($employeeDetails );
+        }
+        //Attach event for "show-more" link
+        function attachLinkEvent() {
+            var $employeeDetails = $('.employee-details');
+            $employeeDetails.off().on('click', '.view-more-link', function(e) {
+                e.preventDefault();
+                var linkText = $employeeDetails.find('.hidden-info').hasClass('hide') ? '<%=I18n.t("support.employee_onboarding.view_less")%>' : '<%=I18n.t("support.employee_onboarding.view_more")%>';
+                $employeeDetails.find('.hidden-info').toggleClass('hide');
+                $(e.target).text(linkText);
+            })
+        }
+
+        function renderFormFields(element, formFields, moduleName, isCommonField, index) {
+            var fieldOptions = {"location_lf_options": locationLfOptions, module: 'offboarding_'+moduleName, actorId: currentActorId};
+            var fieldValues = {};
+            if(isDelegationEnabledAndFormFilled) {
+                fieldValues = fieldsData[moduleName];
+                fieldOptions['id_value_mapping'] = true;
+                fieldOptions['enabled'] = false;
+                if(isCommonField) {
+                    fieldValues = fieldValues.common_fields;
+                } else {
+                    var modifiedFieldValues = {};
+                    var fieldId = formFields[0].id.slice(0, (moduleName.length * -1));
+                    fieldValues = fieldValues[fieldId];
+                    for (var id in fieldValues) {
+                        if(fieldId != id) {
+                            if(id.endsWith('time')) {
+                                modifiedFieldValues[id.slice(0, -5)+'_'+index+'_'+'time'] = fieldValues[id];
+                            } else {
+                                modifiedFieldValues[id+'_'+index] = fieldValues[id];
+                            }
+                        } else {
+                            modifiedFieldValues[id+moduleName] = fieldValues[id];
+                        }
+                    }
+                    fieldValues = modifiedFieldValues;
+                }
+            }
+            OnboardingPublicFormUtils.renderform(element, formFields, fieldOptions, catalog_field_type_map, fieldValues, null, [parseInt(offboardUserId)]);
+            OnboardingPublicFormUtils.initInputTypes();
+        }
+
+        function setFieldId(field, id) {
+            field.name = field.name + '_' +  id;
+            field.id = field.id + '_' +  id;
+        }
+
+        function setNestedFieldId(field, id) {
+            if(field.field_options.dependent && field.fields.length) {
+                field.fields.forEach(function(depField){
+                    setFieldId(depField, id);
+                    setNestedFieldId(depField, id);
+                })
+            }
+        }
+
+        function changeFieldsId(parentField, id) {
+            parentField.name = parentField.name + '_' +  id;
+            var parentFields = parentField.fields;
+            parentField.fields.forEach(function(field){
+                setFieldId(field, id);
+                setNestedFieldId(field, id);
+            });
+            var sectionInfo = JSON.parse(parentField.field_options.section_info).each(function(fields) {
+                fields.sectionFields.each(function(field1, index1) {
+                    fields.sectionFields[index1] = field1 + '_' +  id;
+                })
+            })
+            parentField.field_options.section_info = jsnStringifyFn(sectionInfo);
+            parentField.choices.each(function(choice) {
+                if(Object.keys(choice.dependent_ids || {}).length) {
+                    choice.dependent_ids.field.each(function(field2, index2) {
+                        choice.dependent_ids.field[index2] = field2 + '_' +  id;
+                    })
+                }
+            });
+        }
+        function resetFieldsId(parentField) {
+            parentField.name = parentField.name.substring(0, parentField.name.lastIndexOf('_'));
+            parentField.options_meta.each(function(option){
+                resetOptionFieldIds(option);
+                if(option.options_meta) {
+                    option.options_meta.each(function(nestedField){
+                        resetOptionFieldIds(nestedField);
+                    });
+                }
+            })
+
+        }
+        function resetOptionFieldIds(option) {
+            option.id = option.id.substring(0, option.id.lastIndexOf('_'));
+            option.name = option.name.substring(0, option.name.lastIndexOf('_'));
+        }
+        function renderSoftwareSelection(items) {
+            // Render items section
+            softwareListContainer.html('');
+            var assetFields = [];
+            OnboardingPublicFormUtils.addEventForDynamicField();
+            $.each(items, function (index, item) {
+                var required = item.required;
+                var itemName = "<span class='name col_1'>" + item.name + ("<span class='required'>" + (required ? "*" : "") + "</span>") + "</span>";
+                var softwareDetail = "<div class='row-fluid fields-wrapper col_2 initiator-form-step-1' id='custom_field_dropbox'><div class='control-group'><input type='hidden' name='jsonData' id='field_values' value=''/><div class='ui-custom-form'><ul id='hr-custom-item-field-form' class='ui-form'><ul class='accordion ui-form custom-fields new-onb-software-form-fields" + index + "' id='hr-form'></ul></ul></div></div></div>";
+
+                var itemRowHtml = "<li id='itemid" + item.id + "'" +
+                    " class='custom-fields asset-software-row subitem" + index + "'" +
+                    " data-required=" + !!required + ">";
+
+                itemRowHtml += itemName;
+                itemRowHtml += softwareDetail
+                itemRowHtml += "</li>";
+
+                // Append parent item
+                softwareListContainer.append(itemRowHtml);
+                var softwareStaticField = JSON.parse(jsnStringifyFn(softwareCustomFields[0]));
+                finalSoftwareCustomFields.push(softwareStaticField);
+                softwareStaticField.id = softwareStaticField.id.toString() + '_' + item.id.toString() + 'software';
+                if(Array.isArray(softwareStaticField.field_options.section_info)) {
+                    softwareStaticField.field_options.section_info = jsnStringifyFn(field1.field_options.section_info);
+                }
+                softwareStaticField.required = true;
+                changeFieldsId(softwareStaticField, index);
+                renderFormFields('.new-onb-software-form-fields'+index, [softwareStaticField], 'software', false, index);
+            });
+        }
+
+        function getAllData(inid_fields, common_fields, moduleName) {
+            var results = {};
+            $.each(inid_fields, function (index, item) {
+                var id = item.id.substring(0, (item.id.length - moduleName.length));
+                item.id = id.split('_')[0];
+                var assetId = id.split('_')[1]
+                resetFieldsId(item);
+                results[assetId] = [item];
+            });
+            if(common_fields.length) {
+                results["common_fields"] =  common_fields;
+            }
+            return results;
+        }
+        
+        function renderAssetForm(items) {
+            // Render items section
+            assetListContainer.html('');
+            OnboardingPublicFormUtils.addEventForDynamicField();
+            $.each(items, function (index, item) {
+                var required = item.required;
+                var itemName = "<span class='name col_1'>" + item.name + ("<span class='required'>" + (required ? "*" : "") + "</span>") + "</span>";
+                var assetDetails = "<div class='row-fluid fields-wrapper form-field-wrapper col_2' id='custom_field_dropbox'><div class='control-group'><input type='hidden' name='jsonData' id='field_values' value=''/><div class='ui-custom-form'><ul id='hr-custom-item-field-form' class='ui-form'><ul class='accordion ui-form custom-fields new-onb-asset-form-fields" + index + "' id='hr-form'></ul></ul></div></div></div>";
+
+                var itemRowHtml = "<li id='itemid" + item.id + "'" +
+                    " class='custom-fields asset-software-row subitem" + index + "'" +
+                    " data-required=" + !!required + ">";
+
+                itemRowHtml += itemName;
+                itemRowHtml += assetDetails;
+                itemRowHtml += "</li>";
+
+                // Append parent item
+                assetListContainer.append(itemRowHtml);
+
+                var assetStaticField = JSON.parse(jsnStringifyFn(assetCustomFields[0]));
+                finalAssetCustomFields.push(assetStaticField);
+                assetStaticField.id = assetStaticField.id.toString() + '_' + item.id.toString() + 'asset';
+                if(Array.isArray(assetStaticField.field_options.section_info)) {
+                    assetStaticField.field_options.section_info = jsnStringifyFn(assetStaticField.field_options.section_info);
+                }
+                assetStaticField.required = true;
+                changeFieldsId(assetStaticField, index);
+                renderFormFields('.new-onb-asset-form-fields'+index, [assetStaticField], 'asset', false, index);
+            });
+        }
+        //tab click action
+        jQuery(document).on('click', '#software', function() {
+            jQuery('#software').addClass('active');
+            jQuery('#asset').removeClass('active');
+            jQuery('#asset-tab').removeClass('active');
+            jQuery('#software-tab').addClass('active');
+            $pageContainer.find("input[type='submit']").val(I18n.t('js_translations.employee_offboarding.submit'));
+        });
+        jQuery(document).on('click', '#asset', function() {
+            jQuery('#asset').addClass('active');
+            jQuery('#software').removeClass('active');
+            jQuery('#software-tab').removeClass('active');
+            jQuery('#asset-tab').addClass('active');
+            $pageContainer.find("input[type='submit']").val(I18n.t('js_translations.employee_offboarding.continue'));
+        });
+
+        if (fromStackholderMail) {
+            $pageContainer.find('.initiator-form-step-2').show();
+            $pageContainer.find('.employee-details').show();
+            commonFunction(offboardUserId);
+        }
+
+        function getCommonFields(commonFields) {
+            var fieldsData = JSON.parse(jsnStringifyFn(commonFields));
+            fieldsData.length > 0 ? fieldsData.splice(0, 1) : [];
+            return  fieldsData;
+        }
+
+        function fetchAssetData(assets) {
+            var assetDesc;
+            if(assets && assets.length) {
+                jQuery('#asset-list').show();
+                renderAssetForm(assets);
+                assetDesc = I18n.t('js_translations.employee_offboarding.tabs.asset_sub_title');
+            } else { 
+                assetDesc = I18n.t('js_translations.employee_offboarding.tabs.no_asset_mapped');
+            }
+            $('#asset-desc').append(assetDesc);
+        }
+
+        function fetchSoftwareData(status, apps, appsEle, sfwrStatus, userName) {
+            var softwareDesc;
+            var descText = '';
+            if(status.length) {
+                if(apps.length) {
+                    jQuery(appsEle).show();
+                    sfwrStatus === 'managed_software' ? renderSoftwareSelection(apps) : renderSoftwareAllSelection(apps);
+                    descText = I18n.t('js_translations.employee_offboarding.tabs.' + sfwrStatus + '_desc', { userName: userName });
+                } else {
+                    descText = I18n.t('js_translations.employee_offboarding.tabs.no_' + sfwrStatus);
+                }
+                var swCount = "(" + apps.length.toString() + ")";
+                $('#' + sfwrStatus + '_count').append(swCount);
+            } else {
+                descText = I18n.t('js_translations.employee_offboarding.tabs.no_' + sfwrStatus);
+            }
+            $('#' + sfwrStatus + '_desc').append(descText);
+        }
+
+        function getUserName(fields) {
+            var email = fields.find(function(item) { return item.name === "cf_employee_email" });
+            return email.text ? email.text.substring(0, email.text.lastIndexOf('<') - 1) : '';
+        }
+
+        function commonFunction(offboardUserId, final_obj) {
+            event.preventDefault();   
+            var assetForm = $pageContainer.find("#hrAssetDataForm");
+            var commonAssetForm = $pageContainer.find("#hrCommonAssetDataForm");
+            var commonSoftwareForm = $pageContainer.find("#hrCommonSoftwareDataForm");
+            var softwareForm = $pageContainer.find("#hrSoftwareDataForm");
+            var showAssetForm = false;
+            var showSoftwareForm = false;
+            var queryParam =  "?user_id=" + offboardUserId;
+            if (fromStackholderMail) {
+             queryParam = queryParam + "&id=" + displayId;
+            }
+            var sfwrUrl = API_V2_PATH + '/support/offboarding/softwares' + queryParam;
+            var assetUrl = API_V2_PATH + '/support/offboarding/assets' + queryParam;
+            
+            var self = this, empFields, userName;
+            if(fromStackholderMail) {
+                empFields = initiatorFields.field_data;
+                userName = offboardUserName;
+            } else {
+                empFields = final_obj.field_data;
+                userName = getUserName(empFields);
+                if (visibleInitiatorFieldIds && visibleInitiatorFieldIds.length > 0) {
+                    empFields = final_obj.field_data.filter(function(elem) {
+                        return visibleInitiatorFieldIds.includes(elem.id);
+                    });
+                }
+            }
+            renderEmployeeDetails(empFields, userName);
+            attachLinkEvent();
+
+            // 1. Collect fields data
+            if (activeStep == "step1" || fromStackholderMail) {
+                if(!reportingManagerInput) {
+                    $pageContainer.find('.initiator-form-step-1').hide();
+                    $pageContainer.find('.initiator-form-step-2').show();
+                    $pageContainer.find('.employee-details').show();
+                    if (!(hasSoftwareTicketCreation && hasAssetTicketCreation)) {
+                       $pageContainer.find("input[type='submit']").val(I18n.t('js_translations.employee_offboarding.submit'));
+                    }
+                }
+                $pageContainer.find("input[name='actor_data_attributes']").val(jsnStringifyFn(final_obj));
+                //Initiato form get call to connect offboarding config details
+                jQuery.ajax({
+                    type: "GET",
+                    url: '/api/_/offboarding/initiator_form'
+                }).done(function(response) {
+                    if(response.software_form_active && response.asset_form_active ) {
+                        showAssetForm = response.asset_form_active && response.asset_ticket_creation;
+                        showSoftwareForm = response.software_form_active && response.software_ticket_creation;      
+                    }
+
+                    if(!showAssetForm && !showSoftwareForm) {
+                        $pageContainer.find('#no-asset-software').show();
+                    }
+
+                    if(showAssetForm) {
+                        //Assets get call
+                        var filter_params = {
+                            "wf_order":"created_at",
+                            "wf_order_type":"asc",
+                            "total_entries":"0",
+                            "data_hash": jsnStringifyFn([{"condition": "user_id", "operator": "is_in", "ff_name": "default", "value": offboardUserId.toString()}])
+                        }
+                        jQuery.ajax({
+                            type: "POST",
+                            url: assetUrl,
+                            data: jsnStringifyFn({filter_params: jsnStringifyFn(filter_params)}),
+                            dataType: "JSON",
+                            contentType: 'application/json'
+                        }).done(function(assets) {
+                            //aaData object has an array of assets.
+                            if (assets) {
+                                fetchAssetData(assets.aaData);
+                            }
+                        });
+                        $pageContainer.find('#asset').show();        
+                        jQuery('#asset').addClass('active');
+                        jQuery('#asset-tab').addClass('active');
+                    }
+                    commonAssetFields = getCommonFields(assetCustomFields);
+                    if(commonAssetFields.length) {
+                        jQuery('#asset-common-fields').show();
+                        renderFormFields('.new-onb-common-asset-form-fields', commonAssetFields, 'asset', true);
+                    }
+
+                    if(showSoftwareForm) {
+                        var managedApps = [], otherApps = [];
+                        //Software get call for managed status
+                        jQuery.ajax({
+                            type: "GET",
+                            url: sfwrUrl
+                        }).done(function(response) {
+                            (response.applications || []).each(function(app){
+                                (managedSwStatuses.includes(app.status_id) ? managedApps : otherApps).push(app);
+                            });
+                            fetchSoftwareData (managedSwStatuses, managedApps, '#software-list', 'managed_software', userName);
+                            fetchSoftwareData(otherSwStatueses, otherApps, '.softwarelist_all', 'other_software', userName);
+                        });
+                        $pageContainer.find('#software').show();
+                        var number = '2';
+                        if(!showAssetForm) {
+                            jQuery('#software').addClass('active');
+                            jQuery('#software-tab').addClass('active');
+                            number = '1';
+                        }
+                        $('#software-number').append(number);
+                    }
+                    commonSoftwareFields = getCommonFields(softwareCustomFields);
+                    if(commonSoftwareFields.length) {
+                        jQuery('#software-common-fields').show();
+                        renderFormFields('.new-onb-common-software-form-fields', commonSoftwareFields, 'software', true);
+                    }
+                });
+                activeStep = "step2";
+            }
+            return false;
+        }
+
+        // Submit button in the page
+        $pageContainer.find(".hr-update-form").submit(function (event) {
+            var final_obj = {};
+            var form = $pageContainer.find("#hrDataForm");
+            var assetForm = $pageContainer.find("#hrAssetDataForm");
+            var commonAssetForm = $pageContainer.find("#hrCommonAssetDataForm");
+            var commonSoftwareForm = $pageContainer.find("#hrCommonSoftwareDataForm");
+            var softwareForm = $pageContainer.find("#hrSoftwareDataForm");
+            var areFormAttachmentFieldsValid = true;
+            var areAssetFormAttachmentFieldsValid = true;
+            restrictCharLimitTextBox(form);
+            restrictCharLimitTextBox(assetForm);
+            restrictCharLimitTextBox(commonAssetForm);
+            restrictCharLimitTextBox(softwareForm);
+            restrictCharLimitTextBox(commonSoftwareForm);
+            var $submitBtn = $(this).find("input[type='submit']");
+            // In mobile view the select2 are being destroyed on page init in itil-portal-app-actions page so we reinitialize them here
+            // So the values are properly retrieved in the form submission
+            if (PortalUtil.isNonDesktopViewPort) {
+                jQuery('#employee-offboarding-new select:not(.select2-offscreen)').select2();
+            }
+            if (typeof areAttachmentFieldsValid !== 'undefined') {
+                areFormAttachmentFieldsValid = areAttachmentFieldsValid(form, '<%= I18n.t("portal.validator.required") %>');
+            }
+            // Calling this method while submit, to disable empty option of a multi-select-field.
+            ['.new-onb-form-fields', assetForm, '.new-onb-common-asset-form-fields', softwareForm, '.new-onb-common-software-form-fields'].forEach(function(formSelector){
+                   OnboardingPublicFormUtils.addDisabledAttributeForMS(formSelector);
+            });
+            if(jQuery("#asset.active:visible").length && jQuery("#software:visible").length) {
+                if (typeof areAttachmentFieldsValid !== 'undefined') {
+                    areFormAttachmentFieldsValid = areAttachmentFieldsValid(commonAssetForm, '<%= I18n.t("portal.validator.required") %>');
+                    areAssetFormAttachmentFieldsValid = areAttachmentFieldsValid(assetForm, '<%= I18n.t("portal.validator.required") %>');
+                }
+                if(assetForm.valid() && commonAssetForm.valid() && areFormAttachmentFieldsValid && areAssetFormAttachmentFieldsValid) {
+                    jQuery("#software").click();
+                }
+                return false;
+            } else if (jQuery("#software.active:visible").length) {
+                var swFormValid = isFormValid(softwareForm, commonSoftwareForm);
+                if(!swFormValid){
+                  return false;
+                }
+                // We are using the 'make-visible' class to temporarily display form fields that are hidden using 'display: none'.
+                // This is necessary because jQuery validation ignores fields with 'display: none', and we need these fields to be validated.
+                // The class applies 'make-visible' to ensure the fields are still hidden visually but remain in the DOM for validation.
+                // After validation is complete, the class is removed to revert the fields to their original hidden state.
+                // Note: We avoid using jQuery's 'ignore: null' option due to issues with dynamic sections fields being rendered and hidden based on dropdown type.
+                var assetTabElement =  jQuery('#asset-tab');
+                assetTabElement.addClass('make-visible');
+                var isAssetFormValid = isFormValid(assetForm, commonAssetForm);
+                assetTabElement.removeClass('make-visible');
+                if(!isAssetFormValid) {
+                  jQuery("#asset").click();
+                  return false;
+                }
+            } else if (jQuery("#asset.active:visible").length) {
+                var assetFormValid = isFormValid(assetForm, commonAssetForm);
+                if(!assetFormValid){
+                  return false;
+                }
+            }
+            function isFormValid(mainForm, commonForm) {
+                var isMainFormValid = mainForm.valid();
+                var isCommonFormValid = commonForm.valid();
+                var isMainFormAttachmentsValid = true;
+                var isCommonFormAttachmentsValid = true;
+                if (typeof areAttachmentFieldsValid !== 'undefined') {
+                    isMainFormAttachmentsValid = areAttachmentFieldsValid(mainForm, '<%= I18n.t("portal.validator.required") %>');
+                    isCommonFormAttachmentsValid = areAttachmentFieldsValid(commonForm, '<%= I18n.t("portal.validator.required") %>');
+                }
+                if (isMainFormValid && isCommonFormValid && isMainFormAttachmentsValid &&
+                    isCommonFormAttachmentsValid) {
+                    return true;
+                }
+                return false;
+            }
+            //If form has different second stakeholder
+            if(reportingManagerInput && !fromStackholderMail) {
+                if (typeof areAttachmentFieldsValid !== 'undefined') {
+                    areFormAttachmentFieldsValid = areAttachmentFieldsValid(form, '<%= I18n.t("portal.validator.required") %>');
+                }
+                if(form.valid()) {
+                    if (!areFormAttachmentFieldsValid) return false;
+                    final_obj.field_data = OnboardingPublicFormUtils.getFieldData(form, false, customFields, catalog_field_type_map);
+                    // Disable while submitting only Main form (While stakeholder is different)
+                    $submitBtn.attr('disabled', 'disabled');
+                } else {
+                    return false;
+                }
+            } else {
+                var individual_data = OnboardingPublicFormUtils.getFieldData(assetForm, false, finalAssetCustomFields, catalog_field_type_map);
+                var common_data = OnboardingPublicFormUtils.getFieldData(commonAssetForm, false, commonAssetFields, catalog_field_type_map);
+                final_obj.asset_data = getAllData(individual_data, common_data, 'asset');
+                var individual_data1 = OnboardingPublicFormUtils.getFieldData(softwareForm, false, finalSoftwareCustomFields, catalog_field_type_map);
+                var common_data1 = OnboardingPublicFormUtils.getFieldData(commonSoftwareForm, false, commonSoftwareFields, catalog_field_type_map);
+                final_obj.software_data = getAllData(individual_data1, common_data1, 'software');
+                // Disable during Asset and Software form submit (for both same and different stakeholder cases)
+                if(activeStep == 'step2') $submitBtn.attr('disabled', 'disabled');
+                if(!fromStackholderMail) {
+                    var mailInput = customFields.find(item => item.name === "cf_employee_email");
+                    offboardUserId = jQuery("#s2id_"+ mailInput.id).select2('val');
+                    final_obj.field_data = OnboardingPublicFormUtils.getFieldData(form, false, customFields, catalog_field_type_map);
+                }
+                if (!fromStackholderMail && activeStep == "step1") {
+                    if(form.valid() && areFormAttachmentFieldsValid) {
+                        if(isAssetFormActive) {
+                            commonFunction(offboardUserId, final_obj);
+                        } else {
+                            $pageContainer.find("input[name='actor_data_attributes']").val(jsnStringifyFn(final_obj));
+                            // Disable during Main form only submit (if no Asset/software form)
+                            $submitBtn.attr('disabled', 'disabled'); 
+                        }
+                    } else {
+                        return false;
+                    }
+                }
+            }
+            $pageContainer.find("input[name='actor_id']").val(currentActorId);
+            $pageContainer.find("input[name='actor_data_attributes']").val(jsnStringifyFn(final_obj));
+        });
+        PortalUtil.SR_dynamicSectionChangeHandler();
+    });
+
+</script>

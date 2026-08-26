@@ -1,0 +1,119 @@
+<% 
+  hide_header ||= nil
+%>
+ <% unless @action.eql?(:apply_workspace) %>
+   <% @item.source = get_ticket_template_source(@template) %>
+  <% end %>
+<%= form_for @item, :html => {:multipart => true, :id => "NewTicket", :ignore => "" , :rel=>"validate"} do |f| %>
+  <ul class="ui-form">
+    <% if hide_header.nil? %> <!-- Hide Header when apply template is used. Header already added on the page. -->
+      <%= content_tag(:h3, t("ticket.submit_ticket_title"), :class => "admin-title") %>
+    <% end %>
+    <%= render :partial => "ticket_form", :object => f, :locals => { :is_edit => false || @action.eql?(:apply_workspace), :f => f } %>
+    <% unless @action.eql?(:apply_workspace) %>
+      <li id="ticket-attachment-form">
+        <%= render( :partial => "/itil/shared/helpdesk_attachment_form", :locals => {:mod => "ticket_template", :attach_id => "ticket", :nsc_param => "helpdesk_ticket"} ) %>
+      </li>
+    <% end %>
+
+
+    <% if is_application_installed?("screenr") %>
+      <li>
+        <%= render :partial => "shared/screenr_recorder" , :locals => { :location => "agent_ticket" } %>
+      </li>
+    <% end %>
+  </ul>
+  <div class="btn-toolbar pull-right itil-hide">
+    <%= link_to t('cancel'), (@item.new_record? ? {:action => 'index'} : @item ), :class => "btn" %>
+
+    <span class="btn-group dropup">
+      <button class="btn btn-primary">
+        <%= t('save') %>
+        <button class="btn btn-primary dropdown-toggle" data-toggle="dropdown" href="#">
+          <span class="caret"></span>
+        </button>
+      </button>
+
+      <ul class="dropdown-menu pull-right">
+        <li>
+          <%= link_to t('save_and_close').html_safe, '#', :name => "action_save", :id => "save_and_close", :class => "has_attachment_form" %>
+        </li>
+        <li>
+          <%= link_to t('save_and_new').html_safe, '#', :name => "action_save", :class => "has_attachment_form" %>
+        </li>
+      </ul>
+    </span>  
+  </div>
+<% end %>
+<%= render :partial => "/helpdesk/tickets/canned_loading"  %>
+<%= javascript_include_tag :'cdn/lookup_utils' %>
+<%= javascript_tag do %>
+  jQuery(document).ready(function(){
+      jQuery("#NewTicket select").select2();
+      if(typeof _partial_list != "undefined")
+        jQuery("#helpdesk_ticket_email").data("partialRequesterList",_partial_list);
+      var total_size = <%= @all_attachments.size + @cloud_files.size %>;
+      var cis_container = jQuery('.item-list').find('div.associate_ci_list');
+      var cmdb_ids = [];
+      <% @cmdb_requests.each do |cmdb_request|%>
+        cis_container.prepend("<div class='associate_ci_item' id='<%="row_#{cmdb_request.item.id}"%>' data-asset-id='<%=cmdb_request.item.id%>' data-display-id='<%=cmdb_request.item.display_id%>' ><span>"+unescapeHtml('<%=cmdb_request.item.name%>')+"</span><span class='icon-minus delete-row delete_btn'></span>");
+        cmdb_ids.push("<%=cmdb_request.item.id%>");
+      <%end%>
+      if (cmdb_ids.length > 0){
+        jQuery('a.second_add_link, .add_ci .title.main-title').show();
+        jQuery('.item-list').find('span.no-data').hide();
+        jQuery("#helpdesk_ticket_cmdb_requests_attributes_item_ids").val(cmdb_ids.uniq().join(',')); 
+      }
+
+    if(total_size > 0 ){
+      jQuery("#ticket-container").show();
+      jQuery(".attach_wrapper .uploader .filename").text(jQuery("#ticket-attachments div.item:visible").length + " file(s) selected");
+    }
+
+    jQuery("#NewTicket .dynamic_sections").on("change", function(e){
+      change_dynamic_sections(this);
+    }).trigger("change");
+
+    <% if Workspace.multi_workspace_mode? %>
+      setTimeout(function(){
+        ItilUtil.redefineWsSelect2("#helpdesk_ticket_workspace_id");
+      }, 0);
+    <% end %>
+    
+  });
+
+  jQuery('a[name="action_save"]').bind('click', function(ev){
+    preventDefault(ev);
+    var _form = jQuery(this).parents("form");
+    if(jQuery(this).prop('id') == 'save_and_close') {
+      jQuery('#helpdesk_ticket_status').val('<%= ::Ticket::TicketField::TicketStatus::CLOSED %>')
+      jQuery('#helpdesk_ticket_status').trigger('change')
+    }
+    else {
+      var hidden_input = jQuery('<input>').attr({'type': 'hidden', 'name':'save_and_create', value: true});
+      _form.append(hidden_input);
+    }
+
+    _form.submit();
+  });
+
+  jQuery('#NewTicket').bind("submit", function(){
+    var _form = jQuery(this);
+    if(_form.valid())
+    {
+      if (_form.find('input[name="cc_emails[]"]').length > <%= TicketConstants.max_email_count %>) {
+        alert('You can add upto <%= TicketConstants.max_email_count %> CC emails');
+        return false;
+      }
+      _form.find("button, a.btn").attr('disabled',true);
+    }
+  });
+<% end %>
+
+<% if @has_business_rules.present? %>
+  <%
+    rules_filters = {form_type: :new_form, user_type: :agent}
+    form_options = {formSelector: '#NewTicket', submitSelector: '#helpdesk_ticket_submit', moduleName: 'helpdesk_ticket', form_type: 'new_form'}
+  %>
+  <%= render partial: "helpdesk/shared/business_rules_validator", locals: {rules_filters: rules_filters, form_fields: current_portal.optimised_ticket_fields_scoper, form_options: form_options} %>
+<% end %>

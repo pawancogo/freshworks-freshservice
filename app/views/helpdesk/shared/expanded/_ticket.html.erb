@@ -1,0 +1,89 @@
+<% user_page ||= false %>
+<% ticket_style = subject_style(ticket,@onhold_and_closed_statuses) %>
+<% modal ||= false %>
+<tr class="ticket-row ticket-status-<%= ticket.status %> " data-ticket="<%= ticket.display_id %>">
+  <td class="check">
+  	<input class="selector mousetrap" id="ids_" name="ids[]" type="checkbox" value="<%=ticket.to_param%>">
+  	<label></label>
+  </td>
+
+  <td class="name td-ticket-details <%= 'user-page' if user_page %>">
+  	<% unless user_page %>
+	<span class="hideForList">
+		<%#= user_avatar(ticket.requester,:thumb, "preview_pic" , { :width => "45px", :height => "45px" }) %> <!-- Commented for itil-->
+	</span>
+	<% end %>
+	<div class="ticket_subject">
+		<span class='ticket-info'>
+			<h3 class="ticket-description-tip <%= ticket_style %>_ticket" data-tip-url="<%= latest_note_helpdesk_ticket_url(ticket) %>">
+				<%= pjax_link_to( 
+					h(ticket.subject) + content_tag(:span, " ##{h(ticket.human_display_id)}", :class => "ticket_id"), 
+					Ticket::PathHelper.ticket_show_path(ticket.display_id), 
+					{:class => "subject_link"},
+					Ticket::PathHelper.ticket_show_transition_hash(ticket.display_id)
+				) %>
+				<%if feature?(:agent_collision) || feature?(:collision) %>
+					<div class="index-collision">
+						<div rel="view_collision" id="tickets:<%=current_account.id%>:viewers:<%=ticket.id%>"
+							class="symbols-ac-viewingon-listview" data-ticket-id="<%= ticket.display_id %>">
+							<span rel="viewing_count"></span>
+							<span rel="viewing_agents_tip" class="hide"></span>
+						</div>
+						<div rel="reply_collision" id="tickets:<%=current_account.id%>:replying:<%=ticket.id%>"
+							class="symbols-ac-replyon-listview"  data-ticket-id="<%= ticket.display_id %>">
+							<span rel="replying_count"></span>
+							<span rel="replying_agents_tip" class="hide"></span>
+						</div>
+					</div>
+				<% end %>
+			</h3>
+		</span>
+		<% unless ticket.requester.nil? %>
+			<div class="info-data hideForList">
+				<div class="information ellipsis">
+					<%= t("ticket.ticket_from", :username => link_to_user(ticket.requester, :class => "user_name", :target => "_blank" )).html_safe %>
+				</div>
+				<div class="emphasize">
+					<%= t("ticket.ticket_user_list_status_" + h(ticket.ticket_states.current_state),
+							:time_ago => h(time_ago_in_words(ticket.ticket_states.send(ticket.ticket_states.current_state)))
+						  ).html_safe %>,
+					<%= sla_status(ticket,@onhold_and_closed_statuses) %>
+				</div>
+			</div>
+		<% end %>
+	</div>
+  </td>
+  <% style_tooltip = ticket_style == "customer_responded_overdue" ? t("helpdesk.tickets.friendly_status.overdue") : "" %>
+  <% style_class = ticket_style == "customer_responded_overdue" ? 'customer_responded_overdue_hover' : "" %>
+  <td class="td-ticket-status hideForList">
+		<%= ("<span class='#{ticket_style} subject_style tooltip' data-original-title = '#{style_tooltip}'><span class= '#{style_class}' ></span>" + t("helpdesk.tickets.friendly_status.#{ticket_style}") + "</span>").html_safe unless ticket_style.blank? %>
+	</td>
+  <td class="source-icon hideForList">
+	<div class="status-source tooltip source-detailed-<%= (TicketConstants::SOURCE_TOKEN_BY_KEY[ticket.source] || :custom).to_s %> hideForList"
+  		title="<%= t("ticket.reported_from_source", :source => ticket.source_name.to_s.downcase) %>"> </div>
+  </td>
+  <td class="assign hideForList">
+	  	<ul>
+	  		<li class="group-agent-parent <%= 'editable' if edit_privilege?(ticket)%>"
+	  			data-object='ticket' data-object-id="<%= ticket.display_id %>">
+	  			<label><%=t('js_translations.group_agent.assign_to')%> </label>
+				<span class="result drop-right group-agent <%= 'read_only' if (!edit_privilege?(ticket) || modal)%>"
+					data-group-id="<%= ticket.group.try(:id) %>"
+					data-group-name="<%= ticket.group.try(:name) %>"
+					data-agent-id="<%=h(ticket.responder.try(:id))%>"
+					data-agent-name="<%=h(ticket.responder.try(:display_name))%>"
+				</span>
+			</li>
+	  		<li class="<%= check_quick_action_permission(ticket) unless modal %>" title="<%= 'Change Status' unless modal %>"
+	  			data-object='ticket' data-object-id="<%= ticket.display_id %>"  data-type="status" data-static-menu='true' data-menuid='tkt_status' data-options-url=  "<%=API_V2_PATH%>/tickets/fetch_drop_down_values?assign=status" data-menu-offset='55'>
+				<label><%= Helpdesk::TicketField.customised_labels_for_default_fields[:status] %> </label>
+				<span class="result drop-right"><%= h(ticket.status_name.html_safe) %></span>
+			</li>
+			<li class="<%= check_quick_action_permission(ticket) unless modal %>" title="<%= 'Change Priority' unless modal %>"
+				data-object='ticket' data-object-id="<%= ticket.display_id %>" data-type="priority" data-static-menu='true' data-menuid='tkt_priority' data-options-url=  "<%=API_V2_PATH%>/tickets/fetch_drop_down_values?assign=priority" data-menu-offset='55'>
+				<label><%= Helpdesk::TicketField.customised_labels_for_default_fields[:priority] %> </label>
+				<span class="result drop-right"><span class="priority-color priority-<%=ticket.priority_key%>"></span><%= h(ticket.priority_name) %></span>
+			</li>
+		</ul>
+  </td>
+</tr>

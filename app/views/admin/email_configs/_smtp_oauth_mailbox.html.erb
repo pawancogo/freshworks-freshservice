@@ -1,0 +1,132 @@
+<div class="control-group ws-hide-mailbox" id="outgoing_mail_settings">
+  <% if Account.current.edit_email_config_oauth? %>
+    <i class="btn ficon-edit edit-smtp-oauth tooltip" title="<%= t('mailbox.edit_server_details')%>"></i>
+  <% end %>
+  <%= content_tag(:label, t('mailbox.outgoing_mail_server_name'), id: 'MailSettings') %>
+  <div class="row-fluid oauth-container">
+      <% status = true %>
+      <% if current_account.custom_mailbox_enhancements? && (MailboxConstants::SMTP_INTERNAL_ERROR_CODES_MAPPING.value?(@smtp_error) || MailboxConstants::MS_GRAPH_OUT_CODE_MAPPING.value?(@smtp_error)) %>
+        <div class="smtp_error_alert alert-oauth mb16">
+          <div class="alert-content">
+            <i class="ficon-alert"></i>
+            <span><%= I18n.t("js_translations.mailbox.mailbox_errors.#{@email_config.smtp_error_key}.concise_alert") %></span>
+          </div>
+          <button
+            id="custom-mailbox-smtp-error-oauth"
+            title=""
+            data-backdrop="static"
+            data-target="#custom-mailbox-smtp-oauth"
+            data-template-footer=""
+            data-template-header="<div class='modal-header'><i class='ficon ficon-alert'></i><h3><%=I18n.t("js_translations.mailbox.mailbox_errors.#{@email_config.smtp_error_key}.modal_title")%></h3></div>"
+            data-reset-on-close="true"
+            data-classes="side-modal"
+            data-show-close="true"
+            rel="freshdialog" 
+            class="review-smtp-error-info-oauth"
+            data-error-origin="smtp-mailbox-server-error-oauth">
+              <%= t("support.changes.review")%>
+            </button>
+        </div>
+      <% elsif !mailbox_data and @smtp_error %>
+        <% status = false %>
+        <div class="smtp_error_alert mb16">
+          <div>
+            <i class="ficon-alert"></i>
+            <span><%= t("custom_mailbox_error_type.#{@smtp_error}") %></span>
+          </div>
+        </div>
+      <% end %>
+      <% if current_account.custom_mailbox_enhancements? %>
+      <div class="hide" id="smtp-mailbox-error-alert">
+        <div class="smtp_error_alert alert-oauth mb16">
+          <div class="alert-content">
+            <i class="ficon-alert"></i>
+            <span class="alert-error-text"></span>
+          </div>
+          <div>
+            <button
+              id="custom-mailbox-smtp-error-oauth"
+              title=""
+              data-backdrop="static"
+              data-target="#custom-mailbox-smtp-oauth"
+              data-template-footer=""
+              data-template-header="<div class='modal-header'><i class='ficon ficon-alert'></i><h3 class='modal-title'></h3></div>"
+              data-reset-on-close="true"
+              data-classes="side-modal"
+              data-show-close="true"
+              rel="freshdialog" 
+              class="review-smtp-error-info-oauth"
+              data-error-origin="new-smtp-mailbox-server-error-oauth">
+                <%= t("support.changes.review")%>
+              </button>
+          </div>
+        </div>
+      </div>
+    <% end %>
+      <div class="smtp_limit_alert oauth"> 
+        <span><%= image_tag "email/info_black.svg", :class => "info" %></span>
+        <span class="desc"> <%= sanitize t('mailbox.smtp_alert_gmail'), attributes: %w(href target) %> </span>
+      </div>
+      <div class="control-group">
+          <div class="input-inline">
+              <%= content_tag(:label, t('status'), :class => "control-label") %>
+              <%= image_tag status ? "email/pass.svg" : "email/fail.svg", :class => "pass-icon ml20" %>
+              <input type="text" readonly class="text ml5" value=<%= status ? t('mailbox.connected') : t('mailbox.disconnected') %> />
+          </div>
+          <div class="input-inline mt8">
+              <%= content_tag(:label, t('email'), :class => "control-label") %>
+              <%= smtp_mailbox.text_field :user_name, :class => "text ml15", :readonly => true %>
+          </div>
+          <div class="input-inline mt8">
+              <%= content_tag(:label, t('host'), :class => "control-label") %>
+              <%= smtp_mailbox.text_field :server_name, :class => "text ml15", :readonly => true %>
+          </div>
+          <div class="input-inline mt8">
+              <%= content_tag(:label, t('mailbox.smtp_port'), :class => "control-label") %>
+              <%= smtp_mailbox.text_field :port, :class => "number port inline", :readonly => true %>
+          </div>
+          <div class="input-inline mt8">
+              <%= content_tag(:label, t('ssl'), :class => "control-label") %>
+              <span class="mt5 inline">
+                  <%= smtp_mailbox.check_box :use_ssl, {:checked => "checked"}, "true", "false" %>
+                  <%=t('enabled')%>
+                  <%= image_tag "email/lock.svg", :class => "lock-icon" %>
+              </span>
+          </div>
+          <%= hidden_field_tag "email_config[smtp_mailbox_attributes][authentication]", @smtp_mailbox.authentication, :id => "email_config_smtp_mailbox_attributes_authentication" %>
+      </div>
+  </div>
+  <% unless @smtp_mailbox.id.nil?%>
+    <%= hidden_field_tag "email_config[smtp_mailbox_attributes][id]", @smtp_mailbox.id, :id => "email_config_smtp_mailbox_attributes_id" %>
+  <% end %>
+</div>
+<% if current_account.custom_mailbox_enhancements? %>
+  <div id="custom-mailbox-smtp-oauth"></div>
+<% end %>
+
+<script type="text/javascript">
+jQuery(document).ready(function(){
+  var smtpTemplate;
+  if(<%=current_account.custom_mailbox_enhancements? %>) {
+    jQuery('#outgoing_mail_settings').off('click.review-smtp-error-info-oauth', '.review-smtp-error-info-oauth').on('click.review-smtp-error-info-oauth', '.review-smtp-error-info-oauth', function(e){
+      var errorOriginTarget = e.target.dataset.errorOrigin;
+      e.preventDefault();
+
+      //Exisiting mailbox error modal content is different
+      //Setting up new mailbox error modal content is different
+      if(errorOriginTarget === 'smtp-mailbox-server-error-oauth'){
+        smtpTemplate = email_config.email_alert_template('outgoing',"<%= @email_config.smtp_error_key %>",{description: true,next_steps: true,freshservice_help: true,action_item: true,mailbox_name: ""})
+      }else if(errorOriginTarget === 'new-smtp-mailbox-server-error-oauth') {
+        smtpTemplate = email_config.email_alert_template('SMTP',email_config.smtp_error,{error_content: true,next_steps: true,freshservice_help: true})
+      }
+
+      setTimeout(() => {
+        if(errorOriginTarget === 'new-smtp-mailbox-server-error-oauth'){
+          jQuery("#custom-mailbox-smtp-oauth .modal-title").html(I18n.t(`js_translations.mailbox.common.new_setup_modal_title`, {serverType: 'SMTP'}));
+        }
+        jQuery('#custom-mailbox-smtp-oauth-content').html(smtpTemplate);
+      }, 0);
+    })
+  }
+});
+</script>

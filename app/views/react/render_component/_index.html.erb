@@ -1,0 +1,71 @@
+<script type="text/javascript">
+    window.REACT_URL = '<%= $react_url %>';
+
+    (function() {
+        var domElementSelectorId = '<%= domElementSelectorId %>';
+        var initMessageChannel=  function(event) {
+            if (event?.data?.type === 'fs-react-mfe-host-main-init' && event.data.domElementSelectorId === domElementSelectorId) {
+
+                console.log('Message received from fs-react-mfe-host-main-init', event.data);
+
+                // Remove the event listener as the message channel is established
+                window.removeEventListener('message', initMessageChannel);
+
+                var messagePort;
+                messagePort = event.ports[0];
+
+                // Listen for messages from the React component using this event in the place where you have invoked this erb file
+                messagePort.onmessage = (event) => {
+                    window.dispatchEvent(new CustomEvent('fs-react-mfe-on-message', { detail: event.data, selector: domElementSelectorId }));
+                };
+
+                var postMessage = function(event) {
+                    var actionName = event?.detail?.actionName;
+                    var data = event?.detail?.data;
+                    var selector = event?.detail?.selector;
+
+                    if (selector === domElementSelectorId && actionName) {
+                        messagePort.postMessage({ action: actionName, payload: data });
+                    }
+                }
+
+                window.addEventListener('fs-react-mfe-post-message', postMessage);
+
+                var unMountReact = function(event) {
+
+                    if (event.type === 'fs-react-mfe-unmount' && event.detail.selector !== domElementSelectorId) return;
+
+                    // For pjax transitions, don't unmount components outside the pjax container (e.g., in layout)
+                    // Check if element is inside pjax content - if outside, skip unmount as it persists
+                    if (event.type === 'JQuery-pjax-transition-start') {
+                        var element = document.querySelector(domElementSelectorId);
+                        var pjaxContainer = document.querySelector('#body-container');
+                        // If element exists and is outside pjax container, don't unmount
+                        if (element && pjaxContainer && !pjaxContainer.contains(element)) {
+                            return;
+                        }
+                    }
+
+                    window.removeEventListener('JQuery-pjax-transition-start', unMountReact);
+                    window.removeEventListener('fs-react-mfe-post-message', postMessage);
+
+                    // When the page is transitioning, unmount the React component
+                    // Based on the event, the React component will be unmounted and messagePort will be closed
+                    messagePort.postMessage({ action: 'unmount' });
+                };
+
+                window.addEventListener('JQuery-pjax-transition-start', unMountReact);
+
+                // Dispatch this custom event from consumer file of this erb file when the page is not transitioning but still needs to unmount the React component, one such example is loading the React component in a modal
+                window.addEventListener('fs-react-mfe-unmount', unMountReact);
+            }
+        }
+
+        window.addEventListener('message', initMessageChannel);
+    }
+    )();
+</script>
+
+<%# React component rendering %>
+<% app_mode = Rails.env.development? ? 'dev' : 'prod' %>
+<%= render partial: "react/render_component/#{app_mode}_mode_setup", locals: { moduleName: moduleName, componentName: componentName, domElementSelectorId: domElementSelectorId, props: props } %>

@@ -1,0 +1,100 @@
+<% content_for :layoutType do %>scenario_automation_view<% end %>
+<%= javascript_include_tag :'cdn/esm-utils' %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, {:page_title => t('automations.title'),:title => t('dispatch.new_rule'), :show_button => false, :no_sticky_header => true, back_url: resource_locator('scenario_automations', :index)})%>
+<% end %>
+
+<div class="list-page scenario_home esm-page-wrap">
+  <div class="list-page-header itil-hide" >
+    <div class="row-fluid">
+      
+       <div class="span6 pull-right pagination-right header_buttons align-right" >
+        <%= (link_to t('dispatch.new_rule'), resource_locator('scenario_automation', :new), :class => "btn btn-primary") %>
+      </div>
+    </div>
+  </div>
+  <%= generate_breadcrumbs(params, nil, {:page_title => t('automations.title'),:title => t('dispatch.new_rule'), new_url: resource_locator('scenario_automation', :new), :ignore_path => true})%>
+  <% scenario_count = @all_items.count %>
+  <div class="esm_scenario display-flex mt-15">
+    <div class="vertical-tab-nav">
+      <ul class="custom-tabs" data-tabs="tabs">
+      <%workspaces = (User.current.user_workspaces_exclude_global(:view_admin) + User.current.user_workspaces_exclude_global(:manage_scenario_automation_rules) + User.current.user_workspaces_exclude_global(:edit_ticket_properties)).uniq %>
+			<%priv_workspaces = User.current.privileged_workspaces_cache(:manage_scenario_automation_rules)%>
+        <%workspaces.each do |workspace|%>
+          <% if Workspace.multi_workspace_mode? %>
+            <li class="cursor-pointer mb20">
+              <div class="workspace-item pl10">
+                <%= render partial: 'admin/workspace/logo', locals: { workspace_id: workspace.display_id, css_cls: 'small-drop', show_name: true } %>
+                <div class="accordion-icon"><i class="toggle-arrow ml12 ficon-circle_arrow_down pull-right"></i></div>
+              </div>
+          <% else %>
+            <li>
+          <% end %>
+            <div>
+              <a class="item selected-tab" ul_class="tick menu-pjax" id="personal-<%=workspace.display_id%>" data-pjax="#body-container" data-toggle="tab" data-name= "<%=t('automations.personal')%>" tabindex="-1" href="/ws/<%=workspace.display_id%>/admin/scenario_automations/tab/personal">
+              <%=t('automations.personal')%>
+              </a>
+            </div>
+          <% if priv_workspaces.include?(workspace.display_id) || priv_workspaces.include?(Workspace::GLOBAL_WORKSPACE_DISPLAY_ID) %>
+            <div>
+              <a class="item selected-tab" ul_class="tick menu-pjax" id="shared-<%=workspace.display_id%>" data-pjax="#body-container" data-toggle="tab" data-name=  "<%=t('automations.shared')%>"  tabindex="-1" href="/ws/<%=workspace.display_id%>/admin/scenario_automations/tab/shared">
+              <%=t('automations.shared')%>
+              </a>
+            </div>
+          <%end%>
+          </li>
+        <%end%>
+      </ul>
+    </div>
+  <div class="response-list list-page-body esm-table-list" id="va_rules_list">
+    <% if !((scenario_count/@per_page.to_f) > @page.to_i-1) || scenario_count == 0 %>
+      <div class="list-noinfo">
+        <%=t('automations.no_scenario', link: resource_locator('scenario_automation', :new)).html_safe%>
+      </div>
+    <% else %>
+      <%rule_type = params[:current_tab] || (privilege?(:manage_scenario_automation_rules) ? "shared" : "personal") %>
+      <%rule_ws_id = params[:workspace_id] || Workspace.current.display_id%>
+      <div class="mt20 mb20">
+        <h3 class="esmi-bold"><%=t("automations.#{rule_type}")%> (<%= scenario_count %>)</h3>
+      </div>
+      <table class="table table-striped">
+        <%= render partial: 'scenario', collection: @all_items %>
+      </table>
+      <%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+      <%= will_paginate @all_items, :renderer => BootstrapPaginationRenderer, 
+                        :previous_label => (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+                        :next_label => (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+                        :class => "pagination pagination-centered" %>
+    <% end %>
+  </div>
+</div>
+<script>
+  jQuery(document).ready(function($) {
+    jQuery('.vertical-tab-nav .workspace-item').click(function(){
+      jQuery(this).toggleClass('collapsed');
+      jQuery(this).siblings('div').toggle();
+    });
+    
+    var toggleTabPane = function ($activeTab) {
+        var targetPanId = $activeTab.data('href');
+        $('.esm_scenario .custom-tabs').find('li.active').removeClass('active');
+        $('.scenario_home').find('.tab-pane.active').removeClass('active');
+        $('.scenario_home').find(targetPanId).addClass('active');
+        $activeTab.parent().addClass('active');
+    }
+      var moduleType = "<%="#{rule_type}-#{rule_ws_id}"%>";
+      $activeTab = moduleType ? $('.esm_scenario .custom-tabs').find('a#'+ moduleType) : $('.esm_scenario .custom-tabs').find('a#global-personal');
+
+      $('.esm_scenario .custom-tabs').on('click', 'a[data-toggle="tab"]', function (e) {
+        e.preventDefault();
+        toggleTabPane($(this));
+      });
+      toggleTabPane($activeTab);
+  });
+
+  <%#
+    MFE DeleteConfirmationModal: wire delete buttons (.scenario-delete-link in _scenario.html.erb)
+    to open the modal and POST delete on confirm. Implementation: _fs_scenario_delete_confirmation_bindings.html.erb.
+  %>
+  <%= render partial: 'fs_scenario_delete_confirmation_bindings' %>
+</script>

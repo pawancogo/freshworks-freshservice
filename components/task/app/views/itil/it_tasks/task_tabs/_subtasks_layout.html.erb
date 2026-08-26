@@ -1,0 +1,471 @@
+<%
+	current_task = @task
+	members = @users.each_with_object([]) do |(id, user),arr|
+		arr.push(user) if user && !user.deactivated_agent?
+	end
+	tasks_editable = (!@project['deleted'] && task_admin?(@project))
+%>
+
+<div class="task-content-container">
+	
+	<%# Add new subtask %>
+	<div id="add_new_subtask" class="<%= 'hide' if !tasks_editable %>">
+		
+		<input type="text" id="add_new_subtask_input" maxlength="255" placeholder="<%= t('project.add_subtask') %>" autocomplete="off"/>
+
+		<div class="add_subtask_wrapper hide">
+			<div id="subtask_calendar" class="add_new_subtask_calender" data-calendar="true">
+				<span class="ficon-calendar tooltip" title="<%= t('project.set_duration') %>"></span>
+				<input type="hidden" name="it_task[settings]" value="">
+			</div>
+			<div class="avatar-col" style="position: relative">
+				<div class="subtask_member_img tooltip" title="<%= t('project.set_owner') %>">
+					<%= user_avatar(nil) %>
+				</div>
+				<div id="task-member-list-holder" class="custom-dropdown dropdown-menu">
+					<div class="list-wrapper">
+						<div class="select2-search">
+							<input type="text" autocomplete="off" class="select2-input" placeholder="<%= t('project.set_owner') %>" tabindex="0">
+							<input type="hidden" name="it_task[member]" value="">
+						</div>
+						<div class="tasks_fields_table row-fluid">
+							<ul>
+								<li data-member-id="0">
+									<div class="task_avatar">
+										<%= user_avatar(nil) %>
+									</div>
+									<span><%= t("project_tasks.sidepane.none") %></span>
+								</li>
+								<% members.each do |member| %>
+										<li data-member-id="<%= member.id %>" data-member-name="<%= member.name %>">
+											<div class="task-avatar">
+												<%= user_avatar(member) %>
+											</div>
+											<div class="member-name ellipsis" title="<%= member.name_with_suffix %>"><%= member.name_with_suffix %></div>
+										</li>
+								<% end %>
+							</ul>
+						</div>
+					</div>
+				</div>
+			</div>
+			<button id="add_new_subtask_btn" class="btn btn-primary"><%= t('project_tasks.sidepane.add') %></button>
+		</div>
+	</div>
+	
+	<%# Subtasks tree %>
+	<div id="filter-list" class="tasks <%= 'hide' if results && results.count == 0 %>">
+		<%= render(:partial => "itil/it_tasks/task_tabs/subtasks", :locals => {:project => @project, :tasks => results, :current_filter => 'all', :pagination => {}}) %>
+	</div>
+	
+	<%# Empty state text %>
+	<div class="info_message_v2 mt20 no_task_category <%= 'hide' if results && results.count > 0 %>">
+		<div class="projects-icon-empty_tasks"></div>
+		<span ><%= t('project_tasks.sidepane.no_subtasks') %></span>
+	</div>
+
+</div>
+
+<%# Common scripts for both archived projects & active projects without priv checks %>
+<script type="text/javascript">
+	
+	jQuery(document).ready(function () {
+		
+		// Subtasks tree list item click - navigate in
+		jQuery('#subtasks-tree').off('click', '.task-list-item .middle-section').on('click', '.task-list-item .middle-section', function (e) {
+			e.preventDefault();
+			var $target = jQuery(e.target);
+			var taskId = jQuery(this).closest('.task-list-item').data('subtask-id');
+			if(!$target.hasClass('ficon-checkmark-round') && !$target.hasClass('jstree-icon')){ // navigate in 
+				var projectId = jQuery('.task_modal_header').data('pid');
+				var fromDashboard = window.location.pathname.indexOf('projects') == -1 && window.location.pathname.indexOf('tasks/dashboard') == -1; // from main dashboard ?
+				
+				projectId && taskId && openTaskDetailSidePanel(projectId, taskId, fromDashboard);
+			}
+			return false;
+		});
+
+		// Update root level subtasks count in the tab header after tree loaded
+		jQuery('#subtasks-tree').on('tree-loaded', function(){
+			var rootSubTasksCount = jQuery(this).find('ul').first().find('>li').length;
+			rootSubTasksCount > 0 && jQuery('#sidepane_task_tabs li a#subtasks_tab span:last-child').text(rootSubTasksCount);
+		});
+	});
+
+</script>
+
+<% if tasks_editable %>
+		<script type="text/javascript">
+			$LAB.script(LAB_URL_LIST.js_tree);
+			var project_id = jQuery('.task_modal_header').data('pid');
+			var mark_as_completed = 'mark_as_completed';
+			var is_itil = (project_id === "");
+			var TASK_STATUS = <%= ProjectConstants::STATUS_BY_TOKEN.to_json.html_safe %>;
+
+			jQuery(document).ready(function () {
+				(function ($) {
+
+					var initDateRangePicker = function () {
+						var range = JSON.parse('<%= get_available_task_range(current_task['start_date'], current_task['due_date']).to_json.html_safe %>');
+						initCalender('.add_new_subtask_calender .ficon-calendar', is_itil, {
+							format: window.getDateFormat('datetime_placeholder') + ' ' + current_user_time_format['moment'],
+							minDate: range['min'],
+							maxDate: range['max'],
+							startDate: range['start'],
+							endDate: range['due'],
+							strings : {
+								applyLabel: '<%= t("project.add") %>',
+								cancelLabel: '<%= t("project.cancel") %>',
+								notifyBefore: '<%= t("project.notify_before") %>',
+								never: '<%= t("project.never") %>',
+								startDate: '<%= t("project.start_date") %>',
+								endDate: '<%= t("project.end_date") %>',
+								minutes: '<%= t("project.minute_s") %>',
+								hours: '<%= t("project.hour_s") %>',
+								days: '<%= t("project.day_s") %>',
+								weeks: '<%= t("project.week_s") %>'
+							}
+						});
+					};
+					
+					initDateRangePicker();
+					
+					var addNewSubTaskCalender = jQuery('.add_new_subtask_calender');
+					var addSubTaskWrapper = jQuery(".add_subtask_wrapper");
+					var taskMemberListHolder = $("#task-member-list-holder");
+					var $calendarIcon = addNewSubTaskCalender.find('.ficon-calendar');
+					
+					$calendarIcon.off('click');
+					addNewSubTaskCalender.on('click', function (e) {
+						$(this).find('.daterangepicker').toggle();
+						hideOtherDropdowns('.daterangepicker');
+					});
+					
+					$calendarIcon.attr('data-original-title', '<%= t('project.set_duration') %>');
+					
+					// Daterangepicker apply
+					$calendarIcon.off('apply').on('apply', function (e, picker) {
+						e.preventDefault();
+						
+						addNewSubTaskCalender.find('input[type="hidden"]').val(ItilUtil.protoJSONStringify(get_project_calendar_data(picker, ".add_new_subtask_calender", parseInt('<%= Time.zone.now.strftime('%Y') %>'))));
+						
+						var startShortDate = picker.startDate.format(window.getDateFormat('filter_format'));
+						var endShortDate = picker.endDate.format(window.getDateFormat('filter_format'));
+						var durationText;
+						if(startShortDate.split(', ')[1] !== endShortDate.split(', ')[1])
+							durationText = (startShortDate + ' - ' + endShortDate);
+						else
+							durationText = (startShortDate.slice(0, -6) + ' - ' + endShortDate);
+						addNewSubTaskCalender.find('.ficon-calendar').attr('data-original-title', durationText);
+						$(this).removeClass('calendar-error calendar-inactive').addClass('calendar-active');
+						
+						return false;
+					});
+					
+					var resetDateTimePicker = function () {
+						setTimeout(function () {
+							resetSubTaskCalendar();
+							$calendarIcon.removeClass('calendar-error calendar-active').addClass('calendar-inactive');
+							addNewSubTaskCalender.find('input[type="hidden"]').val('');
+							$calendarIcon.val('').attr('data-original-title', '<%= t('project.set_duration') %>');
+						}, 0);
+					};
+					
+					// Daterangepicker cancel
+					$calendarIcon.off('cancel').on('cancel', function (e, picker) {
+						e.preventDefault();
+						resetDateTimePicker();
+						return false;
+					});
+					
+					jQuery('.add_subtask_wrapper .daterangepicker').on('click', function (e) {
+						e.stopPropagation();
+					});
+					
+					// SUB TASKS
+					var $subTaskInput = $('#add_new_subtask_input');
+					
+					$subTaskInput.off('keyup focus blur').on({
+						keyup: function (e) {
+							e.preventDefault();
+							if((e.which || e.keyCode) === 13 && !e.shiftKey) { // save on enter
+								$('.modal_task_container #add_new_subtask_btn').click();
+							}
+							return false;
+						},
+						focus: function (e) {
+							addSubTaskWrapper.removeClass('hide');
+						},
+						blur: function (e) {
+							var value = $(this).val();
+							if(value) {
+								addSubTaskWrapper.removeClass('hide');
+							} else {
+								addSubTaskWrapper.addClass('hide');
+							}
+						}
+					});
+					
+					// Add subtask row - avatar click
+					$(document).on('click', ".subtask_member_img div.preview_pic", function (e) {
+						e.stopPropagation();
+						taskMemberListHolder.toggle();
+						hideOtherDropdowns("#task-member-list-holder");
+						setTimeout(function () {
+							jQuery(window).trigger('scroll');
+						}, 0);
+					});
+					
+					// Owner select
+					taskMemberListHolder.find('li').on('click', function () {
+						var memberId = $(this).data('member-id');
+						var img_src = $(this).find('img').attr('src');
+						var $subTaskMemberImg = jQuery('#add_new_subtask .avatar-col .subtask_member_img');
+						
+						$subTaskMemberImg.find("div.preview_pic").replaceWith($(this).find("div.preview_pic").clone());
+						taskMemberListHolder.find('input[type="hidden"]').val(memberId);
+						taskMemberListHolder.toggle();
+						
+						// Update tooltip
+						$subTaskMemberImg.attr({'data-original-title': (memberId > 0) ? $(this).data('member-name') : '<%= t('project.set_owner') %>'});
+					});
+					
+					// Add New SubTask
+					$('.modal_task_container').on('click', '#add_new_subtask_btn', function (e) {
+						var $this = $(this);
+						var payload = {};
+						var task_title = $('#add_new_subtask_input').val();
+						var date_settings = addNewSubTaskCalender.find('input[type="hidden"]').val();
+						
+						if(task_title) {
+							$this.attr('disabled', 'disabled');
+							
+							var task_settings = date_settings ? JSON.parse(date_settings) : {};
+
+							var start = task_settings['it_task[start_date]'] ? task_settings['it_task[start_date]'].split(' ') : null;
+							task_settings['it_task[start_date]'] = start ? start[0] : null;
+							task_settings['it_task[start_time]'] = start ? start[1] : null;
+							
+							var end = task_settings['it_task[due_date]'] ? task_settings['it_task[due_date]'].split(' ') : null;
+							task_settings['it_task[due_date]'] = end ? end[0] : null;
+							task_settings['it_task[due_time]'] = end ? end[1] : null;
+							
+							var member_id = taskMemberListHolder.find('input[type="hidden"]').val();
+							var parent_task_id = $('.task_modal_header').data('tid');
+							
+							payload['it_task[title]'] = task_title;
+							payload['it_task[parent_id]'] = parseInt(parent_task_id);
+							
+							(member_id && parseInt(member_id) !== 0) ? payload['it_task[owner_id]'] = parseInt(member_id) : delete payload['it_task[owner_id]'];
+							delete task_settings['it_task[contcat_date]'];
+							delete task_settings['it_task[notify_value]'];
+							
+							$.extend(payload, task_settings);
+							
+							// Check for adding sub task node to parent node in projects page
+							if(window.location.pathname.indexOf('dashboard') !== -1) {
+								$.extend(payload, task_settings, {trigger: false});
+							} else {
+								$.extend(payload, task_settings, {trigger: true});
+							}
+							
+							// Create new sub task
+							addNewSubTask(payload, function (success, xhr) {
+								$this.removeAttr('disabled');
+								if(success) {
+									if(!subTaskCreationErrorMsg) { // from 'new_subtask.rjs' template
+										
+										jQuery('#subtasks #filter-list').removeClass('hide');
+										jQuery('#subtasks .info_message_v2').addClass('hide');
+										taskMemberListHolder.find('input[type="hidden"]').val('0');
+										
+										// update subtasks count in the tab header
+										var rootSubTasksCount = jQuery('#subtasks-tree').find('ul').first().find('>li>a>.task-list-item').length;
+										jQuery('#sidepane_task_tabs li a#subtasks_tab span:last-child').text(rootSubTasksCount);
+
+										var parentTaskName = $('.modal_task_container #task_title_text').text().trim();
+										var subTaskName = $('.modal_task_container #add_new_subtask_input').val().trim();
+
+										xhr['handle_events_from_external_files'] = { eventName: "Project - Subtask Added", payload: { subTaskName: subTaskName,parentTaskName: parentTaskName } };
+										
+										// Update progress bar in sidebar of Show page.
+										if(App.Projects.Summary.tasksCount) {
+											if(!member_id)
+												App.Projects.Summary.tasksCount['unassigned'] += 1;
+											App.Projects.Summary.tasksCount['open'] += 1;
+										}
+										App.Projects.util.updateTaskProgressBars();
+										resetDateTimePicker();
+										resetSubTaskForm();
+
+										jQuery('#add_new_subtask .avatar-col .subtask_member_img').attr({'data-original-title': '<%= t('project.set_owner') %>'});
+									}
+								} else {
+									toastr.error("<%= t("project_tasks.sidepane_failure.tasks.add") %>");
+									$this.removeAttr('disabled');
+									resetDateTimePicker();
+									//initDateRangePicker(); 
+									resetSubTaskForm();
+									jQuery('#add_new_subtask .avatar-col .subtask_member_img').attr({'data-original-title': '<%= t('project.set_owner') %>'});
+
+									var tabHeader = jQuery('#sidepane_task_tabs li a#subtasks_tab span:last-child');
+									tabHeader.text(parseInt(tabHeader.text())+1);
+								}
+							});
+						} else {
+							toastr.error("<%= t("project_tasks.sidepane_validations.subtasks.title") %>");
+						}
+					});
+					
+					// Subtasks tree list item click
+					$('#subtasks-tree').off('click', '.task-list-item').on('click', '.task-list-item', function (e) {
+						e.preventDefault();
+						var $target = jQuery(e.target);
+						var taskId = $(this).closest('.task-list-item').data('subtask-id');
+						
+						// mark task as complete
+						if($target.hasClass('ficon-checkmark-round')) { 		
+							markAsComplete($target, taskId, function (success) {
+								if(!success) return;
+
+								if($target.hasClass('task_checked')) { 	 // complete --> open
+									$target.removeClass('task_checked');
+								}else{									 // open --> complete
+									$target.addClass('task_checked');		
+								}
+							});
+						}
+						else if($target.hasClass('jstree-icon')){
+						}
+						else {  // else navigate in
+							var projectId = jQuery('.task_modal_header').data('pid');
+							var fromDashboard = window.location.pathname.indexOf('projects') === -1 && window.location.pathname.indexOf('tasks/dashboard') === -1; // from main dashboard ?
+							
+							projectId && taskId && openTaskDetailSidePanel(projectId, taskId, fromDashboard);
+						}
+						return false;
+					});
+					
+					function markAsComplete($el, task_id, cb) {
+						var url = createURL('projects', project_id, 'tasks', task_id, 'mark_as_completed');
+						jQuery.ajax({
+							url: url,
+							type: 'PUT',
+							dataType: 'html',
+							success: function (res) {
+								var res = JSON.parse(res);
+								var updatedTask = res && res['item'];
+								var errors = res && res.errors;
+
+								if(errors && !_.isEmpty(errors)){
+									toastr.error("<%= t("project_tasks.sidepane.error")%>" + " : " + res.errors[0]);
+									cb && cb(false);
+									return;
+								}
+
+								real_time_dashboard(updatedTask, 'mark_as_completed', null, {});
+
+								// Since only a non-completed task can have its duration text in red, toggle 'error' class on every mark-as-complete
+								var $taskDurationText = $el.closest('.task-list-item > .item-container').find('.right-section .duration-text');
+								if($taskDurationText.hasClass('overdue')){
+									$taskDurationText.toggleClass('error');
+								}
+
+								// Propagate main pane Tasks Tree from side panel via event
+								var parentTreeListItem = App.Projects.util.findTaskInParentTree(task_id);
+								parentTreeListItem.find('.checkbox-holder').trigger('click', {trigger: 'sidepane', data: res});
+								(typeof(ganttView) !== "undefined") && ganttView.updateGanttTaskFromModal("updateStatus",{status:_.invert(TASK_STATUS)[res.item.status]},res.item.id);
+								toastr.success("<%= t("project_tasks.sidepane_success.subtasks.updated") %>");
+								cb && cb(true);
+							},
+							error: function (e) {
+								toastr.error("<%= t("project_tasks.sidepane.update_task_failure") %>");
+							}
+						});
+					}
+					
+					function addNewSubTask(payload, cb) {
+						var url = createURL('projects', project_id, 'tasks');
+						jQuery.ajax({
+							type: 'POST',
+							url: url,
+							dataType: 'script',
+							data: payload,
+							success: function (rjsTmpl,textStatus,xhr) {
+								cb && cb(true, xhr);								
+							},
+							error: function (err) {
+								cb && cb(false);
+							}
+						});
+					}
+					
+				})(jQuery);
+			});
+			
+			// Subtasks tree helpers
+			function createSubNode(_task, _refEl, _pos, _state) {
+				var node = _refEl;
+				var task = _task || {};
+				var position = _pos || 'before';   // 'before', 'after', 'inside', 'first', 'last';
+				var state = _state || 'open';
+				var ganntUpdateObj;
+				
+				var $treeItemsList = jQuery('#subtasks-tree').find('>ul').first();
+				
+				if($treeItemsList.find('li').length === 0) {
+					jQuery('<li>').appendTo($treeItemsList);
+				}
+				
+				node = node || $treeItemsList.find('>li').first();
+				
+				var js = {attr: '', state: state, data: {attr: '', title: task.data}, metadata: task.metadata};
+				ganntUpdateObj = {
+					text: task.metadata.name + ' (#TSK-' + task.metadata.display_id + ')',
+					status_name: 'open',
+					owner_name: jQuery('.add_subtask_wrapper').find('.subtask_member_img').attr('data-original-title'),
+					parent: jQuery('.task_modal_header').attr('data-tid'),
+					o_start_date: moment(task.metadata.start_date).format("DD-MM-YYYY HH:mm"),
+					o_end_date: moment(task.metadata.end_date).format("DD-MM-YYYY HH:mm"),
+					id: task.metadata.id,
+				};
+
+    			ganntUpdateObj.start_date = new Date(moment(task.metadata.start_date).utcOffset(task.metadata.start_date).format('YYYY-MM-DD HH:mm'));//using new Date as toDate does not take zone into consideration
+					ganntUpdateObj.end_date = new Date(moment(task.metadata.end_date).utcOffset(task.metadata.end_date).format('YYYY-MM-DD HH:mm'));//using new Date as toDate does not take zone into consideration
+
+				(typeof(ganttView) !== "undefined") && ganttView.updateGanttTaskFromModal("addTasks",ganntUpdateObj);
+				
+				var currentTreeInstance = jQuery.jstree._focused();
+				currentTreeInstance && currentTreeInstance.create_node(node, position, js, function (createdNode) {
+					
+					if(position === 'before')
+						createdNode.blink(2);
+					
+					(function (t, $refEl) {
+						if(t.children.length > 0) {
+							_.each(t.children, function (childTask) {
+								App.Projects.util.createNode(childTask, $refEl, 'inside');
+							});
+						} else {
+							// downwards : remove caret icon in the current node since there are no children
+							$refEl.find('.task-list-item .jstree-icon').addClass('no-caret');
+							
+							// upwards : set caret for immediate parent 'li' element
+							var $parentLi = $refEl.parents('.jstree-open').first();
+							$parentLi.find('.task-list-item').find('.jstree-icon').first().removeClass('no-caret')
+						}
+					})(task, createdNode);
+					
+				});
+			}
+			
+			function deleteSubNode(_node) {
+				jQuery.jstree._focused().delete_node(_node);
+			}
+			
+			function updateSubNode(_node, _tmpl) {
+				jQuery.jstree._focused().rename_node(_node, _tmpl);
+			}
+		
+		</script>
+<% end %>

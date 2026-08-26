@@ -1,0 +1,144 @@
+<div id="TicketProperties" class="widget custom-dropdown clearfix">
+  <h3 class="title"><%= t('cmdb.item.edit_properties')%></h3>
+  <% default_fields_hash = required_default_fields_name.map { |field| [ Cmdb::CmdbConstants::CI_DEFAULT_FIELDS[field][:column_name],field ] }.to_h %> 
+  <%= form_for(@config_item, :url => cmdb_item_path, :html => {:class => "content edit_cmdb_config_item"}) do |f| %> 
+    <%if privilege?(:manage_ci, @config_item)%>
+      <div class="button-container top">
+        <%= f.submit t('update'), :class => "btn btn-primary floatr", "data-domhelper-name" => 'asset_update', :id => "cmdb_config_item_submit_dup"%>
+      </div>
+    <%end%>
+    <ul class="cnt">
+       <li class="dropdown default_status field">
+        <%= f.label :business_impact, default_fields_hash["impact"] ? required_star(t("cmdb.items.new.impact")) : t("cmdb.items.new.impact") %>
+        <%= f.select :impact, options_for_select(Cmdb::ConfigItem.business_impact_values,@config_item.impact), {}, {:class => default_fields_hash["impact"] ? "dropdown required" : "dropdown", "data-domhelper-name" => :impact} %>
+      </li>
+      <%= construct_asset_state(@field_array) %>
+      <%if @is_hardware%>
+        <li class="dropdown field">
+          <%= f.label :usage_type, t("cmdb.items.new.usage_type")%>
+          <%= f.select :usage_type, Catalog::ItemConstants::ITEM_TYPE.except(:software, :document).collect{|a,b| [I18n.t("cmdb.items.usage_type.#{a}"),b]}, {}, :class => "select2", "data-domhelper-name" => :usage_type, :placeholder => t('catalog.category.item.choose') %>
+        </li>
+      <%end%>
+      <li class="dropdown field">
+        <%= f.label :location_id, default_fields_hash["location_id"] ? required_star(t("custom_reports.cmdb.filter.location_id")) : t("custom_reports.cmdb.filter.location_id") %>
+        <%= render(:partial => "/itil/location_dropdown", :locals => { :field_name => f.field_name(:location_id), :selected_location_id => @config_item.location_id, :class_names => (default_fields_hash["location_id"] ? "required" : "") })%>
+      </li>
+      <li class="dropdown field">
+        <%= f.label :department, default_fields_hash["department_id"] ? required_star(msp_content_change("user.department")) : msp_content_change("user.department") %>
+        <%if department_search_enabled? %>
+          <%= f.text_field :department_id, :class => default_fields_hash["department_id"] ? "text required" : "text"%>
+          <%= render(:partial => "/itil/departments/department_scripts", :locals => { :department => @config_item.try(:department), :id =>'cmdb_config_item_department_id'})  %>
+        <%else %>
+        <%= select_tag "cmdb_config_item[department_id]" , options_for_select(@departments.collect { |p| [CGI.unescapeHTML(p.name),p.id] },@config_item.department_id) , :include_blank => "...", :class => default_fields_hash["department_id"] ? "select2 required" : "select2", "data-domhelper-name" => :department, :style => 'width:100%' %>
+        <%end %>
+      </li>
+      <li class="dropdown field" id="used_by_department">
+        <%= f.label :user_id, default_fields_hash["user_id"] ? required_star(t("cmdb.items.new.used_by")) : t("cmdb.items.new.used_by")%>
+        <div>
+          <%= content_tag(:div, render(:partial => "helpdesk/shared/user_autocomplete_for_bulk", :locals => {
+            :url => search_autocomplete_requesters_path,
+            :container_name => "cmdb_config_item[user_id]",
+            :container_id => "cmdb_config_item_user_id",
+            :field_class => default_fields_hash["user_id"] ? "field required" : "field",
+            :max_limit => "1",
+            :placeholder_text => I18n.t('cmdb.items.bulk_update.search_users_label'),
+            :no_match_text => I18n.t('cmdb.items.bulk_update.no_user_label'),
+            :length_exceed_text => I18n.t('cmdb.items.bulk_update.user_limit_lable'),
+            :selected_values => ((@config_item && @config_item.user) ? {id: @config_item.user_id, 
+            value: @config_item.user.deactivated_name, info: @config_item.user.name} : {}).to_json
+            }))  %>
+            
+        </div>
+      </li>
+      <li class="dropdown field">
+          <%= f.label :group_id, default_fields_hash["group_id"] ? required_star(t("cmdb.items.new.group")) : t("cmdb.items.new.group"), :class => 'inline pull-left' %>
+          <%= f.select :group_id, options_for_select(fetch_groups(@config_item).collect{ |group| [CGI.unescapeHTML(group['name']), group['id']] }, :selected => @config_item.group_id), {:include_blank => "..."}, :class => default_fields_hash["group_id"] ? "select2 required" : "select2","data-domhelper-name" => 'managed_by_group', :placeholder => t('catalog.category.item.choose')  %>
+      </li>
+      <li class="dropdown field">
+            <%= f.label :agent_id, default_fields_hash["agent_id"] ? required_star(t("cmdb.items.new.managed_by")) : t("cmdb.items.new.managed_by") %>
+            <%
+              options = {selected: @config_item.agent_id}
+              options[:disabled] =  @config_item.agent_id if @config_item.agent&.deactivated_agent?
+            %>
+            <%= f.select :agent_id, options_for_select(group_agents(@config_item), options ), {:include_blank => "..."}, :class => default_fields_hash["agent_id"] ? "required select2" : "select2", "data-domhelper-name" => 'managed_by', :style => "width:100%", :placeholder =>   "---"  %>
+      </li>
+      <li class="floatl" id="cmdb_assigned_on">
+        <%= f.label :assigned_on, default_fields_hash["assigned_on"] ? required_star(t("cmdb.items.new.assigned_on")) : t("cmdb.items.new.assigned_on") %>
+        <%= f.content_tag :div, construct_clear_option(@config_item.assigned_on) + text_field("cmdb_config_item", "assigned_on_date", :class => default_fields_hash["assigned_on"] ? "datepair date itil_default_date required " : "datepair date itil_default_date ",:placeholder => placeholder_format, :value => account_date_format(@config_item.assigned_on, "date")) +
+            text_field("cmdb_config_item", "assigned_on_time", :class => default_fields_hash["assigned_on"] ? "datepair time required" : "datepair time", :placeholder => "HH:MM", "data-domhelper-name" => :assigned_on , :value => account_date_format(@config_item.assigned_on, "time")), :class => "date_time_box" %>
+      </li>
+      <li class="floatl" id="cmdb_end_of_life">
+        <%= f.label :end_of_life, default_fields_hash["end_of_life"] ? required_star(t("ci_type_fields.default_end_of_life")) : t("ci_type_fields.default_end_of_life") %>
+        <%= f.content_tag :div,  construct_clear_option(@config_item.end_of_life) + text_field("cmdb_config_item", "end_of_life", :class => default_fields_hash["end_of_life"] ? "datepair date itil_default_date required " : "datepair date itil_default_date ", "data-domhelper-name" => :end_of_life, :placeholder => placeholder_format, :value => account_date_format(@config_item.end_of_life, "date")) , :class => "date_time_box" %>
+      </li>
+      <%if privilege?(:manage_ci, @config_item)%>
+      <li class="dropdown field button-container ">
+        <%= f.submit t('update'), :class => "btn btn-primary floatr", "data-domhelper-name" => 'asset_update'%>
+      </li>
+      <%end%>
+   </ul>
+  <% end %>
+</div>
+
+<%= javascript_tag do %>
+var department = jQuery("#cmdb_config_item_department_id"),used_by = jQuery("#used_by_department");
+jQuery(document).ready(function(){
+  if(department.val()){
+    used_by.addClass('add_nested_cmdb');
+  }
+});
+jQuery(function(){
+  department.change(function(){
+    jQuery("#cmdb_config_item_user_id").val('').trigger('change');
+    used_by.toggleClass('add_nested_cmdb',department.val() !== "");
+  });
+});
+jQuery("body").on('click', '.widget:not(.load_remote, .load_on_click, .dialog-widget) > h3', function(ev){
+  jQuery(this).parent().toggleClass('inactive');
+});
+jQuery("#cmdb_config_item_assigned_on_date").on("change", function(){
+  if(jQuery(this).val() && !jQuery(this).next().val())
+    jQuery(this).next().val(current_user_time_format['set_midnight'])
+});
+
+jQuery('body').on('change', "#cmdb_config_item_group_id", function(ev){
+  groupchange(jQuery(this).val());
+});
+
+var user_id = jQuery('#cmdb_config_item_user_id');
+user_id.change(function(){
+  var assigned_on_time = jQuery('#cmdb_config_item_assigned_on_time'), assigned_on_date = jQuery('#cmdb_config_item_assigned_on_date');
+  if(user_id.val()) {
+
+    var date = moment().utcOffset('<%= Time.zone.now.to_s %>');
+    
+
+    assigned_on_date.val(date.format(getDateFormat('datetime_placeholder')));
+    assigned_on_time.val(date.format(current_user_time_format['moment']));
+  }
+  else if(assigned_on_time.val()) {
+    assigned_on_date.val('');
+    assigned_on_time.val('');
+  }
+  assigned_on_time.trigger('change');
+});
+
+function groupchange(value){
+  var $agentIdField = jQuery('#cmdb_config_item_agent_id');
+  $agentIdField.html("<option value=''>...</option>");
+  jQuery.ajax({
+    type: 'GET',
+    url: '/helpdesk/commons/group_agents/'+value,
+    contentType: 'application/text',
+    success: function(data){ 
+      $agentIdField.select2('val', ''); 
+      $agentIdField.html(data); 
+    }
+  });
+}
+
+<% unless privilege?(:manage_ci, @config_item) %>
+    jQuery('form.edit_cmdb_config_item').find('select, input').attr('disabled', 'disabled');
+    jQuery(".clear_date_time.active").removeClass("active");
+  <% end %>
+<% end %>

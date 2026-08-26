@@ -1,0 +1,78 @@
+<%= stylesheet_link_tag_with_rtl :'cdn/cti_screen_pop' %>
+<% if current_account.emb_lnb_customisation? %>
+  <%# Stable jquery.popupbox mount for React/custom LNB (outside LNB DOM). Legacy rail uses #cti_softphone_icon in bottom_apps.hbs. %>
+  <div class="cti-widget" id="cti_popupbox_root" aria-hidden="true">
+    <ul class="popupbox-tabs outgoing" role="none"></ul>
+    <a
+      id="cti_softphone_popup_trigger"
+      href="#cti_soft_phone"
+      data-toggle="popupbox"
+      tabindex="-1"
+      class="cti-softphone-popupbox-trigger"
+      aria-hidden="true">
+    </a>
+  </div>
+<% end %>
+<% cti_app = current_account.installed_app_data(:cti) %>
+<% if cti_app && cti_app.configs[:inputs]["softfone_enabled"]%>
+  <div class="popupbox-content hide cti-content-container" rel="cti-widget">
+      <div id="cti_soft_phone" class="cti-softfone-container">
+        <% iframe_url = Liquid::Template.parse(cti_app.configs[:inputs]["cti_iframe_url"]).render('agent_id' => current_user.id) %>
+        <iframe allow="microphone *" src="<%= iframe_url %>" width=<%= cti_app.configs[:inputs]["cti_iframe_width"]%> height=<%= cti_app.configs[:inputs]["cti_iframe_height"]%> ></iframe>
+      </div>
+  </div>
+<% end %>
+<%= javascript_tag do %>
+    var screenPop;
+    jQuery(document).on('ready',function(){
+     screenPop = new ScreenPop();
+     <% 
+       iframe_host = nil
+       if iframe_url.present?
+         parsed_iframe_url = URI.parse(iframe_url)
+         iframe_host = "#{parsed_iframe_url.scheme}://#{parsed_iframe_url.host}"
+       end
+     %>
+     screenPop.iframeHost = "<%= iframe_host.present? ? iframe_host : "null" %>";
+    });
+    <% cti_app = current_account.installed_app_data(:cti) %>
+    <% if cti_app.configs[:inputs]["click_to_dial"].to_bool %>
+      jQuery(document).on('ready', function(){
+       jQuery('.can-make-calls').css({
+         cursor: "pointer",
+         color: "#06c"
+       });
+       jQuery('.can-make-calls').on('click', screenPop.click_to_dial);
+      });
+    <% end %>
+
+    <%# React LNB: window.dispatchEvent(new CustomEvent('LNB:CTI_SOFT_PHONE', { detail: { toggleMode: true } })); %>
+    <%# detail.toggleMode optional; omit detail for default popupbox toggle. %>
+    (function() {
+      function openCtiSoftphonePopup(toggleMode) {
+        var $anchor = jQuery('#cti_softphone_popup_trigger');
+        if (!$anchor.length) {
+          $anchor = jQuery('#cti_softphone_icon');
+        }
+        if (!$anchor.length) { return; }
+        var $widget = $anchor.closest('.cti-widget');
+        if (!$widget.length) { return; }
+
+        if (!$widget.data('popupbox')) {
+          $widget.popupbox({ disableCloseOnClick: true });
+        }
+
+        var toggle = (toggleMode === undefined || toggleMode === null) ? true : toggleMode;
+        $widget.data('popupbox').toggleTarget($anchor[0], toggle);
+      }
+
+      jQuery(document).on('ready', function() {
+        window.addEventListener('LNB:CTI_SOFT_PHONE', function(ev) {
+          var toggleMode = ev.detail && ev.detail.toggleMode;
+          openCtiSoftphonePopup(toggleMode);
+        });
+      });
+    })();
+<% end %>
+
+

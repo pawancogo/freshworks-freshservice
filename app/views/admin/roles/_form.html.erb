@@ -1,0 +1,541 @@
+<% content_for :layoutType do -%>itil-roles<%- end %>
+
+<% if (error_messages_for :role, id: 'errorExplanation', class: 'errorExplanation').present? %>
+  <script>
+      toastr.warning('<%= error_messages_for :role %>', "", {
+          extendedTimeOut: 0,
+          timeOut: 0
+      });
+  </script>
+<% end %>
+<% role_obj = get_translated_role_attributes(@role) %>
+
+<div class="row-fluid new-role">
+
+  <%# Name, description section %>
+  <div>
+    <ul class="clearfix unstyled">
+      <li class="row-fluid">
+        <%= role_form.label :name, required_star(t('name')), :class => 'control-label span2' %>
+        <div class="span10">
+          <%= role_form.text_field :name, :class => "text required span10", :value => role_obj[:name],
+                :placeholder => t('admin.roles.role_name') %>
+        </div>
+      </li>
+      <% unless @role.description? %>
+        <li class="add-description-link">
+          <a href="javascript:void(0)" id="add-description"><%= t('roles.add_description') %></a>
+        </li>
+      <% end %>
+      <li class="row-fluid add-description-container <%= 'hide' unless @role.description? %> ">
+        <%= role_form.label :description, t('description'), :class => 'control-label span2' %>
+        <div class="span10">
+          <%= role_form.text_area :description, :class => "text span10", :cols => "40",
+                :rows => "5", :placeholder => t('admin.roles.role_description'), :value => role_obj[:description] %>
+        </div>
+      </li>
+    </ul>
+    <div>
+      <p class="lead-title lead">
+				<span>
+          <b><%= t('admin.roles.permission') %></b>
+        </span>
+      </p>
+    </div>
+  </div>
+
+  <%# Roles tab section %>
+  <div>
+    <div class="row-fluid scope-values">
+      <div class="roles-tabs">
+        <ul class="role-nav nav nav-tabs tabs-left sideways">
+          <%= roles_names.html_safe %>
+        </ul>
+      </div>
+      <div class="roles-tab-content">
+        <%= build_role_form %>
+      </div>
+      <%= hidden_field_tag "role[privilege_list][]" %>
+    </div>
+  </div>
+
+  <%# Buttons - Cancel \ Save %>
+  <div class="button-container pull-right clearfix itil-hide">
+    <% unless @role.default? %>
+      <%= link_to t('cancel'), admin_roles_path, :class => "btn" %>
+      <%= role_form.submit t('save'), :class => "btn btn-primary", 'data-loading-text' => t('saving') %>
+    <% end %>
+  </div>
+
+  <button
+    id="access_confirm_btn"
+    class="hide"
+    title="<%= t('roles.access_confirm') %>"
+    data-target="#access_confirmation_modal"
+    data-close-label="<%= t('cancel') %>"
+    data-submit-label="<%= t('general.confirm') %>"
+    data-close-on-submit="true"
+    rel="freshdialog"></button>
+
+  <div id="access_confirmation_modal" class="hide">
+    <p>
+      <span><%= t("roles.important") %>: </span>
+      <span><%= I18n.t("roles.access_confirm_txt").html_safe %></span>
+    </p>
+  </div>
+
+  <%# ----- Warning modal (appears when alerts relying tkt permissions are disabled) ----- %>
+  <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+
+  <button
+    id="dependent-perm-warning-modal-trigger"
+    class="hide"
+    data-width="424px"
+    data-classes="modal-small"
+    data-height="228px"
+    title="<%= t("general.confirm") %>"
+    data-target="#dependent-perm-warning-modal"
+    data-close-label="<%= t("cancel") %>"
+    data-submit-label="<%= t("proceed") %>"
+    data-close-on-submit="true"
+    rel="freshdialog"></button>
+  <div id="dependent-perm-warning-modal" class="hide"></div>
+  <%# ------ %>
+
+</div>
+
+<script>
+    /* Scroll functionality */
+
+    jQuery(function () { // document ready
+        jQuery('a[href*=#]:not([href=#])').click(function () {
+            if (location.pathname.replace(/^\//, '') == this.pathname.replace(/^\//, '')
+                || location.hostname == this.hostname) {
+
+                var target = jQuery(this.hash);
+                target = target.length ? target : jQuery('[name=' + this.hash.slice(1) + ']');
+            }
+        });
+    });
+
+    /**
+     * @constructor DependentPermissionsHandler
+     * @description
+     *  - Generic class to enforce selection restriction and show warnings
+     *  in case of certain permissions that are dependent across modules
+     *  - To be used in cases where child permissions are strictly dependent on parent permissions
+     *  - Example:
+     *     - Alerts module (Permissions: 'View alerts', 'Manage alerts')
+     *  are dependent on Tickets module (Permissions: 'View ticket', 'Edit ticket properties')
+     *     - Alerts permissions will be in disabled state until Tickets permissions are active
+     *     - Show warning modal when disabling a dependent permission in Tickets, when any Alerts permission is active.
+     *     - On modal confirmation, disable all Alerts permissions and show warning banner in Alerts tab.
+     */
+    function DependentPermissionsHandler(options) {
+
+        // since child is not available, do not proceed
+        if (!options.childFeatureCheck) {
+            return;
+        }
+
+        var toIdSelector = function (i) { return '#' + i; };
+        this.parent = {
+            'moduleId'           : _.first(_.keys(options.parent)),
+            'permissions'        : _.first(_.values(options.parent)),
+            'permissionSelectors': _.map(_.first(_.values(options.parent)), toIdSelector)
+        };
+        this.child = {
+            'moduleId'           : _.first(_.keys(options.child)),
+            'permissions'        : _.first(_.values(options.child)),
+            'permissionSelectors': _.map(_.first(_.values(options.child)), toIdSelector)
+        };
+        this.namespace = 'DPH';
+        this.warningModal = { // Will be shown in parent module
+            id  : "dependent-perm-warning-modal",
+            text: options.warningModalText,
+        }
+        _.extend(this.warningModal, {
+            triggerBtnId: this.warningModal.id + "-trigger",
+            submitBtnId : this.warningModal.id + "-submit",
+            cancelBtnId : this.warningModal.id + "-cancel",
+        });
+
+        this.init();
+    }
+
+    DependentPermissionsHandler.prototype = {
+        constructor: DependentPermissionsHandler,
+
+        init: function () {
+            this.attachEventHandlers();
+            this.attachModalEventHandlers(); // Confirmation modal
+        },
+
+        attachEventHandlers: function () {
+            var self = this;
+            var parentPermissionCheckboxes = this.parent.permissionSelectors.join(',');
+            var nsClick = 'click.' + this.namespace;
+
+            /* Show confirmation modal when disabling a dependent permission in parent,
+               when any child permission is active */
+            jQuery(parentPermissionCheckboxes)
+                .off(nsClick)
+                .on(nsClick, function (e) {
+                    var $this = jQuery(this);
+                    var isChecked = jQuery(this).is(':checked');
+                    var isAnyChildPermissionActive = self.checkAnyPermissionActive(self.child.permissions)
+                    if (!isChecked && isAnyChildPermissionActive) {
+                        e.preventDefault();
+                        jQuery("#" + self.warningModal.triggerBtnId).data({'src-id': $this.attr('id')}).click();
+                        jQuery("#" + self.warningModal.id).find('.modal-body').html(self.warningModal.text);
+                    }
+                });
+
+            /* Additional tab toggle event handler, that shows warning banner text
+               and disables checkboxes in the child module when dependent parent permissions are not active */
+            jQuery(".permission_tab")
+                .off(nsClick)
+                .on(nsClick, function () {
+                    var tabContentId = jQuery(this).find(".show_permission").attr("id").split("_")[0];
+                    self.showWarningSection(tabContentId); // on tab visit
+                });
+        },
+
+        attachModalEventHandlers: function () {
+            var self = this;
+            var nsClick = 'click.' + this.namespace;
+
+            /* Confirmation modal events */
+            jQuery(document)
+                .off(nsClick)
+
+                /* 'Proceed' - uncheck the current checkbox, uncheck both permissions under child tab */
+                .on(nsClick, '#' + this.warningModal.submitBtnId, function () {
+
+                    // uncheck current parent permission and update child nodes
+                    self.setCurrentState(false, true);
+
+                    // uncheck all child permissions
+                    jQuery(self.child.permissionSelectors).prop('checked', false);
+                })
+
+                /* 'Cancel' - keep the current checkbox checked and just dismiss the modal */
+                .on(nsClick, '#' + this.warningModal.cancelBtnId, function () {
+                    self.setCurrentState(true, false);
+                });
+        },
+
+        /**
+         * @function setCurrentState
+         * @description Helper to update given state in the parent module after modal confirmation
+         */
+        setCurrentState: function (state, canUpdateChildNodes) {
+            var srcId = jQuery('#' + this.warningModal.triggerBtnId).data('src-id');
+            jQuery('#' + srcId).prop('checked', state);
+            canUpdateChildNodes && jQuery('input.' + srcId).toggleDisabled(state);
+        },
+
+        /**
+         * @function getSelectedPermissions
+         * @description Returns a list of serialised form data containing
+         * all permissions that are currently active/selected across all module tabs
+         */
+        getSelectedPermissions: function () {
+            var serialisedFormArray = jQuery('#role_form').serializeArray();
+            return _.map(serialisedFormArray, function (data) { return data.value; });
+        },
+
+        /**
+         * @function checkAnyPermissionActive
+         * @description Returns true if any of the given permissions is active in the form, otherwise false.
+         */
+        checkAnyPermissionActive: function (list) {
+            var selectedPermissions = this.getSelectedPermissions();
+            return _.some(list, function (perm) { return _.contains(selectedPermissions, perm); });
+        },
+
+        /**
+         * @function checkAllPermissionsActive
+         * @description Returns true if ALL of the given permissions are active in the form, otherwise false.
+         */
+        checkAllPermissionsActive: function (list) {
+            var selectedPermissions = this.getSelectedPermissions();
+            return _.every(list, function (perm) { return _.contains(selectedPermissions, perm); });
+        },
+
+        /**
+         * @function showWarningSection
+         * @description Helper to set warning messages in child module
+         * Currently, used by the Alerts tab, as it relies on certain permission in the Tickets tab
+         * (lib/roles_common_helper.rb::build_warning --> Builds the warning banner dom elements)
+         */
+        showWarningSection: function (tabContentId) {
+            
+            if (tabContentId === this.child.moduleId) {
+                var $tabContent = jQuery("#" + tabContentId);
+                var isDefaultRole = <%= @role.default? %>;
+
+                if(isDefaultRole) {
+
+                    /* 
+                      - `checkAllPermissionsActive()` method cannot used to check parent roles since 
+                        `$('#role_form').serializeArray()` will not be useful in case of default role 
+                        since all fields are disabled in UI. 
+                      - Also show no warning banners for any tabs in case of default role
+                    */
+
+                    // Alerts tab specific
+                    var is_ams_enabled = <%= current_account.features_included?(:alert_management) %>;
+                    var hide_warning_in_alert = is_ams_enabled && <%= @role.abilities.include?(:manage_tickets) %>;
+                    
+                    if(this.child.moduleId === 'alerts' && hide_warning_in_alert) {
+                        $tabContent.removeClass("show_warning");
+                    }
+                } else {
+                    
+                    /* 
+                      Check if all parent permissions are active, when visiting child module 
+                    */
+                    
+                    var parentPermissionsSelected = this.checkAllPermissionsActive(this.parent.permissions);
+                    
+                    if (parentPermissionsSelected) {
+                        $tabContent
+                            .removeClass("show_warning")                /* Hide warning */
+                            .find("input."+tabContentId).prop("disabled", false);     /* Enable checkboxes */
+                    } else {
+                        $tabContent
+                            .addClass("show_warning")                   /* Show warning */
+                            .find("input")
+                            .prop("disabled", true)                     /* Disable both checkboxes */
+                            .prop("checked", false);                    /* Mark them as unchecked */
+                    }
+                }
+            }
+        }
+    }; // prototype ends
+
+    (function ($) {
+
+        /* Privilege states */
+        var proj_priv = <%= ([:manage_all_projects,:manage_own_projects] & @role.abilities).any? %>;
+        var delete_proj_priv = <%= ([:delete_all_projects,:delete_own_projects] & @role.abilities).any? %>;
+        var is_ams_enabled = <%= current_account.features_included?(:alert_management) %>;
+
+        var nested_items;
+
+        $.fn.toggleDisabled = function (status) {
+            return this.each(function () {
+                // special case, edit notes
+                if (!($(this).hasClass('permanent_disable'))) {
+                    this.disabled = !status;
+                }
+                if (status === true && this.type === "radio" && $(this).hasClass('default_on_select')) {
+                    this.checked = true;
+                }
+                if (status === false) {
+                    if ((this.type === "radio" || this.type === 'checkbox') && $(this).hasClass('default')) {
+                        this.checked = true;
+                    } else {
+                        this.checked = false;
+                    }
+                    // recursively call for all child values
+                    //Calling when false so all nested fields will get disabled, unlike when true where only the immediate child needs to be enabled(
+                    if ($(this).hasClass('nested')) {
+                        $('input.' + this.id).toggleDisabled(status);
+                    }
+                }
+            });
+        };
+
+        $.fn.radioGroupToggleDisabled = function (status) {
+            return this.each(function () {
+                if ($(this).hasClass('nested')) {
+                    $('input.' + this.id).toggleDisabled(false);
+                }
+            });
+        };
+
+        // Full page form submit
+        $('#role_form').submit(function (ev) {
+
+            <%# If none of the children of operational admin is checked
+               then disable operational admin %>
+            if ($('input.operational_admin:checked').length === 0) {
+                $('#operational_admin').prop({'checked': false, 'disabled': true});
+            }
+
+            $.each($('.privilege_radio:checked'), function () {
+                $('<input>').attr({
+                    type : 'hidden',
+                    name : 'role[privilege_list][]',
+                    value: $(this).val()
+                }).appendTo('#role_form');
+                $(this).removeAttr('name');
+            });
+
+            $.each($('.scope-radio:checked'), function () {
+                $('<input>').attr({
+                    type : 'hidden',
+                    name : 'role[modules_scope][' + $(this).attr("name") + ']',
+                    value: $(this).val()
+                }).appendTo('#role_form');
+                $(this).removeAttr('name');
+            });
+
+        });
+
+        $(document).ready(function () {
+
+            jQuery("#view_itil_advanced_reports").change(function () {
+                if (jQuery(this).is(":checked"))
+                    jQuery("#access_confirm_btn").click();
+            });
+
+            jQuery(".itil-roles").on("click", "#access_confirmation_modal-cancel", function () {
+                jQuery("#view_itil_advanced_reports").click();
+            });
+
+            /* If element has children and state changes */
+            $('input.nested:checkbox, input.nested:radio').change(function () {
+                $('input.' + this.id).toggleDisabled(this.checked);
+            });
+
+            /* If radio state changes, then change state of other
+               radio buttons in the group, mainly for the admin set */
+            $('input:radio').change(function () {
+                $("input[name = '" + this.name + "']:unchecked").radioGroupToggleDisabled(this.checked);
+            });
+
+             /* Special case, edit notes */
+            $('input.permanent_disable').each(function () {
+                this.disabled = true;
+                this.checked = true;
+                if ($(this).hasClass('nested'))
+                    $('input.' + this.id).prop('disabled', false);
+            });
+
+            /* Load the default values for radio button groups on page load */
+            var radio_groups = {};
+            $(":radio").each(function () { radio_groups[this.name] = true; });
+
+            for (var group in radio_groups) {
+                checked = !$(":radio[name='" + group + "']:checked").length;
+                if (checked) {
+                    $(":radio[name='" + group + "'].default").prop('checked', true);
+                }
+            }
+
+            /* Description toggler */
+            jQuery('#add-description').on('click', function () {
+                jQuery('.add-description-container, .add-description-link').toggleClass('hide');
+            });
+
+            /*
+              - Throws warning when 'View Ticket' / 'Edit ticket properties' permissions are disabled,
+                when 'View Alerts'/ 'Manage Alerts' are already selected,
+                since Alerts ('View/Manage Alerts') permissions are tightly dependent on them
+            */
+            new DependentPermissionsHandler({
+                parent: {'tickets': ['manage_tickets', 'edit_ticket_properties']},
+                child : {'alerts': ['view_alerts', 'manage_alerts']},
+                childFeatureCheck: is_ams_enabled,
+                warningModalText: "<%= t("roles.ticket_alerts_confirm_txt").html_safe %>"
+            });
+            //Workaround to uncheck ticket scope for non acl accounts, to avoid design change
+            <% if @role.new_record? && params[:action] != "clone" %>
+              jQuery('[name="tickets_scope"]').prop("checked",false);
+            <% end %>
+
+        }); // $(document).ready() ends
+
+        /* Update privilege states in ui */
+        $('#manage_projects_choice').attr('checked', proj_priv);
+        $('#delete_projects_choice').attr('checked', delete_proj_priv);
+        if( $('#edit_note').is(':checked') || $('#edit_note_own').is(':checked') ){
+          $('#edit_note_choice').attr('checked', true);
+        }
+        //Since no backend permission for edit only own time entries is available
+        if( $('#view_time_entries').is(':checked') && !$('#edit_time_entries').is(':checked')){
+          $('#edit_time_entries_false').attr('checked',true);
+        }
+
+        modules = $(".margin-bottom").map(function () { return $(this).attr("id"); }).get();
+        $(".margin-bottom").hide();
+
+        /* Toggle tab content based on tab click */
+        $(".permission_tab").click(function () {
+            $(".permission_tab").removeClass("active");
+            $(this).addClass("active");
+            $(".margin-bottom").hide();
+            var tabContentId = $(this).find(".show_permission").attr("id").split("_")[0];
+            $("#" + tabContentId).show();
+        });
+
+        /* Activate default tab: Tickets */
+        $("#tickets_tab").click();
+
+        let moduleList = ["tickets","problems", "changes", "releases", "ci", "contracts"];
+        $.each(moduleList, function (key, modVal) {
+
+            <%# module name is separately handled because we receive two values for CI
+            - cmdb and ci while contructing dom elements %>
+            var moduleName = (modVal === "ci") ? "cmdb" : modVal;
+            var $el = $("#" + moduleName);
+            var $modCheck = (modVal === "tickets") ? $("#manage_" + modVal) : $("#view_" + modVal);
+            var $scopeEl = $('[name="' + moduleName + '_scope"]');
+
+            if (!$modCheck.attr("checked")) {
+                $scopeEl.attr("disabled", "");
+            }
+            removeTooltip(moduleName);
+
+            $el.on('click', $modCheck.selector, function () {
+                if (!$(this).is(':checked')) {
+                    disableScope($scopeEl, $scopeEl, moduleName);
+                } else {
+                    $scopeEl.removeAttr("disabled");
+                    $($scopeEl[0]).prop("checked", true);
+                    removeTooltip(moduleName);
+                }
+            })
+        });
+
+        var solutionScope = $('[name="solutions_scope"]');
+        if (!$("#publish_solution").is(':checked') && !$("#delete_solution").is(':checked')) {
+            disableScope(solutionScope, solutionScope, "solutions");
+        } else {
+            removeTooltip("solutions");
+        }
+
+        $("#view_solutions, #publish_solution, #delete_solution").on('click', function () {
+            if ($("#view_solutions").is(':checked')
+                && ($("#publish_solution").is(':checked') || $("#delete_solution").is(':checked'))) {
+                if (solutionScope.attr("disabled")) {
+                    solutionScope.removeAttr("disabled");
+                    $(solutionScope[0]).prop("checked", true);
+                    removeTooltip("solutions");
+                }
+            } else {
+                disableScope(solutionScope, solutionScope, "solutions");
+            }
+        });
+
+        /* Disables the scope when none of the permissions required are selected */
+        function disableScope($radioBtns, $scope, moduleName) {
+            $($radioBtns).prop("checked", false);
+            $scope.siblings('span').addClass('tooltip');
+            $scope.attr("disabled", true);
+        }
+
+        /* Removes the tooltip when any of the permissions is already selected */
+        function removeTooltip(mod) {
+            var $radioBtn = $('[name="' + mod + '_scope"]');
+            if (!($radioBtn.attr("disabled") === "disabled")) {
+                $radioBtn.siblings('span').removeClass('tooltip');
+            }
+        }
+
+    })(jQuery);
+
+</script>

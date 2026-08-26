@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<%= open_html_tag %>
+<%
+	portal_routes = [ "change_view",
+		"change_create",
+		"employee_onboarding",
+		"employee_onboarding_new",
+		"employee_onboarding_view",
+		"offboarding",
+		"offboarding_new",
+		"offboarding_view"]
+    portal_v2_skinned = current_account.support_v2_enabled? && @current_page_token.in?(portal_routes)
+%>
+	<head>
+
+		<%= raw @head %>
+
+		<!-- Adding meta tag for CSRF token -->
+		<%= csrf_meta_tag %>
+		<!-- End meta tag for CSRF token -->
+
+		<!-- Fav icon for portal -->
+		<%= portal_fav_ico %>
+
+		<% if sentry_enabled? %>
+			<%= render :partial => "layouts/shared/sentry" %>
+		<% end %>
+		<%= render :partial => "layouts/shared/analytics_collector" %>
+
+		<!-- Base stylesheet -->
+
+		<%= stylesheet_link_tag_with_rtl :'cdn/portal_utils' %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/portal_print',  :media => "print" %>
+
+		<!-- Theme stylesheet -->
+		<% if is_hybrid? %>
+			<link href="<%= mobile_theme_url %>" media="screen" rel="stylesheet" type="text/css">
+		<% else %>
+			<link href="<%= support_theme_url %>" media="screen" rel="stylesheet" type="text/css">
+		<% end %>
+
+		<!-- Google font url if present -->
+		<%= portal_fonts %>
+
+		<%= render :partial => 'layouts/shared/i18n' %>
+		<%= script_vars %>
+
+		<script type="text/javascript">
+			window.hasUpdatedPortalJquery = <%= (portal_v2_skinned && current_account&.mee_portal_jquery_upgrade?) ? true : false %>;
+		</script>
+		<!-- Including default portal based script framework at the top -->
+		<% if current_account&.mee_portal_jquery_upgrade? && portal_v2_skinned %>
+			<%= javascript_include_tag :'cdn/portal_skinned_head' %>
+		<% else %>
+			<%= javascript_include_tag :'cdn/portal_head' %>
+		<% end %>
+		
+		<%= javascript_include_tag :'cdn/redactor' %>
+		<%= javascript_include_tag :'cdn/dompurify' %>
+
+		<!-- Including syntexhighlighter for portal -->
+		<%= javascript_include_tag :'cdn/syntaxhighlighter' %>
+
+		<%= render :partial => "layouts/support/google_analytics_integration" %>
+
+		<!-- Access portal settings information via javascript -->
+		<%= portal_access_varibles %>
+		<% if !current_account.paying? || current_account.support_meta_tag? %>
+			<meta name="robots" content="noindex, nofollow">
+		<% end %>
+		<script type="text/javascript">
+			window.LAB_URL_LIST = {
+				"integration_urls": {
+					"box_attachment": "<%= asset_path("cdn/integrations/box_attachment.js") %>",
+					"google_drive": "<%= asset_path("cdn/integrations/google_drive.js") %>"
+				},
+				"business_rules_executor": "<%= asset_path('cdn/business_rules_executor.js') %>",
+				"d42_associate_side_pane": "<%= asset_path('cdn/d42_associate_side_pane.js') %>"
+			};
+			window.loadD42AssociateSidePaneWithImport = function(config) {
+				import(config.d42Url).then(function(remoteModule) {
+					if (window.initD42AssociateSidePane) { window.initD42AssociateSidePane(config, remoteModule); }
+				}).catch(function(err) { console.error('Error loading D42 remote:', err); });
+			};
+
+			var href = window.location.href;
+			var pathname = window.location.pathname;
+			window.FW_RUM_SSR_ADAPTER.resolveFirstTransition(href, pathname);
+			window.FW_RUM.setContext({
+				type : "portal_v1",
+				appVersion: "<%= ENV['APP_VERSION'] %>",
+				podRegion: "<%= PodConfig['CURRENT_REGION'] %>"
+			});
+		</script>
+		<% if portal_v2_skinned %>
+			<%= render "layouts/portal_v2_head", skinned_page: true %>
+		<% end %>
+	</head>
+	<body class="<%= 'd42-mfe-vars' if itam_powered_from_d42? %>">
+		<% if current_user and preview? %>
+			<%= render 'layouts/preview_banner', portal_version: "v1" %>
+		<% end %>
+		<%= assumed_identity_message %>
+		<%= delegator_header_message if current_account.features_included?(:delegate_approvals) %>
+
+    <!-- Freshwork Omnibar Placeholders -->
+    <div id="freshworks-overlay-background"></div>
+	<% if itam_powered_from_d42? %>
+		<div class="d42-vue-app dew-light-theme" id="vue-rc-overlay-container"></div>
+	<% end %>
+    <div id="freshworks-product-promote-container"></div>
+    <div id="freshworks-products-sidebar-container"></div>
+    <!--  End Freshworks Omnibar Placeholders -->
+    <script type="text/javascript">
+        // Date formats
+        var DATE_FORMATS = <%= AccountConstants::DATA_DATEFORMATS.to_json.html_safe %>;
+        // API Endpoint Path
+        var API_V2_PATH = '<%= API_V2_PATH %>';
+
+        // whitelisted attachment extension
+	      var ALLOWED_ATTACHMENT_TYPES = <%= current_account&.whitelisted_attachment_extensions.to_json.html_safe %>;
+	      var ALLOW_EMPTY_EXTENSION = <%= current_account&.allow_empty_extension? %>;
+
+        var MAX_ATTACHMENT_LIMIT = <%= AccountConstants.max_attachment_size_limit %>;
+    </script>
+
+	<%= render 'shared/workspace_icons' %>
+
+    <% if portal_v2_skinned %>
+			<section id="search-layout-container" class="hide"></section>
+			<section id="wormhole" aria-hidden="true"></section>
+			<header id="header-main"></header>
+		<% end %>
+
+		<%= raw @layout %>
+
+  <%= render(:partial => '/layouts/shared/day-pass-config', :locals => { is_support_v1: true }) if current_user %>
+
+    <!-- Shared logic between agent-requester portals -->
+    <%= javascript_include_tag :'cdn/existing_agent_requester_common' %>
+    <%= javascript_include_tag :'cdn/agent_requester_common' %>
+
+		<!-- Including default portal based script at the bottom -->
+		<%= javascript_include_tag :'cdn/portal_bottom' %>
+	   
+		<%= javascript_include_tag :'cdn/portal_time' %>
+    <%= javascript_include_tag :'cdn/portal_timeinput' %>
+		<% 		
+			current_locale = I18n.locale.to_s.downcase 			
+			if( ApplicationHelper::REDACTOR_MOMENT_LOCALES.include?(current_locale) ) 
+		%>
+		<%= javascript_include_tag :"cdn/lang/#{current_locale}" %>
+		<% end %> 
+		<%= render :partial => "layouts/shared/scripts" %>
+
+		<% if portal_v2_skinned %>
+			<footer id="footer-main"></footer>
+			<%= render 'layouts/portal_v2_foot', page_data: defined?(page_data) ? page_data : "{}",
+                                       home_data: defined?(home_data) ? home_data : "{}" %>
+		<% else %>
+			<script type="text/javascript" src="<%= IrisNotificationsConfig['socketioUrl'] %>"></script>
+			<script type="text/javascript" src="<%= IrisNotificationsConfig['rtsUrl'] %>"></script>
+			<script type="text/javascript" src="<%= IrisNotificationsConfig['irisUrl'] %>"></script>
+			<%= javascript_include_tag :'cdn/user_notifications' %>
+		<% end %>
+
+		<%= back_to_agent_view %>
+
+		<%# Page hit tracker %>
+		<%= page_tracker %>
+
+		<script type="text/javascript">
+    		$j(document).ready(function(){
+			    $j('.datepair').livequery('.datepair', function(){
+		          	$j('.date').each(function(){
+		            	var $this = $j(this),
+		            	 calendarOptions = {
+		            	 	'dateFormat': getDateFormat("form_datepicker"),
+		            	 	'autoclose': true,
+		            	 	'prevText': "",
+		            	 	'nextText': ""
+		            	};
+		             	if(!$this.hasClass("itil_default_date")){
+		             		calendarOptions.yearRange = "1900:+10";
+		             		calendarOptions.afterShow = function(ele, inst) {
+		                		$j(inst.dpDiv).find("select.ui-datepicker-month, select.ui-datepicker-year").select2({
+		                			formatNoMatches: function() {
+						                return I18n.t('js_translations.select2.no_matches');
+						            }
+		                		});
+		                	};
+		             	}
+		             	$this.datepicker(calendarOptions);
+
+			            if ($this.hasClass('start') || $this.hasClass('end')) {
+			              $this.on('changeDate change', doDatepair);
+			            }
+			            $this.attr('readonly',true);
+			    	});
+				    $j('.time').each(function() {
+			            var $this = $j(this);
+
+			            $this.timepicker();
+
+			            if ($this.hasClass('start') || $this.hasClass('end')) {
+			              $this.on('changeTime change', doDatepair);
+			            }
+
+			            if ($this.hasClass('end')) {
+			              $this.on('focus', function(){$j('.ui-timepicker-with-duration').scrollTop(0);});
+			            }
+
+			        });
+              $j('.time_input').each(function() {
+                  $j(this).timepickerinput();
+              });
+				});
+				$j(document).on('change', '.datepair', function(){$j(this).blur();});
+			});
+
+		</script>
+
+		<script type="text/javascript">
+			// Added crypto-js to create a hashval param for profile image api call in notifications
+			jQuery(document).ready(function() {
+				jQuery.getScript("<%= asset_path('cdn/crypto-js.js') %>");
+			})
+		</script>
+
+    <%= render :partial => "layouts/shared/freshchat/body" %>
+    <% if current_account.freshid_org_v2_enabled? && current_user %>
+    	<% if !portal_v2_skinned %>
+	      <script type="text/javascript">
+	        if(!jQuery.browser.msie) {
+	          jQuery(document).ready(function() {
+	            var omnibar = jQuery('.omnibar-icon');
+	            var omnibar_container = jQuery('#new-header .nav-wrapper');
+	            if (0 == omnibar_container.length) {
+	              // conversational portal
+	              omnibar_container = jQuery('#conv-header .right-header');
+	            }
+	            if (0 < omnibar_container.length) {
+	              var container = jQuery('<div class="omnibar-container"></div>');
+	              container.append(omnibar[0].outerHTML);
+	              omnibar_container.append(container);
+	              omnibar.remove();
+	              jQuery(document).on('click', '.omnibar-txt', function() {
+	                  jQuery('#omnibar-trigger-button').click();
+	              });
+	            } else {
+	              // If support portal nav bar not available, keep omnibar switcher hidden
+	              omnibar.hide();
+	            }
+	          });
+	        }
+	      </script>
+        <%= render :partial => 'shared/freshid_v2_omnibar' %>
+      <% else %>
+        <a href="javascript:void(0)" id="omnibar-container" role="menuitem">
+          <div class="omnibar-placeholder" id="omnibar-placeholder">
+            <%= t('portal.freshworks_apps')%>
+          </div>
+          <%= render :partial => 'shared/freshid_v2_omnibar' %>
+        </a>
+      <% end %>
+    <% end %>
+	</body>
+</html>

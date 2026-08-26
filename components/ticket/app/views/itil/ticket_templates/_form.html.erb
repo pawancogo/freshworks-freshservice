@@ -1,0 +1,127 @@
+<%= f.error_messages %>
+<div class="ticket-template-form">
+ 	<ul class="template-details">
+ 		<li>
+ 			<%= f.label :name, "#{t('title')}<span> *</span>".html_safe , :class => "required" %>
+			<%= f.text_field :name , :value => "#{@tkt_template.name}".html_safe, :class => "text required", :placeholder => t("ticket_templates.#{@tkt_name_placeholder}") %>
+ 		</li>
+ 		<li>
+ 			 <%= f.label :description, t('description'), :class => "" %>
+			 <%= f.text_area :description , :value => "#{@tkt_template.description}".html_safe, :class => "text smallpara", :placeholder => t("ticket_templates.#{@tkt_desc_placeholder}") %>
+ 		</li>
+
+ 		<li class="availabilty-check">
+				<%= f.fields_for :accessible do |access| %>
+					<label class="availability-label"><%=t('ticket_templates.visibility.available_for').html_safe%> :</label>
+					<div class="availability-controls">
+					<div class="inline">
+						<label class="radio" id="group_agents">
+							<%= access.radio_button  :access_type, Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups],{:onclick =>"toggleGroup(this.value)" , :class => "radio" , :checked => Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups]== @tkt_template.accessible.access_type} %>
+							<%= t('ticket_templates.visibility.groups') %>
+						</label>
+					</div>
+					<div class="inline">
+						<label class="radio" id="all_agents">
+							<%= access.radio_button  :access_type, Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:all], {:onclick =>"toggleGroup(this.value)",:class => "radio" ,:checked => Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:all]== @tkt_template.accessible.access_type } %>
+              <%= WorkspaceStrategies::Helpers::TicketField.fetch(:ticket_template_visibility_text) %>
+						</label>
+					</div>
+					<div class="mt5" id="accessible_group">
+						<%= bound_context = WorkspaceStrategies::Scoper::Base.new(mod: :groups_from_cache, workspace: Workspace.current).call
+							access.select_tag("itil_form_template[accessible_attributes][group_ids]", options_for_select(bound_context.collect{ |g| [CGI.unescapeHTML(g['name']), g['id']] }, {:selected=>@tkt_template.accessible.groups.collect{|group| group.id} ,:include_blank => true}), {:multiple => true, :class => "select2 span5", :size => 4, :placeholder => "#{t('ticket_templates.visibility.select_groups')}"}) %>
+					</div>
+					</div>
+				<%end%>
+		</li>
+	</ul>
+	<div class='ticket-form-title'>
+		<h3 class="lead"><%= t('ticket_templates.ticket_email_form') %></h3>
+	</div>
+	<ul class="compose-new-ticket">
+ 		<%= render :partial => "ticket_form", :object => f, :locals => { :is_edit =>is_edit, :f => f } %>
+ 		<li>
+	      <%= render( :partial => "/itil/shared/helpdesk_attachment_form" ,:locals => {:nsc_param => "template_data" , :attach_id => "ticket_template", :content_param => true  } ) %>
+	    </li>
+	    <%if !params[:action].eql?("clone_template")%>
+		    <% unless @item.attachments.empty? and @item.cloud_files.empty? %>
+			    <li>
+			      <div class="attachments-wrap clearfix">
+			        <div class="attachment-info-wrapper">
+			          <span><strong><%= pluralize(@item.attachments.size + @item.cloud_files.size, t('attachment'), t('attachments'))%></strong></span>
+			          <span class="attachment-tooltip tooltip" title="<%= t('helpdesk.tickets.attachments_virus_scan_info') %>"><i style="color:#999" class="icon-info"></i></span>
+			        </div>
+			        <ul class="attachment_list">
+			            <% @item.attachments.each do |attached| %> 
+			              <%= attachment_list(attached, true, "ticket_template",nil) %>
+			            <% end %>
+			            <% @item.cloud_files.each do |cloud_file| %> 
+			            <%= attachment_list(cloud_file, true, "cloud_file",nil) %>
+			          	<% end %>
+			        </ul>
+			      </div>
+			    </li>
+			<% end %>
+		<% end %>
+	</ul>
+</div>
+<%= javascript_include_tag :'cdn/lookup_utils' %>
+<%= javascript_tag do %>
+
+jQuery(document).ready(function(){
+	var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+	if (isWLMEnabled) {
+		if (jQuery('#template_data_planned_start_date_date').length && jQuery('#template_data_planned_end_date_date').length){
+			datetime_pair_automation("#template_data_planned_start_date_date","#template_data_planned_start_date_time","#template_data_planned_end_date_date","#template_data_planned_end_date_time");
+		}
+	}
+	toggleGroup(<%=@tkt_template.accessible.access_type%>);
+
+	if (!<%=privilege?(:manage_ticket_templates)%>)
+	{
+		jQuery('#all_agents,#group_agents,#only_me').children().attr('disabled','disabled');
+		jQuery('#all_agents,#group_agents').addClass("muted");
+	}
+	jQuery(".remove_shared_attachment").on("click", function(){
+		id=jQuery(this).attr("id");
+		jQuery(this).parent().append('<input type="hidden" value="'+id+'" name="remove_attachments[]">');
+		jQuery("#helpdesk_attachment_"+id).addClass("hide");
+	});
+
+	//Autofocus on first field
+	jQuery('#helpdesk_ticket_template_name').focus();
+
+    jQuery("#ticket_template .dynamic_sections").on("change", function(e){
+      change_dynamic_sections(this, true, <%= current_account.ticket_custom_lookup? %>);
+    });
+    setTimeout(function(){
+    	jQuery("#ticket_template .dynamic_sections").trigger("change");
+	},0)
+});
+
+function toggleGroup(access_id)
+{
+	if (access_id == '<%=Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups]%>')
+	{
+		jQuery('#accessible_group').show();
+		jQuery('#accessible_group select').select2();
+	}
+	else
+	{
+		jQuery('#accessible_group').hide();
+		jQuery('#accessible_group select').select2('val', '')
+	}
+}
+
+jQuery('body').on('click', 'a[rel="ticket_canned_response"]', function(ev){
+	ev.preventDefault();
+	jQuery("#canned_response_show").attr('data-tiny-mce-id', "#helpdesk_ticket_ticket_body_attributes_description_html");
+	jQuery('#canned_response_show').trigger('click');
+});
+// Sync data of agent select box with group
+jQuery(window).on('load', function(){
+  jQuery("#template_data_group_id").trigger('change');
+});
+	jQuery('.modern-ui .ticket-template-form .attach_file label').on('click', function(){
+		jQuery('.ticket-template-form .attach_file .uploader input[name="emptyfile"]').click();
+	});
+<% end %>

@@ -1,0 +1,332 @@
+---
+description: "Advanced request spec patterns for ITILDesk. Apply when specs involve feature flags with blocking callbacks (SecretGroupsFeature), email assertions (MockSmtp + Sidekiq::Testing.inline!), formserv/task stubbing, thread-local context restoration, multi-user auth (v2 + private headers), v2 vs private blueprint view differences (PendingApprovalTransformer caveat), helper reuse priority (v2→private→create new), access control tests, nested resources, or deterministic assertions."
+globs: spec/integration/**/*_spec.rb, components/*/integration_spec/**/*_spec.rb
+alwaysApply: false
+---
+
+# Advanced Request Spec Patterns
+
+Patterns learned from real spec failures and automation-to-rspec conversions. Supplements pipeline steps 0-7.
+
+---
+
+## 1. ACCOUNT SETUP: `before_all` vs `before` vs `let_it_be`
+
+```ruby
+before_all do
+  @account = make_account_current
+end
+
+let_it_be(:admin_user) { User.find_by!(email: 'sample@freshservice.com') }
+let_it_be(:it_agent_role) { Account.current.roles.find_by!(name: 'IT Agent') }
+let(:group_agent) { add_test_agent(@account, role: it_agent_role.id) }
+
+before { @account.make_current }
+```
+
+| Data type | Use | Why |
+|-----------|-----|-----|
+| Read-only DB lookups | `let_it_be` | Never changes, avoids repeated queries |
+| API-created data (groups, tickets, agents) | `let` | Needs fresh state per test |
+| `add_test_agent` or model creation | `let` | Interacts with transactional rollback |
+
+**Key rule**: `@account` from `before_all` is the SAME object across tests — instance variables and caches survive, only DB is rolled back.
+
+---
+
+## 2. FEATURE FLAGS WITH BLOCKING CALLBACKS
+
+Some features (e.g. `SecretGroupsFeature`) have `before_create_for_account` callbacks that throw `:abort`.
+
+**Problem**: Three stale caches after rollback — Memcache (`features_list:ACCOUNT_ID`), instance variable (`@feature_from_cache`), and AR association (`@account.features`).
+
+### Solution A (PREFERRED): Use `enable_<flag>!` dynamic method
+
+`AccountAdditionalSettings::Flags` (included in `Account`) generates `enable_<flag>!`, `clear_<flag>!`, and `<flag>?` methods for every flag in `config/temp_features.yml`.
+
+```ruby
+before do
+  @account.make_current
+  @account.clear_account_features_cache
+  @account.features.reload
+  @account.enable_restricted_groups_in_secondary_workspaces!
+  enable_feature(:secret_groups)
+  enable_feature(:agent_assignability)
+end
+
+after do
+  make_account_current
+  @account.clear_restricted_groups_in_secondary_workspaces!
+  disable_feature(:secret_groups)
+  disable_feature(:agent_assignability)
+end
+```
+
+**Never** use the verbose `account_additional_settings.update!(flags: ...merge(...))` — always use the dynamic `enable_<flag>!` / `clear_<flag>!` methods.
+
+### Solution B (fallback): Stub the callback
+
+```ruby
+allow_any_instance_of(SecretGroupsFeature)
+  .to receive(:skip_secret_groups_feature_on_esm_signup).and_return(true)
+```
+
+### After-block cleanup rules
+
+| What was enabled | How to clean up in `after` | Notes |
+|-----------------|---------------------------|-------|
+| Flag via `enable_<flag>!` | `clear_<flag>!` | Always clean up flags |
+| Feature without blocking `before_destroy` (`:custom_roles`, `:agent_assignability`) | `disable_feature(:feature_name)` | Safe to disable |
+| Feature WITH blocking `before_destroy` (`:secret_groups`) | `disable_feature(:secret_groups)` | Works when flag is cleared first |
+| `ActionMailer::Base.perform_deliveries` | Restore `@original_perform_deliveries` | Save original in `before` |
+
+---
+
+## 3. THREAD-LOCAL CONTEXT RESTORATION
+
+API calls clear `Account.current` and `Workspace.current`. Define and call `restore_test_context`:
+
+```ruby
+def restore_test_context
+  @account.make_current
+  ws = @account.workspaces.find_by(primary: true) || @account.workspaces.first
+  ws&.make_current
+end
+```
+
+**Call it**: in `before do`, inside API helpers, inside `let` blocks after API calls.
+
+**Cleanup in `after`**: `Account.reset_current_account; Thread.current[:workspace] = nil`
+
+---
+
+## 4. MULTI-USER AUTH & TWO AUTH PATTERNS
+
+- **v2** (`/api/v2/`): `'Authorization' => generate_authorization_header(user)` — Basic Auth with `single_access_token`
+- **Private** (`/api/_/`): `'HTTP_COOKIE' => generate_cookie(user)` — session cookie with `persistence_token`
+
+Specs mixing v2 and private helpers need both:
+
+```ruby
+let(:headers) do
+  { 'CONTENT_TYPE' => 'application/json', 'ACCEPT' => 'application/json',
+    'Authorization' => generate_authorization_header(admin_user) }
+end
+let(:cookie_headers) do
+  { 'CONTENT_TYPE' => 'application/json', 'ACCEPT' => 'application/json',
+    'HTTP_COOKIE' => generate_cookie(admin_user) }
+end
+```
+
+For two actors (e.g. admin denied + agent creates data), add separate `agent_headers`. See `esm_roles_spec.rb` — uses `headers` for v2 role show, `cookie_headers` for private role create/update.
+
+---
+
+## 5. FORMSERV STUBBING FOR TASK-CREATING SPECS
+
+Pre-seeded accounts have forms with `form_id`s that `FakeFormserv` has never seen → `Errno::ENOENT`. Use two-layer stubbing:
+
+```ruby
+stub_request(:any, /formserv-staging\.freshworksapi\.com/).to_return(
+  status: 200,
+  body: { 'fields' => [], 'version' => 1, 'docId' => 'test-form-id' }.to_json,
+  headers: { 'Content-Type' => 'application/json' }
+)
+allow_any_instance_of(Itil::ItTaskForm).to receive(:fields).and_return([])
+allow_any_instance_of(Itil::ItTaskForm).to receive(:active_fields).and_return([])
+allow_any_instance_of(Itil::ItTaskForm).to receive(:active_custom_fields).and_return([])
+```
+
+| Spec creates | FormServ stubs? |
+|--------------|----------------|
+| Groups, agents, roles, tickets | No |
+| **Tasks** | **Yes** |
+| **Catalog items** | **Yes** — `allow_any_instance_of(Catalog::Item).to receive(:fields_save).and_return(true)` |
+
+---
+
+## 6. DIRECT MODEL FALLBACK FOR TASKS
+
+When API task creation fails, fall back to model creation:
+
+```ruby
+def create_task_directly(ticket_display_id, attrs = {})
+  restore_test_context
+  ticket = Helpdesk::Ticket.find_by!(display_id: ticket_display_id, account_id: @account.id)
+  task = Itil::ItTask.new(account_id: @account.id, title: attrs[:title] || "task_#{SecureRandom.hex(4)}",
+                          status: 1, owner_id: group_agent.id, user_id: group_agent.id,
+                          group_id: attrs[:group_id], taskable: ticket,
+                          workspace_id: ticket.try(:workspace_id) || 1, due_date: 1.week.from_now)
+  task.skip_form_field_validation = true
+  allow(task).to receive(:collect_task_state_changes)
+  task.save!
+  { 'id' => task.id, 'title' => task.title }
+end
+```
+
+Key: use `allow(task).to receive(...)`, NOT `define_singleton_method`.
+
+---
+
+## 7. API HELPER METHODS — REUSE PRIORITY & STANDARDS
+
+### Reuse priority (check before creating)
+
+1. **v2 helper exists** → use it with `headers`
+2. **Only private helper exists** → use it with `cookie_headers`
+3. **Neither exists** → create new helper
+
+| Module | v2 helpers | Private helpers |
+|--------|-----------|----------------|
+| `AgentApiHelper` | `get_agent_v2` | `create_agent`, `get_agent`, `update_agent`, `delete_agent`, etc. |
+| `AgentGroupApiHelper` | `create_agent_group_v2`, `get_agent_group_v2`, etc. | `create_agent_group`, `get_agent_group`, etc. |
+| `AgentRoleApiHelper` | `get_role_v2` | `create_role`, `update_role`, `list_agent_roles` |
+
+### New helper code standards
+
+- API-based (HTTP requests, not model calls)
+- Accept `headers:` keyword, return `parse_response_body`
+- YARD docs (`@param`, `@return`), `════` section dividers
+- Separate v2/private with distinct path constants (`RESOURCE_V2_PATH`, `RESOURCE_PATH`)
+
+### Object lookup pattern
+
+Helpers return Hash. When AR object is needed: `User.find(result.dig('agent', 'id'))`
+
+### Spec-local helpers
+
+Acceptable only for orchestrating multiple Integration helper calls (no direct HTTP).
+
+---
+
+## 8. LAZY `let` DEPENDENCY CHAINS
+
+```ruby
+let(:group_agent) { add_test_agent(@account, role: it_agent_role.id) }
+let(:restricted_group) { create_group_via_api(restricted: true, leaders: [group_agent.id]) }
+let(:restricted_ticket) { create_ticket_via_api(group_id: restricted_group['id']) }
+let(:restricted_task) { create_task_on_ticket(restricted_ticket['id'], group_id: restricted_group['id']) }
+```
+
+- Place shared `let` at top level, resource-specific in nested `describe`
+- Don't use `let!` at top level if only some tests need that data
+
+---
+
+## 9. ACCESS CONTROL TEST PATTERN
+
+Include BOTH negative (403) and positive (200) controls. Extract repeated assertions:
+
+```ruby
+def expect_forbidden_response
+  expect(response).to have_http_status(:forbidden)
+  json = JSON.parse(response.body)
+  expect(json['code']).to eq('access_denied')
+  expect(json['message']).to eq('You are not authorized to perform this action.')
+end
+```
+
+Cover ALL CRUD operations for every nested resource. Assert both status AND error body.
+
+---
+
+## 10. NESTED RESOURCE ROUTES
+
+| Resource | Route | Methods |
+|----------|-------|---------|
+| Tickets | `/api/v2/tickets/:id` | GET, PUT, DELETE |
+| Tasks | `/api/v2/tickets/:ticket_id/tasks(/:id)` | GET, POST, PUT, DELETE |
+| Time entries | `/api/v2/tickets/:ticket_id/time_entries(/:id)` | GET, POST, PUT, DELETE |
+| Notes | `/api/v2/tickets/:id/notes` | POST |
+| Conversations | `/api/v2/tickets/:id/conversations` | GET |
+| Conversation | `/api/v2/conversations/:id` | PUT, DELETE |
+
+**Note**: Conversation edit/delete uses `/api/v2/conversations/:id` (NOT nested under tickets).
+
+---
+
+## 11. EMAIL TESTING WITH MockSmtp
+
+```ruby
+before do
+  @mock_smtp = MockSmtp.new
+  allow_any_instance_of(Mail::Message).to receive(:delivery_method).and_return(@mock_smtp)
+  allow(Mail).to receive(:delivery_method).and_return(@mock_smtp)
+  @original_perform_deliveries = ActionMailer::Base.perform_deliveries
+  ActionMailer::Base.perform_deliveries = true
+end
+
+after do
+  @mock_smtp&.clear_mails
+  ActionMailer::Base.perform_deliveries = @original_perform_deliveries
+end
+```
+
+### Why `Sidekiq::Testing.inline!` is required
+
+Emails are sent via `SecurityEmailNotification.send_with_sidekiq`. Without `inline!`, the job never executes and MockSmtp captures nothing. Cannot substitute with email mocking — spec validates actual email content, recipients, and exclusions.
+
+```ruby
+Sidekiq::Testing.inline! do
+  update_agent(user_id: agent_id, headers: cookie_headers, observer_of: [group['id']])
+end
+mail = @mock_smtp.delivered_mails.find { |m| m.subject.include?('Request for approval') }
+expect(mail).to be_present
+expect(mail.to).not_to include(admin_user.email)  # exclusion — not possible with mocking
+```
+
+**Scope narrowly** — wrap only the triggering request. Clear mails between requests: `@mock_smtp.clear_mails`
+
+Do NOT add `stub_request` for EmailServ — MockSmtp intercepts at `Mail::Message` level before HTTP.
+
+---
+
+## 12. DETERMINISTIC ASSERTIONS & `response` BEHAVIOR
+
+**Never use `be_in` for HTTP status.** Each API call produces one specific status:
+
+```ruby
+# ❌ expect(response.status).to be_in([200, 202])
+# ✅ expect(response).to have_http_status(:ok)
+```
+
+Each `get`/`post`/`put`/`delete` overwrites `response`. Only the LAST call's response is available. Helpers return parsed JSON, so prior responses are captured in `let` return values.
+
+---
+
+## 13. v2 vs PRIVATE API — SAME CONTROLLER, DIFFERENT BLUEPRINT VIEWS
+
+Both `/api/v2/` and `/api/_/` route to the **same controller**. `private_api?` only affects blueprint view selection.
+
+### Response differences
+
+| Resource | Actions with IDENTICAL response | Actions with DIFFERENT response |
+|----------|-------------------------------|-------------------------------|
+| **Agents** | create, update, delete, reactivate, convert, forget | **show, index** — private loses `member_of_pending_approval` |
+| **Groups** | All actions | None |
+| **Roles** | None | **show, index** — different field sets; create/update/delete private-only |
+
+### Critical: Agent private show loses PendingApprovalTransformer
+
+```ruby
+# ✅ v2 show includes pending approval fields
+json = get_agent_v2(user_id: agent_id, headers: headers)
+expect(json.dig('agent', 'member_of_pending_approval')).to eq([group_id])
+
+# ❌ Private show — pending approval fields are nil
+json = get_agent(user_id: agent_id, headers: cookie_headers)
+# json.dig('agent', 'member_of_pending_approval') => nil
+```
+
+**Rule**: When asserting `member_of_pending_approval` or `observer_of_pending_approval`, MUST use v2 show.
+
+---
+
+## REFERENCE SPECS
+
+| Pattern | Spec | Source |
+|---------|------|--------|
+| Simple CRUD + two auth patterns | `spec/integration/user/esm_roles_spec.rb` | `esm_roles_spec.rb` |
+| Workflow + email + cache clearing | `spec/integration/user/restricted_group_api_agent_approval_spec.rb` | `restricted_group_api_agent_approval_spec.rb` |
+| Access control + nested resources + formserv | `spec/integration/user/restricted_group_api_spec.rb` | `restricted_group_api_spec.rb` |
+| Group approval + pending approval | `spec/integration/user/restricted_group_enable_approval_api_spec.rb` | `restricted_group_enable_approval_api_spec.rb` |

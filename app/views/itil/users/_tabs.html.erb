@@ -1,0 +1,731 @@
+<%
+  show_documents = !Account.current.subscription_from_cache.starter?
+  not_old_sandbox = !current_account.old_sandbox?
+  fields = agent_profile? ? self_agent_custom_fields : user.agent? ? custom_fields : view_contact_fields
+  api_key_enabled = user.api_key_enabled?
+  is_guest_user = user.guest_user?
+  show_oncall_tab = current_account.features_included?(:oncall_scheduling) && helpdesk_agent? && (current_user.id == user.id || current_user.privilege?(:view_agents))
+  show_skills_tab = current_account.agent_skills_configured?
+%>
+<% if agent_profile? %>
+<%
+  @recent_unresolved_tickets = current_account.tickets.permissible(current_user).assigned_to(user).unresolved.visible.newest(10)
+  total_user_tickets = current_account.tickets.permissible(current_user).requester_active(user).visible #wont hit a query here
+  @user_tickets = total_user_tickets.newest(10).includes([:ticket_states,:ticket_status,:responder,:requester])
+  @total_user_tickets_size =  @recent_unresolved_tickets.length + @user_tickets.length
+  @agent = user.agent
+%>
+<% end %>
+
+<% if helpdesk_agent? %>
+<%
+	is_agent_assignability_enabled = current_account.agent_assignability_enabled?
+	show_ws_sections = current_account.workspace_level_permissions?
+	hide_workspace_info = !show_ws_sections && current_account.msp_client_acl? && !current_account.workspaces.single_workspace_mode
+	allow_add_to_workspace = current_user.user_workspaces(:manage_agents).present? && !agent_profile?
+	user_workspaces = user.workspaces.visible
+	leader_under_restricted_workspaces = (current_user.workspace_privileges.where(leader: true).pluck(:workspace_id) & user_workspaces.pluck(:display_id)) || [] # used & symbol to get the interstion of two array
+  groups = current_account.groups_from_cache
+  agent_workspace_privilege_map = {}
+  user_workspaces.each do |workspace|
+    agent_workspace_privilege_map[workspace.display_id] = {
+      edit_access: current_user.privilege?(:manage_agents, options: { workspace_id: workspace.display_id, ignore_if_splitup_disabled: true })
+    }
+    agent_workspace_privilege_map[workspace.display_id][:can_view_agents] = current_user.privilege?(:view_agents, options: { workspace_id: workspace.display_id })
+  end
+
+  current_user_workspace_privilege_map = {}
+  current_user.workspaces.visible.each do |workspace|
+    current_user_workspace_privilege_map[workspace.display_id] = {
+      can_view_skills:  !@agent.deactivated? && show_skills_tab && current_user.privilege?(:view_agents, options: { workspace_id: workspace.display_id }),
+      can_manage_skills: current_user.privilege?(:manage_agent_skills, options: { workspace_id: workspace.display_id })
+    }
+  end
+
+  can_view_skills = current_user_workspace_privilege_map.values.any? { |ws| ws[:can_view_skills] }
+  can_manage_skills = current_user_workspace_privilege_map.values.any? { |ws| ws[:can_manage_skills] }
+%>
+<% end %>
+
+<script>
+  var agent_license_type = "<%= @agent.present? ? @agent.license_type : '' %>"
+  // This needs to be global to be able able to be accessed by add agent to ws action.
+  var setPermissionsOnWS = function (workspace) {
+    workspace.show_actions = true;
+    workspace.allow_expansion = !workspace.restricted || workspace.can_view_agents
+  }
+  var roles_tab_opened, global_workspace_id, agent_id, primary_workspace_id, primary_workspace_name, primary_workspace, show_ws_sections;
+  var agent_permissions_global = false;
+  var USER_ROLES_SCOPES = {};
+  var reportManageAccessEnabled = false;
+  var has_agent_edit_access = false;
+  var agent_name = "";
+</script>
+
+<div class="ticket-content pull-left no-border">
+
+  <div id="tickets-expanded" class="contact_tickets row-fluid req-view-tab">
+    <div id="user_tickets_cont" class="new-tabs">
+      <div class="cmdb_tabs">
+        <ul class="tabs" data-tabs="tabs">
+
+          <%if not_old_sandbox %>
+            <li id="profile_li" class="active">
+              <a href="javascript:void(0)" id="user_profileTab" data-tab="profile">
+                <%= t('agent.profile') %>
+                <div class="active-indicator"></div>
+              </a>
+            </li>
+          <% else %>
+            <li id="detail_li" class="active">
+              <a href="javascript:void(0)" id="user_detailsTab" data-tab="additional-details">
+                <%= t('agent.additional_information_caps') %>
+                <div class="active-indicator"></div>
+              </a>
+            </li>
+          <% end %>
+
+          <% if agent_profile? %>
+            <li id="app_li">
+				<a href="javascript:void(0)" data-tab="apps" id="apps_link_list">
+                    <%= t('profile.apps_title') %>
+                    <div class="active-indicator"></div>
+                </a>
+			</li>
+          <% end %>
+          
+          <% if helpdesk_agent? && can_view_skills %>
+            <li id="skills_li">
+              <a href="javascript:void(0)" id="user_skillsTab" data-tab="skills">
+                <%= t('agent.skill') %>
+                <div class="active-indicator"></div>
+              </a>
+            </li>
+          <% end %>
+
+          <% if helpdesk_agent? && !agent_profile? %>
+            <li id="workspace_roles_li">
+              <a href="javascript:void(0)" id="user_workspaceRolesTab" data-tab="permissions">
+                  <%= t('admin.roles.permissions') %>
+                  <div class="active-indicator"></div>
+              </a>
+            </li>
+
+          <% end %>
+
+          <% if show_documents %>
+            <li id="doc_li">
+              <a href="javascript:void(0)" data-tab="docs" id="docs_list">
+                <%= t('profile.documents') %>
+                <div class="active-indicator"></div>
+              </a>
+            </li>
+          <% end %>
+
+          <% if helpdesk_agent? %>
+            <li id="tickt_li">
+              <a href="javascript:void(0)" id="user_ticketsTab" data-tab="tickets" class="tooltip" title="<%=t('user.requested_tickets')%>">
+                <%=t('user.tickets')%>
+                <%if @total_user_tickets_size > 0 %>
+                  <span id ="ticketsCount" class="agent-page-tab-count"><%=@total_user_tickets_size%></span>
+                <%end%>
+                <div class="active-indicator"></div>
+              </a>
+            </li>
+            <% if current_account.features_included?(:cmdb) %>
+              <li id="cis_li">
+                <a href="javascript:void(0)" id="user_cisTab" data-tab="cis" class="tooltip" title="<%=t(ci_type_to_asset_type('cmdb.items.list.used_cis'))%>">
+                  <%=t(ci_type_to_asset_type('user.cis'))%>
+                  <% users_active_cis = user.config_items.active.includes([:ci_type, :agent, :user])%>
+                  <%if !users_active_cis.blank? %>
+                    <span id ="cisCount" class="agent-page-tab-count"><%=users_active_cis.size%></span>
+                  <%end%>
+                  <div class="active-indicator"></div>
+                </a>
+              </li>
+              <li id="software-li">
+                <a href="javascript:void(0)" id="user-softwareTab" data-tab="software" class="tooltip" title="<%=t('cmdb.applications.used_apps')%>">
+                  <%= t('user.software') %>
+                  <div class="active-indicator"></div>
+                </a>
+              </li>
+            <% end %>
+            <% if gamification_feature?(current_account) && current_user.workspaces.visible.length > 0 && !agent_profile? %>
+              <li id="arcade_li">
+                <a href="javascript:void(0)" id="user-arcadeTab" data-tab="arcade" class="tooltip" title="<%=t('gamification.achievements.achievements')%>">
+                  <%= t('gamification.achievements.achievements')%>
+                  <div class="active-indicator"></div>
+                </a>
+              </li>
+            <% end %>
+
+          <% elsif !user.deleted %>
+
+            <% users_active_cis = user.config_items.active.includes([:ci_type, :agent, :user])%>
+            <% users_active_tickets_size = @total_user_tickets_size%>
+            <li  id="tickt_li">
+              <a href="javascript:void(0)" id="user_ticketsTab" data-tab="tickets">
+                <%=t('user.tickets')%>
+                <div class="active-indicator"></div>
+              </a>
+            </li>
+            <% if current_account.features_included?(:cmdb) %>
+              <li id="cis_li">
+                <a href="javascript:void(0)" id="user_cisTab" data-tab="cis">
+                  <%=t(ci_type_to_asset_type('user.cis'))%>
+                  <%unless  users_active_cis.blank?%>
+                    <span id ="cisCount">
+                      (<%=users_active_cis.size%>)
+                    </span>
+                  <%end%>
+                  <div class="active-indicator"></div>
+                </a>
+              </li>
+              <li id="software-li">
+                <a href="javascript:void(0)" id="user-softwareTab" data-tab="software">
+                  <%=t('user.software')%>
+                  <div class="active-indicator"></div>
+                </a>
+              </li>
+            <% end %>
+
+          <% end %>
+
+          <% if show_oncall_tab %>
+            <li id="oncall_li">
+              <a href="javascript:void(0)" id="user-oncallTab" data-tab="oncall">
+                <%= t('agent.oncall_settings') %>
+                <div class="active-indicator"></div>
+              </a>
+            </li>
+          <% end %>
+
+        </ul>
+      </div>
+      <div class="tab-content cmdb_tabs_content">
+        <% if show_oncall_tab %>
+          <div id="oncall_settings" class="user-oncall">
+            <%= render :partial => "itil/users/tabs/oncall_settings", locals: { agent: user }%>
+          </div>
+        <% end %>
+
+        <% if not_old_sandbox %>
+          <div id="user_profile" class="user-profile detailed_view active pr15">
+            <%= render :partial => "itil/users/tabs/profile", locals: { user: user, helpdesk_agent?: helpdesk_agent?, fields: fields }%>
+          </div>
+        <% else %>
+          <div id="user_details" class="user-additional-details detailed_view p15 active">
+            <%= render :partial => "itil/users/tabs/additional_details", locals: { user: user, helpdesk_agent?: helpdesk_agent?, fields: fields }%>
+          </div>
+        <% end %>
+
+        <% if show_documents %>
+          <div id="user-docs" class="user-docs detailed_view">
+            <!-- _documents.hbs is rendered here -->
+          </div>
+        <% end %>
+
+        <% if agent_profile? %>
+          <%
+            @installed_apps = current_account.installed_apps_from_cache
+            @installed_apps.delete(:slack) if @installed_apps[:slack] && !@installed_apps[:slack].configs_allow_slash_command
+            @installed_app_ids = current_user.user_credentials.collect { |cred| cred.installed_application_id }
+          %>
+          <div id="user_apps" class="user-apps detailed_view apps_list">
+          
+            <%= render :partial => "profiles/apps" %>
+          </div>
+        <% end %>
+        <% if helpdesk_agent? && can_view_skills %>
+          <div id="user-skills" class="user-skills detailed_view">
+            <%= render :partial => "itil/users/tabs/skills", locals: { user: user, can_manage_skills: can_manage_skills } %>
+          </div>
+        <% end %>
+
+        <% if helpdesk_agent? %>
+
+          <div id="user_tickets" class="user-tickets detailed_view">
+            <!-- Include the dropdown  -->
+            <a id="agents_ticket_tab" class="drop-right nav-trigger" href="javascript:void(0);" menuid="#SortMenu">
+              <%= t('view_by') %><span class="tickets-category"><%= t('ticket_requested') %> (<%= @user_tickets.length %>)</span>
+            </a>
+            <div class="fd-menu" id="SortMenu">
+              <ul>
+                <li>
+                  <a class="ticket_tab" href="javascript:void(0);" data-section="agent_raised_tickets" data-title="<%=t('user.requested_tickets')%>"> 
+                    <%= t('ticket_requested') %> (<%= @user_tickets.length %>)
+                  </a>
+                </li>
+                <li>
+                  <a class="ticket_tab" href="javascript:void(0);" data-section="agent_assigned_tickets" data-title="<%=t('user.assigned_tickets')%>">
+                    <%= t('ticket_assigned') %> (<%= @recent_unresolved_tickets.length %>)
+                  </a>
+                </li>
+              </ul>
+            </div>
+            <div class="agent_tickets">
+              <div class="agent_assigned_tickets agent_tabs">
+                <% if @recent_unresolved_tickets.empty? %>
+                    <%= t('agent_assigned_info')%>
+                <% else %>
+                  <%= render :partial => "agents/tickets_agent",:object => @recent_unresolved_tickets,:locals => { :user_page => true } %>
+                <% end %>
+              </div>
+              <div class="agent_raised_tickets agent_tabs">
+                <% if @user_tickets.empty? %>
+                  <%= t('agent_assigned_info')%>
+                <% else %>
+                  <%= render :partial => "agents/tickets_agent",:object => @user_tickets,:locals => { :user_page => true } %>
+                <% end %>
+              </div>
+            </div>
+          </div>
+
+          <% add_new_permission = (!user.agent.deactivated? && current_user.privilege?(:manage_agents) && any_workspace_privilege?(:manage_ci) && !agent_profile?) %>
+          <div id='user_cis' class="user-cis detailed_view">
+            <% if current_account.features_included?(:cmdb) %>
+              <%= render :partial => "itil/shared/user_cis", locals: {user: user, item_type: "agent", users_active_cis: users_active_cis, show_add_new_button: add_new_permission, is_business_agent: User.current.business_agent? } %>
+            <% end %>
+          </div>
+          
+          <div id="user-software" class="user-software detailed_view p15">
+            <% if current_account.features_included?(:cmdb) %>
+              <%= render :partial => "itil/shared/user_software", locals: { user: user, show_add_new_button: add_new_permission }%>
+            <% end %>
+          </div>
+
+          <% if !agent_profile? %>
+            <div id="user_workspace" class="user-permissions detailed_view p15">
+              <%if user.deactivated_agent? %>
+                <div class='workspaces-tab'>
+                  <div class="no-workspace">
+                    <div class='no-ws-img mb16'>
+                      <img src='/assets/workspace/deactivate-agent.svg' alt="<%= t("js_translations.workspace.agents.deactivated_esm_agent")%>"/>
+                    </div>
+                    <%= t("js_translations.workspace.agents.deactivated_agent")%>
+                  </div>
+                </div>
+              <%elsif hide_workspace_info %>
+                <!-- MSP Client ACL mode: Render client-specific groups/roles partial -->
+                <%= render :partial => "agents/workspace_roles_groups", locals: {show_ws_sections: show_ws_sections, hide_workspace_info: hide_workspace_info} %>
+              <%else%>
+                <div class='workspaces-tab'>
+                  <%if show_ws_sections%>
+                    <div class="content-wrapper-workspaces">
+                      <!-- workspaces.hbs is rendered here -->
+                    </div>
+                    <div class="content-wrapper-roles">
+                      <%= render :partial => "agents/workspace_roles_groups", locals: {show_ws_sections: show_ws_sections, hide_workspace_info: hide_workspace_info} %>
+                    </div>
+                  <%else%>
+                    <%= render :partial => "agents/workspace_roles_groups", locals: {show_ws_sections: show_ws_sections, hide_workspace_info: hide_workspace_info} %>
+                  <%end%>
+                </div>
+              <%end%>
+              <% if user.agent? && !user.deactivated_agent? %>
+                <div id="api-key-disable" class="<%= current_account.multi_workspace_mode? ? '' : 'mt16' %> <%= hide_workspace_info ? 'msp-acl-mode' : '' %> p16 show">
+                  <div>
+                    <h5 class="heading"><%= t("js_translations.workspace.agents.api_key_status_label")%></h5>
+                    <p class="text"><%= CustomTranslate.by_strategy("js_translations.workspace.agents.api_key_status_heading", agent: user.name)%></p>
+                  </div>
+                  <div>
+                    <%= check_box('user','enable_api_key_status',:class => "api-key-status-toggle", :id => "api-key-status-toggle-btn", :disabled => user.deactivated_agent? || !current_user.privilege?(:manage_agents, options: { ignore_if_splitup_disabled: true }), :checked => api_key_enabled, "rel" => "toggle",  "data-checked-label" => "ON", "data-unchecked-label" => "OFF") %>
+                  </div>
+                </div>
+                <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+                <button
+                  id="disable-api-key-status-btn"
+                  class="btn btn-primary hide"
+                  data-target="#confirm-disable-api-key-status"
+                  data-close-label="<%= t('close') %>"
+                  data-submit-label="<%= t("js_translations.workspace.agents.api_key_status_modal.disable")%>"
+                  data-close-on-submit="true"
+                  title="<%= t("js_translations.workspace.agents.api_key_status_modal.modal_title")%>" 
+                  data-backdrop="static" 
+                  data-reset-on-close="false" 
+                  data-submit-class="btn btn-primary"
+                  data-classes="itil_new_dialog custom_modal modal-medium" 
+                  data-width="512px"
+                  rel="freshdialog">
+                </button>
+                <div id="confirm-disable-api-key-status" class="hide">
+                  <p><%= t("js_translations.workspace.agents.api_key_status_modal.modal_content")%></p>
+                  <p><%= t("js_translations.workspace.agents.api_key_status_modal.modal_note").html_safe %></p>
+                </div>
+              <% end %>
+            </div>
+          <% end %>
+
+          <% if gamification_feature?(current_account) && current_user.workspaces.visible.length > 0 && !agent_profile? %>
+            <div id="user-arcade" class="user-arcade detailed_view p15">	
+              <div class="workspaces-tab">		
+                <!-- _workspace_arcade_details.hbs is rendered here -->
+              </div>
+            </div>
+          <% end %>
+
+        <% elsif !user.deleted %>
+          <!-- requester tabs -->
+          <div id="user_tickets" class="user-tickets detailed_view p15">
+            <% if @user_tickets.blank? %>
+              <%= "#{t('contacts.info5',:nick_name => user.display_name)}".html_safe %>
+            <% else %>
+              <% @onhold_and_closed_statuses = current_account.onhold_and_closed_statuses_from_cache %>
+              <table class="tickets" id="tickets_view" width="100%">
+                  <tbody id="view_tickets">
+                  <%= render :partial => "ticket_req", :collection => @user_tickets,
+                    :inline => true, :locals => { :user_page => true } %>
+                  </tbody>
+                </table>
+                <% if users_active_tickets_size > 5 %>
+                  <div class="more_results pb20">
+                    <%= link_to t('contacts.show_more',:nick_name => user.display_name), Ticket::PathHelper.list_url_for('requester', user) , :id => "show_more" %>
+                  </div>
+                <% end %>
+              <% end %>
+          </div>
+
+          <div id="user_cis" class="user-cis detailed_view p15">
+            <% if current_account.features_included?(:cmdb) %>
+              <%= render :partial => "itil/shared/user_cis", :locals => { :user => user, :show_add_new_button => !is_guest_user,
+                  :item_type => "requester", :users_active_cis => users_active_cis, is_business_agent: User.current.business_agent? }%>
+            <% end %>
+          </div>
+          
+          <div id="user-software" class="user-software detailed_view p15">
+            <% if current_account.features_included?(:cmdb) %>
+              <%= render :partial => "itil/shared/user_software", :locals => { :user => user, :show_add_new_button => !is_guest_user }%>
+            <% end %>
+          </div>
+
+        <% end %>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="text/javascript">
+
+jQuery(document).ready(function() {
+
+  jQuery(".cmdb_tabs a").click(function () {
+    jQuery(".cmdb_tabs .active,.cmdb_tabs_content .active").removeClass('active');
+    jQuery(".user-" + jQuery(this).attr('data-tab')).addClass('active');
+    jQuery(this).parent().addClass("active");
+
+    // Add back the active class to toggle removed when we switch tabs
+    if(<%= api_key_enabled && !user.deactivated_agent? && user.agent? %>){
+      jQuery('#api-key-status-toggle-btn').next().addClass('active');
+    }
+    handleSkillsTab(this);
+  });
+
+  var handleSkillsTab = function(context) {
+    var skillPage = window.userSkillListPage;
+    var isSkillTab = jQuery(context).attr('data-tab') === 'skills';
+    if(isSkillTab) {
+        if(skillPage) {
+          skillPage.init(function() {
+            skillPage.toggleDisplay(true);
+          });
+        }
+    } else if(skillPage && skillPage.iframeManager) {
+        skillPage.toggleDisplay(false);
+    }
+  }
+
+  // Agents - Tickets Assigned and raised
+  jQuery(document).off('click', 'a.ticket_tab').on('click', 'a.ticket_tab', function() {
+    var $this = jQuery(this);
+    var $parentContainer = $this.closest('.fd-menu').find('a');
+    var section = $this.data('section');
+    $parentContainer.removeClass('active');
+    $this.addClass('active');
+    jQuery('.'+section).show().siblings('.agent_tabs').hide();
+    jQuery('#agents_ticket_tab .tickets-category').text($this.text());
+    jQuery('#user_ticketsTab').attr('title', $this.data('title'))
+  });
+
+  <% if show_documents %>
+
+    var getDocs = function (page) {
+      privateApiAjax({
+        url: API_V2_PATH + "/users/<%=user.id%>/requested-documents?page=" + page,
+        type: 'get',
+        dataType: 'json',
+        contentType: 'application/json',
+        success: function(data) {
+          var page_meta = data.meta;
+          var start = ((page_meta.current_page - 1) * page_meta.per_page) + 1;
+          var thisPageMax = page_meta.current_page * page_meta.per_page;
+          var end = Math.min(page_meta.total_entries, thisPageMax);
+
+          jQuery(document).find('#user-docs').html(HBSUtils.getPartials('users')['_documents']({
+            documents: data.requested_documents,
+            allow_download: <%= self_user? %>,
+            has_pagination: page_meta.total_pages > 1,
+            page_meta: { start, end, total: page_meta.total_entries }
+          }));
+
+          var prevBtn = jQuery('.page_info .prev_page').off('click');
+          var nextBtn = jQuery('.page_info .next_page').off('click');
+
+          if(page_meta.current_page > 1) {
+            prevBtn.click(function() {
+              getDocs(page_meta.current_page - 1);
+            });
+          } else {
+            prevBtn.addClass('disabled');
+          }
+          
+          if(page_meta.current_page < page_meta.total_pages) {
+            nextBtn.click(function() {
+              getDocs(page_meta.current_page + 1);
+            });
+          } else {
+            nextBtn.addClass('disabled');
+          }
+          
+        },
+        error: function(data) {
+          toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+          window.location.reload();
+        }
+      });
+    }
+    
+    jQuery("#docs_list").click(function() {
+      getDocs(1)
+    });
+
+  <% end %>
+
+  <% if helpdesk_agent? && !agent_profile? %>
+    // Permission and Achievements tab are only for admin/agent show page.
+    //on clicking on workspaces tab add a active class and remove other highlighted class
+    jQuery("#user_workspaceRolesTab").click(function () {
+      var is_agent_active = <%= !@agent.deactivated?%>;
+      var hide_workspace_info = <%= hide_workspace_info %>;
+      if(is_agent_active && roles_tab_opened === false){
+        all_roles = jQuery.map(<%= @roles.to_json.html_safe %>, function(obj, i){ return obj.role });
+        userFilters.fetchRolesAndGroups(global_workspace_id, null, true);
+        var groupsData = <%= groups.to_json(tailored_json: true).html_safe %>;
+        userFilters.attachEvents(groupsData);
+
+        if (hide_workspace_info && typeof workspaceFilters !== 'undefined' && workspaceFilters.createGroupNameMap) {
+          workspaceFilters.createGroupNameMap(groupsData);
+        }
+        show_ws_sections = <%= show_ws_sections%>;
+        leader_under_restricted_workspaces = <%= leader_under_restricted_workspaces %>;
+        if(<%= show_ws_sections %>){
+        //REMOVE GLOBAL WORKSPACE
+
+        // Logged in agent = these are the workspaces for whom user has access
+        workspaceFilters.cachedWorkspaces = <%= raw Account.current.ws_logo_from_cache.to_json %>;
+        var available_workspaces_id = [];
+        var available_workspaces = <%=raw current_user.user_workspaces(:view_agents).to_json.html_safe%>.filter(function(item){
+          workspaceFilters.setWorkspaceLogo(item);
+          available_workspaces_id.push(item.workspace.display_id);
+          return item.workspace.display_id !== <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID.to_i %>
+        });
+        //THIS FLAG IS USED TO SHOW TOAST INFO IF USER IS VIEWING AGENT PROFILE
+        //WITH WORKSPACES HE DOES NOT HAVE ACCESS TO
+        var more_workspaces_availabe = false;
+        // agent = get all the workspaces of the user whose page is opened
+        var mapped_workspaces = <%=raw user_workspaces.to_json.html_safe %>.filter(function(item){
+          if(!available_workspaces_id.includes(item.workspace.display_id)){
+            more_workspaces_availabe = true;
+          }
+          workspaceFilters.setWorkspaceLogo(item);
+          return (item.workspace.display_id !== <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID.to_i %> && available_workspaces_id.includes(item.workspace.display_id))
+        });
+
+        if(mapped_workspaces.length === 0){
+          more_workspaces_availabe = false;
+        }
+        // add admin property, if user is workspace admin in restricted workspace
+        mapped_workspaces.forEach(function(workspaceObj){
+          if(leader_under_restricted_workspaces.includes(workspaceObj.workspace.display_id)) {
+            workspaceObj.workspace.admin = true;
+          }
+        });
+        
+        mapped_workspaces.forEach(function(workspaceObj){
+          var agentWorkspacePrivilegeMap = <%= agent_workspace_privilege_map.to_json.html_safe %>;
+          if(agentWorkspacePrivilegeMap[workspaceObj.workspace.display_id].edit_access) {
+            workspaceObj.workspace.edit_access = true;
+          }
+          if(agentWorkspacePrivilegeMap[workspaceObj.workspace.display_id].can_view_agents) {
+            workspaceObj.workspace.can_view_agents = true;
+          }
+
+          setPermissionsOnWS(workspaceObj.workspace);
+        })
+
+        var agentSoleManagerWorkspaces = <%= user.agent.only_gatekeeper_workspaces.to_json.html_safe %>
+        agentSoleManagerWsIds = agentSoleManagerWorkspaces.map(function(item) {
+          return item.workspace.display_id;
+        });
+        jQuery('.content-wrapper-workspaces').append(
+          HBSUtils.getTemplate('agents/workspaces')({
+            response : mapped_workspaces,
+            user_id: <%= user.id%>,
+            groups_map: <%= groups.to_json(tailored_json: true).html_safe%>,
+            all_workspaces: available_workspaces,
+            can_edit: <%= can_edit?(@agent) %>,
+            show_ws_sections: <%= show_ws_sections%>,
+            allow_add_to_workspace: <%= allow_add_to_workspace%>,
+            available_workspaces_id: available_workspaces_id,
+            more_workspaces_availabe: more_workspaces_availabe,
+            agent_name: "<%= user.name%>",
+            agentSoleManagerWsIds: agentSoleManagerWsIds
+          })
+            );
+        var data = {
+          response : mapped_workspaces,
+          groups_map: <%= groups.to_json(tailored_json: true).html_safe%>,
+          is_agent_assignability_enabled:<%= is_agent_assignability_enabled %>,
+          all_workspaces: available_workspaces,
+          can_edit: <%= can_edit?(@agent) %>,
+          user_details : {
+            id: <%= user.id%>,
+            name: "<%= user.name%>",
+            email: "<%= user.email%>",
+          }
+        };
+        workspaceFilters.setData(data);
+        workspaceFilters.initialiseWorkspaceDrop();
+        workspaceFilters.attachEvents();
+        }
+        else{
+          jQuery(document).find('#user_workspace .workspaces-tab').append(HBSUtils.getPartials('agents')['_workspace_details']({
+            show_ws_sections: show_ws_sections,
+            has_manage_agents_privilege: <%= current_user.privilege?(:manage_agents, options: { ignore_if_splitup_disabled: true })%>,
+            workspace: {display_id:1},
+            can_edit: <%= can_edit?(@agent) %>
+          }))
+        }
+      }
+    });
+
+    var tab = window.sessionStorage.getItem('showAgentPageTabSelection');
+    window.sessionStorage.removeItem('showAgentPageTabSelection');
+    var TAB_MAP = {
+      permissions: '#user_workspaceRolesTab'
+    }
+    if (tab && TAB_MAP[tab]) {
+      jQuery(TAB_MAP[tab]).trigger('click');
+    }
+
+    //on clicking on Achievements tab add a active class and remove other highlighted class
+    jQuery("#user-arcadeTab").click(function () {
+      
+      privateApiAjax({
+        url: API_V2_PATH + "/agents/<%=user.agent.user_id%>/achievement_details",
+        type: 'get',
+        dataType: 'json',
+        contentType: 'application/json',
+        success: function(data) {
+          jQuery(document).find('#user-arcade .workspaces-tab').html(HBSUtils.getPartials('agents')['_workspace_arcade_details']({
+            show_ws_sections: <%= show_ws_sections %>, 
+            workspaceAchievementDetails: data.achievement_info,
+            agent_name: "<%= @agent.name %>",
+            allow_edit: <%= !agent_profile? %>
+          }));
+
+          jQuery('.arcade-ws-accordion-wrapper').first().find('.arcade-accordion-btn').trigger('click');
+          jQuery('.level-select.select2').select2();
+        },
+        error: function(data) {
+          toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+          window.location.reload();
+        }
+      });
+    });
+
+
+    jQuery(document).on('click', '#user-arcade .arcade-accordion-btn', function (e) {
+      var panel = this.nextElementSibling,
+        element = jQuery(this),
+        current_workspace_id = element.attr('data-id'),
+        workspace_container = jQuery('#workspace-arcade-' + current_workspace_id);
+
+      this.classList.toggle('active');
+
+      if (panel.style.display === 'block') {
+        panel.style.display = 'none';
+        element.removeClass('accordion-open');
+        workspace_container.find('.panel').removeClass('panel-open');
+        workspace_container.find('.accordion-toggle').addClass('ficon-arrow-down').removeClass('ficon-arrow-up');
+      } else {
+        panel.style.display = 'block';
+        element.addClass('accordion-open');
+        workspace_container.find('.accordion-toggle').removeClass('ficon-arrow-down').addClass('ficon-arrow-up');
+        workspace_container.find('.panel').addClass('panel-open');
+      }
+    });
+
+    // update workspace specific scoreboard_level_id
+    jQuery(document).on('click', '.agent-level-modal-submit', function(e){
+      var modalId = jQuery(this).parents('.modal').attr('id'),
+          workspaceId = jQuery('#user-arcade').find("a[data-target="+'"#'+modalId+'"'+"]").attr('data-workspace-id');
+
+      jQuery.ajax({
+        url: "<%= update_scoreboard_level_agent_path(@agent) %>",
+        type: 'PUT',
+        dataType: 'JSON',
+        data: {
+          scoreboard_level_id: jQuery(this).parents('.modal').find('#scoreboard-level-id-' + workspaceId).val(),
+          workspace_id: workspaceId
+        },
+        success: function (data) {
+          window.location.reload();
+        },
+        error: function(data){
+          toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+          window.location.reload();
+        }
+      });
+    });
+  <% end %>
+
+  <% if user.agent? %>
+    var $showApiKeyDisableModalToggleBtn = jQuery('#api-key-status-toggle-btn');
+    $showApiKeyDisableModalToggleBtn.off('change').on('change', function(event){
+      event.preventDefault();
+      event.stopPropagation();
+      
+      if(jQuery('#api-key-status-toggle-btn').next().hasClass('active')){
+        toggelApiKeyStatus(true);
+      }else{
+        jQuery("#disable-api-key-status-btn").click();
+      }
+    });
+
+    jQuery(document).off('click',"#confirm-disable-api-key-status-submit").on('click',"#confirm-disable-api-key-status-submit", function(e){
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      toggelApiKeyStatus(false);
+    });
+
+    jQuery(document).off('click',"#confirm-disable-api-key-status-cancel").on('click',"#confirm-disable-api-key-status-cancel", function(e){
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      $showApiKeyDisableModalToggleBtn.next().addClass('active');
+    });
+
+    function toggelApiKeyStatus (apiKeyStatusVal) {
+      privateApiAjax({
+        url: API_V2_PATH + "/agents/<%=user.agent.user_id%>",
+        type: 'PUT',
+        contentType: "application/json",
+        data: JSON.stringify({"api_key_enabled": apiKeyStatusVal}),
+        success: function(){
+          apiKeyStatusVal ? $showApiKeyDisableModalToggleBtn.next().addClass('active') : $showApiKeyDisableModalToggleBtn.next().removeClass('active');
+        }
+      });
+    }
+  <% end %>
+})
+</script>

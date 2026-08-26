@@ -1,0 +1,227 @@
+name: Storybook CI 
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/app/components/app-components/**'
+      - '!frontend/app/components/app-components/**/*.mdx'
+      - '!frontend/app/components/app-components/**/*.stories.js'
+      - 'frontend/app/components/ui-components/**'
+      - '!frontend/app/components/ui-components/**/*.mdx'
+      - '!frontend/app/components/ui-components/**/*.stories.js'
+    types: [opened, reopened, edited, synchronize]
+  schedule:
+    - cron: '30 0 * * *'  # This schedules the job at 6 AM IST every day
+  workflow_dispatch:
+      
+env:
+  STORYBOOk_APP_GITHUB_ORG: "freshservice-runway"
+  STORYBOOk_APP_GITHUB_REPO: "freshservice-runway.github.io"
+  STORYBOOk_APP_GITHUB_USER_EMAIL: "freshservice-runway@freshworks.com"
+  STORYBOOk_APP_GITHUB_USER_NAME: "freshservice-runway"
+  BASE_BRANCH: origin/${{ github.event.pull_request.base.ref }}
+
+concurrency:
+  group: storybook-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  storybook-deploy:
+    runs-on: [fs-frontend]
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3.5.0
+      with: 
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Set up SSH key and known_hosts
+      run: |
+        sudo mkdir -p /home/runner/.ssh
+        sudo ssh-keyscan github.com | sudo tee -a /home/runner/.ssh/known_hosts
+        echo "${{ secrets.SSH_PRIVATE_KEY }}" | sudo tee /home/runner/.ssh/id_rsa > /dev/null
+        sudo chmod 600 /home/runner/.ssh/id_rsa
+        sudo chown -R runner: /home/runner/.ssh
+        
+    - name: Setup node
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18.20.4'
+
+    - name: Find the percentage of story coverage in app components & ui components
+      run: |
+        # used to calculate the combined percentage of story coverage in app & ui components
+        total_dirs_count=0
+        total_dirs_with_story_count=0
+        
+        # List of components to skip for story coverage check
+        skip_list_ui_comp=("light-table-wrapper" "dynamic-high-charts" "empty-yield" "doc-viewer" "multitab-pane" "ui-button" "survey-serv" "tabs-nav" "dropdown/agent" "dropdown/grouped" "dropdown/options-component" "dropdown/user" "dropdown/asset" "dropdown/license" "dropdown/requester-autocomplete" "dropdown/with-workspace" "dropdown/empty-option" "dropdown/location" "dropdown/select-option" "dropdown/workspace" "dropdown/group-components" "dropdown/multi-select-pagination" "dropdown/selected-language" "dropdown/ws-admin" "quick-assign/priority-dropdown" "quick-assign/status-dropdown" "annotation-tooltip" "feature-link-to" "link-to-pjax" "cab-meeting" "common-module/cloud-take-action" "common-module/edit-form" "common-module/tabs" "common-module/merge-entities")
+        skip_list_app_comp=("announcer" "side-bar" "requester-fields/add-cc" "requester-fields/requester-yield" "tcpr-common/list-empty-state" "tcpr-common/close" "sticky-title" "freddy/editor-copilot" "status-page/impacted-services" "select-incident" "tcpr-common/details" "tcpr-common/summary-details/change" "status-page/incident" "status-page/maintenance" "status-page/updates" "tcpr-common/child-tickets-sidepane" "native-integrations")
+
+        log_percentge() {
+          local dirs_count=$1
+          local dirs_with_story_count=$2
+
+          # Calculate the overall percentage using awk
+          if [ "$dirs_count" -le 0 ]; then
+            percentage=0
+          else
+            percentage=$(awk "BEGIN {printf \"%.2f\", ($dirs_with_story_count / $dirs_count) * 100}")
+          fi
+
+          # Print the result
+          echo "Total components: $dirs_count"
+          echo "Components containing story: $dirs_with_story_count"
+          echo "Percentage of components containing story: $percentage%"
+        }
+        
+        check_story_coverage() {
+          # Define the parent directory
+          local parent_dir="app/components/$1"
+
+          local skip_list_count=($2)
+
+          # target_dirs contain the parent directory and all first-level directories
+          # This is done so that few folders (eg: tcpr-common) used for grouping components are also considered for story coverage 
+          local target_dirs=("$parent_dir")
+
+          # Find all first-level directories
+          local first_level_dirs=$(find "$parent_dir" -mindepth 1 -maxdepth 1 -type d)
+
+          # Push the first-level directories to target_dirs if they contain only folders
+          # sub-directories containing only folders are usually used to group components (eg: tcpr-common)
+          for dir in $first_level_dirs; do
+            # Check if the directory contains only folders
+            if [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 -type f)" ]; then
+              target_dirs+=("$dir")
+            fi
+          done
+
+          # Initialize count for parent directory
+          dirs_count=0
+          dirs_with_story_count=0 
+
+          for target_dir in "${target_dirs[@]}"; do
+            # Find all folders in the target directory
+            num_dirs=$(find "$target_dir" -maxdepth 1 -mindepth 1 -type d | wc -l)
+            dirs_count=$((dirs_count + num_dirs))
+
+            # Find all folders containing story files
+            num_story_dirs=$(find "$target_dir" -maxdepth 2 -mindepth 2 -type f -name "*.stories.js" -exec dirname {} \; | awk -F/ '{print $1"/"$2"/"$3"/"$4"/"$5}' | sort | uniq | wc -l)
+            dirs_with_story_count=$((dirs_with_story_count + num_story_dirs))
+          done
+
+          # dirs_count - number of directories in the parent directory, target_dirs - contains few folders (eg: tcpr-common) used for grouping components + parent directory
+          # skip_list_count - list of components to skip for story coverage check, +1 - to compensate for the presence of parent directory in target_dirs 
+          dirs_count=$((dirs_count - ${#target_dirs[@]} - skip_list_count + 1))
+          total_dirs_count=$((total_dirs_count + dirs_count))
+          total_dirs_with_story_count=$((total_dirs_with_story_count + dirs_with_story_count))
+
+          log_percentge $dirs_count $dirs_with_story_count
+        }
+
+        echo -e "\n\033[1mApp components\033[0m"
+        check_story_coverage "app-components" "${#skip_list_app_comp[@]}"
+        echo -e "\n\033[1mUI components\033[0m"
+        check_story_coverage "ui-components" "${#skip_list_ui_comp[@]}"
+        echo -e "\n\033[1mTotal\033[0m"
+        log_percentge $total_dirs_count $total_dirs_with_story_count
+      continue-on-error: true
+      working-directory: ./frontend
+
+    - name: Build
+      run: |
+        sudo -- sh -c "echo 127.0.0.1 localhost.freshservice-dev.com >> /etc/hosts"
+        sudo -- sh -c "echo tmpfs      /dev/shm      tmpfs   defaults,size=4g   0   0  >> /etc/fstab"
+        sudo mount -o remount /dev/shm
+        df -k | grep shm
+        npm install
+        FROALA_EDITOR_KEY=${{ secrets.FROALA_EDITOR_KEY }} npm run build-storybook
+        git clone git@github.com:$STORYBOOk_APP_GITHUB_ORG/$STORYBOOk_APP_GITHUB_REPO.git
+        cd $STORYBOOk_APP_GITHUB_REPO
+        rm -rf *
+        cp -rf ../storybook-static/* .
+        git add .
+        git config --global user.email "$STORYBOOk_APP_GITHUB_USER_EMAIL"
+        git config --global user.name "$STORYBOOk_APP_GITHUB_USER_NAME"
+        git commit -m "pushed from this Git-build ${{ github.run_id }}"
+        git push
+      working-directory: ./frontend
+
+    - name: Send data to Slack workflow
+      id: slack-send
+      if: always()
+      uses: slackapi/slack-github-action@v1.26.0
+      with:
+        payload: |
+          {
+            "deployment_status": "${{ job.status }}",
+            "run_id": "${{ github.run_id }}"
+          }
+      env:
+        SLACK_WEBHOOK_URL: "${{ secrets.STORY_BOOK_DEPLOY_SLACK_WEBHOOK_URL }}"
+
+  storybook-check:
+    runs-on: [fs-shared]
+    if: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with: 
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Check if story added along with app component / ui component
+        run: |
+          # Function to check if story file is present for each component
+          is_story_present() {
+            local component_present=($1)
+            local story_present=($2)
+
+            echo "component_present=${component_present[@]}"
+            echo "story_present=${story_present[@]}"
+
+            for path in "${component_present[@]}"; do
+              # check if there is any story file present in the parent hierarchy as well before throwing error
+              if [[ ! " ${story_present[@]} " =~ " ${path} " ]] && ! check_story_already_present "${path}"; then
+                echo "::error::Story file missing for $path"
+                echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+                echo -e "For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Sreeram Venkitaraman for queries.\n"
+                echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/Storybook+CI\033[0m\n"
+                exit 1
+              fi
+            done
+          }
+
+          check_story_already_present() {
+            local dir="$1"
+            local level=0
+            local max_level=3
+
+            while [ $level -lt $max_level ]; do
+              # Uses the ls command to check if there are any files with the .stories.js extension in the current directory. The output/error is redirected to /dev/null to suppress it (not print in console)
+              if ls "$dir"/*.stories.js 1> /dev/null 2>&1; then
+                return 0
+              fi
+              dir=$(dirname "$dir")
+              level=$((level + 1))
+            done
+            return 1
+          }
+
+          git fetch --no-tags --prune --depth=1 origin ${{ github.event.pull_request.base.ref }}
+
+          # Get the list of added app components and ui components
+          # awk -F'/' 'BEGIN { OFS="/" } { $NF=""; print $0 }' - removes the last part of the path to find the folder name
+          # sort -u - sorts and removes duplicates
+
+          APP_COMP_ADDED=$(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='A' | grep -E 'frontend/app/components/app-components/.*' | awk -F'/' 'BEGIN { OFS="/" } { $NF=""; print $0 }' | sort -u || echo 0)
+          UI_COMP_ADDED=$(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='A' | grep -E 'frontend/app/components/ui-components/.*' | awk -F'/' 'BEGIN { OFS="/" } { $NF=""; print $0 }' | sort -u || echo 0)
+
+          # Get the list of added app component stories and ui component stories
+          APP_COMP_STORY_ADDED=$(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='A' | grep 'frontend/app/components/app-components/.*/*.stories.js' | awk -F'/' 'BEGIN { OFS="/" } { $NF=""; print $0 }' | sort -u || echo 0 )
+          UI_COMP_STORY_ADDED=$(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='A' | grep 'frontend/app/components/ui-components/.*/*.stories.js' | awk -F'/' 'BEGIN { OFS="/" } { $NF=""; print $0 }' | sort -u || echo 0 )
+
+          echo "App components check"
+          is_story_present "$APP_COMP_ADDED" "$APP_COMP_STORY_ADDED"
+          echo "UI components check"
+          is_story_present "$UI_COMP_ADDED" "$UI_COMP_STORY_ADDED"

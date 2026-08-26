@@ -1,0 +1,71 @@
+<% content_for :layoutType do %> agent-profile-edit <% end %>
+<% content_for :header_title do-%>
+	<%= generate_breadcrumbs(params, nil, :module_name => :dashboard, :page_title => t("profile.edit"), :sub_module_name => "profile", :show_button => false, :no_sticky_header => true) %>
+<%- end %>
+
+<% content_for :layoutType do -%>admin-page nohelp-img agent_layout agent_view_page esm_ux %> <%- end %>
+
+<div class="contact-show-wrapper display-flex">
+	<%= render partial: "itil/users/profile_page", locals: {user: @profile.user} %>
+</div>
+
+<% content_for :sidebar do %>
+	<% api_key_enabled = @profile.user.api_key_enabled? %>
+	<% if current_account.features_included?(:delegate_approvals) %>
+		<div class="approval_delegation_agent">
+			<%= render :partial => "itil/shared/approval_delegation" %>
+		</div>
+	<% end %>
+
+	<% unless current_user.customer? || is_assumed_user? %>
+		<div class="api_container">
+			<div id="submit_captcha_api" class="api_key_container">
+			<%= content_tag( :h3, t("profile.api_key.title"), :class => "title" ) %>
+			<% if api_key_enabled %>
+				<p><%= t("profile.api_key.captcha_message")%></p>
+				<form id="submit_captcha">
+				<%# Changed reCAPTCHA from visible to invisible. %>
+				<% if current_account.legacy_recaptcha? %>
+					<%= recaptcha_tags display: { :theme => "white" }, callback: 'submitCaptchaForAPIkey', id: 'api_key_captcha', class: (classic_ui_enabled? ? nil : 'btn') %>
+				<% else %>
+					<%= invisible_recaptcha_tags callback: 'submitCaptchaForAPIkey', text: t('show_api_key'), site_key: current_account.recaptcha_site_key, class: (classic_ui_enabled? ? nil : 'btn') %>
+				<% end %>
+				</form>
+			<% else %>
+				<p><%= t("profile.api_key.disabled_message")%></p>
+			<% end %>
+		</div>
+		<div id="reset_api_key" class="hide api_key_container">
+			</div>
+		</div>	
+		<%= javascript_tag do %>
+			function submitCaptchaForAPIkey(){
+			var error_msg = '<%= t("common.something_went_wrong") %>';
+			var formData = new FormData(jQuery('#submit_captcha')[0]);
+			privateApiAjax({
+				url: API_V2_PATH + '/profiles/'+ <%= @profile.user_id %> +'/show_api_key',
+				type: 'POST',
+						data: formData,
+						cache: false,
+						contentType: false,
+						processData: false,
+						dataType: 'json',
+				success: function(result){
+					if(result.success){
+						jQuery('#reset_api_key').html(result.content).show();
+						jQuery('#submit_captcha_api').hide();
+					}
+					else{
+						toastr.error(error_msg);
+						grecaptcha.reset();
+					}
+				},
+				error: function(err){
+					toastr.error(error_msg);
+					grecaptcha.reset();
+				}
+			});
+		}
+		<% end %>
+	<% end %>
+<% end %>

@@ -1,0 +1,182 @@
+<% if Workspace.multi_workspace_mode? %>
+  <% portal ||= false %>
+  <div class="loading-template ws-field-loading hide" id="loading-box">
+    <div class="sloading loading-left loading-small reports-loading">
+      <span class="loading-text"><%= I18n.t('js_translations.workspace.loading_fields') %></span>
+    </div>
+  </div>
+
+  <%
+  apply_ws_routes = {
+    itil_change: '/itil/changes/apply_workspace.js',
+    itil_release: '/itil/releases/apply_workspace.js',
+    itil_problem: '/itil/problems/apply_workspace.js',
+    helpdesk_ticket: '/helpdesk/tickets/apply_workspace.js',
+    child_ticket: '/itil/related_tickets/apply_workspace.js',
+    cmdb_ticket: '/cmdb/requests/apply_workspace.js',
+    support_change: '/support/changes/apply_workspace',
+    support_ticket: '/support/tickets/apply_workspace.js'
+  }
+  %>
+
+  <script type="text/javascript">
+    var modType = "<%= mod %>",
+        namespaceSelector = "<%= name_space %>",
+        formSelector = jQuery(".new_"+namespaceSelector),
+        globalWorkspace = <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>,
+        namespace = formSelector.hasClass('form-portal') ? 'support' : ((modType == 'ticket') ? 'helpdesk' : 'itil'),
+        isPortal = <%= portal %>,
+        isV2Portal = <%= portal && !!Account.current.support_v2_enabled? %>,
+        formdata,
+        pageFormat = '<%= defined?(page_format) && page_format %>',
+        routePath =  '<%= defined?(cmdb_ticket) && cmdb_ticket %>' ? '<%= apply_ws_routes[:cmdb_ticket] %>' : '<%= apply_ws_routes[name_space.to_sym] %>';
+        routePath = ('<%= defined?(portal) && portal %>' === 'true') ? (modType === 'ticket' ? '<%= apply_ws_routes[:support_ticket] %>' : '<%= apply_ws_routes[:support_change] %>') : routePath;
+
+    jQuery("#"+namespaceSelector+"_workspace_id").off('change').on('change', function(e){
+      e.stopImmediatePropagation();
+      jQuery('.ws-field-loading').removeClass('hide');
+      var planning_fields = jQuery(".itil-analysis-form[id^='analysis_type_']");
+      if (typeof submit_planning_section !== 'undefined'){
+        jQuery.each(planning_fields,function(index,item){
+          submit_planning_section(item);
+        });
+      }
+      var postData = {};
+      if (isPortal){
+        formdata = formSelector.serializeArray();
+        // derive postData
+        jQuery(formdata).each(function(index, obj){
+          // multi location lookup
+          if(obj.name.indexOf('[]') !== -1) {
+            if (!postData[obj.name]) {
+              postData[obj.name] = [];
+            }
+            postData[obj.name].push(obj.value);
+          // other fields
+          } else {
+            postData[obj.name] = obj.value;
+          }
+        });
+        // update formdata with the derived postData
+        formdata = [];
+        jQuery.each(postData, function(key, value) {
+          formdata.push({
+            name: key,
+            value: value
+          })
+        });
+      }else{
+        postData = formSelector.serializeObject();
+      }
+      if (formSelector.hasClass('new_child_ticket')){
+        postData['copy_parent'] = jQuery("#copy_parent_ticket_details").is(":checked");
+      }
+      if (pageFormat){
+        postData['page_format'] = pageFormat;
+      }
+      postData[namespaceSelector+'[workspace_id]'] = jQuery(this).val() || globalWorkspace;
+      jQuery.ajax({
+        url: routePath,
+        type: "patch",
+        dataType: isV2Portal ? 'text/html' : 'script',
+        data: postData,
+        error:  function(err){
+        },
+        complete: function(res) {
+
+          // Clear the previous workspace validator to prevent old Business Rules from executing after workspace switch
+          if(window.businessRulesFormValidator) {
+            window.businessRulesFormValidator.reset();
+          }
+          if (namespace == 'support' && isV2Portal){
+            var formFieldsWrapperId = '#' + namespaceSelector.replace('_', '-') + '-form-fields-wrapper';
+            var formFieldsWrapper = jQuery(formFieldsWrapperId);
+
+            // set lookup autocomplete data
+            var dynamicLookupData = {};
+            formFieldsWrapper.find('.dynamic_lookup .lookup-autocomplete[name], .dynamic_lookup .lookup-autocomplete-multiple[name]').each(function(index, lookup){
+              dynamicLookupData[lookup.name] = jQuery(lookup).select2('data');
+            });
+
+            // update form fields
+            var temp = document.createElement('div');
+            temp.innerHTML = res.responseText;
+            formFieldsWrapper.html(temp.querySelector(formFieldsWrapperId).innerHTML);
+            var isChangeForm = namespaceSelector === 'itil_change';
+            if(isChangeForm) {
+              var v2planningFieldDetails = {};
+              jQuery('.global-planning-field').each(function(){
+                var field = jQuery(this);
+                var type = field.data('field-section');
+                v2planningFieldDetails[type] = {
+                  description: field.find('#analysis_text_' + type).val(),
+                  attachments: field.find('#attachment-options-note').clone()
+                }
+              })
+            }
+            jQuery('.new_planning_section').html(temp.querySelector('.new_planning_section').innerHTML);
+            invokeRedactor('itil_change_change_body_attributes_description_html', 'portal-change');
+            if(isChangeForm) {
+              jQuery('.global-planning-field').each(function(){
+                var field = jQuery(this);
+                var type = field.data('field-section');
+                field.find('#attachment-options-note').replaceWith(v2planningFieldDetails[type]['attachments']);
+                field.find('#analysis_type_'+ type +' .redactor_editor').html(v2planningFieldDetails[type]['description']);
+                field.find('#analysis_text_' + type).val(v2planningFieldDetails[type]['description']);
+              })
+            }
+            LookupUtils.lookupAutocompleteChoices();
+
+            if(namespaceSelector === 'itil_change') {
+              // retain custom_field_attributes values
+              var el;
+              jQuery(formdata).each(function(index, field){
+                if (field.name.indexOf('custom_field_attributes') > -1) {
+                  el = formFieldsWrapper.find('[name="' + field.name + '"]');
+                  if(el.length) {
+                    if(dynamicLookupData[field.name]) {
+                      jQuery(el).select2('data', dynamicLookupData[field.name]).val(field.value).change();
+                    } else {
+                      el.is(':checkbox') ? el.prop('checked', +field.value).change() : el.val(field.value).change();
+                    }
+                  }
+                }
+              });
+
+              formFieldsWrapper.find('select').select2({ minimumResultsForSearch: 10 });
+              PortalUtil.datetime_pair_automation('#itil_change_planned_start_date_date','#itil_change_planned_start_date_time','#itil_change_planned_end_date_date','#itil_change_planned_end_date_time');
+
+              var options = {
+                error_msg: ['<%= I18n.t("itil.change.fields.start_if_end")%>' ],
+                button_id : '#itil_change_submit'
+              };
+              PortalUtil.datetime_pair_validation("#itil_change_planned_start_date_date","#itil_change_planned_start_date_time","#itil_change_planned_end_date_date","#itil_change_planned_end_date_time", options);
+              // apply BR
+              jQuery('[data-script-name="apply-ws-br"]').remove();
+              var wsBrElement = temp.querySelector('[data-script-name="apply-ws-br"]');
+              if (wsBrElement) {
+                // Append directly to head to avoid jQuery(document).append in jQuery 3
+                jQuery('head').append(wsBrElement.outerHTML);
+              }
+            }
+          }
+          jQuery('.ws-field-loading').addClass('hide');
+          
+          if(['itil_problem', 'itil_release', 'itil_change', 'helpdesk_ticket'].include(namespaceSelector)){
+            var workspaceField = document.getElementById(namespaceSelector+'_workspace_id'),
+                groupField = document.getElementById(namespaceSelector+'_group_id');
+            if(isPortal && !isV2Portal){
+              // v1 - load ws group
+              PortalUtil.loadWsGroupForPortal(namespaceSelector, workspaceField)
+            } else if(typeof load_group_for_workspace !== 'undefined' && namespaceSelector !== 'helpdesk_ticket') {
+              // agent - admin modules
+              load_group_for_workspace(namespaceSelector, workspaceField);
+              load_agent_for_group(namespaceSelector, groupField);
+            }
+          }
+        }
+      });
+    });
+
+  </script>
+<% end %>

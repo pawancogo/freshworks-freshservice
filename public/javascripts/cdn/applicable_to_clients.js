@@ -1,0 +1,1 @@
+//= require app/catalog_items/applicable_to_clients

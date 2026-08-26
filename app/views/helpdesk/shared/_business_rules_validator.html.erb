@@ -1,0 +1,213 @@
+<% config_options = fetch_business_rules_options form_fields, rules_filters %>
+<script>
+    jQuery(document).ready(function () {
+        $LAB.script(LAB_URL_LIST["business_rules_executor"]).wait(function () {
+            var options = <%= json_escape(config_options.to_json.html_safe) %>;
+            var businessRules = <%= @business_rules.to_json.html_safe %>;
+            var formOptions = <%= form_options.to_json.html_safe %>;
+            options = jQuery.extend(options, formOptions);
+            // added validatorKey to avoid businessRulesFormValidator UI execution issues(child ticket model reopen).
+            var validatorKey = 'businessRulesValidator';
+            <% if defined? child_ticket %>
+              validatorKey = 'businessRulesChildTicketValidator';
+            <% end %>
+            // Initializing the form validator with business rules and options
+            var businessRulesFormValidator = new BusinessRules(businessRules, options);
+            if(options.moduleName === "itil_change") {
+                /**
+                 * check for conflict between BR and Change lifecycle(i.e Don't apply action if fieldName is configured in changeLifeCycle)
+                 * transition_data: Defined in changes/_change_mandatory_check.html.erb
+                 * @param {String} fieldName
+                 */
+                businessRulesFormValidator.checkChangeLifeCycleConflict = function(fieldName) {
+                    var $this = this.$form.find('#itil_change_status');
+                    var current_state = $this.val();
+                    var flag = false;
+
+                    if(typeof transition_data != 'undefined' && transition_data != '') {
+                        jQuery.each(transition_data[$this.find('option[selected]').val()], function(){
+                            if(this.to_state == current_state && this.entry_criteria != null){
+                                jQuery.each(this.entry_criteria, function(){
+                                    if(this.fields != undefined && this.name != 'approval_status' && this.name != 'itil_tasks::status'){ // Change properties
+                                        jQuery.each(this.fields, function(){
+                                            if(fieldName == this.name || fieldName == this.name + "_level_2" || fieldName == this.name + "_level_3") flag = true;
+                                        });
+                                    }
+                                     // Planning fields
+                                    if (flag === false) {
+                                        flag = (this.name === fieldName);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                    return flag;
+                }
+                function isPlanningField(fieldType) {
+                    var CHANGE_PLANNING_FIELDS = <%= raw Itil::ChangeFieldsController::DEFAULT_CHANGE_FIELDS %>;
+                    return CHANGE_PLANNING_FIELDS.indexOf(fieldType) > -1;
+                }
+
+                //check whether fields is disabled by lifeCycleRule
+                function checkLifeCycleRuleOnPlanningFields(elm) {
+                    if(elm && elm.find('.add_option.disabled').length) return null;
+                    return elm;
+                }
+
+                businessRulesFormValidator.validatePlanningFields = function (currentEntity) {
+                    var hasExceptions = false;
+                    for (var fieldName in this.fieldStates) {
+                        var fieldState = this.fieldStates[fieldName];
+                        var fieldType = fieldState["field_type"];
+                        if(isPlanningField(fieldType)) {
+                            var isVaild = true;
+                            var nodeSection = jQuery("#itil_analysis_options").find('[data-field-section="' + fieldName + '"]');
+                            var node = jQuery("#itil_analysis_options").find('[data-field-name="' + fieldName + '"]');
+                            if(nodeSection.hasClass('required') && nodeSection.find('.redactor_box').length) {
+																var value = options.form_type === "new_form" ? nodeSection.find('.redactor_box textarea').getText().trim() : currentEntity[fieldName];
+                                if(!value && nodeSection.find('.redactor_editor img:not(#cursor)').length < 1) hasExceptions = true, isVaild = false;
+                            }
+                            node[isVaild ? "removeClass" : "addClass"]("error");
+                            isVaild ? node.next('div.error').remove() : !node.next('div.error').length && node.after("<div class='error'><%=t("validation.required")%></div>");
+                        }
+                    }
+                    return hasExceptions;
+                }
+
+                if(options.form_type === "new_form") {
+                    businessRulesFormValidator.setPlanningFieldMandatoryStatus = function (fieldName, isMandatory, fieldType) {
+                        var node;
+                        if(isPlanningField(fieldType)) {
+                            node = jQuery('#itil_analysis_options').find('[data-field-section="' + fieldName + '"]');
+                            isMandatory
+                                ? !node.children('h3').find('.required_star').length && node.children('h3').append('<span class="required_star ml7">*</span>')
+                                : node.children('h3').find('.required_star').remove();
+                        }
+                        return node;
+                    }
+                    businessRulesFormValidator.removeRequiredMultiValueField = function () {
+                        var $multiValueField = jQuery('.add_ci').find('ul.multi_value_field');
+                        if($multiValueField.hasClass('required')){
+                            if($multiValueField.find('li.choice').length >= 1)
+                                $multiValueField.find('input').removeClass('required');
+                            else
+                                $multiValueField.find('input').addClass('required');
+                        }
+                    }
+
+                    businessRulesFormValidator.ShowOrHidePlanningSection = function () {
+                        this.$form.find(".new_planning_section").toggleClass('hide', this.$form.find(".analysis_row:visible").length < 1);
+                    }
+                }
+
+                if(options.form_type === "edit_form") {
+                    businessRulesFormValidator.getNonFormFieldValues = function() {
+                        return {change_window_id: jQuery("#itil_change_window_value").attr('data-value')};
+                    }
+                    businessRulesFormValidator.validateNonFormField = function() {
+                        var hasExceptions = false;
+                        if(window.maintenanceWindowData) {
+                            if(!maintenanceWindowData.id && maintenanceWindowData.isRequired) {
+                                hasExceptions = true;
+                                maintenanceWindowData.showMandateError = true;
+                            } else {
+                                maintenanceWindowData.showMandateError = false;
+                            }
+                            jQuery('#maintenance-window-side-widget-wrapper').html(HBSUtils.getTemplate('change_summary/maintenance_window_widget')(maintenanceWindowData));
+                        }else {
+                            var changeWindowId = jQuery("#itil_change_window_value").attr('data-value');
+                            if(jQuery('.change-window-info').hasClass('required') && !changeWindowId) hasExceptions = true;
+                            if(hasExceptions && !jQuery("#itil_change_update_change_window_id").find('.error').length) {
+                            jQuery("#itil_change_update_change_window_id").append("<div class='error'><%=t("validation.required")%></div>");
+                            }
+                        }
+                        return hasExceptions;
+                    }
+                    // Return dom node - optional
+                    businessRulesFormValidator.setNonFormFieldEditableStatus = function (fieldName, isEditable, fieldType) {
+                        var nodeSection;
+                        var planningField = isPlanningField(fieldType);
+                        if(planningField) {
+                            nodeSection = jQuery('#itil_analysis_options').find('[data-field-section="' + fieldName + '"]');
+                            nodeSection = checkLifeCycleRuleOnPlanningFields(nodeSection);
+                            if(nodeSection) {
+                              var planningFieldOption = jQuery('#analysis_menu_changes').find('[data-type="' + fieldName + '"]');
+                              planningFieldOption.toggleClass('disabled disabled-style', !isEditable);
+                            }
+                        } else if(fieldName === 'change_window_id') {      
+                            if(window.maintenanceWindowData) {
+                                maintenanceWindowData.isDisabled = !isEditable;
+                                jQuery('#maintenance-window-side-widget-wrapper').html(HBSUtils.getTemplate('change_summary/maintenance_window_widget')(maintenanceWindowData));           
+                            } else {
+                                nodeSection = jQuery('#itil_change_update_change_window_id')
+                            }
+                        }
+
+                        if(!planningField) {
+                          nodeSection && nodeSection[isEditable ? "removeClass" : "addClass"]("disabled");
+                        }
+                        return nodeSection;
+                    }
+                    // Return dom node - optional
+                    businessRulesFormValidator.setNonFormFieldMandatoryStatus = function(fieldName, isMandatory, fieldType) {
+                        var node;
+                        if(isPlanningField(fieldType)) {
+                            node = jQuery('#itil_analysis_options').find('[data-field-section="' + fieldName + '"]');
+                            node = checkLifeCycleRuleOnPlanningFields(node);
+                            if(node) {
+                                isMandatory
+                                    ? !node.children('h3').find('.required_star').length && node.children('h3').append('<span class="required_star ml7">*</span>')
+                                    : node.children('h3').find('.required_star').remove();
+                            }
+                        } else if(fieldName === 'change_window_id') {
+                            if(window.maintenanceWindowData) {
+                                maintenanceWindowData.isRequired = isMandatory;
+                                jQuery('#maintenance-window-side-widget-wrapper').html(HBSUtils.getTemplate('change_summary/maintenance_window_widget')(maintenanceWindowData));                              
+                            } else {
+                                node = jQuery('.change-window-info');
+                                isMandatory
+                                    ? !node.find('label .required_star').length && node.find('label').append('<span class="pl5 required_star">*</span>')
+                                    : node.find('label').children('.required_star').remove();
+                            }
+                        }
+                        return node;
+                    }
+                    // Return dom node - optional
+                    businessRulesFormValidator.setNonFormFieldVisibleStatus = function (fieldName, isVisible, fieldType) {
+                        var nodeSection;
+                        if(isPlanningField(fieldType)) {
+                            var dropdownOption = jQuery('#analysis_menu_changes').find('[data-type="' + fieldName + '"]');
+                            isVisible ? dropdownOption.show() : dropdownOption.hide();
+                            nodeSection = jQuery('#itil_analysis_options').find('[data-field-section="' + fieldName + '"]');
+                        } else if(fieldName === 'change_window_id') {
+                            if(window.maintenanceWindowData) {
+                                nodeSection = jQuery('#maintenance-window-side-widget-wrapper');
+                            } else {
+                                nodeSection = jQuery('.change-window-info');
+                            }
+                        }
+                        return nodeSection;
+                    }
+
+                    //  Hide Planning Fields Section in Change Show Page
+                    businessRulesFormValidator.ShowOrHidePlanningSection = function () {
+                        var planningSection = jQuery("#itil-planning-section")
+                        var isPlanningFieldsHidden = planningSection.find(".analysis_row:visible").length < 1;
+                        planningSection.toggleClass('hide', isPlanningFieldsHidden);
+                        planningSection.prev().toggleClass('hide', isPlanningFieldsHidden); // to hide icon in the section
+                        jQuery("#update-planning-toggle").toggleClass('hide', isPlanningFieldsHidden);
+                    }
+                }
+            }
+
+            businessRulesFormValidator.init();
+            jQuery(document).on("pjax:start.BUSINESS_RULES", function () {
+                businessRulesFormValidator.reset();
+                jQuery(document).off(".BUSINESS_RULES");
+            });
+            window[validatorKey] = businessRulesFormValidator;
+            // setting BusinessRules instance into window to call executeValidationRules on form submit from other part of code.
+            window.businessRulesFormValidator = businessRulesFormValidator;
+        });
+    })
+</script>

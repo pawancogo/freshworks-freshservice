@@ -1,0 +1,393 @@
+<div class="purchase-order">
+	<AppLayout::pageWrapper as |section|>
+		<section.title>
+			<EmberWormhole @to="header-page-title-container">
+				<UiComponents::LongBreadcrumbs
+					@breadcrumbs={{this.breadcrumbs}}
+					@showFirstBreadcrumb={{true}}
+					@breadcrumbClass="breadcrumb"
+					@allPathsLoaded={{false}}
+					@isAdminPage={{false}} />
+			</EmberWormhole>
+
+			<div class="po-details-btns">
+
+				{{#if this.isD42Enabled}}
+					{{!-- D42 Layout: Status dropdown in place of Receive items button --}}
+					<div class="po-status-dd">
+						<div class="status-wrapper">
+							<span class="po-status-label">{{t "fs.common.status"}}</span>
+							<BasicDropdown
+							data-test-id="po-status-dd"
+							@class				      = ""
+							@disabled						= {{if (not (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.statusActions.statusUpdate (not this.isStatusDropdownDisabled))) true}}
+							@renderInPlace      = {{true}}
+							@horizontalPosition = ""
+							@verticalPosition		= "below" as |dropdown|>
+								<dropdown.trigger>
+									<button type="button" class="btn po-status-dd-trigger {{if this.isStatusDropdownDisabled 'disabled'}}" data-test-id="po-status-dd-trigger">
+										{{t this.currentStatus}} {{svg-jar "chevron-down" }}
+									</button>
+								</dropdown.trigger>
+								<dropdown.content>
+									<ul data-test-id="po-status-dd-items">
+										{{#each-in this.statusCodes as |statusCode statusObj|}}
+											<li data-test-id="po-status-dd-item" role="button" {{on 'click' (fn this.updateStatusClicked statusCode dropdown)}} class="basic-dropdown-item">
+												{{t statusObj.value}}
+											</li>
+										{{/each-in}}
+									</ul>
+								</dropdown.content>
+							</BasicDropdown>							
+						</div>
+					</div>
+
+					{{!-- D42 Layout: Actions dropdown - always show button, disable when no actions --}}
+					{{#if (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId)}}
+						<div class="po-actions-dd">
+							<BasicDropdown
+							data-test-id="po-actions-dd"
+							@class				      = ""
+							@disabled						= {{not this.shouldShowActionsDropdown}}
+							@renderInPlace      = {{true}}
+							@horizontalPosition = "right"
+							@verticalPosition		= "below" as |dropdown|>
+								<dropdown.trigger>
+									<button type="button" class="btn actions-btn-trigger {{unless this.shouldShowActionsDropdown 'disabled'}}" data-test-id="actions-btn-trigger">
+										{{t "fs.purchase_orders.details.actions"}} {{svg-jar "chevron-down" }}
+									</button>
+								</dropdown.trigger>
+								{{#if this.shouldShowActionsDropdown}}
+									<dropdown.content>
+										<ul data-test-id="po-actions-dd-items">
+											{{#each this.actionsDropdownOptions as |option|}}
+												<li data-test-id="po-actions-dd-item" role="button" {{on 'click' (fn this.handleActionsDropdownClick option.key dropdown)}} class="basic-dropdown-item">
+													{{option.label}}
+												</li>
+											{{/each}}
+										</ul>
+									</dropdown.content>
+								{{/if}}
+							</BasicDropdown>
+						</div>
+					{{/if}}
+				{{else}}
+					<ModulePurchaseOrders::Details::ReceiveFlow class="receive-items-btn"
+						@disabled = {{not (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.isRecieveSidebarEnabled)}}
+						@model = {{@model}}
+					/>
+
+					<ModulePurchaseOrders::Details::PoAddToInventory
+						@disabled = {{not (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) (hasabilities "manage_ci") this.isAtiEnabled)}}
+						@purchaseOrder = {{this.purchaseOrder}}
+					/>
+				{{/if}}
+
+				{{!-- D42 ReceiveFlow modal --}}
+				{{#if this.showReceiveFlowModal}}
+					<ModulePurchaseOrders::Details::ReceiveFlow 
+						data-test-id="po-receive-flow-modal"
+						@isD42Enabled={{true}}
+						@toggleModal={{true}}
+						@onToggleModal={{this.handleReceiveModalToggle}}
+						@disabled = {{not (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.isRecieveSidebarEnabled)}}
+						@model = {{@model}}
+					/>
+				{{/if}}
+
+				<a class="btn" data-test-id="po-download-pdf" role="button" href= {{this.downloadUrl}} download>
+					{{t "fs.purchase_orders.details.download_pdf"}}
+				</a>
+
+				{{#if (or (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.statusActions.update) (hasabilities "delete_purchase_orders" this.purchaseOrder.workspaceId))}}
+					<div class="po-options-dd">
+						<BasicDropdown
+						data-test-id="po-action-dd"
+						@class				      = ""
+						@renderInPlace      = {{true}}
+						@horizontalPosition = "right"
+						@verticalPosition		= "below" as |dropdown|>
+
+							<dropdown.trigger>
+								<button type="button" class="more-btn btn" data-test-id="more-options">
+									{{svg-jar "more-dots-filled"  class="svg-16"}}
+								</button>
+							</dropdown.trigger>
+
+							<dropdown.content>
+								<ul>
+									{{#if (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.statusActions.update)}}
+										<li>
+											<LinkTo class="basic-dropdown-item" data-test-id="edit-po-button" @route="purchase_orders.edit" @model={{this.purchaseOrder.id}}>
+												{{t "fs.common.edit"}}
+											</LinkTo>
+										</li>
+									{{/if}}
+									{{#if (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId)}}
+										<li>
+											<LinkTo class="basic-dropdown-item" @route="purchase_orders.new" @query={{hash clone_id=this.purchaseOrder.id}} data-test-id="clone-po-button" role="button" target="_blank" rel="noopener noreferrer">
+												{{t "fs.common.clone"}}
+											</LinkTo>
+										</li>
+									{{/if}}
+									{{#if this.canMoveWorkspace}}
+										<li>
+											<a
+												href="#"
+												data-test-id="po-move-button"
+												{{on 'click' (fn (mut this.showMoveWorkspaceModal) true) }}
+												class="basic-dropdown-item"
+												role="button">
+												{{t "fs.form.button.move"}}
+											</a>
+										</li>
+									{{/if}}
+									{{#if (hasabilities "delete_purchase_orders" this.purchaseOrder.workspaceId)}}
+										<li>
+											<a
+												href="#"
+												data-test-id="po-delete-button"
+												{{on 'click' this.showDeletePOConfirmation}}
+												class="basic-dropdown-item"
+												role="button">
+												{{t "fs.form.button.delete"}}
+											</a>
+										</li>
+									{{/if}}
+								</ul>
+							</dropdown.content>
+
+						</BasicDropdown>
+					</div>
+				{{/if}}
+
+			</div>
+		</section.title>
+
+		<section.content class="page-content">
+			{{!-- Added this condition to check for Access privillige in future --}}
+			{{#if true}}
+				<div class="content-wrap" data-test-id="po-details-wrapper">
+					<div class="po-title-wrap">
+						{{#if (and (is-multi-workspace-mode) this.purchaseOrder.workspaceId)}}
+							<div class="po-workspace mr8">
+								<span class="po-workspace-label" data-test-id="po-workspace-label">{{t "fs.common.workspace"}}</span>
+								<UiComponents::Workspace::Logo @workspace={{this.purchaseOrder.workspace}} @class="small-logo">
+									<span class="ws-name ellipsis" data-test-id="po-workspace-name">{{this.purchaseOrder.workspace.name}}</span>
+								</UiComponents::Workspace::Logo>
+							</div>
+						{{/if}}
+						{{#unless this.isD42Enabled}}
+							<div class="po-status-dd">
+								{{#if this.disableStatusChange}}
+									<span class="po-status-label">{{t "fs.common.status"}}:</span>
+									<span class="readonly-status" data-test-id="readonly-status">{{t this.currentStatus}}</span>
+								{{else}}
+
+									<span class="po-status-label">{{t "fs.common.status"}}</span>
+									<BasicDropdown
+									data-test-id="po-status-dd"
+									@class				      = ""
+									@disabled						= {{if (not (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.statusActions.statusUpdate )) true}}
+									@renderInPlace      = {{true}}
+									@horizontalPosition = ""
+									@verticalPosition		= "below" as |dropdown|>
+										<dropdown.trigger>
+											<button type="button" class="btn po-status-dd-trigger" data-test-id="po-status-dd-trigger">
+												{{t this.currentStatus}} {{svg-jar "chevron-down" }}
+											</button>
+										</dropdown.trigger>
+										<dropdown.content>
+											<ul data-test-id="po-status-dd-items">
+												{{#each-in this.statusCodes as |statusCode statusObj|}}
+													<li data-test-id="po-status-dd-item" role="button" {{on 'click' (fn this.updateStatusClicked statusCode dropdown)}} class="basic-dropdown-item">
+														{{t statusObj.value}}
+													</li>
+												{{/each-in}}
+											</ul>
+										</dropdown.content>
+									</BasicDropdown>
+								{{/if}}
+							</div>
+						{{/unless}}
+
+						<h3 data-test-id="po-name" class="bold-title po-title">{{add-default-dash this.purchaseOrder.name}}</h3>
+						<p class="created-by" data-test-id="po-created-info">
+							<span>{{t "fs.common.created_by"}}</span>
+							<a data-test-id="po-created-by" href="#" {{on 'click' (fn this.openLegacyUrl 'user')}} rel="noopener noreferrer">
+								{{add-default-dash this.purchaseOrder.createdBy.name}}
+							</a> {{t "fs.common.on"}}
+							<span data-test-id="po-created-at">{{add-default-dash (get-date-time this.purchaseOrder.createdAt 'dateTimeAtWithoutSecsAt') }}</span>
+						</p>
+					</div>
+					{{#if this.modelLoaded}}
+						<UiComponents::Tabs class="po-details-tabs"
+						data-test-id="po-overview-tabs"
+						@activeTabIndex={{0}} as |tab|>
+							<tab.pane id="po-overview-tab" data-test-id="po-overview-tab" @title={{t "fs.purchase_orders.details.po_overview"}}>
+								{{!-- po overview tab  --}}
+								<h2 class="bold-title" data-test-id="po-details-title">{{t "fs.purchase_orders.add.general_details"}}</h2>
+								<div class="flex-wrap">
+									{{#each this.purchaseOrderFields as |pof|}}
+										{{#if (compute (fn this.isComponetAllowed pof.name))}}
+											{{!-- Dynamic PO Field Components  --}}
+											{{component
+												(compute (fn this.getFieldComponent pof))
+												class = "field-spacing flex-item po-field-details"
+												title=(compute (fn this.getDynamicTitle pof))
+												purchaseOrder = this.purchaseOrder
+												value=(compute (fn this.getDynamicValue pof))
+											}}
+
+										{{/if}}
+									{{/each}}
+								</div>
+
+								<div class="purchase-details-wrap">
+									<h2 class="bold-title margin-bottom-12">{{t "fs.purchase_orders.details.purchase_details"}}</h2>
+
+									<UiComponents::LightTableWrapper
+									data-test-id	   = "po-items-table"
+									@class				   = "po-items-table"
+									@table				   = {{this.table}}
+									@columns			   = {{this.columns}}
+									@meta					   = {{this.meta}}
+									@fixedHeader	   = {{false}}
+									@noRowSelectable = {{true}}
+									@onColumnClick	 =	{{this.onColumnClick}}
+									@noRecordsTxt		 = {{t "fs.purchase_orders.details.no_items"}}>
+									</UiComponents::LightTableWrapper>
+
+									<div class="pd-wrap">
+										<div class="pd-items" data-test-id="pd-item-sb">
+											<span class="pd-label bold" data-test-id="pd-label-sb">{{t "fs.purchase_orders.add.sub_total"}}<span class="currency-symbol">({{this.currencySymbol}})</span></span>
+											<span class="pd-content text-value" data-test-id="pd-content-sb">{{ format-currency this.subTotal this.purchaseOrder.currencySeparator}}</span>
+										</div>
+										<div class="pd-items" data-test-id="pd-item-dp">
+											<span class="pd-label" data-test-id="pd-label-dp">{{t "fs.purchase_orders.add.discount"}}</span>
+											<span class="pd-content text-value" data-test-id="pd-content-dp">{{this.purchaseOrder.discountPercentage}}</span>
+										</div>
+										<div class="pd-items" data-test-id="pd-item-tr">
+											<span class="pd-label" data-test-id="pd-label-tr">{{t "fs.purchase_orders.add.tax_rate"}}</span>
+											<span class="pd-content text-value" data-test-id="pd-content-tr">{{this.purchaseOrder.taxPercentage}}</span>
+										</div>
+										<div class="pd-items" data-test-id="pd-item-sc">
+											<span class="pd-label" data-test-id="pd-label-sc">{{t "fs.purchase_orders.add.shipping"}}<span class="currency-symbol">({{this.currencySymbol}})</span></span>
+											<span class="pd-content text-value" data-test-id="pd-content-sc">{{format-currency this.purchaseOrder.shippingCost this.purchaseOrder.currencySeparator}}</span>
+										</div>
+										<div class="pd-total-section">
+											<div class="pd-items" data-test-id="pd-item-tc">
+												<span class="pd-label bold" data-test-id="pd-label-tc">{{t "fs.purchase_orders.add.total"}}<span class="currency-symbol">({{this.currencySymbol}})</span></span>
+												<span class="pd-content text-value bold" data-test-id="pd-content-tc">{{format-currency this.purchaseOrder.totalCost this.purchaseOrder.currencySeparator}}</span>
+											</div>
+											{{#if this.showHelpdeskCurrencyCost}}
+												<div class="pd-items helpdesk-cost" data-test-id="pd-item-hc">
+													<span class="pd-label bold" data-test-id="pd-label-hc">{{t "fs.purchase_orders.helpdesk_currency"}}<span class="currency-symbol">({{this.helpdeskCurrency}})</span></span>
+													<span class="pd-content text-value bold" data-test-id="pd-content-hc">{{format-currency this.helpdeskCost}}</span>
+												</div>
+											{{/if}}
+										</div>
+									</div>
+
+								</div>
+							</tab.pane>
+
+							<tab.pane id="approvals-tab" data-test-id="po-approvals-tab" @title={{t "fs.purchase_orders.details.approvals"}}>
+								<ModulePurchaseOrders::Details::PoApprovals @model = {{@model}}/>
+							</tab.pane>
+
+							<tab.pane id="associations-tab" class="purhcase-order-associations" data-test-id="po-associations-tab" @title={{if this.isD42Enabled (t "fs.purchase_orders.details.sr_associations") (t "fs.purchase_orders.details.associations")}}>
+								<ModulePurchaseOrders::Details::PoAssociations @model = {{@model}}/>
+							</tab.pane>
+
+							<tab.pane id="assets-received-tab" class="assets-received" data-test-id="assets-received-tab" @title={{if this.isD42Enabled (t "fs.purchase_orders.details.inventory") (t "fs.purchase_orders.details.assets_received")}}>
+								<ModulePurchaseOrders::Details::AssetsReceived @model = {{@model}} @isAssetAssociationEnabled={{this.isAssetAssociationEnabled}} @isD42Enabled={{this.isD42Enabled}}/>
+							</tab.pane>
+
+							<tab.pane id="attachments-tab" data-test-id="po-attachments-tab" @title={{t "fs.form.attachfile.attachments"}}>
+								<ModulePurchaseOrders::Details::PoAttachments @purchaseOrder = {{this.purchaseOrder}}/>
+							</tab.pane>
+
+
+						</UiComponents::Tabs>
+					{{else}}
+						<div class="dot-loading">{{t "fs.purchase_orders.details.fetching_items"}}</div>
+					{{/if}}
+				</div>
+			{{else}}
+				<div class="access-denied-error">
+					<div class="access-denied">{{t "fs.purchase_orders.access_denied"}}</div>
+					<a class="btn primary" href="/helpdesk/dashboard">{{t "fs.purchaseOrders.go_home"}}</a>
+				</div>
+			{{/if}}
+			<InteractivityBeacon/>
+		</section.content>
+	</AppLayout::pageWrapper>
+	{{#if this.deletePOModal}}
+		<UiComponents::UiModal
+		@toggleModal               = {{this.deletePOModal}}
+		@modalTitle                = {{t "fs.purchase_orders.delete_title"}}
+		@submitText                = {{t "fs.common.delete"}}
+		@submitButtonClassBindings = "btn-danger"
+		@submitAction              = {{this.deletePurchaseOrder}}
+		@confirmModal              = {{true}}
+			@modalClassBindings 			 = "delete-po-modal" >
+			{{t "fs.purchase_orders.delete_msg"}}
+		</UiComponents::UiModal>
+	{{/if}}
+	{{#if this.confirmClosePO}}
+		<UiComponents::UiModal
+		@toggleModal               = {{this.confirmClosePO}}
+		@modalTitle                = {{t "fs.purchase_orders.details.close_title"}}
+		@submitText                = {{t "fs.common.proceed"}}
+		@submitAction              = {{fn this.updateStatus this.closedStatusCode}}
+		@confirmModal              = {{true}}
+			@modalClassBindings				 = "close-po-modal">
+			{{t "fs.purchase_orders.details.close_msg"}}
+		</UiComponents::UiModal>
+	{{/if}}
+	{{#if this.showMoveWorkspaceModal}}
+		<UiComponents::UiModal data-test-id="po-move-workspace-modal"
+			@toggleModal        = {{this.showMoveWorkspaceModal}}
+			@modalTitle         = {{t "fs.purchase_orders.details.move_purchase_order"}}
+			@defaultModal       = {{false}}
+			@sideModalDirection = "right"
+			@modalClassBindings = "po-move-workspace-modal"
+			@showSubmit         = {{false}} as |modal|>
+			<modal.header/>
+			<modal.body>
+				<div class="ember-form">
+					{{#form-for this.moveWorkspaceModel submit=(perform this.moveWorkspace this.moveWorkspaceModel ) as |f|}}
+						<div class="form-fields">
+							{{f.power-select-field "workspaceId"
+								options         = this.workspaces
+								required        = true
+								searchEnabled   = false
+								optionValuePath = "id"
+								optionLabelPath = "name"
+								renderInPlace   = true
+								label           = (t "fs.common.workspace")
+								placeholder     = (t "fs.common.placeholders.workspace")
+								optionsComponent = "ui-components/dropdown/workspace/select-option"
+								selectedItemComponent = "ui-components/dropdown/workspace/selected-option"
+							}}
+						</div>
+						<EmberWormhole @to="move-workspace-footer">
+							{{f.submit (t "fs.form.button.move") class=(concat (if this.moveWorkspaceModel.workspaceId "" "disabled ") "btn btn-primary") data-test-id="move-workspace-button"}}
+						</EmberWormhole>
+					{{/form-for}}
+				</div>
+			</modal.body>
+			<modal.footer>
+				<div id="move-workspace-footer"></div>
+			</modal.footer>
+		</UiComponents::UiModal>
+	{{/if}}
+
+	{{!-- Common Inventory Selection Modal for Associate Asset dropdown --}}
+	<AppComponents::InventorySelectionModal
+		@isOpen={{this.isInventorySelectionModalOpen}}
+		@purchaseOrder={{this.purchaseOrder}}
+		@onClose={{this.closeInventorySelectionModal}} />
+
+</div>

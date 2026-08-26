@@ -1,0 +1,270 @@
+<%
+  if(data == undefined) {
+    var data = {}, edit = false;
+  } else {
+    var edit = true;
+  }
+  var sendApprovalMailObj = jQuery.extend(true, {}, context.getApprovalGroupFilter());
+  if (sendApprovalMailObj.from_email_choices) {
+    sendApprovalMailObj.from_email_choices.unshift(window.WORKFLOW_FILTER.NO_SELECTION_TEXTS);
+  }
+
+  var cabUsersMap;
+  var cabUsersIdNameMap = {};
+  if (sendApprovalMailObj.nested_choices) {
+    cabUsersMap = {};
+    jQuery.each(sendApprovalMailObj.nested_choices, function (userId, cabData) {
+      cabUsersMap[userId] = cabData.reduce(function(accumulator, current) {
+        accumulator.push(current[0]);
+        cabUsersIdNameMap[current[0]] = current[1];
+        return accumulator;
+      }, []);
+    });
+  }
+  
+  // Configuration for special approval constants that require approval type input
+  var SPECIAL_APPROVAL_CONSTANTS = [
+    Number(WORKFLOW_CONSTANTS.OWNER_OF_IMPACTED_SERVICES)
+    // Future constants can be added here
+  ];
+  
+  // Check if any special approval options are available in choices
+  var hasSpecialApprovalOptions = sendApprovalMailObj.choices.some(choice => 
+    SPECIAL_APPROVAL_CONSTANTS.includes(choice[0])
+  );
+%>
+
+<div class="approval-groups-container">
+  <input type="hidden" name="<%= context.ruletype %>" value="end">
+  <div class="approval-groups"></div>
+
+  <input type="hidden" name="<%= context.ruletype %>" value="start">
+  <div class="chain-rule mb20">
+    <label><%= I18n.t('js_translations.workflows.set_approval_chain_rule_as') %></label>
+    <select name="approval_chain_rule" class="chain-rule-input select2" tabindex="-1">
+      <option>...</option>
+      <% jQuery.each(sendApprovalMailObj.meta.chain_rules, function (id, rule) { %>
+        <option value="<%= id %>" <%= id == +data.approval_chain_rule ? 'selected' : '' %>>
+          <%= I18n.t('js_translations.workflows.approval_chain_rules.' + rule) %>
+        </option>
+      <% }) %>
+    </select>
+  </div>
+
+  <div class="proceed-when">
+    <label><%= I18n.t('js_translations.workflows.execute_workflow_when') %></label>
+    <select name="proceed_when" class="proceed-when-input select2" tabindex="-1">
+      <% jQuery.each(sendApprovalMailObj.meta.proceed_when_types, function (id, type) { %>
+        <option value="<%= id %>" <%= id == +data.proceed_when ? 'selected' : '' %>>
+          <%= I18n.t('js_translations.workflows.proceed_when_types.' + type) %>
+        </option>
+      <% }) %>
+    </select>
+  </div>
+  <input type="hidden" name="<%= context.ruletype %>" value="end">
+
+  <button type="button" class="btn-link p0" id="add-approval-group">
+    <span class='icon-plus'></span>
+    <span><%= I18n.t('js_translations.workflows.add_approval_group') %></span>
+  </button>
+  <input type="hidden" name="<%= context.ruletype %>" value="start">
+</div>
+
+<%
+  var setCabUsersInputOptions = function(input, val) {
+    input.html('');
+    jQuery.each(val, function(i, _val) {
+      if (!input.find('option[value="' + _val + '"]').length) {
+        input.append('<option value="' + _val + '">' + cabUsersIdNameMap[_val] + '</option>');
+      }
+    });
+  };
+
+  /**
+   * Checks if any special approval constants are selected in the given values
+   * @param {Array} selectedValues - Array of selected values from the dropdown
+   * @returns {boolean} - True if any special approval constants are selected
+   */
+  var hasSpecialApprovalConstantsSelected = function(selectedValues) {
+    if (!hasSpecialApprovalOptions) return false;
+    if (!selectedValues) return false;
+    if (!Array.isArray(selectedValues)) return false;
+
+    let hasSpecialConstants = false;
+    for (const value of selectedValues) {
+      // value.id is used during input change events; value.value is used for edit data rendering
+      if (SPECIAL_APPROVAL_CONSTANTS.includes(Number(value.id)) || 
+          SPECIAL_APPROVAL_CONSTANTS.includes(value.value)) {
+        hasSpecialConstants = true;
+        break;
+      }
+    }
+    return hasSpecialConstants;
+  };
+
+  var groupFilter = function(data) {
+    ++context.counter;
+    var id = 'filter_' + context.counter + '_' + Math.floor(Math.random() * 10000);
+    var tempEl = jQuery('<div/>').addClass('control-group filter-wrapper action').attr('data-id', id);
+
+    tempEl.append(
+      JST['workflow/templates/forms/approval-mail-group/group']({
+        context: context,
+        obj: sendApprovalMailObj,
+        id: id,
+        data: data,
+        cabUsersMap: cabUsersMap
+      })
+    );
+
+    var toEmailInput = tempEl.find('.email-to [data-id="send_approval_mail_to_' + id + '"]');
+    var approvalTypeWrapper = tempEl.find('.approval-type');
+    var cabUsersInput, cabUsersInputWrapper, showApprovalTypeInput = false, valLengthExceptCabChoices = 0;
+
+    context.initSendApprovalMailGroupToField(toEmailInput, sendApprovalMailObj.choices, data || { meta: true });
+
+    if (cabUsersMap) {
+      cabUsersInputWrapper = tempEl.find('.cab-users');
+      cabUsersInput = tempEl.find('[name="cab_users"]');
+    }
+
+    if (data) {
+      toEmailInput.select2('val', data.value);
+
+      if (!toEmailInput.select2('data').length) {
+        toEmailInput.select2('val', []);
+        toEmailInput.after('<label class="filter-error">' + translate('invalid_filter') + '</label>');
+      }
+
+      if (cabUsersMap) {
+        var cabUsers = [];
+        jQuery.each(data.meta.cab_data, function(i, _val) {
+          if (cabUsersMap[_val]) {
+            cabUsers = cabUsers.concat(cabUsersMap[_val]);
+          }
+        });
+        if (cabUsers.length) {
+          cabUsersInputWrapper.removeClass('hide');
+          cabUsersInput.addClass('required');
+          setCabUsersInputOptions(cabUsersInput, cabUsers);
+        }
+        if (data.cab_users) {
+          cabUsersInput.val(data.cab_users);
+          var hasCabAgents = Boolean(cabUsersInput.val());
+          cabUsersInputWrapper.toggleClass('hide', !hasCabAgents);
+          cabUsersInput.toggleClass('required', hasCabAgents);
+        }
+        valLengthExceptCabChoices = data.value.length - cabUsers.length;
+      }
+
+      tempEl.find('[name="email_from"]').val(data.email_from);
+
+      if (data.value.length > 1 || (data.cab_users || []).length > 1 || hasSpecialApprovalConstantsSelected(data.value)) {
+        approvalTypeWrapper.removeClass('hide');
+      }
+    } else {
+      setTimeout(function() {
+        toEmailInput.select2('open');
+      }, 0);
+    }
+    
+    toEmailInput.on('change', function(e) {
+      toEmailInput.valid();
+      showApprovalTypeInput = false;
+      var val = toEmailInput.select2('data');
+      
+      if (val.length > 1) {
+        showApprovalTypeInput = true;
+      }
+      var selectedCabChoiceLength = 0;
+
+      if (cabUsersMap) {
+        var cabUsers = [];
+        jQuery.each(val, function(i, _val) {
+          if (_val.type === 'cab_data') {
+            selectedCabChoiceLength++;
+            var cabDataId = _val.id.split('.')[1];
+            cabUsers = cabUsers.concat(cabUsersMap[cabDataId]);
+          }
+        });
+
+        setCabUsersInputOptions(cabUsersInput, cabUsers);
+        cabUsersInput.select2('val', cabUsers);
+        cabUsersInputWrapper.toggleClass('hide', cabUsers.length === 0);
+        cabUsersInput.toggleClass('required', cabUsers.length !== 0);
+
+        valLengthExceptCabChoices = val.length - selectedCabChoiceLength;
+        showApprovalTypeInput = (valLengthExceptCabChoices > 1) || (cabUsers.length > 1) || (valLengthExceptCabChoices + cabUsers.length) > 1;
+      }
+      approvalTypeWrapper.toggleClass('hide', !(showApprovalTypeInput || hasSpecialApprovalConstantsSelected(val)));
+    });
+
+    cabUsersMap && cabUsersInput.on('change', function(e) {
+      cabUsersInput.valid();
+      var cabUsersInputLength = cabUsersInput.select2('data').length;
+      showApprovalTypeInput = (valLengthExceptCabChoices > 1) || (cabUsersInputLength > 1) || (valLengthExceptCabChoices + cabUsersInputLength) > 1;
+
+      // Only check special constants if the above conditions are false and exactly 1 to value is selected
+      if (!showApprovalTypeInput) {
+        var toEmailData = toEmailInput.select2('data');
+        if (toEmailData.length === 1 && hasSpecialApprovalConstantsSelected(toEmailData)) {
+          showApprovalTypeInput = true;
+        }
+      }
+      approvalTypeWrapper.toggleClass('hide', !showApprovalTypeInput);
+    });
+
+    setTimeout(function() {
+      jQuery('#mail-template-checkbox-' + id).change(function () {
+        jQuery('.mail-template-' + id).toggleClass('hide', this.checked);
+        jQuery(this).val(this.checked ? '0' : '1');
+      });
+      invokeRedactor('approval-mail-desc-' + id, 'wf-cnt-fwd', 'class');
+    }, 0);
+
+    return tempEl;
+  };
+
+  var init = function () {
+    var groupsContainer = jQuery('.approval-groups');
+    var addBtn = jQuery('#add-approval-group');
+
+    jQuery('.filter-dropdown [name="request_for_approval"]').addClass('disabled');
+    context.getApprovalGroupFilter().meta.filter.disabled = true;
+    context.disabledFilters.module = context.module;
+    context.disabledFilters.fields.push('request_for_approval');
+
+    addBtn.click(function(e) {
+      groupsContainer.append(groupFilter());
+      var groupRemoveBtn = groupsContainer.find('[data-filter="send-approval-mail-group"]');
+      groupRemoveBtn.removeClass('disabled');
+      if (groupRemoveBtn.length >= window.approvalMailGroupLimit) {
+        addBtn.addClass('hide');
+      }
+    });
+
+    if (edit) {
+      jQuery.each(data.group, function (index, group) {
+        groupsContainer.append(groupFilter(group));
+      });
+      if (data.group.length > 1) {
+        if (data.group.length >= window.approvalMailGroupLimit) {
+          addBtn.addClass('hide');
+        }
+      }
+    } else {
+      addBtn.trigger('click');
+    }
+
+    context.showOnboardingInfo('send_approval_mail', groupsContainer);
+    setTimeout(function() {
+      groupsContainer.parents('.controls').find('.icon-minus:not([data-filter])').attr('data-unique-filter', 'request_for_approval');
+      var groupRemoveBtn = groupsContainer.find('[data-filter="send-approval-mail-group"]');
+      if (groupRemoveBtn.length === 1) {
+        groupRemoveBtn.addClass('disabled');
+      }
+    }, 0);
+  };
+
+  setTimeout(init, 0);
+%>

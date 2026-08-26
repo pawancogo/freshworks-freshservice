@@ -1,0 +1,131 @@
+<%
+	req_item = nil unless defined? req_item
+	view_assets = view_cmdb?
+	edit_privilege = edit_privilege?(item)
+	assets_count = (req_item || item).config_items.exclude_archived_ws.size
+	assets_count += (req_item || item).applications.size if (req_item || item).respond_to?(:applications)
+%>
+<div id="empty_notes" rel="empty" class="content-status <%= 'hide' if assets_count > 0 %>">
+	<span class='no_data'><%= t(ci_type_to_asset_type('itil.tabs.no_cis')) %></span>
+	<% if view_assets && edit_privilege %>
+	<button id="itil_item_sec" data-field-section="config_item_ids"><%= t(ci_type_to_asset_type('cmdb.add_ci')).html_safe %></button>
+	<%end%>
+</div>
+
+<table class="cmdb_requests">
+	<%
+		is_ticket = item.is_a?(Helpdesk::Ticket)
+	 	bomgar = get_app_details("bomgar")
+		requests = (req_item || item).cmdb_requests.exclude_archived_ws({ join_table: :item, association_name: 'cmdb_config_items'}).includes(item: :user).all
+		requests += (req_item || item).application_requests.includes(:item) if (req_item || item).respond_to?(:application_requests)
+	%>
+	<% requests.each do |request|%>
+    <%
+      next if request.software? && !request.item
+      is_software = request.software?
+      has_service_catalog_feature = current_account.features_included?(:service_catalog)
+    %>
+		<tr id="row_<%=request.item.id%>" class="rows" data-request-asset-id="<%= request.item.display_id unless is_software %>">
+			<td>
+				<% if view_assets %>
+					<% if is_software %>
+						<%= link_to request.item.name, "/a/applications/#{request.item.id}", "data-ellipsis" => true, target: "_blank", rel: "noopener noreferrer" %>
+					<% else %>
+						<%= link_to request.item.name, cmdb_item_path(request.item), "data-ellipsis" => true, target: "_blank", rel: "noopener noreferrer" %>
+					<% end %>
+				<% else %>
+          <%= request.item.name %>
+				<%end%>
+				<% unless is_software %>
+					<div class="asset_details_sub">
+						<span class="comma" data-ellipsis="true"><%= I18n.t('export_data.fields.ci.department') %>: <%= (request.item.department) ? request.item.department.name : '--' %></span>
+						<span class="comma" data-ellipsis="true"><%= I18n.t('export_data.fields.ci.location') %>: <%= (request.item.location) ? request.item.location.name : '--' %></span>
+					</div>
+				<%end%>
+			</td>
+			<% if has_service_catalog_feature %>
+				<%-# software item -%>
+				<% if is_software %>
+					<td>
+						<label><%= I18n.t('cmdb.items.list.software_type') %></label> 
+            <% type = Cmdb::Application::APP_TYPES[request.item.application_type] %>
+						<span><%= I18n.t("cmdb.items.software_types.#{type}") %></span>
+					</td>
+					<td></td>
+					<td></td>
+				<%-# hardware item -%>
+				<% else %>
+					<td>
+						<label><%= I18n.t(ci_type_to_asset_type('cmdb.items.list.ci_type')) %></label> 
+						<span><%= request.item.ci_type.label %></span>
+					</td>
+					<td>
+						<label><%= t('itil.shared.used_by') %></label> 
+						<span><%= (request.item.user ? request.item.user.name : "--")%></span>
+					</td>
+					<td>
+						<% if request.quantity %>
+							<label><%= t("catalog.service_request.form.quantity") %></label>
+							<span><%=  (request.quantity) %></span>
+						<% end %>
+					</td>
+				<% end %>
+			<% elsif !is_software %>
+				<td>
+					<label><%= t('itil.shared.used_by') %></label> 
+					<span><%= (request.item.user ? request.item.user.name : "--")%></span>
+				</td>
+				<td class="<%if request.item.impact%>item-summery<%end%>">
+					<%if request.item.impact%>
+						<label><%= t('itil.shared.impact') %></label> 
+						<span title="<%=I18n.t('change_fields.fields.impact')%>" class="tooltip icon-label2 <%= Cmdb::ConfigItem.business_impact_list[request.item.impact]%>"><%= Cmdb::ConfigItem.business_impact_list[request.item.impact]%></span>
+					<%end%>
+				</td><td></td>
+			<% end %>
+			<td>
+				<div class="dropdown more-options-asset-tab">
+			        <a class="ficon-more pull-right more-options-dropdown" data-toggle="dropdown"></a>
+					<ul class="dropdown-menu assets_dropdown" role="menu" >
+						<% if view_assets && edit_privilege?(item) %>
+							<% if is_software && current_user.privilege?(:manage_ci) %>
+								<li data-tab-name="delete">
+									<a class="delete_cmdb_request" data-request-id="<%= request.id %>" data-is-software="<%= is_software %>" data-consumable="<%= !is_software && request.item.hardware? ? false : true %>"><%= t('delete') %></a>
+								</li>
+							<% elsif !is_software %>
+								<li data-tab-name="delete">
+									<%= link_to_remote t('delete'), :url => detach_item_from_module_cmdb_item_path(:id => request.item.display_id, :request_id => request.id), :before => "var cmdb_row = jQuery(this);", :success => "after_delete(cmdb_row)", :method => :delete %>											
+								</li>
+							<% end %>
+						<% end %>
+						<% if is_ticket && !is_software && bomgar.present? && item.responder_id.present? && can_add_bomgar?(request.item)%>
+							<li class='bomgar_list'>
+								<a target="_blank" rel="noopener noreferrer" href="https://<%=bomgar.configs[:inputs]["bomgar_url"]%>/api/client_script?type=rep&operation=generate&action=start_pinned_client_session&search_string=<%=request.item.hostname%>&session.custom.external_key=<%=item.display_id%>"><img src="<%= asset_host_url %>/assets/cdn-ignored/sprites/integrations/bomgar_logo.png" class="btn-bomgar"><span><%= I18n.t('integrations.bomgar_title') %></span></a>
+							</li>
+						<%end%>
+					</ul>
+			    </div>	
+			</td>
+		</tr>
+	<%end%>
+</table>
+
+<%if req_item && (req_item.config_items.count > 0) && current_user.agent? %>
+	<script type="text/javascript">
+		var replace_action= jQuery('form.ci_for_modules').attr('action');
+		replace_action=replace_action.replace("attach","replace");
+		jQuery('form.ci_for_modules').attr('action',replace_action);
+	</script>
+<%end%>
+<script>
+	jQuery(document).ready(function(){
+		jQuery('.more-options-asset-tab .more-options-dropdown').each(function(item){
+		    if(jQuery(this).siblings('.assets_dropdown').find('li').length == 0)
+		      jQuery(this).hide();
+
+		    if(jQuery(this).siblings('.assets_dropdown').find('li[data-tab-name="edit"]').length == 0)
+		      jQuery(this).addClass('br-mandate-hide');
+		    else
+		    	jQuery(this).siblings('.assets_dropdown').find('li[data-tab-name="delete"]').addClass('br-mandate-hide');
+		});
+	});
+</script>

@@ -1,0 +1,53 @@
+name: Create FR Ticket
+
+on:
+  workflow_call:
+    inputs:
+      can_run_job:
+        required: false
+        default: 'true'
+        type: string
+      data:
+        required: true
+        type: string
+    outputs:
+      FR_TICKET_ID:
+        value: ${{ jobs.create_fr_ticket.outputs.fr_ticket_id }}
+      FR_TICKET_KEY:
+        value: ${{ jobs.create_fr_ticket.outputs.fr_ticket_key }}
+      FR_TICKET_CREATED:
+        value: ${{ jobs.create_fr_ticket.outputs.fr_created }}
+
+jobs:
+  create_fr_ticket:
+    if: ${{ inputs.can_run_job == 'true' }}
+    runs-on: [self-hosted, Linux]
+    env:
+       ImageOS: ubuntu-latest
+    outputs:
+      fr_ticket_id: ${{ steps.get_created_fr_id.outputs.FR_TICKET_ID }}
+      fr_ticket_key: ${{ steps.get_created_fr_id.outputs.FR_TICKET_KEY }}
+      fr_created: ${{ steps.get_created_fr_id.outputs.FR_TICKET_CREATED }}
+    steps:
+      - name: Create FR Ticket
+        id: create_fr_ticket
+        uses: freshactions/http-request-action@master
+        with:
+          url: "https://freshworks.freshrelease.com/FS/issues"
+          method: 'POST'
+          customHeaders: '{"Content-Type": "application/json","Authorization":"Token ${{secrets.FR_SECRET}}" }'
+          data: ${{ inputs.data }}
+
+      - name: Parse Created Ticket ID
+        id: get_created_fr_id
+        run: |
+          set +e
+          if [ ${{ fromJson(steps.create_fr_ticket.outputs.response) }} ] ; then
+            echo "Response: ${{ fromJson(steps.create_fr_ticket.outputs.response) }}"
+            fr_ticket_id=${{ fromJson(steps.create_fr_ticket.outputs.response).issue.id }}
+            fr_ticket_key=${{ fromJson(steps.create_fr_ticket.outputs.response).issue.key }}
+            echo "FR_ID: $fr_ticket_id"
+            echo "FR_TICKET_ID=$fr_ticket_id" >> $GITHUB_OUTPUT
+            echo "FR_TICKET_KEY=$fr_ticket_key" >> $GITHUB_OUTPUT
+            echo "FR_TICKET_CREATED=true" >> $GITHUB_OUTPUT
+          fi

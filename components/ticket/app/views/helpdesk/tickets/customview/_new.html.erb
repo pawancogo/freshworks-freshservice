@@ -1,0 +1,93 @@
+<%= form_tag({:action => :custom_search}, { :method => :post, :id => 'freshFilter' }) do %>
+  <div class="form-horizontal">
+    <div class="control-group">
+      <label class="control-label"><%= t(".view_name") %>:</label> 
+      <div class="controls">
+        <%= text_field_tag( :filter_name, (local_assigns.has_key? :filter_name) ? filter_name : "", :class => "input-xlarge required text", :size => 30) %>
+      </div>
+    </div>
+   
+    <% if current_user.privilege?(:manage_agents) %>
+      <div class="control-group">
+        <label class="control-label"><%= t('.view_visibility') %>:</label>
+        <div class="controls">
+          <div class="radio">
+            <label>
+              <%= radio_button_tag :visibility, Admin::UserAccess::VISIBILITY_KEYS_BY_TOKEN[:only_me], (local_assigns.has_key? :visible_to and !visible_to.blank?) ? visible_to.only_me? : true, {:onclick =>"toggleGroup(this.value)", :class => "radio" } %> 
+              <%= t('helpdesk.canned_responses.responses.form.me_only') %>
+            </label>
+          </div>
+          <div class="radio">
+            <label>
+              <%= radio_button_tag :visibility, Admin::UserAccess::VISIBILITY_KEYS_BY_TOKEN[:all_agents], (local_assigns.has_key? :visible_to and !visible_to.blank?) ? visible_to.all_agents? : false, {:onclick =>"toggleGroup(this.value)",:class => "radio"  } %> 
+              <%= t('helpdesk.canned_responses.responses.form.all_agents') %>
+            </label>
+          </div>
+          <div class="radio">
+            <label>
+              <%= radio_button_tag :visibility, Admin::UserAccess::VISIBILITY_KEYS_BY_TOKEN[:group_agents], (local_assigns.has_key? :visible_to and !visible_to.blank?) ? visible_to.group_agents? : false,{:onclick =>"toggleGroup(this.value)" , :class => "radio" } %> 
+              <%= t('helpdesk.canned_responses.responses.form.groups') %>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="control-group">
+        <div class="controls hide" id="accessible_group">
+          <%= select_tag :visibility_group_id, options_for_select(current_account.groups.select("id, name").order(:name).collect{ |group| [CGI.unescapeHTML(group['name']), group['id']] }, {:selected => ((local_assigns.has_key? :visible_to and !visible_to.blank?) ? visible_to.group_id : "")}), {:class => 'select2 input-medium'} %>
+        </div>
+      </div>
+    <% end %>
+  </div>
+<% end %>
+<%= javascript_tag do %>
+jQuery(document).ready(function(){
+  if(jQuery('#filter_name').val().empty()){
+    jQuery('#filter_name').val('<%= t('tickets_filter.copy_of') %> ' + jQuery("#active_filter").text())
+  }
+  jQuery('#filter_name').focus();
+  jQuery('#freshFilter').data('url',"<%= operation %>");
+  jQuery('#freshFilter').data('method',"<%= (operation.eql?'update_filter') ? "PUT" : "POST" %>");
+  jQuery("#freshFilter").validate({
+    submitHandler: function(form){
+      jQuery.ajax({
+        url: "/wf/filter/"+jQuery(form).data("url"),
+        type: jQuery(form).data("method"),
+        data: {
+          data_hash: query_hash.fs_toJSON(),
+          filter_name: jQuery('#filter_name').val(),
+          <% if !filter_id.nil?%>
+           id: <%= filter_id %>,
+          <% end %>
+          wf_model: "Helpdesk::Ticket",
+          wf_order: jQuery('#FilterOptions input[name=wf_order]').val(),
+          wf_order_type: jQuery('#FilterOptions input[name=wf_order_type]').val(),
+          visibility: { 
+            "visibility": jQuery('#freshFilter input[name="visibility"]:checked').val(), 
+            "user_id": <%= current_user.id %>,
+            "group_id":  jQuery('#visibility_group_id').val() 
+          }
+        },
+        success: function(msg){}
+      });
+      return false;
+    }
+  });
+
+  if(jQuery('[name=visibility]:checked').val() == '<%=Admin::UserAccess::VISIBILITY_KEYS_BY_TOKEN[:group_agents]%>'){
+    jQuery('#accessible_group').show();
+    jQuery('#visibility_group_id').removeAttr('disabled');
+  }
+});
+
+function toggleGroup(access_id){	
+	if (access_id == '<%=Admin::UserAccess::VISIBILITY_KEYS_BY_TOKEN[:group_agents]%>')		{
+		jQuery('#accessible_group').show();
+		jQuery('#visibility_group_id').removeAttr('disabled');
+	}
+	else
+	{
+		jQuery('#accessible_group').hide();	
+		jQuery('#visibility_group_id').prop('disabled','disabled');
+	}
+}
+<% end %>

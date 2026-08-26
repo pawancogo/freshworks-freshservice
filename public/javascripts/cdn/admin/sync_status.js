@@ -1,0 +1,1 @@
+//= require admin/saas_management/sync_status.js

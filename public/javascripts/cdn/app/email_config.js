@@ -1,0 +1,1 @@
+//= require app/admin/email_config.js

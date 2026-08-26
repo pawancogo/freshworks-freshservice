@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  pull_request:
+    paths:
+      - app/models/subscription_plan.rb
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  OWNER: ${{ github.repository_owner }}
+  REPO: ${{ github.event.repository.name }}
+  PR_NO: ${{ github.event.pull_request.number }}
+
+concurrency:
+  group: subscription-plan-erm-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  Subscription_Plan_ERM_Validation:
+    runs-on: [fs-shared]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+
+      - name: Fetch base branch for diff
+        run: |
+          git fetch --no-tags --prune --depth=1 origin prestaging
+
+      - name: Check for new plans in subscription_plan.rb
+        id: check_plans
+        run: |
+          set -e
+
+          echo "Checking for new plans in subscription_plan.rb..."
+
+          # Get the diff for subscription_plan.rb
+          git --no-pager diff origin/prestaging -- app/models/subscription_plan.rb > subscription_plan.diff
+
+          # Check if there are additions to SUBSCRIPTION_INFO
+          # Look for lines that add new plan entries (format: [id, :plan_name, ...])
+          # Match only the plan name (2nd element) - pattern: [number, :plan_name,
+          new_plan_lines=$(grep -E '^\+.*\[[0-9]+, :[a-z_]+,' subscription_plan.diff || true)
+
+          if [ -z "$new_plan_lines" ]; then
+            echo "No new plans detected in SUBSCRIPTION_INFO."
+            echo "new_plans=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          echo "Detected potential new plan additions:"
+          echo "$new_plan_lines"
+
+          # Extract plan names from the additions
+          # Pattern matches only: [id, :plan_name, - extracts just the plan name (2nd element)
+          new_plans=$(echo "$new_plan_lines" | grep -oE '\[[0-9]+, :[a-z_]+,' | sed 's/.*://g' | sed 's/,//g' | sort -u | tr '\n' ',' | sed 's/,$//')
+
+          if [ -z "$new_plans" ]; then
+            echo "No valid plan names extracted."
+            echo "new_plans=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          echo "New plans detected: $new_plans"
+          echo "new_plans=$new_plans" >> $GITHUB_OUTPUT
+
+      - name: Validate plans exist in ERM plan_signup_level_mapping
+        if: ${{ steps.check_plans.outputs.new_plans != '' }}
+        run: |
+          set -e
+
+          new_plans="${{ steps.check_plans.outputs.new_plans }}"
+          echo "Validating plans: $new_plans"
+
+          # Convert comma-separated list to array
+          IFS=',' read -ra plans_array <<< "$new_plans"
+
+          # Read the plan_signup_level_mapping section from erm.yml
+          # Extract just the plan names from plan_signup_level_mapping
+          # Use flexible whitespace matching and stop at next top-level key
+          erm_plans=$(awk '/^plan_signup_level_mapping:/{p=1;next} p && /^[a-z]/{exit} p' config/erm.yml | grep -E '^[[:space:]]+[a-z_]+:' | sed 's/^[[:space:]]*//;s/:.*//' | tr '\n' ' ')
+
+          echo "Plans in ERM plan_signup_level_mapping: $erm_plans"
+
+          missing_plans=""
+
+          for plan in "${plans_array[@]}"; do
+            if echo "$erm_plans" | grep -qw "$plan"; then
+              echo "✅ Plan '$plan' found in plan_signup_level_mapping"
+            else
+              echo "❌ Plan '$plan' NOT found in plan_signup_level_mapping"
+              missing_plans="${missing_plans}${plan},"
+            fi
+          done
+
+          if [ -n "$missing_plans" ]; then
+            missing_plans="${missing_plans%,}"  # Remove trailing comma
+            echo ""
+            echo "============================================"
+            echo "❌ VALIDATION FAILED"
+            echo "============================================"
+            echo ""
+            echo "The following new plan(s) are missing from config/erm.yml plan_signup_level_mapping:"
+            echo "  $missing_plans"
+            echo ""
+            echo "Please add the missing plan(s) to the plan_signup_level_mapping section in config/erm.yml:"
+            echo ""
+            echo "  plan_signup_level_mapping:"
+            echo "    starter: new_signups"
+            echo "    growth: new_signups"
+            echo "    pro: new_signups"
+            echo "    enterprise: new_signups"
+            echo "    core: msp_new_signups"
+            echo "    businessteampro: esm_new_signups"
+            echo "    <new_plan>: <signup_level>  # Add your new plan here"
+            echo ""
+            echo "Valid signup levels: new_signups, msp_new_signups, esm_new_signups"
+            echo ""
+            echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+            echo -e "Mandatory CI. Can't be bypassed. Kindly check with Release Team for queries.\n"
+            exit 1
+          fi
+
+          echo ""
+          echo "============================================"
+          echo "✅ VALIDATION PASSED"
+          echo "============================================"
+          echo "All new plans are properly configured in plan_signup_level_mapping."
+
+      - name: Add Comment to PR if validation fails
+        if: failure()
+        run: |
+          COMMENT="⚠️ **Subscription Plan ERM Validation Failed**
+
+          New plan(s) were added to \`app/models/subscription_plan.rb\` but are missing from \`plan_signup_level_mapping\` in \`config/erm.yml\`.
+
+          Please ensure that any new subscription plan added to \`SUBSCRIPTION_INFO\` is also added to the \`plan_signup_level_mapping\` section in \`config/erm.yml\`.
+
+          **Example:**
+          \`\`\`yaml
+          plan_signup_level_mapping:
+            starter: new_signups
+            growth: new_signups
+            pro: new_signups
+            enterprise: new_signups
+            core: msp_new_signups
+            businessteampro: esm_new_signups
+            <your_new_plan>: <signup_level>
+          \`\`\`
+
+          **Confluence Link**: [ERM Configuration Guide](https://confluence.freshworks.com/pages/viewpage.action?pageId=576202433)"
+
+          # Check if comment already exists
+          existing_comments=$(curl -L \
+                        -H "Accept: application/vnd.github+json" \
+                        -H "Authorization: Bearer $GITHUB_TOKEN" \
+                        -H "X-GitHub-Api-Version: 2022-11-28" \
+                        https://api.github.com/repos/$OWNER/$REPO/issues/$PR_NO/comments)
+
+          json_payload=$(jq -n --arg body "$COMMENT" '{body: $body}')
+
+          if echo "$existing_comments" | grep -q "Subscription Plan ERM Validation Failed"; then
+            echo "Comment already exists. Skipping..."
+          else
+            response=$(curl -L -w "%{http_code}" -o response_body.txt \
+                              -X POST \
+                              -H "Accept: application/vnd.github+json" \
+                              -H "Authorization: Bearer $GITHUB_TOKEN" \
+                              -H "X-GitHub-Api-Version: 2022-11-28" \
+                              https://api.github.com/repos/$OWNER/$REPO/issues/$PR_NO/comments \
+                              -d "$json_payload")
+            [[ "$response" -eq 201 ]] && echo "Comment added successfully." || { echo "Failed to add comment. HTTP response code: $response"; echo "Response body:"; cat response_body.txt; }
+          fi
+

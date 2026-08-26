@@ -1,0 +1,335 @@
+<div class="workspace-header flex">
+	<div class="workspace-details flex">
+		<div class="logo details-header-logo">
+			<UiComponents::Workspace::Logo @workspace={{this.workspaceModelData}}/>
+		</div>
+		<div class="info">
+			<div class="ws-title">
+				{{this.workspaceModelData.name}}
+				{{#if (and this.currentAccount.isMultiWorkspaceMode this.workspaceModel.primary this.currentUser.isWSPlayGod)}}
+					<Admin::ModuleWorkspaces::PrimaryWsTag @offsetTop='2'/>
+				{{else if (eq this.workspaceModel.state 'draft')}}
+					<span class="ws-draft-tag" data-test-id="draft-workspace">
+						{{t 'fs.common.in_setup'}}
+					</span>
+				{{/if}}
+				{{#if this.workspaceModel.restricted}}
+					<span class="restricted">
+						{{svg-jar "lock-3" class="ember-svg size-16"}}
+						{{t "fs.workspaces.restricted"}}
+					</span>
+				{{/if}}
+			</div>
+			<div>
+				{{#if this.showInfoTitle}}
+					<div class="info-title-container">
+						<span class="info-title" data-test-id="bd-info-title">{{t this.wsInfoTitle}}</span>
+						<div class="info-icon-container" data-test-id="bd-info-icon">
+							{{svg-jar "info-circle" class="ember-svg size-16"}}
+							<EmberPopover @delay={{200}} @side="bottom-start">
+								<div class="tooltip-content">
+									<span class="popover-ws-type-title">{{t "fs.workspaces.workspace_type"}}</span>
+									<span class="tooltip-content-subtitle">{{t "fs.workspaces.workspace_type_info_text"}}</span>
+									<span class="tooltip-article-url">
+										<a class="btn-hyperlink" data-test-id="bd-article-url" href="{{ this.workspaceArticleUrl }}" rel="noopener noreferrer" target="_blank">
+											{{t "fs.workspaces.learn_more_about_workspace_types"}}
+											{{svg-jar "new-tab" role="prestentation" class="ember-svg size-12"}}
+										</a>
+									</span>
+								</div>
+							</EmberPopover>
+						</div>
+					</div>
+				{{/if}}
+				<div class="info-subtitle" data-test-id="bd-info-subtitle">
+					{{#if this.workspaceModelData.description}}
+						{{this.workspaceModelData.description}}
+					{{/if}}
+				</div>
+				{{#if this.showPortalInfo}}
+					<Admin::ModuleWorkspaces::Edit::BasicDetails::PortalContainer @workspacePortals={{this.workspacePortals}} />
+				{{/if}}
+			</div>
+		</div>
+	</div>
+
+
+	<div class="workspace-actions" role="menu">
+		{{#if @getWorkspaceAgentsList.lastPerformed.isFinished}}
+			{{#if this.hasManageWsPermission}}
+				{{#if (eq this.workspaceModel.state 'draft')}}
+					<UiComponents::TippyTooltip 
+						@wrapperClass="sandbox-info"
+						@text={{if this.isSandbox (t "fs.workspaces.sandbox.sb_publish") (t "fs.workspaces.sandbox.prod_publish")}}
+						@disabled={{this.workspaceModelData.publishableWorkspace}}>
+						<div>
+							<button type="button" data-test-id="publish-workspace" class="btn btn-primary {{unless this.workspaceModelData.publishableWorkspace 'disabled'}}" {{on "click" (fn (mut this.publishWSModal) true)}} disabled={{this.restrictWSEdit}}>{{t "fs.workspaces.publish_workspace" }}</button>
+						</div>
+					</UiComponents::TippyTooltip>
+				{{/if}}
+				<button type="button" data-test-id="edit-workspace" class="btn edit-ws-btn" {{on "click" (fn (mut this.showEditWSModal) true)}} disabled={{this.restrictWSEdit}}>
+					{{svg-jar "edit" class="ember-svg size-13" alt=(t 'fs.common.edit')}}
+					<span>{{t "fs.common.edit"}}</span>
+				</button>
+			{{/if}}
+			{{#unless this.workspaceModel.primary}}
+				<BasicDropdown @renderInPlace={{true}} @horizontalPosition="right" as |dropdown|>
+					<UiComponents::TippyTooltip @text={{this.moreOptionsTooltipText}}>
+						<dropdown.trigger>
+							<button type="button" class="more-options btn" data-test-id="more-options" aria-haspopup="true" aria-label="{{t "fs.common.aria.more_options"}}" disabled={{this.restrictMoreOptionsButton}}>
+								{{svg-jar "more-dots-filled"  class="ember-svg size-16"}}
+							</button>
+						</dropdown.trigger>
+					</UiComponents::TippyTooltip>
+					<dropdown.content @role="menu" @class="animate-dropdown-below">
+						{{#if this.canShowRestrictUnrestrictOption}}
+							{{! template-lint-disable require-context-role}}
+							<button type="button" data-test-id="restricted-workspace" role="menuitem" class="basic-dropdown-item btn-link btn-block {{if this.disableRestrictOrUnrestrict 'disabled'}}" disabled={{this.disableRestrictOrUnrestrict}} {{on "click" (fn (mut this.showRestrictUnRestrictWSConfirmModal) true) }}>
+								{{#if this.workspaceModel.restricted}}
+									{{t "fs.workspaces.convert_to_unrestricted_workspace"}}
+								{{else}}
+									{{t "fs.workspaces.convert_to_restricted_workspace"}}
+								{{/if}}
+							</button>
+						{{/if}}
+						<div>
+							{{#unless this.currentUser.isBusinessAgent}}
+								{{! template-lint-disable require-context-role}}
+								<UiComponents::TippyTooltip 
+									@text={{if this.isSandbox (t "fs.workspaces.sandbox.sb_destroy") (t "fs.workspaces.sandbox.prod_destroy")}}
+									@disabled={{this.workspaceModelData.deletableWorkspace}}>
+									<div>
+										<button type="button" role="menuitem" data-test-id="delete-workspace" class="basic-dropdown-item btn-link btn-block {{if this.isDeleteDisabled 'disabled'}}" {{on "click" this.toggleShowDeleteWsModal}}>{{t "fs.form.button.delete"}}</button>
+									</div>
+								</UiComponents::TippyTooltip>
+							{{/unless}}
+						</div>
+					</dropdown.content>
+				</BasicDropdown>
+			{{/unless}}
+		{{/if}}
+	</div>
+
+</div>
+
+{{!-- Edit workspace modal --}}
+{{#if this.showEditWSModal}}
+	<UiComponents::UiModal
+		@toggleModal = {{this.showEditWSModal}}
+		@submitAction = {{this.updateWorkspace}}
+		@submitText   = {{t "fs.form.button.save"}}
+		@defaultModal = {{false}}
+		@modalClassBindings = "workspace-edit-modal"
+		@closeOnOutsideClick = {{false}}
+		@closeOnEscape	= {{true}}
+		@sideModalDirection = "right" as |modal|>
+		<modal.header @closeModel={{this.onEditWSModelClose}}>
+			{{#unless this.isImgCropSectionShown}}
+				<h1 class="title">{{t "fs.workspaces.edit_workspace_details"}}</h1>
+			{{/unless}}
+		</modal.header>
+		<modal.body @bodyClass={{if this.isImgCropSectionShown 'img-crop-section'}}>
+			<Admin::ModuleWorkspaces::Edit::BasicDetails::Logo
+				@workspaceModel = {{this.workspaceModel}}
+				@setWorkspaceLogoData = {{this.setWorkspaceLogoData}}
+				@hideBasicDetailsSection = {{this.hideBasicDetailsSection}}/>
+			{{#unless this.isImgCropSectionShown}}
+				<DynamicFormFor
+					@schema  = {{this.formSchema}}
+					@class	 = "ember-form"
+					@model	 = {{this.workspaceModel}}
+					@showErrors = {{true}}
+					@submitButtonName = {{t (if (eq this.workspaceModel.state 'draft') "fs.common.update_draft" "fs.common.update")}}
+					@save	 = {{this.updateWorkspace}} as |f|>
+					<f.drawForm/>
+				</DynamicFormFor>
+			{{/unless}}
+			{{#if this.showPortalInfo}}
+				<div class="portals-list-container" data-test-id="edit-modal-portals-list">
+					<label class="portal-label">{{t 'fs.workspaces.mapped_portals'}}</label>
+					<div class="portal-list-items">
+						{{#each this.workspacePortals as |portal|}}
+							<div class="portal-list-item flex align-center" data-test-id="edit-modal-portal-item">
+								<div class="portal-logo-container">
+									<Admin::ModuleWorkspaces::Edit::BasicDetails::PortalLogo @portal={{portal}} />
+								</div>
+								<div class="portal-detail">
+									<div class="portal-name" data-test-id="edit-modal-portal-name">
+										{{#if this.currentUser.isPlayGod }}
+											<a href={{portal.portalSettingsUrl}} title="{{portal.name}}" target="_blank" rel="noopener noreferrer">{{portal.name}}</a>
+										{{else}}
+											<span class="portal-name-text">{{portal.name}}</span>
+										{{/if}}
+										{{#if portal.isMainPortal}}
+											<span class="portal-main-portal-tag">{{t 'fs.portals.list.main_portal'}}</span>
+										{{/if}}
+									</div>
+									<span class="portal-description" data-test-id="edit-modal-portal-description">{{portal.description}}</span>
+								</div>
+								<a href="{{portal.portalUrl}}/support/home" target="_blank" class="btn-link btn-link-icon" rel="noopener noreferrer">
+									<span>{{t 'fs.portals.list.view_portal'}}</span>
+									{{svg-jar "new-tab" class="ember-svg size-13"}}
+								</a>
+							</div>
+						{{/each}}
+					</div>
+				</div>
+			{{/if}}
+		</modal.body>
+		{{#unless this.isImgCropSectionShown}}
+			<modal.footer @closeModel={{this.onEditWSModelClose}}>
+				<div id="edit-basic-details-footer"></div>
+			</modal.footer>
+		{{/unless}}
+	</UiComponents::UiModal>
+{{/if}}
+
+{{!-- Delete workspace modal --}}
+{{#if this.showDeleteWSModal}}
+	<UiComponents::UiModal
+	@toggleModal  = {{this.showDeleteWSModal}}
+	@submitAction = {{this.deleteWorkspace}}
+	@defaultModal = {{false}}
+	@confirmModal = {{true}}
+	@submitText   = {{t "fs.form.button.delete"}}
+	@submitButtonClassBindings = "btn-danger {{if (not-eq this.deleteWorkspaceName this.workspaceModel.name) 'disabled'}}"
+	@modalClassBindings = "workspace-delete-confirm-modal" as |modal|>
+		<modal.header>
+			<h3 class="title">{{t "fs.workspaces.delete_workspace"}}</h3>
+		</modal.header>
+		<modal.body>
+			<div id="workspace-delete-modal-body">
+				<div class="ember-alert ember-alert-warning">
+					{{#if this.isNonManagerOfRestrictedsWs }}
+						<span class="alert-icon-wrapper">
+							{{svg-jar "circle-warning" class="ember-svg size-16"}}
+						</span>
+						<p class="alert-content"> {{html-safe (t "fs.workspaces.delete_res_ws_banner_info")}} </p>
+					{{else}}
+						{{svg-jar "circle-warning" class="alert-icon"}}
+						<p class="alert-content"> {{t "fs.workspaces.delete_workspace_banner_info"}} </p>
+					{{/if}}
+				</div>
+				{{#if this.isNonManagerOfRestrictedsWs}}
+					<p class="delete-workspace-info">{{html-safe (t "fs.workspaces.delete_res_ws_info")}}</p>
+				{{else if (and this.hasDataMigrationTool this.showMappingPresentWarning)}}
+					<p class="delete-workspace-info" data-test-id="delete-workspace-info">{{t "fs.workspaces.delete_workspace_info_v2"}}</p>
+				{{else}}
+					<p class="delete-workspace-info">{{t "fs.workspaces.delete_workspace_info"}}</p>
+				{{/if}}
+
+				{{#if this.singleWSPortalConfig.showWarning}}
+					<p class="delete-workspace-info" data-test-id="orphan-portal-warning">{{html-safe (t "fs.workspaces.delete_workspace_orphan_portal_warning" portalNameList=this.singleWSPortalConfig.portalNameList)}}</p>
+				{{/if}}
+				<label for="delete-workspace-name" class="workspace-delete-label">{{html-safe (t "fs.workspaces.workspace_name_confirm" workspace_name=(concat '<span>' this.workspaceModel.name '</span>'))}}</label>
+				<Input
+					id="delete-workspace-name"
+					@type="text"
+					@value={{this.deleteWorkspaceName}}
+					placeholder={{t "fs.workspaces.enter_workspace_name"}}
+				/>
+			</div>
+		</modal.body>
+		<modal.footer />
+	</UiComponents::UiModal>
+{{/if}}
+
+{{!-- Publish Workspace Modal --}}
+<Admin::ModuleWorkspaces::Edit::BasicDetails::Publish
+	@showModal = {{this.publishWSModal}}
+	@workspaceModel = {{this.workspaceModel}}
+	@publishServiceItems = {{this.publishServiceItems}}
+	@publishSolutionArticle = {{this.publishSolutionArticle}}
+	@publishWorkspace = {{this.publishWorkspace}}
+/>
+
+{{!-- Restrict / Unrestrict workspace confirm modal --}}
+{{#if this.showRestrictUnRestrictWSConfirmModal}}
+	<UiComponents::UiModal
+		@toggleModal  = {{this.showRestrictUnRestrictWSConfirmModal}}
+		@submitAction = {{this.restrictOrUnrestrictWorkspace}}
+		@defaultModal = {{false}}
+		@confirmModal = {{true}}
+		@submitText   = {{t "fs.common.proceed"}}
+		@modalClassBindings = "workspace-restrict-confirm-modal" as |modal|>
+		<modal.header>
+			<h3 class="title">{{t this.restrictOrUnrestrictWorkspaceTitle}}</h3>
+		</modal.header>
+		<modal.body>
+			<div id="workspace-restrict-modal-body">
+				{{html-safe (t this.restrictOrUnrestrictWsDescription ws_name=this.workspaceModel.name)}}
+			</div>
+		</modal.body>
+		<modal.footer />
+	</UiComponents::UiModal>
+{{/if}}
+
+{{!-- Add workspace Admins for restricted workspace --}}
+{{#if this.showRestrictWsConversionModal}}
+	<UiComponents::UiModal
+		@toggleModal = {{this.showRestrictWsConversionModal}}
+		@submitAction = {{fn this.convertWSToRestrictedOrUnrestricted true}}
+		@submitText   = {{this.restrictSliderConfig.submitButtonText}}
+		@defaultModal = {{false}}
+		@modalClassBindings = "restricted-ws-conversion-modal"
+		@closeOnOutsideClick = {{false}}
+		@closeOnEscape	= {{true}}
+		@submitButtonClassBindings = "{{if (eq this.wsAdminsList.length 0) 'disabled'}}"
+		@sideModalDirection = "right" as |modal|>
+		<modal.header>
+			<h1 class="title">{{t "fs.workspaces.convert_to_restricted_workspace"}}</h1>
+		</modal.header>
+		<modal.body>
+			<p class="desc">{{html-safe this.restrictSliderConfig.modalDescription}}</p>
+			<div class="ws-admin-container">
+				<label class="form-field--label ember-view" for="admins">
+					{{this.restrictSliderConfig.title}}
+				</label>
+				<p class="field-desc">{{this.restrictSliderConfig.addManagerDescription}}</p>
+
+				<div class="admins-multiselect">
+					<FormFields::MultiSelectDropdownField
+						@propertyName		=	"selectedAdmins"
+						@options			=	{{this.restrictWsConversionOptions}}
+						@object				=	{{this}}
+						@showLabel			=	{{false}}
+						@searchEnabled		=	{{true}}
+						@disabled = {{not @hasViewAgentPrivilege}}
+						@allowClear			=	{{true}}
+						@optionLabelPath	=	"name"
+						@renderInPlace		=	{{true}}
+						@placeholder		=	{{this.restrictSliderConfig.searchPlaceholder}}
+						@optionsComponent	=	"ui-components/dropdown/ws-admin/select-options"
+						@selectedItemComponent	=	"ui-components/dropdown/ws-admin/selected-option"
+					/>
+					<button type="button" data-test-id="add-ws-leader" class="btn btn-secondary {{if this.hasAdminsSelected 'disabled'}}" {{on "click" this.addAdmins}}  disabled={{this.hasAdminsSelected}}>{{t "fs.common.add"}}</button>
+				</div>
+				{{#if @hasViewAgentPrivilege}}
+					<ul class="selected-admins-list">
+						{{#each this.wsAdminsList as |agent|}}
+							<li class="selected-admin">
+								<button type="button" class="btn-link remove-admin-btn" {{on "click" (fn this.onAdminRemove agent)}}>
+									{{svg-jar "minus-red" class="ember-svg size-14" role="presentation"}}
+								</button>
+								<div class="agent-details">
+									<AppComponents::AvatarUser @user={{agent}} @name={{agent.name}} @imageUrl={{agent.avatarUrl}} />
+									<ul class="name-and-email">
+										<li class="name">{{agent.name}}</li>
+										<li class="email">{{agent.email}}</li>
+									</ul>
+								</div>
+							</li>
+						{{/each}}
+					</ul>
+				{{else}}
+					<div class="empty-state-wrapper">
+						<AppComponents::EmptyState @imgUrl="/a/assets/images/empty-states/no-access-instance-management.svg"
+							@emptyMessage={{t 'fs.workspaces.workspace_add_agents_denied' }} />
+					</div>
+				{{/if}}
+			</div>
+		</modal.body>
+		<modal.footer>
+		</modal.footer>
+	</UiComponents::UiModal>
+{{/if}}

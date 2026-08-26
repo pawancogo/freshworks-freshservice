@@ -1,0 +1,210 @@
+<span class="arrow-top"></span>
+<span class="watcher-close">&times</span>
+<% subscriptions = @ticket.subscriptions.latest.includes(user: :avatar).all %>
+<div class="watcher_label">
+     <div>
+      <%= t('helpdesk.tickets.add_watcher.ticket_watchers') %>
+      <% if subscriptions.length > 0 %>
+        <span class="watcher_count">(<%= subscriptions.length %>)</span>
+      <% end %>
+     </div>
+     <div class="watcher_text">
+          <%= t('helpdesk.tickets.add_watcher.watcher_text') %>
+     </div>
+</div>
+
+<div id="addwatcher">
+  <div class="select_agents">
+    <span class="rounded-add-icon"></span>
+    <% agent_list = unsubscribed_agent_list(subscriptions) %>
+    <%= select_tag :ids, 
+          options_for_select(agent_list), { 
+              :multiple => true, 
+              :class => "select2 watcher_input",
+              "data-placeholder" => t('helpdesk.tickets.add_watcher.pick_agents')
+          } %>
+  </div>
+</div>
+
+
+<% if subscriptions.present? %>
+  <% 
+    #@subscriptions = @ticket.subscriptions.sort_by(&:created_at).reverse
+    if subscriptions.map(&:user_id).include? current_user.id
+      subscriptions.to_a.insert(0, subscriptions.to_a.delete_at(subscriptions.index{ |l| l.user_id==current_user.id }))
+    end
+  %>
+  <div id="watcherlist">
+    <ul class="trans-bg">
+      <% subscriptions.each do |subscription| %>
+        <li>
+          <div class="user_image clearfix">
+            <%= user_avatar(subscription.user, :thumb, "preview_pic" , 
+                            { :width => "36px", :height => "36px" })  %>
+          </div>
+ 
+            <div class="unwatch" title="<%=t('helpdesk.tickets.add_watcher.unwatch')%>" data-user-id="<%= subscription.user_id%>" >
+              <i class="rounded-minus-icon"></i>
+            </div>
+            <div class="watcher_list">
+                <span class="agent_name" title="<%=subscription.user.name_with_suffix%>"> <%= subscription.user.name_with_suffix %> </span>
+            </div>
+        </li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>
+<div class="construct hide">
+  <li>
+    <div class="user_image clearfix">
+      <div class="preview_pic" size_type="thumb">
+        <img alt="<%= t('user.profile_picture') %>" onerror="imgerror(this)" src="<%= asset_host_url %>/assets/misc/profile_blank_thumb.gif">
+      </div>
+    </div>
+    <div class="unwatch" title="<%=t('helpdesk.tickets.add_watcher.unwatch')%>" data-user-id="" >
+      <i class="rounded-minus-icon"></i>
+    </div>
+    <div class="watcher_list">
+        <span class="agent_name" title="">
+        </span>
+    </div>
+  </li>
+  <div class="unwatch" title="<%=t('helpdesk.tickets.add_watcher.unwatch')%>" >
+    <i class="rounded-minus-icon"></i>
+  </div>
+</div>
+<%= javascript_tag do %> 
+  jQuery("#addwatcher select").trigger("click");
+  jQuery(document).trigger('click');
+
+  jQuery("#monitor").on('click', function(ev) {
+    hideActivePopovers(ev);
+    remove_highlight_class();
+    jQuery("#new_watcher_page").toggle();
+  });
+
+  jQuery(".watcher-close").on("click", function(){
+    jQuery(".watchers_tooltip").hide();
+    remove_highlight_class();
+  });
+
+  jQuery(document).live('click', function(e){
+    if(!jQuery(e.target).parents().hasClass("monitor_div")){
+      if(!jQuery(e.target).parents().hasClass("watchers_tooltip")){
+        jQuery("#new_watcher_page").hide();
+        remove_highlight_class();
+      }
+    }
+  });
+
+  function remove_highlight_class() {
+    jQuery("#watcherlist li").removeClass("watcher_highlight");
+  }
+
+  function update_watcher_count(){
+    jQuery(".watcher_count").html('('+jQuery("#watcherlist li").length+')');
+  }
+
+  jQuery("#new_watcher_page").on('click', ".unwatch", function(){
+      var ticket_id = <%= @ticket.display_id %>;
+      var selected_ids = jQuery("select.watcher_input").val();
+      jQuery("#watcherlist").addClass("sloading");
+      var user_id = jQuery(this).attr("data-user-id");
+      var ele = jQuery(this).closest("li");
+      var name =   jQuery(this).next().text().trim();
+      var currentUserID = jQuery('#watcher_toggle').data('currentuserid');
+      jQuery.ajax({   
+          type: 'DELETE',
+          url: '/helpdesk/tickets/'+ticket_id+'/subscriptions/unwatch?user_id='+user_id,
+          success: function(data){
+                    jQuery("#watcherlist").removeClass("sloading");
+                    jQuery("#watcherlist").find(ele).remove();
+                    trigger_event("watcher_removed",{});
+                    if (user_id == currentUserID) 
+                    {
+                      jQuery("#monitor a").addClass("monitor").removeClass("monitor_active");
+                      jQuery(".monitor_div").removeClass("m_active");
+                      jQuery('#watcher_toggle').data('watching', false);
+                    }
+                    if(jQuery.inArray(user_id, selected_ids) == -1){
+                    if (user_id == currentUserID){
+                          jQuery("select.watcher_input")
+                          .prepend(jQuery("<option></option>",{value: user_id, text: name}));
+                    }
+                  else{
+                          jQuery("select.watcher_input")
+                          .append(jQuery("<option></option>",{value: user_id, text: name}));
+                  }
+                }
+               else {
+                      selected_ids.splice(selected_ids.indexOf(user_id), 1);
+                    } 
+                    jQuery("select.watcher_input").val(selected_ids);
+                    update_watcher_count();
+                    if(jQuery("#watcherlist li").length == 0) {
+                      jQuery(".watcher_count").remove();
+                      jQuery("#watcherlist").remove();
+                    }
+          }
+      });
+  });
+
+  jQuery(".watcher_input").on("change", add_watcher);
+
+  function add_watcher(e,isShortcut){
+    var ticket_id = <%= @ticket.display_id %>;
+    var currentUserID = jQuery('#watcher_toggle').data('currentuserid');
+    var user_id = jQuery(".watcher_input").select2('data').last().id;
+    jQuery.ajax({   
+          type: 'POST',
+          url: '/helpdesk/tickets/'+ticket_id+'/subscriptions/create_watchers?user_id='+user_id,
+          error: function(data){
+                    clone.addClass("watcher_remove");
+                    clone.slideToggle();
+                    jQuery(".watcher_input").unbind('change');
+                    jQuery(".select_agents .select2-search-choice a").last().click();
+                    jQuery(".watcher_input").bind('change', add_watcher);
+                    setTimeout("clone.remove()",2000);
+                    update_watcher_count();
+                    },
+          success: function(){
+                      if(user_id == currentUserID) 
+                      {
+                        jQuery("#monitor a").addClass("monitor_active").removeClass("monitor");
+                        jQuery(".monitor_div").addClass("m_active");
+                        jQuery('#watcher_toggle').data('watching', true);
+                      }
+                      trigger_event("watcher_added",{});
+                    }
+    });
+    var name = jQuery(".select_agents .select2-search-choice div").last().text();
+    var form_values = jQuery("#ids").val();
+    clone = jQuery(".construct li").first().clone();
+    clone.find(".agent_name").attr("title", name).text(name);
+    clone.find(".unwatch").attr("data-user-id",user_id);
+
+    if(!jQuery(".watcher_count").text()){
+      jQuery(".watcher_label div").first().append('<span class="watcher_count"></span>');
+      clone.insertAfter(jQuery("#addwatcher"));
+      clone.wrap('<div id="watcherlist" />').wrap('<ul class="trans-bg" />');
+    }
+    else if(jQuery("#watcherlist li:first .unwatch").attr("data-user-id") == currentUserID){
+      clone.insertAfter(jQuery("#watcherlist ul li:nth-child(1)"));
+    }
+    else{
+      if(user_id == currentUserID){
+        jQuery("#watcherlist ul").prepend(clone);
+        jQuery("#monitor a").addClass("monitor_active").removeClass("monitor");
+        jQuery(".monitor_div").addClass("m_active");
+      } else{
+        jQuery("#watcherlist ul").prepend(clone);
+      }
+    }
+    update_watcher_count();
+    jQuery(".select2-search-choice").hide();
+    if (!isShortcut){
+      jQuery(".watcher_input").focus();
+    }
+    clone.addClass("watcher_highlight");
+  }
+<% end %>

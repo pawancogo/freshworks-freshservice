@@ -1,0 +1,182 @@
+name: Portal CI 
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'app/views/layouts/support.html.erb'
+      - 'components/support/app/views/support/announcements/**'
+      - 'components/support/app/views/support/approvals/**'
+      - 'components/support/app/views/support/catalog/**'
+      - 'components/support/app/views/support/home/**'
+      - 'components/support/app/views/support/login/**'
+      - 'components/support/app/views/support/preview/**'
+      - 'components/support/app/views/support/profiles/**'
+      - 'components/support/app/views/support/search/**'
+      - 'components/support/app/views/support/shared/**'
+      - 'components/support/app/views/support/signups/**'
+      - 'components/support/app/views/support/solutions/**'
+      - 'components/support/app/views/support/surveys/**'
+      - 'components/support/app/views/support/tickets/**'
+      - 'components/support/app/views/support/_search.html.erb'
+      - 'components/support/app/views/support/_search_new.html.erb'
+      - 'components/support/app/views/support/_notifications.html.erb'
+      - 'components/ticket/app/views/helpdesk/tickets/_note.html.erb'
+      - 'lib/portal/tags/snippet.rb'
+      - 'app/views/catalog/shared/_category_items.html.erb'
+      - 'app/views/catalog/shared/_additional_items.html.erb'
+      - 'app/views/catalog/shared/_quantity.html.erb'
+      - 'app/views/itil/shared/_password_policy.html.erb'
+      - 'app/views/itil/shared/_approval_delegation.html.erb'
+      - 'app/views/shared/_screenr_recorder.html.erb'
+      - 'app/views/helpdesk/shared/_attachment_form.html.erb'
+      - 'app/views/layouts/shared/_i18n.html.erb'
+      - 'app/views/itil/shared/_apply_workspace.html.erb'
+      - 'app/views/password_resets/_form.html.erb'
+      - 'app/views/activations/_form.erb'
+      - 'app/views/solution/shared/_related_articles_list.html.erb'
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  LATEST_COMMIT: ${{ github.event.pull_request.head.sha }}
+  PR_NO: ${{ github.event.pull_request.number }}
+  OWNER: ${{ github.repository_owner }}
+  REPO: ${{ github.event.repository.name }}
+  PR_OPENED_BY: ${{ github.event.pull_request.user.login }}
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+  CODE_OWNERS: '["praja_fwinc"]'
+  PORTAL_V1_FILES_AND_FOLDERS: 'components/support/app/views/support/announcements components/support/app/views/support/approvals components/support/app/views/support/catalog components/support/app/views/support/home components/support/app/views/support/login components/support/app/views/support/preview components/support/app/views/support/profiles components/support/app/views/support/search components/support/app/views/support/shared components/support/app/views/support/signups components/support/app/views/support/solutions components/support/app/views/support/surveys components/support/app/views/support/tickets components/support/app/views/support/_search.html.erb components/support/app/views/support/_search_new.html.erb components/support/app/views/support/_notifications.html.erb app/views/layouts/support.html.erb lib/portal/tags/snippet.rb app/views/password_resets/_form.html.erb app/views/activations/_form.erb app/views/solution/shared/_related_articles_list.html.erb components/ticket/app/views/helpdesk/tickets/_note.html.erb app/views/catalog/shared/_category_items.html.erb app/views/catalog/shared/_additional_items.html.erb app/views/catalog/shared/_quantity.html.erb app/views/itil/shared/_password_policy.html.erb app/views/itil/shared/_approval_delegation.html.erb app/views/shared/_screenr_recorder.html.erb app/views/helpdesk/shared/_attachment_form.html.erb app/views/layouts/shared/_i18n.html.erb app/views/itil/shared/_apply_workspace.html.erb'
+
+jobs:
+  Check-PR-Opened-By-Owner:
+    runs-on: [fs-shared]
+    steps:
+      - name: PR opened by code-owner check
+        id: pr_opened_by_owner_check
+        uses: actions/github-script@v7
+        with:
+          script: |
+            if(${{ env.CODE_OWNERS }}.includes("${{env.PR_OPENED_BY}}")){
+              console.log('🟢 Skipping check as this PR is opened by one of the code owners')
+              return 'true';
+            }
+            console.log('🔴 PR not opened by Code Owner');
+            console.log("To rerun this CI: Use GitHub Actions by clicking the 'Re-run jobs' button located in the top-right corner of this page.");
+            console.log("For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Manigandan Ravi Prabakaran Raja for queries.");
+            console.log("Confluence Link: https://confluence.freshworks.com/pages/viewpage.action?pageId=525396088");
+            return 'false';
+            
+          result-encoding: string
+      
+      - name: Set Output
+        id: set_output
+        run: |
+          echo "is_pr_opened_by_owner=${{steps.pr_opened_by_owner_check.outputs.result}}" >> $GITHUB_OUTPUT
+    
+    outputs:
+      result: ${{steps.set_output.outputs.is_pr_opened_by_owner}}
+
+    
+  Check-V1-Portal-File-Changes-Present:
+    needs: [Check-PR-Opened-By-Owner]
+    if: ${{ needs.Check-PR-Opened-By-Owner.outputs.result != 'true' }}
+    runs-on: [fs-shared]
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 30
+      - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+      - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+      - name: Check for non-synchronized actions
+        if: ${{ github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review' || github.event.action == 'unlocked'}}
+        id: verify_total_file_changes
+        run: |
+          portal_v1_files_present=false
+          files=$(git --no-pager diff --name-only --diff-filter='ACMR' origin/$TARGET_BRANCH... -- $PORTAL_V1_FILES_AND_FOLDERS)
+          if [ -n "$files" ]; then
+              portal_v1_files_present=true
+          fi 
+          echo $portal_v1_files_present
+          echo "portal_v1_files_present=$portal_v1_files_present" >> $GITHUB_OUTPUT
+      
+      - name: Check for synchronized actions
+        if: ${{ github.event.action == 'synchronize' }}
+        id: verify_commit_changes
+        run: |
+          portal_v1_files_present=false
+          files=$(git --no-pager show --name-only --pretty="" --diff-filter='ACMR' --diff-merges=r $LATEST_COMMIT -- $PORTAL_V1_FILES_AND_FOLDERS)
+          echo $files
+          if [ -n "$files" ]; then
+              portal_v1_files_present=true
+          fi 
+          echo $portal_v1_files_present
+          echo "portal_v1_files_present=$portal_v1_files_present" >> $GITHUB_OUTPUT
+      
+      - name: Set V1 Portal Output
+        id: set_output_for_v1_portal
+        run: |
+          portal_v1_files_present=false
+          echo "${{ steps.verify_total_file_changes.outputs.portal_v1_files_present }}"
+          echo "${{ steps.verify_commit_changes.outputs.portal_v1_files_present }}"
+          if [[ "${{ steps.verify_total_file_changes.outputs.portal_v1_files_present }}" = "true" || "${{ steps.verify_commit_changes.outputs.portal_v1_files_present }}" = "true" ]]; then
+              portal_v1_files_present=true
+          fi
+          echo "portal_v1_files_present=$portal_v1_files_present" >> $GITHUB_OUTPUT
+          echo $portal_v1_files_present
+    outputs:
+      result: ${{steps.set_output_for_v1_portal.outputs.portal_v1_files_present}}
+
+    
+  Request-Portal-v1-Reviewers:
+    runs-on: [fs-shared]
+    needs: [Check-V1-Portal-File-Changes-Present, Check-PR-Opened-By-Owner]
+    if: ${{ needs.Check-PR-Opened-By-Owner.outputs.result != 'true' && needs.Check-V1-Portal-File-Changes-Present.outputs.result == 'true'}}
+    env:
+      PORTAL_V1_FILES_PRESENT: ${{needs.Check-V1-Portal-File-Changes-Present.outputs.result}}
+      CODE_OWNERS: '[\"prabakaranfresh\"]'
+    steps:
+      - name: Request Portal v1 Reviewers
+        if: ${{ env.PORTAL_V1_FILES_PRESENT == 'true' }}
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/request_reviewers@td_git_workflows
+        with:
+          github_token: ${{ env.GITHUB_TOKEN }} 
+          reviewers: ${{ env.CODE_OWNERS }}
+  
+  Check-Code-Owner-Approval:
+    runs-on: [fs-shared]
+    needs: [Check-PR-Opened-By-Owner, Check-V1-Portal-File-Changes-Present]
+    if: ${{ needs.Check-PR-Opened-By-Owner.outputs.result != 'true' }}
+    steps:
+      - name: Exit with error if code owners review is pending
+        if: ${{needs.Check-V1-Portal-File-Changes-Present.outputs.result == 'true'}}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            console.error(`❌ Missing code owner approval\n🔴 Approval of any one of the following code owners is required - ${${{ env.CODE_OWNERS }}.toString()}`);
+            console.log("To rerun this CI: Use GitHub Actions by clicking the 'Re-run jobs' button located in the top-right corner of this page.");
+            console.log("For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Manigandan Ravi Prabakaran Raja for queries.");
+            console.log("Confluence Link: https://confluence.freshworks.com/pages/viewpage.action?pageId=525396088");
+            process.exit(1);
+
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 30
+      - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+      - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+      - name: Setup node
+        uses: actions/setup-node@v1
+        with:
+          node-version: '16.20.2'
+
+      - name: Run CI check
+        run: |
+          node ./scripts/check-code-owner-approval.js
+        working-directory: ./frontend

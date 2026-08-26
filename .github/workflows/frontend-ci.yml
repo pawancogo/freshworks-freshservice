@@ -1,0 +1,939 @@
+name: Frontend CI
+
+on: 
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - frontend/**
+  schedule:
+    - cron: '30 0 * * *'  # This schedules the job at 6 AM IST every day
+  workflow_dispatch:
+      
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  JENKINS_URL_STAGING: ${{ secrets.JENKINS_URL_STAGING}}
+  JENKINS_TOKEN_STAGING: ${{ secrets.JENKINS_TOKEN_STAGING}}
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  HEAD_REF: ${{ github.head_ref }}
+  BASE_BRANCH: origin/${{ github.event.pull_request.base.ref }}
+
+concurrency:
+  group: frontend-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  Bundle-Size-Check:
+    runs-on: [fs-frontend-bsc]
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3.5.0
+      with: 
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Set up SSH key and known_hosts
+      run: |
+        sudo mkdir -p /home/runner/.ssh
+        sudo ssh-keyscan github.com | sudo tee -a /home/runner/.ssh/known_hosts
+        echo "${{ secrets.SSH_PRIVATE_KEY }}" | sudo tee /home/runner/.ssh/id_rsa > /dev/null
+        sudo chmod 600 /home/runner/.ssh/id_rsa
+        sudo chown -R runner: /home/runner/.ssh
+        
+    - name: Setup node
+      uses: actions/setup-node@v3
+      with:
+        node-version: '16.20.2'
+        
+    - name: Install AWS CLI v2
+      run: |
+        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+        unzip -q /tmp/awscliv2.zip -d /tmp
+        rm /tmp/awscliv2.zip
+        sudo /tmp/aws/install --update
+        rm -rf /tmp/aws/
+
+    - name: Enforce changelog for update in bundle size limit
+      if: ${{ github.event_name == 'pull_request' }}
+      run: |
+        # Fetch the base branch of the pull request
+        git fetch --no-tags --prune --depth=1 origin ${{ github.event.pull_request.base.ref }}
+
+        # Check if BUNDLESIZE_CHANGELOG.md is updated
+        BUNDLE_SIZE_CHANGELOG_UPDATED=$( [[ -n "$(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='ACMR' | grep 'BUNDLESIZE_CHANGELOG.md')" ]] && echo 1 || echo 0 )
+        # Check if there are changes in bundle size limit
+        HAS_LIMIT_CHANGE_IN_BUNDLE_SIZE=$( [[ -n "$(git diff ${{ env.BASE_BRANCH }} -U0 -- config/bundlesize.js | grep 'limit:')" ]] && echo 1 || echo 0 )
+        # Check if there are changes in style config size limit
+        HAS_LIMIT_CHANGE_IN_STYLE_CONFIG=$( [[ -n "$(git diff ${{ env.BASE_BRANCH }} -U0 -- config/style-config.js | grep 'sizeLimit:')" ]] && echo 1 || echo 0 )
+
+        echo "BUNDLE_SIZE_CHANGELOG_UPDATED=$BUNDLE_SIZE_CHANGELOG_UPDATED"
+        echo "HAS_LIMIT_CHANGE_IN_BUNDLE_SIZE=$HAS_LIMIT_CHANGE_IN_BUNDLE_SIZE"
+        echo "HAS_LIMIT_CHANGE_IN_STYLE_CONFIG=$HAS_LIMIT_CHANGE_IN_STYLE_CONFIG"
+
+        # If there is a change in the bundle size limit or style config size limit, then BUNDLESIZE_CHANGELOG.md should be updated
+        if (( ( ($HAS_LIMIT_CHANGE_IN_BUNDLE_SIZE == 1) || ($HAS_LIMIT_CHANGE_IN_STYLE_CONFIG == 1) ) && ($BUNDLE_SIZE_CHANGELOG_UPDATED == 0) )); then
+          echo "::error::Please update BUNDLESIZE_CHANGELOG.md"
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Gobinath Durairaj for queries.\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/Bundle-Size-Check\033[0m\n"
+          exit 1
+        fi
+      working-directory: ./frontend
+
+    - name: Check for changes in package.json and package-lock.json
+      run: |
+         git fetch --no-tags --prune --depth=1 origin prestaging
+         if [[ -n "$(git diff origin/prestaging --name-only --diff-filter='ACM' | grep -E 'frontend/package(-lock)?.json')" ]]; then
+            echo "Changes detected in package.json or package-lock.json"
+            echo "GITHUB_OUTPUT=true" >> $GITHUB_ENV
+          else
+            echo "No changes detected in package.json or package-lock.json"
+            echo "GITHUB_OUTPUT=false" >> $GITHUB_ENV
+          fi
+      continue-on-error: true
+
+    - name: Download node_modules from S3
+      if: env.GITHUB_OUTPUT != 'true'
+      id: download-node-modules
+      run: |
+        aws s3 cp s3://fservice-test/node_modules_prestaging.zip ./node_modules_prestaging.zip > /dev/null 2>&1
+        unzip ./node_modules_prestaging.zip > /dev/null 2>&1
+      continue-on-error: true
+      working-directory: ./frontend
+
+    - name: NPM install step
+      if:  env.GITHUB_OUTPUT == 'true' || steps.download-node-modules.outcome != 'success'
+      run: |
+        npm install > /dev/null 2>&1
+      working-directory: ./frontend
+
+    - name: Test Ember bundlesize
+      run: |
+        npm run bundle-size-check
+      working-directory: ./frontend
+
+  Frontend-tests:
+    timeout-minutes: 60
+    runs-on: [fs-frontend]
+    env:
+      NODE_OPTIONS: "--max-old-space-size=8192"
+      JAVA_OPTS: "-Xmx4g"
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3.5.0
+      with: 
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Use Last Commit ID
+      run: |
+        echo "The last commit ID is ${{ github.event.pull_request.head.sha }}"
+
+    - name: Set up SSH key and known_hosts
+      run: |
+        sudo mkdir -p /home/runner/.ssh
+        sudo ssh-keyscan github.com | sudo tee -a /home/runner/.ssh/known_hosts
+        echo "${{ secrets.SSH_PRIVATE_KEY }}" | sudo tee /home/runner/.ssh/id_rsa > /dev/null
+        sudo chmod 600 /home/runner/.ssh/id_rsa
+        sudo chown -R runner: /home/runner/.ssh
+
+    - name: Setup node
+      uses: actions/setup-node@v1
+      with:
+        node-version: '16.20.2'
+
+    - name: Install dependencies with fixed GPG and mirrors
+      run: |
+        # Force IPv4 to avoid IPv6-related mirror failures
+        echo 'Acquire::ForceIPv4 "true";' | sudo tee /etc/apt/apt.conf.d/99force-ipv4
+
+        # Use a reliable mirror (Cloudflare or Kakao)
+        sudo sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirror.kakao.com/ubuntu|g' /etc/apt/sources.list
+        sudo sed -i 's|http://security.ubuntu.com/ubuntu|http://mirror.kakao.com/ubuntu|g' /etc/apt/sources.list
+
+        # Fix GPG key for GitHub CLI
+        curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | gpg --dearmor -o githubcli.gpg
+        sudo mv githubcli.gpg /usr/share/keyrings/githubcli-archive-keyring.gpg
+        echo "deb [arch=amd64 signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list
+
+        # Fix GPG key for Google Chrome
+        curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o google-chrome.gpg
+        sudo mv google-chrome.gpg /usr/share/keyrings/google-chrome.gpg
+        echo "deb [signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list
+
+        # Update package lists
+        sudo apt-get update
+
+        # Install all required dependencies
+        sudo apt-get install -y software-properties-common
+        sudo apt-get install -y \
+          libgconf-2-4 libatk1.0-0 libatk-bridge2.0-0 libgdk-pixbuf2.0-0 libgtk-3-0 \
+          libgbm-dev libnss3-dev libxss-dev libasound2 xvfb \
+          openssh-server dpkg gnupg gnupg2 libxi6 curl dnsutils ca-certificates \
+          lsb-release libpq-dev libxml2-dev libxslt-dev libffi-dev cmake \
+          build-essential lsof libcurl4-openssl-dev openssl zlib1g zlib1g-dev \
+          libssl-dev libyaml-dev libncurses5-dev libsqlite3-0 libnss3-tools \
+          libsqlite3-dev sqlite3 autoconf libc6-dev libgdbm-dev ncurses-dev \
+          automake libtool bison libicu-dev libxtst-dev screen default-jdk xsel wget
+
+    -  name: Install AWS CLI v2
+       run: |
+          curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+          unzip -q /tmp/awscliv2.zip -d /tmp
+          rm /tmp/awscliv2.zip
+          sudo /tmp/aws/install --update
+          rm -rf /tmp/aws/
+
+    - name: Check for changes in package.json and package-lock.json
+      run: |
+         git fetch --no-tags --prune --depth=1 origin prestaging
+         if [[ -n "$(git diff origin/prestaging --name-only --diff-filter='ACM' | grep -E 'frontend/package(-lock)?.json')" ]]; then
+            echo "Changes detected in package.json or package-lock.json"
+            echo "GITHUB_OUTPUT=true" >> $GITHUB_ENV
+          else
+            echo "No changes detected in package.json or package-lock.json"
+            echo "GITHUB_OUTPUT=false" >> $GITHUB_ENV
+          fi
+      continue-on-error: true 
+
+    - name: Download node_modules from S3
+      if: env.GITHUB_OUTPUT != 'true'
+      id: download-node-modules_frontend
+      run: |
+        aws s3 cp s3://fservice-test/node_modules_prestaging.zip ./node_modules_prestaging.zip > /dev/null 2>&1
+        unzip ./node_modules_prestaging.zip > /dev/null 2>&1
+      continue-on-error: true
+      working-directory: ./frontend
+
+    - name: frontend-commit-id
+      id: frontend_commit_id
+      run: |
+        DIRECTORY="./frontend"
+        LATEST_COMMIT_SHA=$(git log -1 --format=format:%H --full-diff $DIRECTORY)
+        echo "LATEST_COMMIT_SHA=$LATEST_COMMIT_SHA"
+        echo "::set-output name=LATEST_COMMIT_SHA::$LATEST_COMMIT_SHA"
+      continue-on-error: true
+
+    - name: NPM install step
+      if:  env.GITHUB_OUTPUT == 'true' || steps.download-node-modules_frontend.outcome != 'success'
+      run: |
+        npm install > /dev/null 2>&1
+      working-directory: ./frontend 
+    
+    - name: Download PFS state
+      working-directory: ./frontend
+      run: |
+        aws s3 cp s3://fservice-test/ci/pfs.json pfs.json || echo '{}' > pfs.json
+    
+    - name: Cache frontend/dist-test
+      id: cache-frontend-dist
+      uses: actions/cache@v3
+      with:
+        path: ./frontend/dist-test
+        key: ${{ runner.os }}-Frontend-tests-${{ steps.frontend_commit_id.outputs.LATEST_COMMIT_SHA }}
+        restore-keys: |
+          ${{ runner.os }}-Frontend-tests-${{ steps.frontend_commit_id.outputs.LATEST_COMMIT_SHA }}
+      continue-on-error: true
+
+    - name: Build with test environment
+      if: steps.cache-frontend-dist.outputs.cache-hit != 'true'
+      run: |
+        FROALA_EDITOR_KEY=${{ secrets.FROALA_EDITOR_KEY }} npm run build-test
+      working-directory: ./frontend
+    
+    - name: Frontend-Tests for MSP
+      id: msp_tests
+      run: |
+        google-chrome --version
+        sudo -- sh -c "echo 127.0.0.1 localhost.freshservice-dev.com >> /etc/hosts"
+        sudo -- sh -c "echo tmpfs      /dev/shm      tmpfs   defaults,size=4g   0   0  >> /etc/fstab"
+        sudo mount -o remount /dev/shm
+        df -k | grep shm
+        npm run set-msp-mode-for-tests
+        
+        # Initial test run
+        npm run coverage-test-env-msp | tee frontend_tests_log_msp.txt > /dev/null 2>&1 
+        aws s3 cp frontend_tests_log_msp.txt s3://fservice-test/frontend-logs-msp${{ github.run_id }}.txt
+        
+        # Check if tests failed and retry is needed
+        if [ -f "reRunFailedTests.txt" ] && [ -s "reRunFailedTests.txt" ]; then
+          echo "Below tests failed. Attempting retry..."
+          cat reRunFailedTests.txt
+          echo ""
+          
+          # Create directory for retry logs
+          mkdir -p ./retry_logs_msp
+          
+          # Collect the failed tests to be run again into an array
+          mapfile -t lines < reRunFailedTests.txt
+          
+          # Run each failed test individually
+          index=1
+          for test_name in "${lines[@]}"; do
+            if [ ! -z "$test_name" ]; then
+              echo "Running failed test: $test_name"
+              # Run test and save to individual file with index
+              npm run coverage-test-env-msp -- --filter="$test_name" --split=1 | tee ./retry_logs_msp/test_${index}.tap > /dev/null 2>&1
+              index=$((index + 1))
+            fi
+          done
+          
+          # Upload all retry logs to S3
+          aws s3 cp retry_logs_msp/ s3://fservice-test/retry-logs-msp${{ github.run_id }}/ --recursive
+          echo "msp_retry_performed=true" >> $GITHUB_ENV
+          echo "has_flaky_failures=true" >> $GITHUB_OUTPUT
+
+          # reRunFailedTests.txt will be removed in flakiness update step
+        else
+          echo "msp_retry_performed=false" >> $GITHUB_ENV
+          echo "has_flaky_failures=false" >> $GITHUB_OUTPUT
+        fi
+      working-directory: ./frontend
+    
+    - name: Error trace for MSP
+      id: error_trace_msp
+      run: |
+        # Download initial test logs
+        aws s3 cp s3://fservice-test/frontend-logs-msp${{ github.run_id }}.txt frontend-logs-msp${{ github.run_id }}.txt
+        
+        # Check initial test results
+        numberOfFailed=$(grep '# fail ' frontend-logs-msp${{ github.run_id }}.txt)
+        numberOfFailed=${numberOfFailed##* }
+        numberOfFailed=${numberOfFailed##* }
+        numberOfFailed=${numberOfFailed%% *}
+        # Extract the failed test cases from the logs and escape newlines
+        test_failures=$((grep 'not ok' frontend-logs-msp${{ github.run_id }}.txt || echo 'NIL') | sed ':a;N;$!ba;s/\n/\\n/g')
+        echo "Number of failed lines: $numberOfFailed"
+        cat frontend-logs-msp${{ github.run_id }}.txt
+        
+        # If initial tests failed, check retry results
+        if [[ "$numberOfFailed" -ne "0" ]]; then
+          if [ "$msp_retry_performed" = "true" ]; then
+            # Download retry logs
+            aws s3 cp s3://fservice-test/retry-logs-msp${{ github.run_id }}/ ./retry_logs_msp/ --recursive
+            
+            # Process all retry logs
+            total_failed=0
+            total_tests=0
+            all_failures=""
+            
+            for tap_file in ./retry_logs_msp/*.tap; do
+              if [ -f "$tap_file" ]; then
+                echo "Processing re-run logs in $tap_file"
+                cat $tap_file
+                # Count failed tests in this file
+                failed_in_file=$(grep '# fail ' "$tap_file")
+                failed_in_file=${failed_in_file##* }
+                failed_in_file=${failed_in_file##* }
+                failed_in_file=${failed_in_file%% *}
+                total_failed=$((total_failed + failed_in_file))
+                
+                # Count total tests
+                tests_in_file=$(grep '# tests ' "$tap_file")
+                tests_in_file=${tests_in_file##* }
+                tests_in_file=${tests_in_file##* }
+                tests_in_file=${tests_in_file%% *}
+                total_tests=$((total_tests + tests_in_file))
+                
+                # Collect failures
+                failures=$(grep 'not ok' "$tap_file" || echo '')
+                if [ ! -z "$failures" ]; then
+                  all_failures="${all_failures}${failures}\n"
+                fi
+              fi
+            done
+            
+            if [[ "$total_failed" -eq "0" ]]; then
+              status_value="success"
+              numberOfFailed=0
+            else
+              status_value="failure"
+              numberOfFailed=$total_failed
+            fi
+            
+            # Escape newlines in failures
+            test_failures=$(echo -e "$all_failures" | sed ':a;N;$!ba;s/\n/\\n/g')
+            echo "Number of failed lines: $numberOfFailed"
+            
+          else
+            status_value="failure"
+          fi
+        else
+          status_value="success"
+        fi
+
+        # Store the status value, number of failed lines and run id in GITHUB_OUTPUT
+        echo "test_failures_msp=$test_failures" >> $GITHUB_OUTPUT
+        echo "status_value_msp=$status_value" >> $GITHUB_OUTPUT
+        echo "number_of_failed_cases_msp=$numberOfFailed" >> $GITHUB_OUTPUT
+        echo "run_id=${{ github.run_id }}" >> $GITHUB_OUTPUT
+
+        echo "GIT_RUN_ID - ${{ github.run_id }}"
+        echo "status value - $status_value"
+        if [[ "$status_value" == "failure" ]]; then
+          echo "status_value is: $status_value"
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "Mandatory CI. Can't be bypassed. If irrelevant failure, reach out to frontend tech archs in #fs-ui-team channel. Kindly check with Preethi Sathiyanarayanan / Vignesh K \n"
+          echo -e "Rerun intake bot after getting exception: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/Frontend-tests\033[0m\n"
+          exit 1
+        fi
+      shell: bash
+
+    - name: Update Probabilistic Flakiness (MSP)
+      if: steps.msp_tests.outputs.has_flaky_failures == 'true'
+      working-directory: ./frontend
+      run: |
+        echo "MSP failures detected, updating flakiness data..."
+        RUN_LINK="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        npm run --silent update-pfs-s3 -- reRunFailedTests.txt "$RUN_LINK" | tee offenders_msp.txt
+        rm reRunFailedTests.txt
+
+    - name: Frontend-Tests for ESM
+      id: esm_tests
+      run: |
+        google-chrome --version
+        sudo -- sh -c "echo 127.0.0.1 localhost.freshservice-dev.com >> /etc/hosts"
+        sudo -- sh -c "echo tmpfs      /dev/shm      tmpfs   defaults,size=4g   0   0  >> /etc/fstab"
+        sudo mount -o remount /dev/shm
+        df -k | grep shm
+        npm run reset-mode-for-tests
+        
+        # Initial test run
+        npm run coverage-test-env | tee frontend_tests_log.txt > /dev/null 2>&1 
+        aws s3 cp frontend_tests_log.txt s3://fservice-test/frontend-logs-${{ github.run_id }}.txt
+
+        # Check if tests failed and retry is needed
+        if [ -f "reRunFailedTests.txt" ] && [ -s "reRunFailedTests.txt" ]; then
+          echo "Below tests failed. Attempting retry..."
+          cat reRunFailedTests.txt
+          echo ""
+          
+          # Create directory for retry logs
+          mkdir -p ./retry_logs_esm
+          
+          # Collect the failed tests to be run again into an array
+          mapfile -t lines < reRunFailedTests.txt
+          
+          # Run each failed test individually
+          index=1
+          for test_name in "${lines[@]}"; do
+            if [ ! -z "$test_name" ]; then
+              echo "Running failed test: $test_name"
+              # Run test and save to individual file with index
+              npm run coverage-test-env -- --filter="$test_name" --split=1 | tee ./retry_logs_esm/test_${index}.tap > /dev/null 2>&1
+              index=$((index + 1))
+            fi
+          done
+          
+          # Upload all retry logs to S3
+          aws s3 cp retry_logs_esm/ s3://fservice-test/retry-logs-esm${{ github.run_id }}/ --recursive
+          echo "esm_retry_performed=true" >> $GITHUB_ENV
+          echo "has_flaky_failures=true" >> $GITHUB_OUTPUT
+
+          # reRunFailedTests.txt will be removed in flakiness update step
+        else
+          echo "esm_retry_performed=false" >> $GITHUB_ENV
+          echo "has_flaky_failures=false" >> $GITHUB_OUTPUT
+        fi
+      working-directory: ./frontend
+      
+    - name: Error trace for ESM
+      id: error_trace
+      run: |
+        # Download initial test logs
+        aws s3 cp s3://fservice-test/frontend-logs-${{ github.run_id }}.txt frontend-logs-${{ github.run_id }}.txt
+        
+        # Check initial test results
+        numberOfFailed=$(grep '# fail ' frontend-logs-${{ github.run_id }}.txt)
+        numberOfFailed=${numberOfFailed##* }
+        numberOfFailed=${numberOfFailed##* }
+        numberOfFailed=${numberOfFailed%% *}
+        # Extract the failed test cases from the logs and escape newlines
+        test_failures=$((grep 'not ok' frontend-logs-${{ github.run_id }}.txt || echo 'NIL') | sed ':a;N;$!ba;s/\n/\\n/g')
+        echo "Number of failed lines: $numberOfFailed"
+        cat frontend-logs-${{ github.run_id }}.txt
+        
+        # If initial tests failed, check retry results
+        if [[ "$numberOfFailed" -ne "0" ]]; then
+          if [ "$esm_retry_performed" = "true" ]; then
+            # Download retry logs
+            aws s3 cp s3://fservice-test/retry-logs-esm${{ github.run_id }}/ ./retry_logs_esm/ --recursive
+            
+            # Process all retry logs
+            total_failed=0
+            total_tests=0
+            all_failures=""
+            
+            for tap_file in ./retry_logs_esm/*.tap; do
+              if [ -f "$tap_file" ]; then
+                echo "Processing re-run logs in $tap_file"
+                cat $tap_file
+                # Count failed tests in this file
+                failed_in_file=$(grep '# fail ' "$tap_file")
+                failed_in_file=${failed_in_file##* }
+                failed_in_file=${failed_in_file##* }
+                failed_in_file=${failed_in_file%% *}
+                total_failed=$((total_failed + failed_in_file))
+                
+                # Count total tests
+                tests_in_file=$(grep '# tests ' "$tap_file")
+                tests_in_file=${tests_in_file##* }
+                tests_in_file=${tests_in_file##* }
+                tests_in_file=${tests_in_file%% *}
+                total_tests=$((total_tests + tests_in_file))
+                
+                # Collect failures
+                failures=$(grep 'not ok' "$tap_file" || echo '')
+                if [ ! -z "$failures" ]; then
+                  all_failures="${all_failures}${failures}\n"
+                fi
+              fi
+            done
+            
+            if [[ "$total_failed" -eq "0" ]]; then
+              status_value="success"
+              numberOfFailed=0
+            else
+              status_value="failure"
+              numberOfFailed=$total_failed
+            fi
+            
+            # Escape newlines in failures
+            test_failures=$(echo -e "$all_failures" | sed ':a;N;$!ba;s/\n/\\n/g')
+            echo "Number of failed lines: $numberOfFailed"
+            
+          else
+            status_value="failure"
+          fi
+        else
+          status_value="success"
+        fi
+
+        # Store the status value, number of failed lines and run id in GITHUB_OUTPUT
+        echo "test_failures=$test_failures" >> $GITHUB_OUTPUT
+        echo "status_value=$status_value" >> $GITHUB_OUTPUT
+        echo "number_of_failed_cases=$numberOfFailed" >> $GITHUB_OUTPUT
+        echo "run_id=${{ github.run_id }}" >> $GITHUB_OUTPUT
+
+        echo "GIT_RUN_ID - ${{ github.run_id }}"
+        echo "status value - $status_value"
+        if [[ "$status_value" == "failure" ]]; then
+          echo "status_value is: $status_value"
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "Mandatory CI. Can't be bypassed. If irrelevant failure, reach out to frontend tech archs in #fs-ui-team channel. Kindly check with Preethi Sathiyanarayanan / Vignesh K \n"
+          echo -e "Rerun intake bot after getting exception: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/Frontend-tests\033[0m\n"
+          exit 1
+        fi
+
+    - name: Update Probabilistic Flakiness (ESM)
+      if: steps.esm_tests.outputs.has_flaky_failures == 'true'
+      working-directory: ./frontend
+      run: |
+        echo "ESM failures detected, updating flakiness data..."
+        RUN_LINK="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        npm run --silent update-pfs-s3 -- reRunFailedTests.txt "$RUN_LINK" | tee offenders_esm.txt
+        rm reRunFailedTests.txt
+
+    - name: Upload PFS state
+      if: always()
+      working-directory: ./frontend
+      run: |
+        aws s3 cp pfs.json s3://fservice-test/ci/pfs.json
+
+    - name: Get current day
+      id: date
+      run: echo "day=$(date +'%u')" >> $GITHUB_OUTPUT
+      shell: bash
+
+    - name: Upload PFS state artifact
+      if: ${{ (github.ref == 'refs/heads/prestaging' ) && !cancelled() && (github.event_name != 'pull_request') && steps.date.outputs.day == '1' }}
+      uses: actions/upload-artifact@v4
+      id: pfs_artifact
+      with:
+        name: pfs-state-${{ github.run_id }}
+        path: frontend/pfs.json
+
+    - name: Get artifact URL
+      if: ${{ (github.ref == 'refs/heads/prestaging' ) && !cancelled() && (github.event_name != 'pull_request') && steps.date.outputs.day == '1' }}
+      id: artifact_url
+      run: echo "url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts/${{ steps.pfs_artifact.outputs.artifact-id }}" >> $GITHUB_OUTPUT
+
+    - name: Send flaky tests report to Slack
+      if: ${{ (github.ref == 'refs/heads/prestaging' ) && !cancelled() && (github.event_name != 'pull_request') && steps.date.outputs.day == '1' }}
+      working-directory: ./frontend
+      env:
+        SLACK_WEBHOOK_URL: ${{ secrets.PFS_SLACK_WEBHOOK_URL }}
+      run: |
+        # Prune entries older than 7 days and upload the cleaned state back to S3
+        # Preserves lastFailedLink for tests that still have failures in the last 7 days
+        cutoff=$(date -u -d "7 days ago" +%F)
+        jq --arg cutoff "$cutoff" '
+          to_entries | 
+          map(
+            .value as $test_data |
+            ($test_data.lastFailedLink) as $link |
+            ($test_data | del(.lastFailedLink) | to_entries | map(select(.key >= $cutoff)) | from_entries) as $pruned_dates |
+            if ($pruned_dates | length) > 0 then
+              .value = (if $link then ($pruned_dates | .lastFailedLink = $link) else $pruned_dates end)
+            else
+              empty
+            end
+          ) | 
+          map(select(. != null)) | 
+          from_entries' pfs.json > pfs.pruned.json && mv pfs.pruned.json pfs.json
+        aws s3 cp pfs.json s3://fservice-test/ci/pfs.json
+
+        today_epoch=$(date -u +%s)
+        # Build a JSON array of Slack blocks for each flaky test from the pruned data
+        all_blocks=$(jq -c --argjson today_epoch "$today_epoch" --arg run_url "${{ steps.artifact_url.outputs.url }}" '
+          [
+            {"type": "header", "text": {"type": "plain_text", "text": ":warning: Flaky Tests Report"}},
+            {"type": "section", "text": {"type": "mrkdwn", "text": "The following are the top 5 flaky tests from the last 7 days:"}},
+            {"type": "divider"}
+          ] +
+          (
+            to_entries |
+            map(
+              .key as $name |
+              .value as $test_data |
+              ($test_data | del(.lastFailedLink)) as $dates |
+              {
+                name: $name,
+                dates: $dates,
+                lastFailedLink: ($test_data.lastFailedLink // ""),
+                fails: (reduce ($dates | values[]) as $v (0; . + $v))
+              }
+            ) |
+            map(select(.fails > 0)) |
+            sort_by(-.fails) |
+            .[:5] |
+            map(
+              .name as $name |
+              .dates as $dates |
+              .lastFailedLink as $link |
+              .fails as $fails |
+              ($dates | keys_unsorted | max) as $last_failure_date |
+              ((($today_epoch - (($last_failure_date + "T00:00:00Z") | fromdateiso8601)) / 86400) | floor) as $days_ago |
+              (if $days_ago == 0 then "today"
+               elif $days_ago == 1 then "yesterday"
+               else ($days_ago|tostring) + " days ago"
+               end) as $last_failed_str |
+              ("*`" + $name + "`*\n> " + ($fails|tostring) + " failures in the last 7 days. Last failed " + $last_failed_str) as $base_text |
+              (if $link != "" then 
+                ($base_text + " | <" + $link + "|View last failure>")
+               else
+                $base_text
+               end) as $text |
+              {"type": "section", "text": {"type": "mrkdwn", "text": $text}}
+            )
+          ) +
+          [
+            {"type": "divider"},
+            {
+              "type": "context",
+              "elements": [
+                {
+                  "type": "mrkdwn",
+                  "text": ("For the full results, view the <" + $run_url + "|full state artifact>.")
+                }
+              ]
+            }
+          ]
+        ' pfs.json)
+
+        # Check if any flaky tests were found (header has 3 blocks, we add 2 more)
+        if [ "$(echo "$all_blocks" | jq 'length')" -le 5 ]; then
+          echo "No flaky tests detected in the last 7 days"
+          exit 0
+        fi
+
+        # Construct the final payload for Slack
+        payload=$(jq -n --argjson blocks "$all_blocks" --arg run_id "$GITHUB_RUN_ID" \
+          '{"text": ("Flaky tests detected in CI run " + $run_id), "blocks": $blocks}')
+
+        curl -X POST -H 'Content-type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL"
+
+    - name: Run coverage
+      if: always()
+      run: |
+        reportFileName="fs-custom-coverage-index.html"
+        npm run coverage-merge > /dev/null 2>&1
+        rm -rf coverage_* > /dev/null 2>&1
+        npm run custom-coverage > /dev/null 2>&1
+        cd ../
+        zip -r coverage.zip ./frontend/coverage > /dev/null 2>&1
+        aws s3 cp coverage.zip s3://fservice-test/coverage-logs-${{ github.run_id }}.zip
+      working-directory: ./frontend
+    
+    - name: Send data to Slack workflow
+      if: ${{ (github.ref == 'refs/heads/prestaging' ) && !cancelled() && (github.event_name != 'pull_request') }} # Send slack message only for prestaging runs
+      id: slack-send
+      uses: slackapi/slack-github-action@v1.26.0
+      with:
+        payload: |
+          {
+            "test_status": "ESM: ${{ steps.error_trace.outputs.status_value }} & MSP: ${{ steps.error_trace_msp.outputs.status_value_msp }}",
+            "number_of_failed_cases": "ESM: ${{ steps.error_trace.outputs.number_of_failed_cases }} & MSP: ${{ steps.error_trace_msp.outputs.number_of_failed_cases_msp }}",
+            "run_id": "${{ steps.error_trace.outputs.run_id }}",
+            "test_failures": "${{ steps.error_trace.outputs.test_failures }}\n${{ steps.error_trace_msp.outputs.test_failures_msp }}"
+          }
+      env:
+        SLACK_WEBHOOK_URL: "${{ secrets.EMBER_TEST_SLACK_WEBHOOK_URL }}"
+
+    - name: Trigger jenkins jobs
+      if: always()
+      run: |
+        if [ "${{ steps.error_trace.outputs.status_value }}" != '' ]; then
+
+          last_build_number=$(curl -s "$JENKINS_URL_STAGING/job/FRESHSERVICE/job/Frontend-Ember-Test-coverage/api/json" \
+          --user "freshservice-ciapicall@freshworks.com:$JENKINS_TOKEN_STAGING" | jq '.lastBuild.number')
+          echo "Last build number: $last_build_number"
+          estimated_current_build_number=$(($last_build_number + 1))
+          echo "current build number: $estimated_current_build_number"
+
+          curl -X POST $JENKINS_URL_STAGING/job/FRESHSERVICE/job/Frontend-Ember-Test-coverage/build \
+            --user freshservice-ciapicall@freshworks.com:$JENKINS_TOKEN_STAGING \
+            --data-urlencode json='{"parameter": [{"name":"PR_ID", "value": "${{ github.event.pull_request.number }}"},{"name":"S3_ACTION_ID", "value": "${{ github.run_id }}"},{"name":"COMMIT_SHA", "value": "${{ github.event.pull_request.head.sha }}"},{"name":"STATUS", "value": "${{ steps.error_trace.outputs.status_value }}"} ]}'
+          
+          echo "Coverage Jenkins job URL: https://freshservice-staging.runwayci.com/job/FRESHSERVICE/job/Frontend-Ember-Test-coverage/$estimated_current_build_number/"
+    
+        else
+          echo "Skipping Jenkins job trigger as status_value is empty."
+        fi
+
+  FE-file-theme-mapping-check:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: [fs-shared]
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3.5.0
+      with: 
+        ref: ${{ github.head_ref }}
+        fetch-depth: 0
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Set up SSH key and known_hosts
+      run: |
+        sudo mkdir -p /home/runner/.ssh
+        sudo ssh-keyscan github.com | sudo tee -a /home/runner/.ssh/known_hosts
+        echo "${{ secrets.SSH_PRIVATE_KEY }}" | sudo tee /home/runner/.ssh/id_rsa > /dev/null
+        sudo chmod 600 /home/runner/.ssh/id_rsa
+        sudo chown -R runner: /home/runner/.ssh
+
+    - name: Setup node
+      uses: actions/setup-node@v1
+      with:
+        node-version: '16.20.2'
+
+    - name: Install AWS CLI v2
+      run : |
+        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+        unzip -q /tmp/awscliv2.zip -d /tmp
+        rm /tmp/awscliv2.zip
+        sudo /tmp/aws/install --update
+        rm -rf /tmp/aws/
+
+    - name: Running FE Impactracer
+      run: |
+        if [[ "${{ github.base_ref }}" != "prestaging" ]]; then
+          echo "Base branch must be prestaging for impact analysis."
+          echo "impact_tracer_status=healthy" >> $GITHUB_ENV
+          exit 1
+        fi
+
+        head_ref="${{ github.head_ref }}"
+        squads_regex='(hodor_|dy_|stellar_|sk_|unagi_|starks_)'
+        if [[ ! $head_ref =~ $squads_regex ]]; then
+          echo "CI check is not enabled for this squad"
+          echo "Squads with this CI check enabled : ${squads_regex}"
+          echo "impact_tracer_status=healthy" >> $GITHUB_ENV
+          exit 1
+        fi
+        
+        ZIP_FILE_PATH="ember_prestaging_tracer.zip"
+        aws s3 cp "s3://fservice-test/${ZIP_FILE_PATH}" . > /dev/null
+        unzip "$(basename ${ZIP_FILE_PATH})" > /dev/null
+        rm "$(basename ${ZIP_FILE_PATH})"
+        
+        rm -rf node_modules
+        git clone git@github.com:freshworks/ember-impact-tracer.git node_modules/ember-impact-tracer
+        cd node_modules/ember-impact-tracer
+        npm install
+        cd -
+        npm run find-pr-impacts
+        echo "impact_tracer_status=healthy" >> $GITHUB_ENV
+      working-directory: ./frontend
+      continue-on-error: true
+
+    - name: Impactracer Error trace
+      if: ${{ env.impact_tracer_status != 'healthy' }}
+      run: |
+        # Delete old comment & add new error comment
+        comments=$(curl -s -H "Authorization: token $GITHUB_TOKEN" "https://api.github.com/repos/${{ github.repository }}/issues/$PR_NUMBER/comments")
+        for comment in $(echo "$comments" | jq -r '.[] | @base64'); do
+          body=$(echo "$comment" | base64 --decode | jq -r '.body')
+          comment_id=$(echo "$comment" | base64 --decode | jq -r '.id')
+          if [[ "$body" == *"Ember ImpacTracer results"* ]]; then
+            curl -X DELETE -H "Authorization: token $GITHUB_TOKEN" "https://api.github.com/repos/${{ github.repository }}/issues/comments/$comment_id"
+          fi
+        done
+        
+        NEW_COMMENT="### Ember ImpacTracer results\n🔴 An error was encountered during PR impact analysis"
+        curl -X POST -H "Authorization: token $GITHUB_TOKEN" \
+          -d "{\"body\": \"$NEW_COMMENT\"}" \
+          "https://api.github.com/repos/${{ github.repository }}/issues/$PR_NUMBER/comments"
+      continue-on-error: true
+
+    - name: Check Unmapped Changed Files
+      if: always()
+      run: |
+          git fetch --no-tags --prune --depth=1 origin ${{ github.event.repository.default_branch }}
+
+          ember_js_files=()
+          all_mapped_files=()
+          unmapped_new_files=()
+          wrongly_mapped_files=()
+
+          # Load the theme-to-file mapping JSON
+          theme_to_file_mapping_json=$(cat frontend/lib/custom-coverage/theme-to-file-map.json)
+          all_mapped_files=($(echo "$theme_to_file_mapping_json" | jq -r 'to_entries[].value[]'))
+
+          # Function to check if a file is mapped
+          is_file_mapped_to_theme() {
+            local file=$1
+            local file_type=$2
+            IFS="/" read -ra parts <<< "$file"  # Split the file path into an array called "parts"
+            for ((i=${#parts[@]}; i>=0; i--)); do  # Loop through the "parts" array
+              local currentPath=$(IFS="/"; echo "${parts[*]:0:i}")
+              if [[ " ${all_mapped_files[*]} " == *" $currentPath "* ]]; then
+                if [[ "$file_type" == "A" ]] || ! [[ -d "frontend/$currentPath" ]] || ! find "frontend/$currentPath" -type f -print -quit | grep -q .; then
+                  # For file_type "A", the file is considered mapped if $currentPath matches an entry in the all_mapped_files array.
+                  # For file_type "RD", the file is considered mapped if $currentPath points to a file or a parent directory without any files.
+                  return 0  # File is mapped
+                fi
+              fi
+            done
+            return 1  # File is not mapped
+          }
+
+          while read -r file_type file_path new_file_path; do
+            if [[ ! $file_path =~ ^frontend/app.*\.js$ ]]; then
+              continue
+            fi
+            ember_js_files+=("$file_path")
+            file="${file_path/frontend\//}"  # Remove "frontend/" from the beginning of the file path
+
+            case "$file_type" in
+              A)
+                is_file_mapped_to_theme "$file" "A" || unmapped_new_files+=("$file_path")
+                ;;
+              R*)
+                new_file="${new_file_path/frontend\//}"
+                is_file_mapped_to_theme "$new_file" "A" || unmapped_new_files+=("$new_file_path")
+                is_file_mapped_to_theme "$file" && wrongly_mapped_files+=("$file_path")
+                ;;
+              D)
+                is_file_mapped_to_theme "$file" && wrongly_mapped_files+=("$file_path")
+                ;;
+            esac
+          done < <(git diff --name-status --diff-filter=ARD origin/${{ github.event.repository.default_branch }})
+
+          if (( ${#ember_js_files[@]} == 0 )); then
+            echo "There have been no additions of new JS files nor renamed/deletion of existing JS files."
+            exit 0
+          fi
+
+          if (( ${#unmapped_new_files[@]} > 0 )); then
+            echo "${#unmapped_new_files[@]} new files have not been mapped:"
+            printf '%s\n' "${unmapped_new_files[@]}"
+          fi
+
+          if (( ${#wrongly_mapped_files[@]} > 0 )); then
+            echo "${#wrongly_mapped_files[@]} renamed/deleted files have stale mapping in theme-to-file-map.json file"
+            printf '%s\n' "${wrongly_mapped_files[@]}"
+          fi
+
+
+          # Exit with status 1 to indicate an error
+          if (( ${#unmapped_new_files[@]} > 0 || ${#wrongly_mapped_files[@]} > 0 )); then
+            echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+            echo -e "For exception in intake bot: Mandatory CI. Can't be bypassed. Kindly check with Preethi Sathiyanarayanan / Vivek Kumar.\n"
+            echo -e "Rerun intake bot after getting exception by commenting: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+            echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/FE-file-theme-mapping-check\033[0m\n"
+            exit 1
+          fi
+
+  Ember-uncovered-new-line-check:
+    runs-on: [fs-shared]
+    needs: Frontend-tests
+    if: ${{ failure() || needs.Frontend-tests.result == 'success' }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3.5.0
+      with: 
+        ref: ${{ github.head_ref }}
+        fetch-depth: 0
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Set up SSH key and known_hosts
+      run: |
+        sudo mkdir -p /home/runner/.ssh
+        sudo ssh-keyscan github.com | sudo tee -a /home/runner/.ssh/known_hosts
+        echo "${{ secrets.SSH_PRIVATE_KEY }}" | sudo tee /home/runner/.ssh/id_rsa > /dev/null
+        sudo chmod 600 /home/runner/.ssh/id_rsa
+        sudo chown -R runner: /home/runner/.ssh
+        
+    - name: Setup node
+      uses: actions/setup-node@v1
+      with:
+        node-version: '16.20.2'
+
+    -  name: Install AWS CLI v2
+       run : |
+        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+        unzip -q /tmp/awscliv2.zip -d /tmp
+        rm /tmp/awscliv2.zip
+        sudo /tmp/aws/install --update
+        rm -rf /tmp/aws/
+
+    - name: Download coverage zips
+      run : |
+        set -e  # Exit immediately if a command exits with a non-zero status
+        
+        # Download current run coverage
+        ZIP_FILE_PATH="coverage-logs-${{ github.run_id }}.zip"
+        aws s3 cp "s3://fservice-test/${ZIP_FILE_PATH}" . > /dev/null
+        unzip "$(basename ${ZIP_FILE_PATH})" > /dev/null
+        mv frontend/* .
+        rm -r frontend
+        rm "$(basename ${ZIP_FILE_PATH})"
+        
+        # Download prestaging coverage
+        ZIP_FILE_PATH="ember_prestaging_tracer.zip"
+        aws s3 cp "s3://fservice-test/${ZIP_FILE_PATH}" . > /dev/null
+        unzip "$(basename ${ZIP_FILE_PATH})" > /dev/null
+        rm "$(basename ${ZIP_FILE_PATH})"
+      working-directory: ./frontend
+
+    - name: Running Coverage Tracker
+      run: |
+        node ./scripts/coverage-tracker.js
+      working-directory: ./frontend
+      continue-on-error: true
+
+    - name: Check uncovered new lines
+      run: |
+        node -v
+
+        npm run uncovered-new-line-check
+        if [ $? -eq 0 ]; 
+        then 
+          echo "uncovered-new-line-check has passed"; 
+        else
+          echo "uncovered-new-line-check is failed";
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "For exception in intake bot: Get PR Comment from preethi-sathiyanarayanan  as \033[1;34m'ignore_Ember-uncovered-new-line-check'\033[0m.\n"
+          echo -e "Rerun intake bot after getting exception by commenting: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/Ember-uncovered-new-line-check\033[0m\n"
+          exit 1; 
+        fi
+      working-directory: ./frontend

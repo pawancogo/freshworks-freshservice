@@ -1,0 +1,88 @@
+<% time_entry_custom_fields.each do |field| %>
+	<%
+		next if field[:name].to_sym == :task_id && type.to_sym == :edit && @time_entry&.it_task_id.blank?
+		module_name = 'time_entry'
+    	field_name  = field[:dom_type].to_sym == :date ? get_date_time_field_name(field, module_name) : get_field_name(field, module_name)
+    	dropdown_choices = get_dropdown_choices(field, ticket_obj) if dropdown_field?(field[:type])
+    	field_id    = get_field_id(field, module_name)
+    	field_classes = ''
+    	field_placeholder = CGI.unescape_html(field[:placeholder])
+    	
+    	if field[:name].to_sym == :time_spent
+    		field_classes = 'auto hhmm_time_duration'
+    	elsif field[:name].to_sym == :executed_at
+    		field_classes = 'executed_at'
+    		field_id = (type == :new ? 'executed_at_new' : "executed_at_#{dom_id(@time_entry)}")
+    	end
+    	required_field = field[:required] ? 'required ignore_on_hidden' : ''
+		input_class = "#{required_field} #{field[:dom_type]} #{field_classes} #{field[:dom_type].eql?('big_number') ? 'number' : ''}"
+    	field_value = time_entry_field_values(field, @action)
+    	translated_label = CGI.unescape_html(CustomTranslate.label(field[:label]))
+    	field_label = label_tag(field_name, 
+    					field[:required] ? required_star(translated_label) : translated_label)
+	%>
+	<% unless field[:dom_type].to_sym == :checkbox %>
+		<dt>
+			<%= field_label %>
+		</dt>
+	<% end %>
+	<dd class="<%= field[:dom_type] %>">
+		<% case field[:dom_type] %>
+		<% when 'paragraph' %>
+			<%= text_area_tag(field_name, field_value, rows: 3, class: input_class, id: field_id, value: field_value, placeholder: field_placeholder) %>
+		<% when 'dropdown_blank' %>
+			<% if field[:name].to_sym == :task_id && type.to_sym == :edit %>
+				<% it_task = @time_entry.it_task %>
+				<% if it_task.present? %>
+					<%= label_tag('time_entry_task', it_task.title) %>
+				<% end %>
+			<% else %>
+				<%
+					opts = { include_blank: '...', class: "#{input_class} select2" }
+					opts[:disabled] = 'disabled' if field[:name].to_sym == :user_id && type == :edit
+				%>
+				<%= select_tag(field_name, options_for_select(dropdown_choices, field_value), opts) %>
+			<% end %>
+		<% when 'date' %>
+			<%
+				if field.dig(:field_options, :date_only).to_s.eql?('true')
+					time_field = hidden_field_tag(field_name[1], account_date_format(field_value, 'time'), 
+						{ class: "datepair time ui-timepicker-input #{required_field}", placeholder: 'HH:MM'})
+					time_removed = 'time_removed'
+				else
+					time_field = text_field_tag(field_name[1], account_date_format(field_value, 'time'), 
+						{ class: "datepair time ui-timepicker-input #{required_field}", placeholder: 'HH:MM'})
+					time_removed = ''
+				end
+				date_field_opts = { class: "datepair date datepicker_popover #{input_class}", 
+									placeholder: placeholder_format, 
+									'data-date-format': Account.current.dateformat_type(:form_datepicker) 
+								  }
+				date_field_opts[:id] = field_id if field[:name].to_sym == :executed_at
+			%>
+			<%= content_tag(:div, class: "date_time_box #{time_removed}") do %>
+				<%= text_field_tag(field_name[0], account_date_format(field_value, 'date'), date_field_opts) %>
+				<%= time_field %>
+			<% end %>
+		<% when 'checkbox' %>
+			<div>
+				<% if field[:required] %>
+					<%= check_box_tag(field_name, 1, field_value, class: input_class) %>
+				<% else %>
+					<%= hidden_field_tag(field_name, 0, id: '', class: input_class) %>
+					<%= check_box_tag(field_name, 1, field_value, class: input_class) %>
+				<% end %>
+				<%= field_label %>
+			</div>
+		<% when 'url' %>
+			<%= url_field_tag(field_name, nil, class: input_class, id: field_id, value: field_value, placeholder: field_placeholder) %>
+		<% else %>
+			<%= text_field_tag(field_name, nil, class: input_class, maxlength: "255", id: field_id, value: field_value, placeholder: field_placeholder) %>
+		<% end %>
+		<% if field[:name].to_sym == :time_spent %>
+			<div class='tip'>
+				<%= I18n.t('helpdesk.time_sheets.form.hours_format_tip') %> 
+			</div>
+		<% end %>
+	</dd>
+<% end %>

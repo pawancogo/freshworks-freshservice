@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="<%= I18n.locale.to_s%>" class="<%= root_theme_class %>">
+	<!-- Include headers -->
+	<%= render :partial => "admin/workflows/client_based/head" %>
+
+	<% date_format = AccountConstants::DATA_DATEFORMATS[AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format]][:datepicker].to_json %>
+	<% va_performers = RuleEngine::VaConfig::get_performer_list_by_value.inject([]) {|arr, (k,v)| arr.push([k, I18n.t("admin.observer_rules.#{v}").html_safe]) }.reverse.to_json %>
+	<% is_orch_feature_enabled = (Account.current.workflow_apps? || Account.current.workflow_orchestration?) %>
+
+	<% @workspace_agents = Workspace.current.agents_from_cache.collect { |c| [c.user.id, c.user.name_with_suffix] } %>
+	<% @workspace_groups = Workspace.current.groups_from_cache.collect { |groups| [groups.id, groups.name] } %>
+	<% @common_params_hsh = {
+		is_rfc_enabled: current_account.portal_config?(:request_for_change),
+		lookup_feature: current_account.business_object_enabled?,
+		bo_in_grace_period: Account.current.in_bo_grace_period?,
+		orchestration_feature: is_orch_feature_enabled,
+		employee_onboarding_enabled: Account.current.features_included?(:employee_onboarding),
+		employee_offboarding_enabled: Account.current.features_included?(:offboarding),
+		timer_limit: Workflow::Constants::TIMER_LIMIT,
+		max_timer_node_per_workflow: Workflow::Constants::MAX_TIMER_NODE_PER_WORKFLOW,
+		workload_management_enabled: Account.current.workload_management_enabled?,
+		system_trigger: Account.current.system_trigger_workflow_enabled?,
+		system_trigger_constant: RuleEngine::Performer::SYSTEM_PERFORMER_LIST[:event_workflows],
+		itam_deprecated_cloud_actions: Account.current.itam_deprecated_cloud_actions?,
+		hide_orchestration_server: @module_type == 'alert' || (Account.current.itam_powered_from_device42? && @module_type == 'asset')
+	} %>
+	<%
+		href = @module_type.dup.concat('_automators')
+		back_url = "/ws/" + Workspace.current.try(:display_id).to_s + "/admin/automators" + "##{href}"
+	%>
+
+	<!-- By default user having edit access. Later previlige needs to be incorporated -->
+	<% user_edit_access = true %>
+    <% ui_mode = classic_ui_enabled? ? 'classic-ui' : 'modern-ui'%>
+    <% ui_color_mode = apply_accessible_contrast? ? '' : 'override-accessible-color' %>
+
+	<body id="body-container" class="workflow-canvas workflow-page enhanced-menu <%= 'hide-redactor_btn_image' if current_account.is_sandbox?%><%= ' workflow-show-page ' if @show_page %><%= ui_mode %> <%= ui_color_mode %>" <%= action_state_attributes %>>
+		<div class="header">
+			<div class="brand">
+				<%= link_to (portal_pref(current_portal, :logo_link).empty?) ? "/home" : portal_pref(current_portal, :logo_link), :class => "logo" do %>
+					<span class="logo-image">
+						<i></i>
+						<%= image_tag logo_url, :alt => t('logo'),
+		            :onerror => "default_image_error(this)",
+								:"data-type" => "logo" %>
+					</span>
+				<% end %>
+			</div>
+			<div id="header-page-title-container">
+					<div class="header_title" >
+						<%=
+							generate_breadcrumbs(
+								params,
+								nil,
+								back_url: back_url,
+								back_text: t('admin.workflow.workflow_breadcrumb', module: CustomTranslate.module_name_or_self((Account.current.itam_powered_from_device42? && @module_type == 'asset') ? t('admin.workflow.inventory') : @module_type.capitalize)),
+								page_title: '' , 
+								show_button: false,
+								no_sticky_header: true
+							)
+						%>
+					</div>
+			</div>
+		</div>
+
+		<%= show_flash %>
+
+		<!-- Freshid v2 force migration warning popup -->
+		<%= render(:partial => '/layouts/shared/fid_migration_popup') %>
+
+		<!-- Freshplug deprecation warning popup -->
+		<%= render(:partial => '/layouts/shared/freshplug_deprecation_popup') %>
+
+		<!-- AWS Native App deprecation warning popup -->
+		<%= render(:partial => '/layouts/shared/aws_native_app_deprecation_popup') %>
+
+		<div class="tkt-details-sticky flex-center" data-collapsed="true" data-scroll-top="true" data-sticky-bottom="true" id="sticky_header" rel="sticky">	
+			<div class="workflow-header">
+				<!-- TITLE -->
+				<h3 class="title"></h3>
+				
+				<!-- LABEL -->
+				<span class="status"></span>
+
+				<!-- EDIT DESCRIPTION BUTTON -->
+				<% unless !user_edit_access %>
+					<a id="edit_workflow_btn" data-modal="#edit_workflow_modal" class="btn btn-mini tooltip ml10" title="<%= t("admin.workflow.edit_workflow_properties") %>" data-backdrop="static" data-target="#edit_workflow_modal" data-reset-on-close="false" data-submit-label="<%= t("admin.workflow.update") %>" data-submit="false" data-close-label="<%= t("admin.workflow.cancel") %>" data-classes="itil_new_dialog custom_modal has_name_check" rel="freshdialog"><i class="ficon-edit"></i>
+					</a>
+				<%end%>
+			</div>
+			<div class="buttons_container wf-header-btns">
+				<p class="ficon-exclamation canvas_error mt5 hide">
+					<%=t("admin.workflow.invalid_canvas")%>
+					<span><%=t("admin.workflow.invalid_canvas_msg")%></span>
+				</p>
+
+				<button 
+					id="activate_workflow" 
+					class="btn btn-primary hide" 
+					title="<%= t("admin.workflow.activate_workflow") %>" 
+					data-backdrop="static" 
+					data-target="#activate_workflow_modal"
+					data-reset-on-close="false" 
+					data-submit-label="<%= t("confirm") %>" 
+					data-close-label="<%= t("cancel") %>" 
+					data-classes="itil_new_dialog custom_modal"
+					rel="freshdialog">
+					<%=t("activate")%>
+				</button>
+
+				<div id="execution-logs-link" class="hide">
+					<a class="alert-execution-log" target="_blank">
+						<%= t("admin.workflow.view_execution_logs") %>
+						<i class="ficon-new_window1 pl5"></i>
+					</a>
+				</div>
+				
+
+				<% if user_edit_access %>
+					<button class="btn btn-primary workflow-state-btn"></button>
+				<% end %>
+
+				<%# Edit, Clone and Delete actions as dropdown options %>
+				<% unless !user_edit_access %>
+					<div class="btn-group inline-block" id="more-wf-actions-button">
+						<a href="#" class="btn ficon-more" data-toggle="dropdown"></a>
+						<ul class="dropdown-menu pull-right">
+							<% if(@show_page) %>
+								<li>
+									<a role="button" id="client-edit-button"><%= t("admin.workflow.edit") %></a>
+								</li>
+							<% end %>
+							<li>
+								<a id="delete_workflow_btn"
+								role="button"
+								title="<%= t('admin.workflow.delete_workflow') %>"
+								data-backdrop="static"
+								data-target="#delete_workflow_modal"
+								data-reset-on-close="false"
+								data-submit-label="<%= t('delete') %>"
+								data-close-label="<%= t('cancel') %>"
+								data-classes="itil_new_dialog custom_modal"
+								rel="freshdialog">
+									<%= t("delete") %>
+								</a>
+								</li>
+						</ul>
+					</div>
+				<% end %>
+				<div class="separator-line"></div>
+
+				<button 
+					id="feedback_workflow" 
+					class="btn btn-secondary" 
+					title="<%= t("send_feedback") %>" 
+					data-target="#feedback_workflow_modal"
+					>
+					<%=t("send_feedback")%>
+				</button>
+			</div>
+		</div>
+
+		<header class="workflow-header workflow-header-description clearfix" data-worfklow-id="">
+				<!-- DESCRIPTION -->
+				<p class="workflow-description">
+					<span class="description-content"></span>
+          <% unless !user_edit_access %>
+            <a href="#" data-modal="#edit_workflow_modal" id="edit_wf_description" class="trigger_edit_description"><%= t("admin.workflow.add_desc") %></a>
+          <% end %>
+				</p>
+		</header>
+
+		<%= render :partial => "admin/workflows/client_based/canvas" %>
+
+		<%= render :partial => "admin/workflows/video_modal" %>
+
+		<div id="workflow_modal_container"></div>
+		<div id="delete_workflow_modal" class="hide">
+			<p><%= t("admin.workflow.delete_workflow_msg") %></p>
+		</div>
+		<div id="feedback_workflow_modal" class="hide"></div>
+		<div id="activate_workflow_modal" class="hide"></div>
+		<div id="inactive_workflow_modal" class="hide"><p><%= t("admin.workflow.edit_workflow_msg", :module => @module_type.to_s) %></p></div>
+
+		<%= render :partial => "admin/workflows/wf_mkp_app_modal" if is_orch_feature_enabled %>
+
+		<script type="text/javascript">
+			var WORKFLOW_DATA = null;
+			var PATH_TO_WORKFLOW_ID = /_automators\/(.*)/;
+      var CURRENT_WS_ID = '<%= Workspace.current.try(:display_id) %>' || '2';
+			// Date formats
+		  var DATE_FORMATS = <%= AccountConstants::DATA_DATEFORMATS.to_json.html_safe %>,
+			  placeholder_format= '<%=placeholder_format%>',
+			  olaPolicyEnabled = <%= Account.current.ola_policy_enabled?(@module_type)%>;
+
+		  // 12/24 hr format setting
+		  jQuery.fn.timepickerinput.defaults.timeFormat = '<%=FsTimeFormat::FORMAT_MAPPINGS[:timepicker][FsTimeFormat.find_time_format]%>'; 
+			var WORKSPACE_BUSINESS_HOURS = <%= Workspace.current.business_calendar.map {  |obj| { name: obj.id, value: RailsFullSanitizer.sanitize(obj.name) } }.to_json.html_safe %>;
+			var fromEmailFieldAction = <%= Workspace.bound_identifier.from_emails.to_json.html_safe %>;
+    	var exclude_agents = JSON.parse('<%= escape_javascript(@workspace_agents.to_json.html_safe) %>');
+		  var agents = JSON.parse('<%= escape_javascript(@workspace_agents.push(["--","Any"]).to_json.html_safe) %>');
+			var groups = JSON.parse('<%= escape_javascript(@workspace_groups.push(["--","None"]).to_json.html_safe) %>');
+		  var date_format = JSON.parse('<%= date_format.html_safe %>');
+		  var va_performers = JSON.parse( unescapeHtml('<%= va_performers %>') );
+		  var workflow_state = '<%= @show_page ? 'uneditable' : '' %>';
+		  var wfStatus = null;
+		  var workflow_id = '';
+		  var workflow_type = '';
+		  var APP_ENV = '<%= Rails.env %>';
+		  var API_V2_PATH = '<%= API_V2_PATH %>';
+		  var workflowStatusList= JSON.parse(unescapeHtml('<%= Workflow::STATES.to_json %>'));
+		  var asset_host_url = '<%= asset_host_url %>';
+		  var subconditions_hash = new WF_UTILS.JSHashMap();
+		  var workflow_token = '';
+		  var workflow_module = '<%= @module_type %>';
+		  var isOnboardingFeatureEnabled = <%= Account.current.employee_onboarding_enabled? %> || false;
+		  var department_search_enabled = <%= Account.current.features_included?(:department_search) || false %>;
+		  var business_object_enabled = <%= Account.current.business_object_enabled? || false %>;
+		  var isEsmCloudTypeAccount = <%= Account.current.esm_cloud_type? || false %>;
+		  var time_format = '<%= User.current.time_format %>'; 
+		  var task_parent_module = '';
+		  var isSingleWorkspace = <%= Account.current.workspaces.single_workspace_mode %>;
+		  var isSideLoadStoreEnabled = false;
+		  var isStoreDataFetched = !isSideLoadStoreEnabled || false;
+		  var has_v1_api_enabled = <%= Account.current.api_v1_restricted? || false %>;
+		  var api_v1_deprecated = <%= Account.current.deprecate_api_v1? || false %>;
+		  var api_v1_deprecated_wf_feature = <%= Account.current.api_v1_deprecated_wf_feature? || false %>;
+		  var workflows_has_v1 = '<%= BaseRedis.smembers(Redis::RedisKeys::API_V1_WF_IDS % {:account_id => Account.current.id}) %>';
+		  var IS_WORKFLOW_CLIENT_RENDER = true;
+		  var isMultiWorkspace = <%= Account.current.multi_workspace_mode? %>;
+		  var isSideLoadReaderStoreEnabled = <%= Account.current.workflow_store_reader_sideloaded? %> || false;
+		  var notOldSandbox = <%= !Account.current.old_sandbox? %>;
+		  window.preOpenedNode = null; // used for first node creation or eagerly opened node while store data is being fetched
+		  var isMspModule = false; // to prevent not defined error in js, currently alert not supported in msp
+		  var feWorkflowLogsEnabled = false;
+		  var isWfBlankFixEnabled = false;
+		  window.isD42Enabled = <%= current_account.itam_powered_from_device42? || false %>;
+		  window.isWaasBasedAssetWorkflow = <%= Account.current.itam_powered_from_device42? || false %> && '<%= @module_type %>' === 'asset';
+		  window.workflowAssetType = "";
+		  window.loopNodeEnabled = false;
+		  window.ci_types = <%= Itam::Constants::WAAS_ENTITIES.to_json.html_safe %>;
+		  window.loopBlocksFeatureEnabled = false;
+		  window.loopBlocksInGracePeriod = false;
+		  var nodeInsertionValidatorEnabled = <%= Account.current.er_wf_node_rule_validator? || false %>;
+
+			//Replacing alert_fields text from Primary alert fields to Alert fields only for alert automator.
+			if('<%= @module_type %>' === 'alert' && translation_keys && translation_keys.alert_fields) {
+				translation_keys.alert_fields = I18n.t('js_translations.workflows.alert_fields.title_label');
+			} 
+			
+			function createCommonForms() {
+				jQuery('#inactive_workflow_modal').after(HBSUtils.getTemplate('workflows/module-specific/workflow-common-form')({
+					id: "edit_workflow_modal",
+					data_type: "edit",
+					data_url: "",
+					data_module: '<%= @module_type %>',
+					name: WORKFLOW_DATA.name || '',
+					description: WORKFLOW_DATA.description || '',
+					workflow_type: WORKFLOW_TYPE[WORKFLOW_DATA.workflow_type],
+					itam_powered_from_device42: window.isWaasBasedAssetWorkflow,
+					ci_types: window.ci_types,
+					selected_ci_type: WORKFLOW_DATA.sub_type
+				}));
+			}
+
+			function createNodeData() {
+				jQuery('#drag-clone-node').after(HBSUtils.getTemplate('workflows/module-specific/nodes')({
+					nodes: NODES_DATA['<%= @module_type %>']
+				}));
+			}
+
+			function stateHandle() {
+				var workflowStateBtn = jQuery('.workflow-state-btn');
+				switch(WORKFLOW_DATA.status) {
+					case 1:
+						workflowStateBtn.html(I18n.t('js_translations.deactivate'));
+						break;
+					case 2:
+						workflowStateBtn.html(I18n.t('js_translations.activate'));
+						break;
+					case 3:
+						workflowStateBtn.html(I18n.t('js_translations.activate'));
+						break;
+					case 4:
+						jQuery('#edit_workflow_btn').addClass('button-hide');
+						jQuery('.wf-header-btns').addClass('button-hide');
+						jQuery('#edit_wf_description').addClass('button-hide');
+						workflowStateBtn.hide();
+						break;
+					case 5:
+						workflowStateBtn.hide();
+						jQuery('#client-edit-button').hide();
+						jQuery('#edit_workflow_btn').hide();
+						jQuery('#edit_wf_description').hide();
+						break;
+				}
+			}
+
+			function attachEvents() {
+				jQuery(document).on('click', '#client-edit-button', function(e) {
+					e.preventDefault();
+					function createClientVersion() {
+						WorkflowLifecycleService.createVersion(workflow_module, workflow_id).then(function(workflow) {
+							var automator_path = window.isWaasBasedAssetWorkflow ? 'itam_automators' : workflow_module + '_automators';
+							window.location.href = '/ws/' + workflow.workspace_id + '/admin/' + automator_path + '/' + workflow.id +'/edit'
+						});
+					}
+					setTimeout(function () {
+						ItilUtil.createConfirmModal({
+							title: translate("open_draft"),
+							classes: 'itil_new_dialog custom_modal modal-medium',
+							content: '<p>'+translate("draft_create_msg")+'</p>',
+							confirmCallback: createClientVersion
+						});
+					}, 500);
+        });
+			}
+
+			function submitAutomatorFeedback(module){
+				var feedbackMsg = jQuery('#automator-feedback-msg');
+				var msg = feedbackMsg.val();
+				WorkflowLifecycleService.submitAutomatorFeedBack(module, msg).then(function(res) {
+					toastr.success(I18n.t('js_translations.automator_feedback_success_msg'))
+					jQuery('#feedback_workflow_modal').addClass('hide');
+					feedbackMsg.val("")
+				})
+				.catch(function(err){
+					toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+				});
+			}
+
+			function feedbackAutomatorInitialization(){
+				var feedback_modal = jQuery('#feedback_workflow_modal');
+				
+				feedback_modal.append(JST['workflow/templates/forms/feedback']({data:FEEDBACK_MODULES[workflow_module]}));
+				
+				jQuery('#feedback_workflow').on('click', function(){
+				feedback_modal.removeClass('hide');
+				});
+				
+				jQuery('#feedback-cancel-btn').on('click', function(){
+					var feedbackMsg = jQuery('#automator-feedback-msg');
+					feedbackMsg.val("");
+					feedback_modal.addClass('hide');
+				});
+				
+				jQuery('#feedback-submit-btn').on('click', function(){
+					var feedbackMsg = jQuery('#automator-feedback-msg').val();
+					if(feedbackMsg.trim().length > 0){
+						submitAutomatorFeedback(workflow_module)
+					}
+				});
+			}
+
+			function handleWorkflowClientRender(workflow) {
+				var statusName = WORKFLOW_STATES[WORKFLOW_DATA.status];
+				jQuery('.status').addClass(statusName).html(I18n.t('js_translations.workflows.states.' + statusName));
+				jQuery('.breadcrumbs_header').append('<i class="ficon-arrow-right delimiter"></i>').append(jQuery('<span>').text(WORKFLOW_DATA.name));
+				jQuery('.workflow-header .title').text(WORKFLOW_DATA.name);
+				jQuery('.alert-execution-log').attr('href', 
+					'<%= url_generator("/admin/workflow_execution_logs?ref_wf_title=") %>' + 
+					encodeURIComponent(WORKFLOW_DATA.name) + 
+					'&ref_wf_type=' + '<%= @module_type %>');
+					
+				if(WORKFLOW_DATA.status !== 3 && !window.isWaasBasedAssetWorkflow) {
+					jQuery('#execution-logs-link').removeClass('hide');
+				}
+				jQuery('.workflow-header-description').attr('data-workspace-id', WORKFLOW_DATA.id);
+				jQuery('.workflow-description .description-content').html(WORKFLOW_DATA.description);
+				if(WORKFLOW_DATA.description != '') {
+					jQuery('#edit_wf_description').addClass('hide');
+				}
+				jQuery('#activate_workflow_modal').html('<p>' +
+					(WORKFLOW_DATA.status === 3) ?
+					I18n.t('js_translations.workflows.draft_activate_message', {
+						mod: I18n.t('js_translations.workflows.header.tabs.<%= @module_type.pluralize %>')
+					}) : I18n.t('js_translations.workflows.activate_workflow_msg')
+				+ '</p>'); 
+				feedbackAutomatorInitialization();
+				stateHandle();
+				createNodeData();
+				createCommonForms();
+			}
+
+			function readMoreWorkFlowDescriptionInit(){
+		  	var description = jQuery('.workflow-description');
+				description.find('span').readmore({
+					selector: '.workflow-description span',
+					collapsedHeight: 28, 
+					moreLink: '<a href="#">'+translate('show_more_description')+'</a>', 
+					lessLink: '<a href="#">'+translate('show_less_description')+'</a>' 
+				});
+
+				if(description.find('span').outerHeight() < 15){
+					description.css({'height': description.find('span').outerHeight() + 15});
+				}else{
+					description.css({'height': description.find('span').outerHeight()});
+				}
+		  }
+			
+			function workflowStore(){
+				if(isSideLoadStoreEnabled){
+					return JSON.parse(JSON.stringify(jQuery('body.workflow-canvas').data('store') || {}));
+				}
+				var isCustomFieldEnabled = <%= current_account.itom_waas_custom_field? %>;	
+				var promises = [WorkflowLifecycleService.configStore(workflow_module)];
+				return Promise.all(promises).then(function(resp) {
+				var wf_params = resp[0];
+				wf_params['isOrchNodeEnabled'] = <%= is_orch_feature_enabled %>;
+				wf_params['isCustomFieldEnabled'] = isCustomFieldEnabled;
+				if(workflow_module === 'asset') {
+					wf_params['static_choices'] = {
+						location: JSON.parse('<%= escape_javascript(@locations.to_json.html_safe) %>'),
+						managed_by: JSON.parse('<%= escape_javascript(@managed_by.to_json.html_safe) %>'),
+						managed_by_group: JSON.parse('<%= escape_javascript(@managed_by_group.to_json.html_safe) %>'),
+						department: JSON.parse('<%= escape_javascript(@department.to_json.html_safe) %>'),
+						placeholders: JSON.parse('<%= escape_javascript(@placeholders.to_json.html_safe) %>')
+					}
+					wf_params = AssetAmsTransformer.initStoreTransform(wf_params);
+				} else if(workflow_module === 'alert') {
+					wf_params = AmsTransformer.initStoreTransform(wf_params);
+				}
+
+				wf_params['module'] = workflow_module
+				wf_params['workspace_data'] = { 
+					current: CURRENT_WS_ID,
+					global: '<%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>'
+				};
+							
+				if(!window.isWaasBasedAssetWorkflow) {
+					var reader_choices = JSON.parse('<%= escape_javascript(@reader_choices.to_json.html_safe) %>')
+					// Alert module doesn't have asset fields. So, removing asset_fields from reader_choices
+					// Because, reader_choices will always have asset_fields as a choice
+					reader_choices = reader_choices.filter(function(choice) {
+						return choice.name !== 'asset_fields';
+					});
+					wf_params['reader_choices'] = reader_choices;
+					// TODO asset implementation is forthcoming - FS-225856
+					// wf_params['reader_choices'].push({ name: 'asset_fields', value: '<%= t('module_names.Assets')%>' });
+				}
+
+				return jQuery.extend(true, {}, wf_params);
+				}).catch(function(err) {
+					return err;
+				});
+			};
+
+			function initializeModel() {
+				jQuery.ajax({
+					url: '/admin/' + '<%= @module_type %>' +  '_automators/' + workflow_id + '/store_data',
+					type: 'get',
+					dataType: 'json',
+					success: function(resp){
+						var storeData = resp.workflow_data;
+						storeData['module'] = '<%= @module_type %>';
+						jQuery('body.workflow-canvas').data('store', storeData);
+						workflowStore().then(function(data) {
+							window.workflowPristineData = data;
+							window.workflowModal = new WorkFlowFilter(workflow_state, workflow_id, '<%= @workflow_type %>');
+							workflowModal.init();
+
+							if(preOpenedNode != null) {
+								workflowModal.populateNodeDetails(preOpenedNode, '<%= @workflow_type %>');
+							}
+
+							window.isStoreDataFetched = true;
+						});
+					},
+					error: function(){
+						toastr.error(I18n.t('js_translations.something_went_wrong_msg'), '', {extendedTimeOut : 0, timeOut : 0 });
+					}
+				});
+			}
+
+			<% # workflow for freshrelease is only for new gen pm (FS-FR V3) %> 
+			<% if current_account.fr_pm_enabled? %>
+		 		var frAccountDomain = '<%= current_account.installed_app_data('freshrelease')[:configs][:inputs][:domain] %>';
+		 			frAccountDomain = 'https://' + frAccountDomain + '/';
+		 		var fr_options = {
+					frAccountDomain: frAccountDomain,
+					I18N:{
+						unableToLoadData: "<%= t('freshrelease.unable_to_load_data')%>"
+					}
+		 		}
+			<% end %>
+			
+			if(isSideLoadStoreEnabled){
+				initializeModel();
+			}
+
+			// Resize stage height
+			jQuery(window).resize(resizeStageHeight);
+
+			function resizeStageHeight(){
+				jQuery('.stage').height(jQuery(window).height() - jQuery('.stage').offset().top);
+				if(window.workflowEditor){
+					workflowEditor.adjustHeaderTitle();
+				}
+			}
+
+			jQuery(document).ready(function() {
+				// Add account mode as class for handling mode specific css changes
+				if(window.account_attributes && window.account_attributes.mode) {
+					jQuery('html').addClass(window.account_attributes.mode + '-application');
+				}
+				if(WorkflowLifecycleService) {
+					var workflowIdPath = PATH_TO_WORKFLOW_ID.exec(window.location.pathname)[1];
+          var workflowId = typeof workflowIdPath == 'string' && workflowIdPath.split('/')[0];
+          if(workflowId) {
+            var promises = [
+              WorkflowLifecycleService.getWorkflow(workflow_module, workflowId),
+              WorkflowLifecycleService.getEditData(workflow_module, workflowId)
+            ];
+            Promise.all(promises).then(function(response) {
+              WORKFLOW_DATA = response[0];
+              wfStatus = WORKFLOW_DATA.status;
+              workflow_id = WORKFLOW_DATA.id;
+              workflow_type = WORKFLOW_DATA.workflow_type;
+              workflow_token = WORKFLOW_DATA.token;
+			
+			  if(window.isWaasBasedAssetWorkflow) {
+				window.workflowAssetType = WORKFLOW_DATA.sub_type
+			  }
+
+              handleWorkflowClientRender();
+              jQuery('html').data('dateFormat',  '<%= AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format] %>');
+              var modal_service = new WorkflowModalService(workflow_id, '<%= @module_type %>', WORKFLOW_TYPE[WORKFLOW_DATA.workflow_type]);
+              modal_service.bindEvents();
+
+              var common_params = JSON.parse('<%= escape_javascript(@common_params_hsh.to_json.html_safe) %>');
+              window.workflowEditor.init({
+              	init_data: response[1].workflow,
+              	workflow_status: workflow_state,
+              	workflow_type: WORKFLOW_TYPE[WORKFLOW_DATA.workflow_type],
+              	common_params
+              });
+
+              if(!isSideLoadStoreEnabled) {
+                workflowStore().then(function(response) {
+                  window.workflowPristineData = response;
+									if(jQuery('#C1R1').attr('data-new') == 'true') {
+										setTimeout(function(){ jQuery('#C1R1 div').click() }, 100);
+									}
+									attachEvents();
+									window.workflowPristineData.orchestration_feature = common_params.orchestration_feature
+									window.workflowPristineData.lookup_feature = common_params.lookup_feature;
+									window.workflowPristineData.itam_deprecated_cloud_actions = common_params.itam_deprecated_cloud_actions;
+									window.workflowPristineData.hide_orchestration_server = common_params.hide_orchestration_server;
+                  window.workflowModal = new WorkFlowFilter(workflow_state, workflow_id, WORKFLOW_TYPE[WORKFLOW_DATA.workflow_type]);
+                  workflowModal.init();
+                });
+              }
+
+              jQuery('.webhook_static_content').html('<%= escape_javascript(render(:partial => "admin/workflows/webhook_usecase")) %>');
+
+              readMoreWorkFlowDescriptionInit();
+              resizeStageHeight();
+
+              // Handle title text
+              workflowEditor.workflow_title_elm = jQuery('.workflow-header .title');
+              workflowEditor.workflow_title_text = workflowEditor.workflow_title_elm.text();
+              workflowEditor.adjustHeaderTitle();
+
+              if(isSideLoadStoreEnabled){
+                jQuery("#workflow_modal_container").html(JST['workflow/templates/modal']({state: workflow_state, workflow_type: '<%= @workflow_type %>', is_not_task_module: is_not_task_module })).appendTo('body');
+								if(jQuery('#C1R1').attr('data-new') == 'true') {
+										setTimeout(function(){ jQuery('#C1R1 div').click() }, 100);
+									}
+                if(!window.isStoreDataFetched) {
+                  FilterEvents.openModalWithLoader();
+                }
+              }
+            }).catch(function(err) {
+							if(err.status === 404) {
+								toastr.error(I18n.t('js_translations.page_not_exist'), '', {extendedTimeOut : 0, timeOut : 0 });
+								window.location.href = ESM_UTILS.url_generator(CURRENT_WS_ID, '/admin/automators#' + workflow_module + '_automators');
+							}
+ 						});
+          }
+				}
+			});
+		</script>
+		<%= render :partial => 'layouts/shared/product_tour' %>
+	</body>
+</html>

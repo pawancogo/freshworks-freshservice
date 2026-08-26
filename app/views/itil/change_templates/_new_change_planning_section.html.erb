@@ -1,0 +1,144 @@
+<% include_nsc_attributes = "_attributes" %>
+<div class="itil-content-title">
+  <%= t("itil.release.planning.#{name.downcase}") %>
+</div>
+<% planning_fields = item.workspace.change_planning_fields_from_cache %>
+<div id="itil_analysis_options">
+	<div class="itil_analysis_options_table">
+		<% planning_fields.each do |a| %>
+			<div class="analysis_row">
+				<% analysis_name = RailsSanitizer.full_sanitizer.sanitize(a.label) %>
+				<% name_attr = a.name.to_sym%>
+        <h3><%= analysis_name.html_safe %></h3>
+
+				<div class="add_option" id="<%= a.name %>">
+
+					<% if !@plan_templates.present? || !@plan_templates[a.name.to_sym].present? %>
+				<% placeholder = a.placeholder.present? ? a.placeholder : t("itil.release.planning.add_build_plan", :plan => analysis_name).gsub("'", "&apos;").html_safe%>
+           		 <textarea data-type="<%=a.name.to_s%>" id="textarea_<%=a.name%>" placeholder='<%= placeholder%>'></textarea>
+			        	<div class="add_analysis_form hide">
+			            	<div rel="analysis_form" id="add_analysis_form" class="add_analysis_form_container">
+			            		<div class="ui-form" id="analysis_form">
+			            			<div class="itil-analysis-form" id="analysis_type_<%=a.name%>">
+					            		<textarea id="analysis_text_<%= a.name %>" class="analysis_text planning_field" name="sample"></textarea>
+										<div class="size_exceeded hide">
+										<span><%= t('warning') %>!</span><%= t('attachment_size_exceeded', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+										</div>
+										<div class="inline-field field attachment-options continous" id="attachment-options-note">
+										  <%= render :partial => "itil/shared/attachment_form", :locals => { :mod => a.name.to_sym,:template_form=> true, :nsc_param => "#{a.name}#{include_nsc_attributes}", :content_param => true } %>
+										</div>
+										<div class="clear"></div>
+									</div>
+								</div>
+							</div>
+			        	</div>
+            <div class="planning-ht helptext-info"> <%= a.helptext %> </div>
+            	<!-- Only default fields are translated. Changed to fix missing translations in custom fields. -->
+						<span class="hide" rel="type_translation"><%= a.cust_field? ? a.label.to_s : t("itil.#{mod.singularize}.types.#{a.name}") %></span>
+					<%else%>
+						<div class="edit_form ui-form dont-validate" id="edit_form_<%= a.name %>">
+						 	<div class="itil-analysis-form" id="analysis_type_<%=a.name%>">
+						        <textarea id="edit_plan_<%=a.name%>" class="analysis_text edit_analysis_textarea planning_field" name="sample">
+						        	<%=(@plan_templates[a.name.to_sym] && @plan_templates[a.name.to_sym].data_description_html)%>
+						        </textarea>
+						        <div class="size_exceeded hide">
+						          <span><%= t('warning') %>!</span><%= t('attachment_size_exceeded', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+						        </div>
+						        <div class="inline-field field attachment-options continous" id="attachment-options-note">
+						          <%= render :partial => "itil/shared/attachment_form", :locals => { :mod => a.name.to_sym ,:template_form => true,:nsc_param => "#{a.name}#{include_nsc_attributes}", :content_param => true} %>
+						        </div>
+								<div class="clear"></div>
+								<%if !params[:action].eql?("clone_template") && @plan_templates[a.name.to_sym].attachments.count > 0%>
+									<ul class="attachment_list">
+										<% @plan_templates[a.name.to_sym].attachments.each do |attached| %>
+											<%= attachment_list(attached, true, "change_template",nil) %>
+										<% end %>
+									</ul>
+								<% end %>
+								<% if !params[:action].eql?("clone_template") %>
+									<input type='hidden' name='itil_form_template[chn_planning_templates_attributes][<%="#{a.name}#{include_nsc_attributes}"%>][id]' value='<%= @plan_templates[a.name.to_sym].id %>' />
+								<%end%>
+								<%= javascript_tag do %> 
+									jQuery(document).ready(function() {
+										invokeRedactor("edit_plan_<%=a.name%>", 'analysis');
+									})
+								<%end%>
+						    </div>
+						</div>
+					<%end%>
+				</div>
+				<div class="clear"></div>
+			</div>
+		<% end %>
+	</div>
+</div>
+
+<script type="text/javascript">
+
+	jQuery(document).ready(function(){
+    <% planning_fields.each do |a| %>
+      invokeRedactor("analysis_text_<%=a.name%>", 'analysis');
+    <% end %>
+    <% planning_fields.each do |a| %>
+			jQuery("#textarea_<%=a.name%>").on("focus",function(){
+				var list_of_shown_redactors=jQuery(".new_planning_section .redactor_editor:visible").parents(".add_option");
+				jQuery(this).hide();
+				jQuery(this).next('.add_analysis_form').show();
+				jQuery.each(list_of_shown_redactors,function(index,item){
+					var item_id="#"+jQuery(item).attr("id");
+					if(jQuery(item_id).find(".a-count").text() != "0"){
+						jQuery(item_id).find(".add_analysis_form").show();
+					}
+					else if(jQuery(item_id).find(".redactor_editor p").text() != ""){
+						jQuery(item_id).find(".add_analysis_form").show();
+					}
+					else{
+						jQuery(item_id).find(".add_analysis_form").hide();
+						jQuery(item_id).find('.add_analysis_form').prev('textarea').show();
+					}
+				});
+			});
+		<% end %>
+
+		jQuery("#itil_form_template_submit").off('click').on('click', function (ev) {
+			var planning_fields = jQuery(".itil-analysis-form[id^='analysis_type_']");
+			jQuery.each(planning_fields,function(index,item){
+				check_required_planning_description(item);
+			});
+			if(!jQuery("#change_template").valid())
+				return false;
+			jQuery.each(planning_fields,function(index,item){
+				submit_planning_section(item);
+			});
+			jQuery("textarea[name='sample']").remove();
+			jQuery("#change_template").trigger('submit');
+		});
+	});
+
+	function submit_planning_section(item_field){
+		var _this = jQuery(item_field);
+		var _type = _this.attr("id").fs_gsub("analysis_type_","");
+		var sym_name = _type;
+		_type=_type.concat("_attributes");
+		if (jQuery(item_field).children().find('.analysis_text').getCode().replace(/ +/g, "").replace(/(<([^>]+)>)/ig, "").replace(/\&nbsp;/g, "").replace(/<br>/g, "").length > 1 || jQuery(item_field).find('.redactor_editor img').length) {
+			var value_to_set=jQuery(item_field).find(".analysis_text").val();
+			var field_to_append= jQuery("<input type='hidden' name='itil_form_template[chn_planning_templates_attributes]["+_type+"][data_description_html]' />");
+			field_to_append.val(value_to_set);
+	    	_this.prepend(field_to_append);
+        _this.prepend("<input type='hidden' name='itil_form_template[chn_planning_templates_attributes]["+_type+"][name]' value="+sym_name+" />");
+		}
+		else {
+		  return false;
+		}
+	}
+
+	function check_required_planning_description(item_field){
+		var _this = jQuery(item_field);
+		var num_att_new = jQuery(_this).find('.a-count').text();
+		var num_att_old = jQuery(_this).find('.attachment_list .attachment').length;
+		if(num_att_new > 0 || num_att_old > 0)
+			jQuery(_this).find('.analysis_text').addClass("required required_redactor");
+		else
+			jQuery(_this).find('.analysis_text').removeClass("required required_redactor");
+	}
+</script>

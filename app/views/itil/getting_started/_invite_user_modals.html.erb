@@ -1,0 +1,115 @@
+<%= stylesheet_link_tag_with_rtl :'cdn/invite-users' %>
+
+<%
+  is_msp_account = current_account.msp?
+  role_id = current_account.roles.agent_role.id
+  workspace_id = WorkspaceStrategies::Helpers::UserRole.fetch('default_workspace_id')
+  role_scope = User::TOKEN_MAPPING_BY_KEY[:gl]
+  agent_addition_limit = Workspace::WORKSPACE_USER_ADDITION_LIMIT
+  is_invite_agent_v2 = current_account.invite_agents_v2_enabled?
+  submit_text =  CustomTranslate.by_strategy('js_translations.user_onboarding.send_invite')
+  workspace = Account.current.workspaces_from_cache.find_by(display_id: Client::MSP_CLIENT_DISPLAY_ID)
+  domains = workspace&.permissible_domains_for_workspace || []
+  is_msp_client_acl_enabled = current_account.msp_client_acl?
+%>
+
+<% if is_invite_agent_v2 %>
+  <%
+    role_types = WorkspaceStrategies::Helpers::Agent.fetch('role_types')
+    
+    roles_list = Account.current.roles
+      .where(role_type: role_types, default: true)
+      .map do |role|
+        role_obj = get_translated_role_attributes(role)
+        "{id: '#{role.id}', text: '#{escape_javascript(role_obj[:name])}'}"
+      end
+    submit_text =  CustomTranslate.by_strategy('user_onboarding.invite_team.proceed_to_add_role')
+  %>
+<% end %>
+
+<button type="button" id="open-invite-users-modal" class="hide" 
+    data-target="#invite-users-modal"
+    rel="freshdialog"
+    title="<%= CustomTranslate.by_strategy('user_onboarding.invite_agents') %>"
+    data-submit-label="<%= submit_text %>"
+    data-close-label="<%= t('js_translations.cancel') %>"
+    data-width="800px" data-destroy-on-close="false" data-classes="persistent_modal invite-users-modal"
+    data-keyboard="false" data-backdrop="static">
+</button>
+<div class="hide" id="invite-users-modal">
+    <div class="invite-form">
+        <p class="mb12"><%= CustomTranslate.by_cloud_strategy('user_onboarding.add_email_address_text') %></p>        
+        <div class="input-wrapper flex-space-between">
+          <div class="mt12 email-input-wrapper">
+            <label for="team-email-input">
+              <%= CustomTranslate.by_strategy('user_onboarding.enter_email_address') %>
+              <span class="email-count-info">(<span class="email-count">0</span>/<%= agent_addition_limit %>)</span>
+            </label>
+            <input id="team-email-input" placeholder= <%= CustomTranslate.by_cloud_strategy('user_onboarding.invite_agents_placeholder').html_safe %> type="text" name="[team-email-input]">
+            <div class="error-text fsize-12"></div>
+          </div>
+          <img src="<%= asset_path("user_onboarding/invite-users.svg")%>" alt="<%= t('user_onboarding.invite_agents') %>">
+        </div>
+    </div>
+</div>
+
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+<button type="button" id="open-invite-users-limit-reached-modal" class="hide" 
+    data-target="#invite-users-limit-reached-modal"
+    rel="freshdialog"
+    data-template-header=""
+    data-submit-label="<%= t('user_onboarding.upgrade_now') %>"
+    data-close-label="<%= t('js_translations.cancel') %>"
+    data-width="480px" data-destroy-on-close="false" data-classes="modal-medium persistent_modal invite-users-modal"
+    data-keyboard="false" data-backdrop="static">
+</button>
+<div class="hide" id="invite-users-limit-reached-modal">
+    <img class="mt12" src="<%= asset_path("user_onboarding/limit-reached.svg")%>" alt="<%= t('user_onboarding.agent_limit_reached') %>">
+    <h3 class="title mt24 pt8"><%= t('user_onboarding.agent_limit_reached') %></h3>
+    <p class="mb0"><%= CustomTranslate.by_strategy('user_onboarding.agent_limit_reached_desc').html_safe %></p>
+</div>
+
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+<button type="button" id="open-invite-copilot-limit-reached-modal" class="hide" 
+    data-target="#invite-copilot-limit-reached-modal"
+    rel="freshdialog"
+    data-template-header=""
+    data-submit-label="<%= t('user_onboarding.manage_trial') %>"
+    data-close-label="<%= t('js_translations.cancel') %>"
+    data-width="480px" data-destroy-on-close="false" data-classes="modal-medium persistent_modal invite-users-modal"
+    data-keyboard="false" data-backdrop="static">
+</button>
+<div class="hide" id="invite-copilot-limit-reached-modal">
+    <img class="mt12" src="<%= asset_path("user_onboarding/limit-reached.svg")%>" alt="<%= t('js_translations.user_onboarding.copilot_limit_reached') %>">
+    <h3 class="title mt24 pt8"><%= t('js_translations.user_onboarding.copilot_limit_reached') %></h3>
+    <p class="mb0"><%= t('js_translations.user_onboarding.copilot_limit_reached_desc').html_safe %></p>
+</div>
+
+<%= render(:partial => '/itil/getting_started/invite_user_with_roles_modal') if is_invite_agent_v2 %>
+
+<script type="text/javascript">
+  (function($) {
+    jQuery.getScript("<%= javascript_path('cdn/invite_users') %>", function() {
+      var options = {
+        agentAdditionLimit: <%= agent_addition_limit %>,
+        canAddAgents: <%= current_account.can_add_agents?(1) %>,
+        workspaceId: <%= workspace_id %>,
+        roleId: <%= role_id %>,
+        isMspClientAclEnabled: <%= is_msp_client_acl_enabled %>,
+        roleScope: "<%= role_scope %>",
+        subscriptionurl: "<%= current_account.subscription_url %>",
+        useDomainValidation: <%= is_msp_account %>,
+        domains: (<%= domains.to_json.html_safe %>)
+      };
+      <% if is_invite_agent_v2 %>
+        options.isInviteAgentV2 = <%= is_invite_agent_v2 %>;
+        options.rolesList = [<%= roles_list.join(',').html_safe %>];
+        options.itAgentRole = "<%= t('roles.default_roles.it_agent') %>";
+        options.businessAgent = "<%= t('roles.default_roles.business_agent') %>";
+        options.isEsmCloudType = <%= current_account.esm_cloud_type? %>;
+      <% end %>
+      var inviteUsers = new InviteUsers();
+      inviteUsers.init(options);
+    })
+  })(jQuery);
+</script>

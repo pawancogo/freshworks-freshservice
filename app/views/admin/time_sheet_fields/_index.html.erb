@@ -1,0 +1,120 @@
+<% content_for :sidebar do %>
+<% content_for :layoutType do %> time_entry_fields <% end %>
+<script>var API_V2_PATH = "<%= API_V2_PATH %>";</script>
+  <div class="time_entry_field_template_helpnote">
+    <h3><%= I18n.t("itil.field_template.time_entry_sidebar.title") %></h3>
+    <p><%= pcr_disabled_content_change("itil.field_template.time_entry_sidebar.description") %></p>
+  </div>
+<% end %>
+<%= javascript_include_tag :'cdn/dynamic_form_fields.js' %>
+
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :page_title => t('itil.field_template.time_fields'), :show_button => false, :no_sticky_header => true, :back_text => t('itil.field_template.field_manager'), :back_url => resource_locator('field_templates', :index) ) %>
+<% end %>
+<div id="admin-time-entry-fields-page" class="time-entry-fields-page">
+  <div class="hide" id="confirm_popup_for_timesheet"><%= t("custom_fields.confirm_message").html_safe %>
+  </div>
+  <div class="time-entry-fields-main">
+
+  <% extra_buttons_html = "<a class='btn' href='#{resource_locator('field_templates', :index)}'>#{t('general.cancel')}</a>
+          <input type='submit' name='commit' value='#{I18n.t("general.save")}' class='btn btn-primary save-custom-form' data-commit='#{ I18n.t("general.saving")}'>" %>
+
+  <% if CustomTranslate.enabled? %>
+    <% translate_dialog = "<button id='save_timesheet_fields' 
+                            class='btn btn-primary'
+                            title='#{t('ticket_fields.section.confirm_text')}'
+                            data-backdrop='static'
+                            data-target='#confirm_popup_for_timesheet'
+                            data-reset-on-close='false'
+                            data-submit-label='#{t("confirm")}'
+                            data-close-label='#{t("cancel")}'
+                            data-classes='itil_new_dialog'
+                            rel='freshdialog'>#{t("itil.field_template.save").html_safe}
+                            </button>"
+      extra_buttons_html << translate_dialog           
+    %>
+  <% end %>
+
+  <%=  generate_breadcrumbs(params, nil, :ignore_path => true, page_title: t("itil.field_template.time_fields"), show_button: false, action: "index", extra_buttons_html: extra_buttons_html) %>
+
+    <div class="time-entry-fields-content">
+        <%= render partial: "itil/custom_fields/custom_fields_formfield_props",
+                 locals: {
+                     id: "time-entry-custom-fields-dialog",
+                     lookup_supported: false,
+                     isDropdownSortingEnabled: true
+                 }
+      %>
+      <div id="time-entry-fields-form-section">
+        <%# Custom form fields drag drop %>
+        <%= form_tag "", id: "timeEntryFieldsUpdateForm", class: "generic_custom_fields_form" do |f| %>
+            <%= render partial: 'itil/custom_fields/itil_drag_drop_custom_fields',
+                        locals: {
+                            is_time_entry_fields: true,
+                            ul_id: "time-entry-fields-form",
+                            display_container_id: "time-entry-custom-item-field-form",
+                            field_delete_warning_text: t("js_translations.employee_onboarding.errors.field_delete_warning")
+                        }
+            %>
+        <% end %>
+      </div>
+    </div>
+    <div class="loading-box" id="time-entry-fields-loader"></div>
+  </div>
+</div>
+
+<script type="text/javascript">
+  privateApiAjax({
+    url: API_V2_PATH + "/time_sheet_fields",
+    type: 'get',
+    dataType: 'json',
+    contentType: 'application/json',
+    success: function(data) {
+      jQuery('#admin-time-entry-fields-page #time-entry-fields-loader').hide();
+      var formData = {
+        fields: data.time_sheet_fields
+      };
+      var fieldsMaxCount = data.meta.field_limit_by_type
+      var options = {
+        formData: formData,
+        custom_field_type_map : <%= Helpdesk::TimeSheetFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe  %>,
+        custom_field_type_map_inverse : <%= Helpdesk::TimeSheetFormField::LEGACY_FIELD_TYPE_KEYS_BY_TOKEN.to_json.html_safe %>,
+        formName: "time-entry-fields",
+        formContainer : jQuery("form#timeEntryFieldsUpdateForm"),
+        displayContainer : jQuery("ul#time-entry-custom-item-field-form"),     
+        dialogContainer : jQuery("#time-entry-custom-fields-dialog"), 	                  
+        propertiesContainer : jQuery("#time-entry-custom-fields-dialog-item-field-properties"),
+        formFieldSection : jQuery('#time-entry-fields-form-section'),
+        formFieldMain : jQuery('#admin-time-entry-fields-page .time-entry-fields-main'),
+        saveButton : '#admin-time-entry-fields-page .save-custom-form',
+        isVendorField : false,
+        isTimeEntryField : true,
+        isMSPEnabled: <%= WorkspaceStrategies::Helpers::TimeTracking.fetch('mode', :msp) %>,
+        saveApiUrl : API_V2_PATH + "/time_sheet_fields",
+        payloadKey : "time_sheet_field",
+        successMsg : '<%= t('itil.field_template.time_entry_form_success') %>',
+        fieldsMaxCount: fieldsMaxCount,
+        show_field_limit: true
+      };
+      jQuery('#admin-time-entry-fields-page #time-entry-custom-item-field-form').show();
+      var timeEntryFields = new DynamicFormFields(options);
+      timeEntryFields.init();
+    },
+    error: function(data) {
+      err_msg = JSON.parse(data.responseText).message.error_msg;
+      toastr.error(err_msg);
+    }
+
+  });
+
+</script>
+<% if CustomTranslate.enabled? %>
+  <%= javascript_tag do %>
+    jQuery('.save-custom-form').toggleClass('hide', true);
+    jQuery(document).on('click', '#confirm_popup_for_timesheet-submit', function(){
+      jQuery('#save_timesheet_fields').addClass('disabled');
+      jQuery('#confirm_popup_for_timesheet-cancel').trigger('click');
+      jQuery('.save-custom-form').trigger('click');
+    });
+  <% end %>
+<% end %>

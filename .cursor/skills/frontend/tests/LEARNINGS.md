@@ -1,0 +1,3 @@
+<!-- AUTO-GENERATED FILE: Do not edit manually. Learnings are appended by the frontend test router from error analysis reports (Step 4). Use this file when generating tests (Step 3.1) to avoid repeating past failures. -->
+When a page object nested object has a scope, use relative selectors only for its children (e.g. `.form-field--errors`) so the library does not duplicate the scope and break lookups.
+When interacting with modal or wormhole content (e.g. Froala code-insert), wait for the element with waitFor then use document.querySelector or a global selector for fillIn/click, since the modal may render outside the component scope.

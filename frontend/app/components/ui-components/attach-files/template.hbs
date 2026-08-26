@@ -1,0 +1,233 @@
+{{#if this.isModernUI}}
+	<div class="attach-file-title">
+		<span class="attach-file-sub-title">
+			{{or @title (t "fs.form.attachfile.attachments")}}
+		</span>
+		<span class="attach-help-size">
+			{{t "fs.form.attachfile.file_size_helptext" size=this.attachmentLimitInfo}}
+		</span>
+	</div>
+{{/if}}
+<div class="{{if this.isModernUI (concat 'attach_file_container drop-zone-container drag-drop-zone ' (if this.hideDropZone 'hide-drag-drop ') (if this.overDropZone 'highlight-drag-drop'))}}"
+	{{on "dragover" (fn this.actions.onDragOver this)}}
+	{{on "dragenter" (fn this.actions.onDragEnter this)}}
+	{{on "drop" (fn this.actions.onDrop this)}}
+	{{on "dragleave" (fn this.actions.onDragLeave this)}}>
+	<div class="screen-reader-only live-region-for-{{inputId}}" aria-live="assertive"></div>
+
+	{{!-- Attachment input - link/dropdown --}}
+	{{#if allowUpload}}
+		{{#if (and cloudApps.length (not skipCloudApps))}}
+			<BasicDropdown @class="attachment-uploader-dropdown" @renderInPlace={{true}} @verticalPosition="above" as |dropdown|>
+				<dropdown.trigger
+				ariaLabel={{t "fs.form.attachfile.aria_label" sizeLimit=this.attachmentLimitInfo}}
+				aria-required={{if fieldState.required "true" null}}
+				class="attachment-title attach-icon attach-files-btn btn-link {{if this.fromConversationEditors "" "icon-with-title"}} {{if fieldState.inValid 'form-field--has-errors'}}">
+					{{#if this.extraInfo}}
+						{{svg-jar 'attachment-blue' class="ember-svg size-16" role="presentation"}}
+						{{#unless this.fromConversationEditors}}
+							<span class="attach-helptext" aria-hidden="true">
+								{{this.attachFileText}}
+								{{if this.validFilesList.length (concat "(" (sum this.validFilesList.length) ")") ''}}
+								{{#if fieldState.required}}<span class="star">*</span>{{/if}}
+							</span>
+						{{/unless}}
+					{{else}}
+						{{svg-jar 'attachment' class="ember-svg size-16" role="presentation"}}
+					{{/if}}
+				</dropdown.trigger>
+
+				<dropdown.content>
+					<input
+						type="file" id={{inputId}}
+						class="hide"
+						multiple={{multiple}}
+						accept={{acceptType}}
+						aria-hidden="true"
+						onchange={{action "onFileSelect" value="target.files"}}>
+					<div role="menu">
+						<button aria-haspopup="true" type="button" class="btn-list-item basic-dropdown-item" role="menuitem" data-test-id="attach-files" onclick={{action "triggerAttachment" inputId dropdown}}>
+							{{t "fs.form.attachfile.direct"}}
+							<span class="attach-size-limit"> {{t "fs.form.attachfile.file_size_helptext" size=this.attachmentLimitInfo}} </span>
+						</button>
+
+						{{#each cloudApps as |app|}}
+							<button aria-haspopup="true" type="button" class="btn-list-item basic-dropdown-item" onclick={{ action "loadPicker" app.provider dropdown }} data-test-id={{app.testId}} role="menuitem">
+								{{t (concat "fs.form.attachfile." app.provider) }}
+							</button>
+						{{/each}}
+					</div>
+				</dropdown.content>
+			</BasicDropdown>
+
+		{{else}}
+
+			<div class="attachment-uploader">
+				<input
+					type="file"
+					id={{inputId}}
+					class="attach-files-btn {{if fieldState.inValid 'form-field--has-errors'}}"
+					multiple={{multiple}}
+					accept={{acceptType}}
+					onchange={{action "onFileSelect" value="target.files"}}
+					disabled={{if (eq fieldState.editable false) "true"}}>
+
+				<label for={{inputId}}>
+					<span
+						role="button" class="attachment-title {{if this.extraInfo "extra-info"}}"
+						data-test-id="attachment-title"
+						aria-haspopup="true"
+						aria-label={{t "fs.form.attachfile.aria_label" sizeLimit=this.attachmentLimitInfo}}>
+						{{#if this.extraInfo}}
+							{{svg-jar 'attachment-blue' class="ember-svg size-16 attachment-arrow" role="presentation"}}
+							{{#unless this.fromConversationEditors}}
+								<span class="attach-helptext">
+									{{this.attachFileText}}
+									{{!-- Show file count only if NOT modern mode --}}
+									{{#unless this.isModernUI}}
+										<span class="attach-file-count">{{if this.validFilesList.length (concat "(" (sum this.validFilesList.length) ")") ''}}</span>
+									{{/unless}}
+									{{#if this.isModernUI}}
+										{{#if this.dropFilesMessage}}
+											<span class="attach-help-size">{{this.dropFilesMessage}}</span>
+										{{else}}
+											<span class="attach-help-size">
+												{{if this.multiple (t "fs.form.attachfile.or_drop_files_message") (t "fs.form.attachfile.or_drop_file_message")}}
+											</span>
+										{{/if}}
+									{{else}}
+										<span class="attach-help-size"> {{t "fs.form.attachfile.file_size_helptext" size=this.attachmentLimitInfo}} </span>
+									{{/if}}
+									{{#if fieldState.required}}
+										<span class="star">*</span>
+									{{/if}}
+								</span>
+							{{/unless}}
+						{{else}}
+							{{svg-jar "attachment" class="ember-svg size-16" role="presentation"}}
+						{{/if}}
+					</span>
+				</label>
+
+			</div>
+
+		{{/if}}
+	{{/if}}
+
+	{{#if fieldState.inValid}}
+		<span class="field-required-error error">{{t "fs.validation.attachment_required"}}</span>
+	{{/if}}
+
+	{{!-- Drag-drop file attachment section --}}
+	{{#if this.allowDragAndDrop}}
+		<div id="attachment-list-container-with-drop-area-{{this.dragDropId}}" class="attachment-list-container-drag-drop attachment-list-container {{if (and this.hideDropZone hasContentBelowAttachments) 'drag-drop-zone-hidden'}}" data-test-id="attachment-list-container-drag-drop"
+			{{on "dragover" (fn this.actions.onDragOver this)}}
+			{{on "dragenter" (fn this.actions.onDragEnter this)}}
+			{{on "drop" (fn this.actions.onDrop this)}}
+			{{on "dragleave" (fn this.actions.onDragLeave this)}}>
+		</div>
+		<EmberWormhole @to="attachment-list-container-with-drop-area-{{this.dragDropId}}">
+			<div class="drop-zone-container {{if this.hideDropZone 'hide-drag-drop'}} {{if this.overDropZone 'highlight-drag-drop'}}">
+				<div class="drag-drop-zone">
+					{{#if this.dropFilesMessage}}
+						<div class="drop-text-message">{{this.dropFilesMessage}}</div>
+					{{else}}
+						<div class="drop-text-message">{{if this.multiple (t "fs.form.attachfile.drop_files_message") (t "fs.form.attachfile.drop_file_message")}}</div>
+					{{/if}}
+					<div class="file-size-message">{{t "fs.form.attachfile.drop_files_limit" size=this.attachmentLimitInfo}}</div>
+				</div>
+			</div>
+		</EmberWormhole>
+		{{#if this.showDragAndDropErrorModal}}
+			{{#if this.openDragAndDropErrorsInSideModal}}
+				<UiComponents::CommonModule::ConfirmationSideModal
+					@toggleModal        = {{this.showDragAndDropErrorModal}}
+					@defaultModal       = {{false}}
+					@closeOnEscape      = {{false}}
+					@modalClassBindings = "unsupported-file-drop-error"
+					@message 						= {{html-safe this.dropUnsupportedContentWarning}}
+					@submitText 				= {{t "fs.common.got_it"}}
+					@submitAction       = {{fn this.actions.clearModalError this false}}
+					@closeAction				= {{fn this.actions.clearModalError this true}}>
+				</UiComponents::CommonModule::ConfirmationSideModal>
+			{{else}}
+				<UiComponents::UiModal
+					@toggleModal				=	{{this.showDragAndDropErrorModal}}
+					@modalTitle         = {{t "fs.form.attachfile.drop_un_supported_content_error"}}
+					@defaultModal       = {{false}}
+					@closeOnEscape		  = {{false}}
+					@closeOnOutsideClick= {{false}}
+					@modalClassBindings = "unsupported-file-drop-error"
+					@showCancel					= {{false}}
+					@submitText					= {{t "fs.common.got_it"}}
+					@submitAction       = {{fn this.actions.clearModalError this false}} as |modal|>
+					<modal.header/>
+					<modal.body>
+						<div class="unsupported-content-warning">{{html-safe this.dropUnsupportedContentWarning}}</div>
+					</modal.body>
+					<modal.footer/>
+				</UiComponents::UiModal>
+			{{/if}}
+		{{/if}}
+	{{else}}
+		<div class="attachment-list-container {{if this.fieldState.required 'mandate-attachment'}}"></div>
+	{{/if}}	
+
+	{{#if (and this.isModernUI this.validFilesList.length)}}
+		<div class="upload-count-info">
+			{{t "fs.form.attachfile.uploaded_files"}} {{this.validFilesList.length}}
+		</div>
+	{{/if}}	
+
+	{{#if (or this.validFilesList.length this.filesExceedingMaxSize.length this.inValidExtAttachments.length)}}
+		{{#let (component "ui-components/attach-files/attachment-list-container"
+			validFilesList 					= 	this.validFilesList
+			filesExceedingMaxSize		= 	this.filesExceedingMaxSize
+			inValidExtAttachments			=   this.inValidExtAttachments
+			renderInWormhole				=	this.renderInWormhole
+			fromConversationEditors = 	this.fromConversationEditors
+			extraInfo 							= 	this.extraInfo
+			allowUpload							=	allowUpload
+			allowDelete							=	allowDelete
+			allowDownload							=	allowDownload
+			showCrossSVGForDelete		=	showCrossSVGForDelete
+			showDeleteConfirmation = showDeleteConfirmation
+			deleteConfirmationWarning = deleteConfirmationWarning
+			deleteCloudFile					=	(action "deleteCloudFile")
+			deleteFile							=	(action "deleteFile")
+			retry										=	(action "retry")
+			cancelUpload						=	(action "cancelUpload")
+			attachmentLimitInfo     =   this.attachmentLimitInfo
+			attachmentClicked				= (action "attachmentClicked")
+			customError              =  @customError 
+			fileItemClass = fileItemClass
+			fileIcon = fileIcon
+			selectedAttachmentId = this.selectedAttachId
+			isModernUI = this.isModernUI
+			showCustomFileTypeError = this.showCustomFileTypeError
+			allowedAttachmentExts = this.allowedAttachmentExts
+			) as |AttachmentListContainer| }}
+
+			{{#if this.renderInWormhole}}
+				<EmberWormhole @to={{this.wormholeId }}>
+					<AttachmentListContainer />
+				</EmberWormhole>
+			{{else}}
+				{{#if this.attachmentListContainer}}
+					<EmberWormhole @destinationElement={{this.attachmentListContainer}}>
+						<AttachmentListContainer />
+					</EmberWormhole>
+				{{/if}}
+			{{/if}}
+		{{/let}}
+	{{/if}}
+
+
+	{{#if (and this.showAttachmentViewer this.attachmentCarouselVisible)}}
+		<AppComponents::AttachmentCarousel
+			@showModal={{this.attachmentCarouselVisible}}
+			@attachments={{this.validImageFilesList}}
+			@currentAttachmentIndex={{this.selectedAttachmentIndex}}
+			@closeModal={{action "closeAttachmentCarousel"}}/>
+	{{/if}}
+</div>

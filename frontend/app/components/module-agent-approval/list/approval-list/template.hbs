@@ -1,0 +1,205 @@
+<div class="approval-list-wrapper">
+	<div class="approval-tab-header">
+		<BasicDropdown
+			@class				  = "approval-sort-default-dropdown"
+			@renderInPlace		  = {{true}} as |dropdown|>
+
+			<dropdown.trigger @class="dropdown-trigger-btn">
+				<div class="table-sort-dropdown-title">
+					<span>{{t "fs.common.sort_by"}}:</span>
+					<b class="order-by-value">{{t this.orderByValue}}</b>
+					{{#if dropdown.isOpen}}
+						{{svg-jar "chevron-up"}}
+					{{else}}
+						{{svg-jar "chevron-down"}}
+					{{/if}}
+				</div>
+			</dropdown.trigger>
+
+			<dropdown.content role="menu">
+				{{#each this.sortListType as |type|}}
+					<button
+						class="sort-option btn-list-item basic-dropdown-item {{if (eq type.name this.orderByValue) "active"}}"
+						type="button"
+						role="menuitem"
+						{{on "click" (fn this.changeOrder "orderBy" type dropdown)}}>
+						<span>{{t type.name}}</span>
+					</button>
+				{{/each}}
+				<hr class="break-section"/>
+				{{#each this.sortListOrder as |order|}}
+					<button class="sort-option btn-list-item basic-dropdown-item {{if (eq order.name this.orderTypeValue) "active"}}"
+					type="button"
+					role="menuitem"
+					{{on "click" (fn this.changeOrder "orderType" order dropdown)}}
+					>
+						<span>{{t order.name}}</span>
+					</button>
+				{{/each}}
+			</dropdown.content>
+
+		</BasicDropdown>
+
+		<UiComponents::Pagination
+			@showPaginationDetails	= {{false}}
+			@noHintText             = {{true}}
+			@hideMany				= {{true}}
+			@count					= {{this.totalRecords}}
+			@perPage				= {{this.perPageRecords}}
+			@page					= {{@page}}
+			@onPageChange			= {{this.setPageNav}}>
+		</UiComponents::Pagination>
+	</div>
+
+	<div class="agent-approval-list" >
+		{{#if (gt @approvalList.length 0)}}
+			{{#each @approvalList as |record index|}}
+				<div class="approval-card-wrapper">
+					<UiComponents::Card @class="my-card" data-test-id="card">
+						<div class="card-left-section">
+							<div class="heading {{if (eq @tabItem "historic") "remove-border"}}">
+								<div class="card-id-title-container">
+									<a href={{compute (fn this.buildApprovalUrl record)}}  target="_blank" rel="noopener noreferrer">
+
+										<span class="card-id">#{{record.approvable.human_display_id}}</span>
+										<span class="card-title">{{record.approvable.subject}}</span>
+
+									</a>
+								</div>
+							</div>
+							<div class="section {{if (eq @tabItem "historic") "remove-border"}}">
+								{{#if (eq @tabItem "pending")}}
+									<div class="right-arrow-section">{{svg-jar "arrow-right-bg-circle"}}</div>
+									<span class="request-sent-details">{{t "fs.approvals.card.request_sent"}}: {{get-date-time record.approval_sent 'dateTimeAtWithoutSecsAt'}}</span>
+								{{else }}
+									{{#if (compute (fn this.getRejectStatus record))}}
+										<div class="right-arrow-section">{{svg-jar "danger" class="reject"}}</div>
+										<span class="request-sent-details">{{t "fs.approvals.card.rejected_on"}}: {{get-date-time record.approval_sent 'dateTimeAtWithoutSecsAt'}}</span>
+									{{else}}
+										<div class="right-arrow-section">{{svg-jar "success" class="approve"}}</div>
+										<span class="request-sent-details">{{t "fs.approvals.card.approved_on"}}: {{get-date-time record.approval_sent 'dateTimeAtWithoutSecsAt'}}</span>
+									{{/if}}
+								{{/if}}
+
+								{{#if this.hasParallelApprovalsFeature}}
+									<span class="middle-line">|</span>
+									<span class="request-sent-details approval-group ellipsis">
+										{{t "fs.common.approval.approval_group"}}: <span class="group-name">{{record.group_name}}</span>
+									</span>
+								{{/if}}
+
+								{{#if (compute (fn this.shouldShowMessageSection record))}}
+									<span class="middle-line">|</span>
+									<span class="view-message" role="button" data-test-id="view-message-{{index}}" {{on "click" (fn this.viewTicketDetail record)}}>
+										{{#if record.viewMessage}}
+											{{t "fs.approvals.card.hide_message"}}
+										{{else}}
+											{{t "fs.approvals.card.view_message"}}
+										{{/if}}
+									</span>
+								{{/if}}
+							</div>
+
+							{{#if (compute (fn this.getRemarks record))}}
+								<div class="remarks-message">{{compute (fn this.getRemarks record)}}</div>
+							{{/if}}
+
+						</div>
+						{{#if (eq @tabItem "pending")}}
+							<div class="card-right-section">
+								<div class="status-priority">
+									{{#if (compute (fn this.shouldShowCreatedDetails record))}}
+										<div>{{t "fs.common.created_by"}}</div>
+										<div>{{t "fs.common.updated_on"}}</div>
+									{{else}}
+										<div>{{t "fs.common.status"}}</div>
+										<div>{{t "fs.common.priority"}}</div>
+									{{/if}}
+								</div>
+								<div class="status-priority-value">
+									{{#if (compute (fn this.shouldShowCreatedDetails record))}}
+										<div>{{record.approvable.created_by}}</div>
+										<div>
+											{{get-date-time
+												record.approvable.updated_at
+												"dateTimeAtWithoutSecsAt"
+											}}
+										</div>
+									{{else}}
+										<div>{{html-safe record.approvable.status}}</div>
+										<div class="priority-value">
+											<div
+												class="priority-box priority-color-{{record.approvable.priority.id}}"
+											></div>
+											<div>{{html-safe record.approvable.priority.name}}</div>
+										</div>
+									{{/if}}
+
+								</div>
+								{{#if this.notAssumedUser}}
+									<div class="approve-reject-button {{if record.showHoverCard 'showHoverCard' ''}}">
+										<button type="button" class="approve-button {{if record.showApproveActive 'active'}}" {{on "click" (fn this.approveRejectMethod "approve" record index)}} data-test-id="approve-button">
+											<div class="approve-reject-icon">{{svg-jar "success" class="approve"}}</div>
+											<span class="approve-reject-text">{{t "fs.common.approval.status.approve"}}</span>
+										</button>
+										<button class="reject-button {{if record.showRejectActive 'active'}}" type="button" {{on "click" (fn this.approveRejectMethod "reject" record index)}} data-test-id="reject-button">
+											<div class="approve-reject-icon">{{svg-jar "danger" class="reject"}}</div>
+											<span class="approve-reject-text">{{t "fs.common.approval.status.reject"}}</span>
+										</button>
+										{{#if (eq record.showApprovalDialogIndex index)}}
+
+											<div {{on-click-outside (fn this.closePopup record ) }} >
+												<div class="remarks-section" data-test-id="remarks-section" >
+													<label for="public-approval-remark">
+														{{t "fs.common.remarks"}}
+														{{#if (eq this.approvalType "reject")}}
+															<sup class="required-star">*</sup>
+														{{/if}}
+													</label>
+													<Textarea
+														id="public-approval-remark"
+														placeholder={{t "fs.approvals.card.placeholder_remarks"}}
+														@value={{this.remarks}}
+														{{on "focusin" this.textareaChange}}
+														data-test-id="text-area"/>
+													<div class="save-cancel-section">
+														<button type="button" class="cancel" {{on "click" (fn this.cancelRemarks record index)}} data-test-id="save">{{t "fs.form.button.cancel"}}</button>
+														<button type="button" class="save {{if (and (eq this.remarks.length 0) (eq this.approvalType "reject")) "disable"}}" {{on "click" (fn this.approveRemarks record.id record.approvable)}} data-test-id="cancel">
+															{{#if (eq this.approvalType "approve")}}
+																{{t "fs.common.approval.status.approve"}}
+															{{else}}
+																{{t "fs.common.approval.status.reject"}}
+															{{/if}}
+														</button>
+													</div>
+												</div>
+											</div>
+
+										{{/if}}
+									</div>
+								{{/if}}
+							</div>
+						{{/if}}
+
+					</UiComponents::Card>
+					{{#if record.viewMessage}}
+						<div class="card-detail">
+							<UiComponents::RichTextViewer
+								@content={{record.viewMessage.content}} />
+						</div>
+					{{/if}}
+				</div>
+			{{/each}}
+		{{else}}
+			<div class="no-approval">
+				{{#if (eq @tabItem "pending")}}
+					<img src='/a/assets/images/module-agent-approval/no-approval.svg' alt={{t "fs.approvals.noApproval.pending"}}/>
+					<div class="status">{{t "fs.approvals.noApproval.pending"}}</div>
+				{{else}}
+					<img src='/a/assets/images/module-agent-approval/no-approval.svg' alt={{t "fs.approvals.noApproval.historic"}}/>
+					<div class="status">{{t "fs.approvals.noApproval.historic"}}</div>
+				{{/if}}
+			</div>
+		{{/if}}
+	</div>
+</div>

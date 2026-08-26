@@ -1,0 +1,74 @@
+<div id="<%=cntid%>">
+    
+    <ul class="ui-form dont-validate">
+        <div class="request_form_options">
+           <a id="canned_show" class="slim-button"> <%= t('canned_folders.responses') %> &raquo;</a>
+        </div>
+              
+        <li class="inline-field">
+            <%= f.fields_for(:note_body_attributes, Helpdesk::NoteBody.new) do |ff| %>
+                <%= ff.text_area :body_html, :id => "#{id}-#{cntid}-body", :class => "ta_insert_cr", :value => "", :"data-wrap-font-family" => true %>
+            <% end %>
+            <%= f.hidden_field :private, :value=> 0 %>
+            <%= f.hidden_field :user_id, :value=> current_user && current_user.id %>
+            <%= f.hidden_field :source, :value=> Helpdesk::Note::SOURCE_KEYS_BY_TOKEN["email"]%>
+            <div class="attachment-options" id="attachment-options-reply-multiple">
+                <% unless local_assigns[:no_attachments] %>
+                <%= render :partial => "/helpdesk/shared/attachment_form", :locals => { :attach_id =>id, :nsc_param => "helpdesk_note" } %>
+                <% end %>                
+                <% if is_application_installed?("screenr") %>
+                    <%= render :partial => "shared/screenr_recorder" , :locals => { :location => "agent_ticket" } %>
+                <% end %>              
+            </div>
+        </li>
+    </ul>
+</div>
+
+
+<%= javascript_tag do %>
+jQuery(document).ready(function(){
+    invokeRedactor('reply-multiple-cnt-reply-multiple-body');
+}); 
+   
+    jQuery('#canned_show').die('click');
+    jQuery('#canned_show').live('click', function(ev){
+        ev.preventDefault();
+        jQuery('#bulk-response-group').removeClass('hide');
+        jQuery('#bulktickets').addClass('bulk-tickets-animation');
+        jQuery('#no-response').toggle('fast');
+        jQuery('#bulkcontent').css('height','375px');
+    });
+
+    function show_canned_response(){
+    var localStore = localStorage["local_ca_response"]
+    if(localStore == undefined){
+        localStore = "";
+    }
+
+      var user_id=jQuery('#helpdesk_note_user_id').val();
+      jQuery("#bulk_canned_response_holder").append("<div class='sloading'></div>");
+      jQuery("#bulk_canned_response_holder")
+        .load("/helpdesk/canned_responses/partial/responses_list?bulk_canned=true&recent_ids="+localStore)
+        .show();
+    }
+
+    show_canned_response();
+
+    function getBulkCannedResponse(ca_resp_id, element){
+      jQuery(element).addClass("response-loading");
+        jQuery.ajax({   type: 'POST',
+                        url: '/helpdesk/canned_responses/show/?ca_resp_id='+ca_resp_id,
+                        contentType: 'application/json',
+                        dataType: "script",
+                        data: ItilUtil.protoJSONStringify({ticket_ids: jQuery.map(jQuery('#tickets-expanded [name="ids[]"]:checked'),function(checkbox_dom){ return jQuery(checkbox_dom).attr("value")})}),
+                        async: true,
+                        success: function(data){     
+                                    jQuery(element).removeClass("response-loading");
+                                    jQuery(element).qtip('hide');
+                                    jQuery('#no-response').click();
+                                    }
+                    });
+        return true;
+    } 
+
+<% end %>

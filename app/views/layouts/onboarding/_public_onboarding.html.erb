@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<%= open_html_tag %>
+<head>
+  <meta charset="utf-8">
+  <!-- Always force latest IE rendering engine (even in intranet) & Chrome Frame
+     Remove this if you use the .htaccess -->
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <title><%= h(local_assigns[:page_title] || page_title) %></title>
+  <meta name="description" content="<%= page_description %>">
+  <meta name="author" content="Freshworks Inc.,">
+  <meta name="keywords" content="<%= page_keywords %>">
+  <link rel="shortcut icon" href="<%= fav_icon_url %>">
+
+  <!-- Adding meta tag for CSRF token -->
+  <%= csrf_meta_tag %>
+  <!-- End meta tag for CSRF token -->
+
+  <!-- Mobile viewport optimized: j.mp/bplateviewport -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <%# TODO [CLEANUP_CLASSIC_UI]: Remove the condition and keep only the modern-ui css imports once Classic UI is sunset %>
+  <% if classic_ui_enabled? == false %>
+    <link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/colors.css" %>" id="dew-colors-css" media="all">
+    <link rel="stylesheet" href="<%= "#{dew_assets_path('fs-ui-common')}/assets/styles/dew/fs-dew-components.css" %>" id="fs-dew-components-css" media="all">
+  <% else %>
+    <%= stylesheet_link_tag_with_rtl :'cdn/light_theme_colors' %>
+  <% end %>
+
+  <%= stylesheet_link_tag_with_rtl :'cdn/public_onboarding_new' %>
+  <%
+    is_delegation_enabled_and_form_filled = !local_assigns[:is_offboarding] && @onboarding_request.form_filled?(@actor_id)
+  %>
+  <%= stylesheet_link_tag_with_rtl :'cdn/attachment-field' %>
+
+  <%= render :partial => 'layouts/shared/i18n' %>
+
+<!--  <script src="/javascripts/agent_requester_common/parent_child_autofill_helper.js"></script>-->
+
+  <%= javascript_include_tag :'cdn/public_employee_onboarding.js' %>
+  <script>
+      window.APP_ENV = "<%= Rails.env %>";
+      window.MAX_ATTACHMENT_LIMIT = <%= AccountConstants.max_attachment_size_limit %>;
+      var API_V2_PATH = "<%= API_V2_PATH %>";
+      var attachmentField = true;
+  </script>
+  <%= javascript_include_tag :'cdn/attachment-field' unless is_delegation_enabled_and_form_filled %>
+  <%= javascript_include_tag :'cdn/dompurify' %>
+</head>
+
+<body>
+
+<% if !local_assigns[:is_offboarding] %>
+  <% is_internal = @onboarding_request.check_internal?(@actor_id) %>
+<% end %>
+
+<%
+  actor = FormService::EmpOnboardingConstants::ACTORS_BY_KEY[@actor_id].to_s
+  token_status = local_assigns[:token_status]
+  mode = 'submit-response' if (token_status == 'success' || token_status == 'error' || token_status == 'expired')
+%>
+
+<div id="public-onboarding-wrapper" class="eob2 <%= actor %> <%= mode %>">
+  <div class="header">
+    <div class="brand">
+
+      <div class='logotitles'>
+            <span class="vertical-align logo-image">
+              <i></i>
+              <%= image_tag logo_url, :alt => t('logo'), :onerror => "default_image_error(this)", :"data-type" => "logo" %>
+            </span>
+        <span class="logo_text"><%= h(current_portal.name) %></span>
+      </div>
+
+      <div class='title-wrapper'>
+        <% if mode != 'submit-response' %>
+          <div class="pull-left">
+              <span class="title">
+                  <%= CGI.unescapeHTML(@request_title) %>
+              </span>
+              <% if is_delegation_enabled_and_form_filled %>
+                <span class="alert alert-notice submitted-tag"> <%= I18n.t("support.shared.submitted") %> </span>
+              <% end %>
+          </div>
+        <% end %>
+        <% unless is_delegation_enabled_and_form_filled %>
+          <div id="body-container" class="pull-right">
+            <% if token_status == 'init' %>
+
+              <%= form_tag(submit_response_public_onboarding_index_url, :id => "hrUpdateForm", :class => "hr-update-form", :method => "put") do %>
+
+                <%# <%= link_to t("cancel"), support_employee_onboarding_index_path, :class => "btn" %>
+
+                <input type="hidden" name="actor" value="<%= @actor_id %>"/>
+                <input type="hidden" name="actor_data_attributes"/>
+                <input type='hidden' name="token" value="<%= params[:token] %>">
+
+                <%# Show TotalPrice for Manager only. Not for employee %>
+
+                <% if is_internal %>
+                  <%= submit_tag t('emp_onboarding.approve_and_submit'), class: "btn btn-primary" %>
+                <% else %>
+                  <%= submit_tag t('emp_onboarding.submit'), class: "btn btn-primary" %>
+                <% end %>
+
+              <% end %>
+
+            <% end %>
+          </div>
+        <% end %>
+      </div>
+
+    </div>
+  </div>
+  <div id="wrap">
+    <div class="content" id='public-onboarding-form-main'>
+      <% if token_status == 'success' || token_status == 'error' || token_status == 'expired' %>
+        <div class='message-block card <%= "error" if token_status != 'success' %>'>
+
+          <% if token_status == 'success' %>
+            <%= image_tag "itil/thank-you.svg", :alt => t('support.employee_onboarding.success_alt_text') %>
+            <%= t('support.employee_onboarding.success_msg_text') %>
+          <% elsif token_status == 'error' %>
+            <%= t('support.employee_onboarding.expired_token_msg_text') %>
+          <% else %>
+            <%= t('support.employee_onboarding.expired_token_msg_text') %>
+          <% end %>
+
+        </div>
+      <% end %>
+      <div>
+      </div>
+      <% if token_status == 'init' && token_status != 'error' && token_status != 'expired' %>
+        <%= yield %>
+      <% end %>
+    </div>
+  </div>
+</div>
+</div>
+<div class="copyright">
+  <%= link_to(t('footer.helpdesk_software'), AppConfig['app_website'], :target => "_blank", :rel => "noopener noreferrer") %>
+  <span><%= t('footer.by_freshdesk') %></span>
+  <span class="separator">|</span>
+  <%= link_to(t('portal.cookie.cookie_policy'), "#{AppConfig['app_website']}/privacy", :target => "_blank", :class => 'cookie-policy', :rel => "noopener noreferrer") %>
+</div>
+<script>jQuery.noConflict();</script>
+<script>
+    var DATE_FORMATS = <%= AccountConstants::DATA_DATEFORMATS.to_json.html_safe %>;
+    var currencySymbol = <%= defined?(@currency_symbol) ? @currency_symbol.to_json.html_safe : '' %>;
+
+    // 12/24 hr format setting
+    jQuery.fn.timepicker.defaults.timeFormat = '<%=FsTimeFormat::FORMAT_MAPPINGS[:timepicker][FsTimeFormat.fetch_account_format]%>';
+    var current_user_time_format = <%=FsTimeFormat.mappings_for_format(FsTimeFormat.fetch_account_format).to_json.html_safe%>;
+
+    jQuery(function ($) {
+        var $container = $('#public-onboarding-wrapper');
+        var $totalCostElm = $container.find("span#total-cost");
+        var calendarOptions = {
+            'dateFormat': getDateFormat("form_datepicker"),
+            'afterShow': function (el, inst) { $(inst.dpDiv).find("select").select2({ minimumResultsForSearch: 10 }); },
+            'autoclose': true,
+            'prevText': "",
+            'nextText': "",
+            'yearRange': "1900:+10"
+        };
+        $('.datepair.date').datepicker(calendarOptions);
+        $('.datepair.time').timepicker();
+        $container.find("select").select2({ minimumResultsForSearch: 10 });
+        $totalCostElm.text(currencySymbol + $totalCostElm.text().replace(currencySymbol, ""));
+        $('.time_removed .date').change(function () {
+            if ($(this).siblings('.time').hasClass('required') && $(this).hasClass('required') || $(this).not('.required')) {
+                $(this).siblings(".time").val(current_user_time_format['set_midnight']);
+            }
+        });
+        $('.title-wrapper').stick_in_parent({ parent: '#public-onboarding-wrapper', offset_top: 0 });
+    });
+    if (!jQuery.ajaxSettings.headers) {
+      jQuery.ajaxSettings.headers = {};
+    }
+    jQuery.ajaxSettings.headers["X-CSRF-Token"] = jQuery('meta[name="csrf-token"]').attr('content');
+</script>
+</body>
+</html>

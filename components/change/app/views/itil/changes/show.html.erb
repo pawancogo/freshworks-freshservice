@@ -1,0 +1,262 @@
+<% @page_title = "[##{@item.display_id}] #{@item.subject}" %>
+<script type="text/javascript">
+  var userTimeZone = '<%= Time.now.in_time_zone(current_user.time_zone) %>';
+  var page_type = "<%= @item.class.name.demodulize.downcase %>";
+  var context = <%= @item.id %>;
+  var change_id = <%= @item.display_id %>;
+  var collisionUrlUpdate = "<%= detect_collision_itil_changes_path %>";
+  window.sidebarLoaded = true;
+</script>
+<%= javascript_include_tag :'cdn/app/schedule_maintenance_window' %>
+
+<% content_for :layoutType do -%>problem-details change-details <%- end %>
+<% content_for :item_panel_toolbar do %>
+	<%= render :partial => "change_info" %>
+<%- end %>
+
+<% content_for :item_panel_breadcrumb_area do %>
+	<% if change_auto_refresh_enabled? %>
+		<%= render partial: "auto_refresh" %>
+	<% end %>
+<% end %>
+
+<% content_for :item_summary do %>
+    <%= render :partial => "change_summary" %>
+    <div id="maintenance-window-side-widget-wrapper"></div>
+<% end %>
+
+<% content_for :item_panel_sidebar do -%>
+	<%#= render :partial => "/itil/changes/components/activity" %>
+<%- end %>
+
+<% content_for :top_panel_summary do -%>
+	<%= render :partial => "change_header_summary" %>
+<%- end %>
+
+<% content_for :item_panel_mkp_apps do -%>
+     <%= render :partial => "itil/changes/show/integrations" %>
+<%- end%>
+
+<% content_for :item_panel_timesheet do -%>
+  <%if feature?(:timesheets) && privilege?(:view_time_entries) %>
+     <%= render :partial => "itil/shared/time_sheet", :locals => {:mod => "itil_changes", :item => @item}%>
+  <%end%>
+<%- end%>
+
+<% content_for :item_panel_integrations do -%>
+     <%= render :partial => "itil/shared/integrations", :locals => {:mod => "itil_change_show"}%>
+<%- end%>
+
+<% content_for :item_panel_content do -%>
+  <div class="itil-detail-note" id="itil_change_details">
+  	<%= render :partial => "/itil/shared/original_note" %>
+    <div id="change-tab-list">
+      <%= render :partial => "change_tab_list" %>
+    </div>
+  </div>
+
+<div class='alert alert-error error-flash hide'>
+</div>
+
+<!--ol class="redactor conversation_thread">
+	<li class="conversation itil_tabs">
+		<%#= link_to user_avatar(current_user), "javascript:void()", :class => 'avatar-wrap' %>
+		<div class="commentbox commentbox-dark">
+			<%#= change_tabs %>
+		</div>
+	</li>
+</ol-->
+
+<!-- PLANNING SECTION -->
+<div class="hexagon">
+	<div class="hexagon-body">
+		<span class="hexagon-image icon-switch2"></span>
+	</div>
+</div>
+<!--div class="itil-planning"-->
+  <!--%= render :partial => "planning" %-->
+<!--/div-->
+
+<div class="itil-planning" id="itil-planning-section">
+    <%= render :partial => "itil/shared/analysis/analysis", :locals => { :mod => "changes", :name => "Planning" }%>
+</div>
+<!-- END OF PLANNING SECTION -->
+
+<!-- APPROVAL SECTION -->
+<div class="hexagon">
+	<div class="hexagon-body">
+		<span class="hexagon-image icon-thumbs-up"></span>
+	</div>
+</div>
+
+<%# Loading Change Approval Section %>
+	<div class="itil-planning">
+		<div class="itil-content-title"><%= t('itil.changes.show.approvals') %></div>
+		<div id="approval-section" data-remote-url="/itil/changes/<%= @item.display_id %>/component?component=approval_section">
+		</div>
+	</div>
+<%= javascript_tag do %>
+
+	jQuery(document).ready(function ($) {
+		var approvalSection = $("#approval-section");
+		approvalSection.append("<div class='sloading loading-small loading-block'></div>");
+		approvalSection.load(approvalSection.data('remoteUrl'), function (){
+			approvalSection.data('remoteUrl', false);
+		});
+    <% renamed_change_field_labels = Itil::ChangeField.change_fields_custom_labels %>
+    var disableEditActions = <%= !privilege?(:edit_changes, @item) %>,
+    isChangeStatusClosed = <%= @item.status == Itil::ChangeConstants::CLOSED %>;
+    var canUpsertChangeStatusPageMaintenance = <%= privilege?(:upsert_change_status_page_maintenances) %>;
+     
+
+    var canUpsertChangeStatusPageMaintenance = <%= privilege?(:upsert_status_page_maintenances, nil, options: { workspace_id: @item.workspace_id }) %>;
+    var hasCreateChangePermission = <%= privilege?(:create_changes, @item) %>
+    maintenanceWindowData = Object.assign(maintenanceWindowData, {
+      showPage: true,
+      noMisMatchError: true,
+      isLoaded: maintenanceWindowData.isLoaded || false, // isLoaded can be set early once the iframe is ready
+      disableEditActions: disableEditActions,
+      showMandateError: false,
+      primary_ws_id: <%=Workspace::PRIMARY_WORKSPACE_DISPLAY_ID%>,
+      canUpsertScheduledMaintenance: canUpsertChangeStatusPageMaintenance,
+      hasScheduleMaintenanceViewFeature: <%= current_account.features_included?(:status_page) %>,
+      hasStatusPageConfigPermission: <%= privilege?(:manage_status_page_configs) %>,
+      changeId: <%= @item.display_id %>,
+      changeWorkspaceId: <%= @item.workspace_id %>,
+      disableRemoveMWAction: isChangeStatusClosed || disableEditActions,
+      maintenanceWindowLabel: '<%= renamed_change_field_labels[:change_window] %>',
+      isDisabled: false,
+      isRequired: false,
+      isITWorkspaceType: <%= @item.workspace.non_global_it_like_template? %>,
+      canUpsertChangeStatusPageMaintenance: canUpsertChangeStatusPageMaintenance,
+      showStatusMaintenance: canUpsertChangeStatusPageMaintenance || (canUpsertChangeStatusPageMaintenance && (hasCreateChangePermission || !disableEditActions) || canUpsertChangeStatusPageMaintenance),
+    });
+    renderMaintenanceWindowSideWidget();
+	});
+
+  jQuery(function($){
+    $('#cab_submit, #owner_submit').live("click", function(e){
+      e.preventDefault();
+      var submitBtnId = $(this).attr('id');
+      var approvalType, memberListElm;
+      if(submitBtnId == 'cab_submit') {
+        approvalType = jQuery("#approval_type").find("option:selected")[0].value;
+        memberListElm = '#cab_member_list';
+      } else {
+        approvalType = jQuery("#owner_approval_type").find("option:selected")[0].value;
+        memberListElm = '#owner_member_list';
+      }
+      var data = { "member_list[]": [], "id": <%= params[:id] %>, "type" : "itil_change" , "approval_type" : approvalType };
+      var submitBtnId = $(this).attr('id');
+      $(memberListElm +  ' input:checked').each(function(i){
+        data["member_list[]"].push($(this).val())
+      })
+      $(this).attr("disabled", true).val("<%= I18n.t('admin.getting_started.send_mail_content.button_sending') %>");
+      $.ajax({
+        url: "<%= send_approval_email_itil_approvals_path%>",
+        data: data,
+        type: 'post',
+        success: function(data){
+          $('#'+submitBtnId).val("Send").removeAttr('disabled');
+        }
+      })
+      var approval_type_text = jQuery("#approval_type").find("option:selected").text();
+      var note = "<%= I18n.t('itil.ticket.approvals.note_to_be_approved_by') %>"
+      jQuery("#change_approval_type").text(note + approval_type_text);
+      show_or_hide_approval_note();
+    })
+  })
+
+
+<% end %>
+
+<!-- issue fix: Can aprove and reject popUp overlapping the footer-->
+<% if @item.release&.from_non_archived_ws.nil? %>
+  <div class="clear pt20 pb20"></div>
+<% end %>
+<!-- END OF APPROVAL SECTION -->
+
+<!-- REVEIW SECTION -->
+<% unless @item.release&.from_non_archived_ws.nil? %>
+  <div class="hexagon">
+	<div class="hexagon-body">
+		<span class="hexagon-image icon-zoom-in"></span>
+	</div>
+</div>
+  <div class="itil-planning" class="review_container">
+    <%= render :partial => "itil/changes/review/review" %>
+  </div>
+<% end %>
+<!-- END OF REVIEW SECTION -->
+<% end %>
+
+<%= javascript_tag do %>
+  jQuery(function($){
+    $('#itil-notes ul li.note:not(:last)').hide();
+    $('#add_new_task, #add_notes').live("click", function(e){
+      e.preventDefault();
+      if(this.id == 'add_new_task'){
+        $('#empty_tasks').hide()
+      }
+      if($(this).attr('id') != 'associate_mdl'){
+        $(this).next().show();
+        $(this).hide();
+      }
+    });
+    $('#expand_notes').live("click", function(e){
+      e.preventDefault();
+      if($(this).data("operation") == 0){
+        $('#itil-notes ul li.note:not(:last)').show();
+        $(this).data("operation", 1);
+        $(this).text("Minimize Notes");
+      }else{
+        $('#itil-notes ul li.note:not(:last)').hide();
+        $(this).data("operation", 0);
+        $(this).text("Expand Notes");
+      }
+    });    
+  });
+<% end %>
+
+<%= render :partial => "/itil/templates/item_show" %>
+
+<%= render :partial => "itil/shared/change_release_common_js", :locals => {:field_type => "planned", :page_type => "show" } %>
+
+<%= render :partial => "change_management_validation" %>
+
+<%= render :partial => "/itil/shared/tabs/view_activity_logs", :locals => { endpoint_url: view_tab_itil_change_path, export_url: export_activities_itil_change_path(@item) } %>
+
+<% if current_account.features_included?(:devops_platform) %>
+  <%= javascript_include_tag :'cdn/change/devops.js' %>
+<% end %>
+
+<%#
+  The following is a template used by multifile.js to create rows in
+  the attachments table.
+ %>
+
+<script id="file-list-template" type="text/x-jquery-tmpl">      
+  <div class="item">
+    <span class="{{if (!file_valid)}} invalid_attachment {{else}} valid_attachment {{/if}}">
+      ${name} {{if (size != '0' && size != '0.00 KB ') }} ( ${size} ){{/if}}
+    </span>
+    <span> 
+      {{if (file_valid) }}
+        <a class="attachment-close" href="javascript:void(0)" onclick="Helpdesk.Multifile.remove(this); return false;" inputId="${inputId}"></a>
+      {{else}}
+        <span class="alert-text">
+          {{if (invalid_file_extension) }}
+            <%= t('helpdesk.tickets.note.attachment_type.extension_not_allowed') %>
+          {{else}}
+            <%= t('helpdesk.tickets.note.attachment_size.exceed_limit', attachment_limit: AccountConstants.max_attachment_size_limit) + t('helpdesk.tickets.note.attachment_size.not_added_greater', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+          {{/if}}
+        </span>
+      {{/if}}
+    </span>
+  </div>
+</script>
+
+<%= render :partial => "collision_warning"%>
+<% if params[:meeting_id].present? && @item.cab_agenda.pluck(:change_window_id).include?(params[:meeting_id].to_i) %>
+  <%= render :partial => "run_meeting" %>
+<%end%>

@@ -1,0 +1,140 @@
+<div class="storage-configuration-container form-container-layout {{unless this.isTabSelected 'hide'}}" {{did-update this.onCurrentTabSelect this.isTabSelected}}>
+	<Admin::DocumentTemplates::Form::Tabs @tabs={{@tabList}} @selectedTab={{@currentTab}} @onTabSelect={{@tabSelect}}/>
+	{{#if this.getStorageApps.isRunning}}
+		<AppComponents::LoadingSpinner />
+	{{else}}
+		<section class="storage-configuration-content">
+			{{#if this.isSelectedStorageAppDisabled}}
+				<UiComponents::Alerts
+					@class     = "storage-app-warning-alert"
+					@type      = "warning"
+					@removable = {{false}}
+					@icon      = "warning-circle"
+				>
+					{{html-safe (t "fs.module_admin.document_templates.storage_configuration.app_disabled_alert"
+					app_name=this.selectedStorageApp.name
+					attrs=(concat 'target="_blank" rel="noopener noreferrer" href="' this.marketplaceAppUrl '"'))}}
+				</UiComponents::Alerts>
+			{{/if}}
+			{{#if this.installedApps.length}}
+				<div>
+					<h5 class="storage-configuration-title">{{t "fs.module_admin.document_templates.storage_configuration.storage_path_info"}}</h5>
+					<p class="storage-configuration-description">{{t "fs.module_admin.document_templates.storage_configuration.storage_path_info_desc"}}</p>
+				</div>
+				<div class="storage-app-select-wrapper pt8" data-test-id="storage-app-select-dropdown">
+					<FormFields::PowerSelectField
+						@label                 = {{t "fs.module_admin.document_templates.storage_configuration.select_storage_app"}}
+						@labelClasses          = "storage-app-select-label"
+						@propertyName          = "storageAppId"
+						@optionValuePath       = "id"
+						@optionLabelPath       = "name"
+						@optionIconPath        = "iconUrl"
+						@renderInPlace         = {{true}}
+						@allowClear            = {{true}}
+						@options               = {{this.installedApps}}
+						@object                = {{@modelSchema}}
+						@fieldClasses          = "storage-app-select"
+						@onFieldChange         = {{this.onChangeStorageApp}}
+						@optionsComponent      = {{component "admin/document-templates/options-component/options-with-icon"}}
+						@selectedItemComponent = {{component "admin/document-templates/options-component/custom-option" class="ember-power-select-selected-item"}}
+					/>
+				</div>
+				{{#if this.storageRootFolderOptions.length}}
+					<div class="storage-root-folder-options" data-test-id="storage-root-folder-options">
+						{{#each this.storageRootFolderOptions as |option|}}
+							<button
+								type="button"
+								class="flex-center btn btn-secondary {{if (eq @modelSchema.storageRootFolder option.value) 'selected'}}"
+								id="storage-root-folder-{{option.value}}"
+								{{on "click" (fn this.setStorageRootFolder option.value)}}
+							>
+								{{svg-jar option.icon class="ember-svg size-16 mr8"}}
+								<span>{{t option.labelKey}}</span>
+							</button>
+						{{/each}}
+					</div>
+				{{/if}}
+				{{#if (and this.getStorageApps.lastSuccessful @modelSchema.storageAppId)}}
+					<div class="pt12">
+						<Admin::DocumentTemplates::TextareaWithPlaceholders
+							@required={{true}}
+							@disabled={{this.isSelectedStorageAppDisabled}}
+							@prefix={{this.storageAppAdditionalInfo.prefix}}
+							@prefixTooltip={{this.storageAppAdditionalInfo.prefixTooltip}}
+							@placeholdersConfig={{@placeholdersConfig}}
+							@allPlaceholders={{@allPlaceholders}}
+							@searchPlaceholdersLimit={{this.searchPlaceholdersLimit}}
+							@value={{@modelSchema.storageConfig.storage_path}}
+							@onChange={{this.onChangeStoragePath}}
+							@onBlur={{@validator}}
+							@errorMessage={{@errorMessage}}
+						/>
+					</div>
+				{{/if}}
+			{{/if}}
+			{{#if this.shouldShowNonInstalledAppsSection}}
+				{{#unless this.zeroAppsInstalled}}
+					<div class="section-divider"></div>
+				{{/unless}}
+				<UiComponents::UiAccordion as |accordion|>
+					<accordion.item
+						class={{concat "non-installed-apps-section" (if this.zeroAppsInstalled " all-apps")}}
+						@expandOnInit={{this.zeroAppsInstalled}}
+						@isDisabled={{this.zeroAppsInstalled}}
+						as |item|>
+						<item.header>
+							{{#unless this.zeroAppsInstalled}}
+								<UiComponents::UiCollapsible::ToggleChevron @isItemExpanded={{item.isExpanded}} />
+							{{/unless}}
+							<h5 class="storage-configuration-title">
+								{{#if this.zeroAppsInstalled}}
+									{{t "fs.module_admin.document_templates.storage_configuration.storage_apps"}}
+								{{else}}
+									{{t "fs.module_admin.document_templates.storage_configuration.other_storage_apps"}}
+								{{/if}}
+							</h5>
+						</item.header>
+						<item.panel class="p0">
+							{{#if this.zeroAppsInstalled}}
+								<p class="storage-configuration-description">{{t "fs.module_admin.document_templates.storage_configuration.storage_apps_desc"}}</p>
+							{{/if}}
+							<div class="mt16 apps-list">
+								{{#each this.nonInstalledApps as |app|}}
+									<Admin::DocumentTemplates::StorageConfiguration::AppCard
+										@app={{app}}
+										@onInstall={{this.installApp}}
+									/>
+								{{/each}}
+							</div>
+						</item.panel>
+					</accordion.item>
+				</UiComponents::UiAccordion>
+			{{/if}}
+		</section>
+	{{/if}}
+</div>
+
+{{#if this.showGalleryApp}}
+	<UiComponents::UiModal
+		@toggleModal        = {{this.showGalleryApp}}
+		@defaultModal       = {{false}}
+		@closeOnEscape      = {{true}}
+		@modalClassBindings = "storage-app-modal"
+		@sideModalDirection = "right"
+		@modalTriggerId		= {{this.appModalTriggerId}} as |modal|
+	>
+		<modal.header></modal.header>
+		<modal.body>
+			<div id="marketplace-app-content" class="marketplace-content">
+				<div class="marketplace-gallery">
+					{{#if @isLoadingFrame}}
+						<AppComponents::LoadingSpinner />
+					{{/if}}
+					<div class="marketplace-gallery-content {{if @isLoadingFrame 'hide'}}"
+						id="gallery-view" {{did-insert this.beforeGalleryLoad}}>
+					</div>
+				</div>
+			</div>
+		</modal.body>
+	</UiComponents::UiModal>
+{{/if}}

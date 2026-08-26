@@ -1,0 +1,73 @@
+<%
+  if defined?(selected_vendor_id) && selected_vendor_id.present?
+    vendor_obj = current_account.itil_vendors.find_by(id: selected_vendor_id)
+    selected_vendor = { id: vendor_obj&.id, value: vendor_obj&.name }.to_json
+  else
+    selected_vendor = '{}'
+  end
+
+  if defined?(exclude_vendors) && exclude_vendors.present?
+    exclude_vendors = exclude_vendors
+  else
+    exclude_vendors = ''
+  end
+%>
+
+<input id="<%= field_id %>"
+  class="vendor <%= class_names || '' %>"
+  name="<%= field_name %>"
+/>
+
+<script>
+  var customTemplateForVendors = function(result, container, query) {
+    return '<div class="vendor-name semi-bold">' + result.value + '</div>';
+  };
+  var vendorValue = function(result, container, query) {
+  return result.value 
+  };
+  jQuery(document).ready(function() {
+    jQuery(".vendor#<%= field_id %>").select2({
+      placeholder: '<%= placeholder_value %>',
+      minimumInputLength: 0,
+      allowClear: false,
+      data: [],
+      ajax: {
+        url: "/api/_/vendors/list",
+        dataType: 'json',
+        delay: 250,
+        cache: true,
+        data: function(term) {
+        var product_id = '';
+        if (jQuery('input.new_product').length > 0) {
+          var data = jQuery('input.new_product').select2('data');
+          product_id = (data && data.id) ? data.id : 0; // Setting as 0 in the case where we need to select product before loading vendor ( Inventory -> create/edit form )
+        }
+        var exclude_vendors = '<%= exclude_vendors %>'
+        var params = {
+            q: term || '' 
+         };
+        if(parseInt(product_id, 10) >= 0){
+          params.product_id = product_id;
+        }
+        if(exclude_vendors){
+          params.exclude_vendors = exclude_vendors;
+        }
+        return params;
+        },
+        results: function (data) {
+          var results = [];
+          jQuery.each(data.vendors, function(i, item){
+            results.push({id: item.id, value: escapeHtml(item.name)});
+          });
+          return { results: results }
+        }
+      },
+      initSelection : function (element, callback) {
+        callback( <%=selected_vendor.html_safe%> );
+     },
+      formatResult: customTemplateForVendors,
+      formatSelection: vendorValue,
+      formatNoMatches: function () { return "<%= no_match_text %>"; }
+    }).select2("val",[]);
+  });
+</script>

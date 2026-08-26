@@ -1,0 +1,180 @@
+<%= javascript_tag do %>
+	var active_email_body = null;
+
+	jQuery(document).ready(function(){
+       	jQuery("#email-notification-tabs ul").children().first().addClass('active')
+				jQuery(document).on("change", "[name=timer]", function() {
+		  var form_data = {};
+		  form_data[jQuery(this).data('type')] = jQuery(this).is(':checked');
+			jQuery.ajax({
+				type: "PUT",
+				url: jQuery(this).data('url'),
+				data: form_data,
+			});
+		});
+
+	});
+<% end %>
+
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :no_sticky_header => true, :page_title => t('email_notifications.title'), :show_button => false) %>
+<% end %>
+
+<div class="list-page email-notification" id="email-notification-tabs">
+	<% if Account.current.msp? %>
+			<div class="email-notification-header">
+				<%= generate_breadcrumbs(params, nil, no_sticky_header: true, :ignore_path => true, :page_title => CustomTranslate.by_strategy('email_notifications.title'), :show_button => false) %>
+				<% unless Workspace.current.global_workspace? %>
+					<div class="email-notification-subtitle"><%= t('itil.email_notifications.common.msp.client_subheading')%></div>
+					<div class="custom-header-content">
+						<label class="top_alignment customize-settings-label" for="client_notification_settings_toggle">
+							<%= t('itil.email_notifications.common.msp.override_notification', client_name: Workspace.current.name) %>
+						</label>
+						<input rel="toggle" type="checkbox" id="client_notification_settings_toggle"
+							<%= 'checked' if @ws_specific_email_notifications %> data-checked-label="ON" 
+							data-unchecked-label="OFF" style="display: none;"
+						>
+					</div>
+				<% else %>
+					<div class="email-notification-subtitle"><%= t('itil.email_notifications.common.msp.global_subheading') %></div>
+				<% end %>
+			</div>
+	<% else %>
+		<%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t('email_notifications.title'), :show_button => false) %>
+	<% end %>
+  <%= render :partial => "fontsettings" if (Workspace.multi_workspace_mode? && Workspace.current.global_workspace?) || Workspace.single_workspace_mode %>
+  <div class="clear"></div>
+
+  	<ul class="tabs nav-tabs" id="contacts-tab">
+		<% arr = safe_send("build_tab_items") %>
+		<% is_global_ws = Workspace.current.global_workspace? %>
+		<% is_not_msp = !current_account.msp? %>
+		<%arr.each do |item|%>
+			<% item_singular = item.singularize.downcase %>
+				<li class ="<%= item_singular%>_tabs">
+					<% item_link = ["CMDB"].include?(item) ? ci_type_to_asset_type("cmdb") : item %> 
+					<%= link_to_remote is_global_ws ? CustomTranslate.by_cloud_strategy("itil.email_notifications.tabs.#{item_link.downcase}") : t("itil.email_notifications.tabs.#{item_link.downcase}"),
+						update: "email_notification_content",
+						url: resource_locator('email_notifications', :module_notification),
+						with: "'notification_type=' + (#{is_global_ws} && #{is_not_msp} && jQuery(this).data('type') === 'ticket' ? 'user' : jQuery(this).data('type'))",
+						success: "jQuery('##{item_singular}_notification').parent().siblings().removeClass('active'); jQuery('##{item_singular}_notification').parent().addClass('active')",
+						method: "post",
+						html: { "data-type" => item_singular, id: "#{item_singular}_notification" } %>
+                    <div class="active-indicator"></div>
+				</li>
+		<%end%>
+	</ul>
+<!-- 	<ul class="tabs nav-tabs">
+		<li class="first">
+			<a id="agent_template-tab" href="#agent-notif"><%=CustomTranslate.by_strategy('email_notifications.agent_notification')%></a>
+		</li>
+		<li class="active">
+			<a id="requester_template-tab" href="#requester-notif"><%=t('email_notifications.requestor_notification')%></a>
+		</li>
+		<li>
+			<a id="reply_template-tab" href="#system-notif"><%=CustomTranslate.by_strategy('email_notifications.notification_template')%></a>
+		</li>
+	</ul> -->
+	
+	<div class="list-page-body" id = "email_notification_content"> 			
+					<%= render :partial => "email_notification_content"%>
+	</div>
+</div>
+
+
+<% content_for :sidebar do %> 
+	<%= render :partial => "helpnote" %>	
+<% end %>
+
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+<a
+  href="#"
+  rel="freshdialog"
+  id="client-notfification-disable-dialog"
+  class="hide"
+  data-target="#disable-client-preference-modal"
+  data-backdrop="static"
+  data-width="424px"
+  data-classes="modal-small"
+  title="<%= t('itil.email_notifications.common.msp.disable_popup.heading') %>"
+  data-destroy-on-close="true"
+  data-submit-label="<%= t('disable') %>"
+  data-close-label="<%= t('cancel') %>" >
+</a>
+
+<div id="disable-client-preference-modal" class="hide">
+	<p><%= t('itil.email_notifications.common.msp.disable_popup.content') %></p>
+	<p><%= t('portal.day_pass.consume_day_pass_proceed') %></p>
+</div>
+
+<script type="text/javascript">
+  jQuery(document).ready(function (ev) {
+    notif_type=".<%=@notification_type%>"+"_tabs";
+    jQuery(notif_type).siblings().removeClass('active');
+    jQuery(notif_type).addClass('active');
+
+	var workspaceId = <%= Workspace.current&.display_id || null %>;
+	var $emailToggle = jQuery('#client_notification_settings_toggle');
+	var $toggleButton = $emailToggle.next('.toggle-button');
+
+	jQuery(document).off('click', '#disable-client-preference-modal-submit').on('click', '#disable-client-preference-modal-submit', function(ev) {
+		ev.preventDefault();
+		updateEmailNotificationSettings($emailToggle.is(':checked'));
+	});
+	jQuery(document).off('click', '#disable-client-preference-modal-cancel').on('click', '#disable-client-preference-modal-cancel', function(ev) {
+		ev.preventDefault();
+		var overrideValue = $emailToggle.is(':checked');
+		$toggleButton.toggleClass('active', !overrideValue).attr('aria-checked', !overrideValue);
+	});
+
+    jQuery('#client_notification_settings_toggle').on('change', function () {
+		var overrideValue = $emailToggle.is(':checked');
+		if (overrideValue) {
+			updateEmailNotificationSettings(overrideValue);
+		} else {
+			jQuery('#client-notfification-disable-dialog').click();
+		}
+    });
+	function updateEmailNotificationSettings(overrideValue) {
+		var url = `${API_V2_PATH}/workspaces/${workspaceId}/notification-preference`;
+		var $notificationToggle = jQuery('.custom-header-content');
+		$notificationToggle.addClass('disable-client-notification');
+		var $disableButton = jQuery('#disable-client-preference-modal-submit');
+		$disableButton.addClass('disable-notification-settings');
+
+		privateApiAjax({
+			url: url,
+			type: 'PUT',
+			data: JSON.stringify({ override: overrideValue }),
+			contentType: 'application/json',
+			success: function (response) {
+				var translationKey = overrideValue ? 'js_translations.email_notifications.client_preferences_enabled_msg' : 'js_translations.email_notifications.client_preferences_disabled_msg';
+				var clientPreferencesUpdated = I18n.t(translationKey, { client: "<%= j Workspace.current.name %>" });
+				ItilUtil.showToastr(clientPreferencesUpdated, 'success');
+
+				if (response.success) {
+					window.location.reload();
+				}
+			},
+			error: function (response) {
+				$toggleButton.prop('checked', !overrideValue);
+
+                setTimeout(() => {
+                    $toggleButton
+                        .toggleClass('active', !overrideValue)
+                        .attr('aria-checked', !overrideValue);
+                }, 500);
+
+				$disableButton.removeClass('disable-notification-settings');
+				$notificationToggle.removeClass('disable-client-notification');
+				if (response.status === 404) {
+					ItilUtil.handleCommonAjaxErrorsHbs(response.status);
+				} else {
+					var errorMessage = I18n.t('js_translations.error_heading.email_notification_settings');
+					ItilUtil.showToastr(errorMessage, 'error');
+				}
+			}
+        });
+	}
+  });
+</script>

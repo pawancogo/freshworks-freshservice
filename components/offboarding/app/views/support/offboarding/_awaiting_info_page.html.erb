@@ -1,0 +1,114 @@
+<%
+  actors_hash = current_account.offboarding_asset_form.actors
+%>
+<script>
+  var attachmentField = true;
+</script>
+<div id="onboarding-awaiting-info-wrapper">
+  <div class="breadcrumb">
+    <a href="<%= support_home_path %>"><%= I18n.t('header.tabs.home') %></a>
+    <a href="<%= support_offboarding_index_path %>"><%= I18n.t("support.employee_offboarding.title") %></a>
+  </div>
+  <div class="awaiting-info-header">
+
+    <%= link_to t('general.cancel_request'), cancel_support_offboarding_path, :class => "btn hide-in-mobile", method: 'put' %>
+  </div>
+  <div class="awaiting-info-section">
+    <div class="left-section">
+      <div class="fields-wrapper">
+        <%= form_tag('', id: "hrDataForm", class: "generic_custom_fields_form") do |f| %>
+          <%= render :partial => 'itil/custom_fields/itil_drag_drop_custom_fields',
+                     :locals => {:ul_id => 'hr-form', :ul_class => 'custom-fields',
+                                 :display_container_id => 'hr-custom-item-field-form',
+                                 :field_delete_warning_text => t('js_translations.employee_onboarding.errors.field_delete_warning')} %>
+        <% end %>
+      </div>
+    </div>
+
+    <div class="right-section">
+      <div class="title"><%= I18n.t("support.employee_onboarding.index.filter.awaiting") %></div>
+      <% @reminder_status.each do |actor_id, status_info| %>
+        <% next if status_info[:status].nil? %>
+          <div class="actor-details-container">
+            <div class="actor-details">
+              <div class="actor">
+                <div class="actor-img">
+                  <%= @offboarding_request.check_internal?(actor_id) ?
+                          user_avatar(User.find_by(id: @offboarding_request.get_actor_field_value(actor_id))):unknown_user_avatar %>
+                  </div>
+                <div class="actor-info">
+                  <% 
+                    secondary_actor = actors_hash.find { |hash| hash[:id] == actor_id }
+                    secondary_actor_name = secondary_actor.present? ? secondary_actor[:name] : ""
+                  %>
+                  <div class="name"><%= secondary_actor_name %></div>
+                </div>
+              </div>
+              <div class="status">
+                <%= render :partial => "actor_onb_request_status", :locals => { :actor_id => actor_id } %>
+              </div>
+            </div>
+            <% if !current_account.skip_delegate_eob_eof? && status_info[:delegatee] %>
+                <div class="delegation-info-banner">
+                  <div class="alert alert-page alert-info">
+                      <span class="ficon-info-small"></span>
+                      <span class="delagtion-info"><%= I18n.t("js_translations.eob_eof_common.delegation_info_banner", delegator: secondary_actor_name, delegatee: status_info[:delegatee].name, delegatee_email: status_info[:delegatee].email).html_safe %></span>
+                  </div>
+                </div>
+            <% end %>
+          </div>
+      <% end %>
+    </div>
+
+    <%= link_to t('general.cancel_request'), cancel_support_offboarding_path, :class => "btn cancel-req-btn show-in-mobile", method: 'put' %>
+  </div>
+</div>
+
+<script type="text/javascript">
+
+    // Notes: no pagination for items and fields
+
+    jQuery(function ($) {
+        var jsnStringifyFn = (typeof ItilUtil !== 'undefined') ? ItilUtil.protoJSONStringify : JSON.stringify;
+        var $container = $('#onboarding-awaiting-info-wrapper');
+        // Location Options for Location Lookup Fields
+        var locationLfOptions = <%= location_tree(current_account.cmdb_locations.arrange(:order => :name)).to_json.html_safe %>;
+        $('#notice').hide();
+
+        // Send reminder
+        $container.find('.send-reminder').on('click', function () {
+            var $this = $(this);
+            $this.addClass('disabled');
+
+            var params = {"actor": $(this).data("id")};
+            $.ajax({
+                url: '<%= send_reminder_support_offboarding_path(@offboarding_request) %>',
+                data: jsnStringifyFn(params),
+                type: 'PUT',
+                contentType: 'application/json',
+                dataType: 'json',
+                success: function (data) {
+                    PortalUtil.pageScrollTop();
+                    $this.removeClass('ficon-send-reminder').text("<%= I18n.t("support.employee_onboarding.index.reminder_sent_tip") %>");
+                },
+                error: function(){
+                    $this.removeClass('disabled');
+                }
+            });
+
+        });
+
+        // Renders fields/items form based on config
+        function renderFieldItemsForm(customJson, requestedJson) {
+            var fieldTypeMap = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>;
+            // Location Options for Location Lookup Fields
+            var fieldOptions = { "parent_div_class": "", "enabled": false, "location_lf_options": locationLfOptions };
+            //Displaying values based on mapped to field IDs.
+            fieldOptions['id_value_mapping'] = true;
+            OnboardingPublicFormUtils.renderform('#hr-form', customJson, fieldOptions, fieldTypeMap, requestedJson);
+        }
+
+        renderFieldItemsForm(<%= @fields.to_json.html_safe %>, <%= @field_data.to_json.html_safe %>);
+
+    });
+</script>

@@ -1,0 +1,86 @@
+name: CI
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - "config/erm.yml"
+      - "config/erm/**.yml"
+      - "config/temp_features.yml"
+      - "lib/account_features.rb"
+      - "lib/sandbox/constants.rb"
+      - ".github/.erm-schema.json.erb"
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  CONTRIBUTE_GEM: ${{ secrets.CONTRIBUTE_GEM }}
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}  #prestaging
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+
+concurrency:
+  group: erm-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  ERM_Flag_Validation:
+    runs-on: [fs-backend]
+    env: 
+      ImageOS: ubuntu20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with: 
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 20
+
+      - name: Setup
+        uses: ./.github/actions/common-setup
+        with:
+          private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+          contribute_gem: ${{ secrets.CONTRIBUTE_GEM }}
+
+      - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+      - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+      - name: Restrict changes in erm.yml
+        run: |
+          # Check if erm.yml has any changes
+          if git diff --quiet origin/$TARGET_BRANCH... -- config/erm.yml; then
+            echo "✅ No changes detected in config/erm.yml"
+            exit 0
+          fi
+          
+          # Get the diff and check for additions (ignores additions under plan_signup_level_mapping:)
+          additions=$(git --no-pager diff origin/$TARGET_BRANCH... -- config/erm.yml | awk '/plan_signup_level_mapping:/ { skip=1; next } /^[+ ][a-z_]+:/ { skip=0 } !skip && /^\+[^+]/ { print }' || true)
+          
+          if [[ -n "$additions" ]]; then
+            echo "❌ Additions / Modifications detected in config/erm.yml. Only deletions are allowed."
+            echo ""
+            echo "Detected additions/modifications:"
+            echo "$additions"
+            echo ""
+            echo "Kindly add your new features in the config/erm/<theme_name>.yml file."
+            echo "For changes in existing features, kindly move the feature to the respective config/erm/<theme_name>.yml file and delete the feature from the config/erm.yml file."
+            echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+            echo -e "For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Release Team for queries.\n"
+            exit 1
+          fi
+          
+          echo "✅ Only deletions detected in config/erm.yml - validation passed"
+
+      - name: ERM Flag Validation
+        id: flag
+        run: |
+          bundle exec rake erm:validate
+        continue-on-error: true
+        env:
+          RAILS_ENV: staging
+
+      - name: Error trace 
+        if: steps.flag.outcome != 'success'
+        run: |
+          cat erm_issues.txt
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Seetharaman Chandramouli for queries.\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/pages/viewpage.action?pageId=525400131\033[0m\n"
+          exit 1

@@ -1,0 +1,184 @@
+<div class="import-status">
+  <div class="pb1">
+    <div id="import_status">
+      <div class="cmdb_status_header">
+        <div class="floatl progress-section">
+          <div class="floatl">
+            <div id="import-item-progress">
+              <i class="ficon-checkmark-round import-not-completed" id="import-status-icon"></i>
+              <div id="pbar" class="progress-pie-chart" data-percent="0">
+                <div class="ppc-progress">
+                  <div class="ppc-progress-fill"></div>
+                </div>
+                <div class="ppc-percents">
+                  <div class="pcc-percents-wrapper">
+                    <span>%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="progress-detail">
+            <span class="admin-title"><%= t("cmdb.import.status") %>: </span>
+            <span id="progress_title"><%= t("cmdb.import.progress") %></span>
+            <% if @import_agent %>
+							<span class="import-started-by"> 
+								<% if (cmdb_ci_import = current_account.config_items_import) %>
+									<%= t('cmdb.import_page.started_on') %>: <%= formated_date(cmdb_ci_import.created_at) %> 
+								<% end %>
+                <%= t('cmdb.import_page.started_by') %> <%= @import_agent.name %>
+							</span>
+            <% end %>
+          </div>
+        </div>
+      </div>
+      <table class="itil_product_properties">
+        <tr>
+          <td>
+            <label class="inline pull-left">
+              <%= t("cmdb.import_page.total_records") %> : <span id="total"><%= @current_status[:total] %></span>
+            </label>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <label class="inline pull-left">
+              <%= t("cmdb.import_page.created_records") %> : <span id="added"><%= @current_status[:added] %></span>
+            </label>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <label class="inline pull-left">
+              <%= t("cmdb.import_page.updated_records") %> : <span id="updated"><%= @current_status[:updated] %></span>
+            </label>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <label class="inline pull-left">
+              <%= t("cmdb.import_page.failed_records") %> : <span id="failed"><%= @current_status[:failed] %></span>
+            </label>
+          </td>
+        </tr>
+      </table>
+      <div id="failed_report" class="hide">
+        <h3 class="title"> <%= t("cmdb.import_page.failed_report") %>
+          (<span id="failed_count"><%= @current_status[:failed] %></span>)</h3>
+        <table class="itil_product_properties" id="failed_details">
+          <tr class="row_style">
+            <th class="field_header"><%= t("cmdb.import_page.field_name") %></th>
+            <th class="field_header"><%= t("cmdb.import_page.row_number") %></th>
+            <th class="field_header"><%= t("cmdb.import_page.reason_for_failure") %></th>
+          </tr>
+        </table>
+        <span class="hide" id="more_error"></span>
+      </div>
+    </div>
+    <%= javascript_tag do %>
+      jQuery(document).ready(function () {
+        //adding a polyfill here, since Math.trunc is not a function supported by IE11
+        Math.truncPercentage = Math.trunc || function (x) {
+          if (isNaN(x)) {
+            return '';
+          }
+          if (x > 0) {
+            return Math.floor(x);
+          }
+          return Math.ceil(x);
+        };
+
+        jQuery('.footer-sideModal').hide();
+        var importStat, importStatClass = '', importStatIcon, importSubStat = '', interval = 1000 * 20 * 1;
+        var ajax_call = function () {
+          jQuery.ajax({
+            url: "/itil/products_import/status_message",
+            type: "GET",
+            dataType: "json",
+            success: function (result) {
+              if (result.success) {
+                var added = parseInt(result.import_status.added);
+                var updated = parseInt(result.import_status.updated);
+                var failed = parseInt(result.import_status.failed);
+                var total = parseInt(result.import_status.total);
+                var failed_details = result.failed_details || [];
+                var failed_count = failed_details.length;
+                var max_failed_count = <%= ImportUtil::MAX_FAILED_DISPLAY_COUNT %>;
+                jQuery("#added").text(added);
+                jQuery("#updated").text(updated);
+                jQuery("#failed").text(failed);
+                jQuery("#failed_count").text(failed_count);
+                if (failed_count > 0)
+                  jQuery("#failed_report").show();
+                for (var i = jQuery("#failed_details tr").length - 1; i < failed_count; i++) {
+                  var temp = failed_details[i].split('~');
+                  var tr = jQuery('<tr>');
+                  for (var x = 0; x < temp.length; x++) {
+                    var td = jQuery("<td>");
+                    jQuery("<label>").text(temp[x]).addClass('inline').appendTo(td);
+                    td.appendTo(tr);
+                  }
+                  jQuery("#failed_details").append(tr);
+                }
+                (total == 0) ? fnLoadStatus('') : fnLoadStatus(Math.truncPercentage(((added + updated + failed) / total) * 100));
+                if (result.status) {
+                  setTimeout(ajax_call, interval);
+                } else {
+                  if (added + updated + failed == total) {
+                    if (failed > max_failed_count)
+                      jQuery("#more_error").text(I18n.t('js_translations.cmdb.import_failure_msg', {failed_count: failed - max_failed_count})).show();
+
+
+                    importStatIcon = 'ficon-checkmark-round';
+                    if (failed == 0) {
+                      importStat = '<%= I18n.t("cmdb.items_import_successful") %>';
+                      importStatClass = 'success_title';
+                      setTimeout(function () {
+                        if (jQuery('.import-items-form').css('display') != 'none') {
+                          jQuery('.import-items-form .close-sideModal').click();
+                        }
+                      }, 5000);
+                    } else {
+                      importStat = '<%= I18n.t("cmdb.items_import_partial_success") %>';
+                      importStatClass = 'failure_title';
+                      jQuery("#import-status-icon").css("color", "#FFA31D");
+                    }
+                  } else {
+                    importStat = '<%= I18n.t("cmdb.import_failed") %>';
+                    importStatIcon = 'ficon-warning';
+                    jQuery("#progress_title").css("color", "#f65050");
+                  }
+                  jQuery("#pbar").hide();
+                  jQuery("#progress_title").text(importStat).addClass(importStatClass);
+                  jQuery("#import-status-icon").removeClass('import-not-completed').addClass(importStatIcon);
+                  asset_view.options.oTable.fnDraw();
+                }
+              } else {
+                window.location.href = '/itil/products';
+              }
+            },
+            error: function (err) {
+              jQuery('.import-items-form .sideModal-content,.import-items-form .footer-sideModal').hide();
+              jQuery('#ajax-error-list').show();
+            }
+          });
+        }
+        ajax_call();
+
+        function fnLoadStatus(percentage) {
+          if (percentage > 100)
+            percentage = 100;
+
+          var $ppc = jQuery('.progress-pie-chart'),
+            deg = 360 * percentage / 100;
+          if (percentage > 50) {
+            $ppc.addClass('gt-50');
+          }
+
+          jQuery('.ppc-progress-fill').css('transform', 'rotate(' + deg + 'deg)');
+          jQuery('.ppc-percents span').html(percentage + '%');
+        }
+      });
+    <% end %>
+  </div>
+</div>

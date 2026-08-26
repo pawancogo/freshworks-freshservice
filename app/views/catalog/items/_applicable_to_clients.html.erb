@@ -1,0 +1,120 @@
+<div class="control-group applicable-to-clients mt16">
+  <div class="applicable-to-options">
+    <label class="control-label" for="applicable-action-type-select"><%= required_star(t('catalog.category.item.applicable_to.selection')) %><i class="ficon-info-small tooltip" data-original-title="<%= t('catalog.category.item.applicable_to.info_desc') %>"></i></label>
+    <div class="controls">
+            <%= select_tag '', 
+          options_for_select(default_clients_options, @applicable_action_type),
+          { 
+            id: 'applicable-action-type-select',
+            class: 'select2 applicable-to-dropdown'
+          } %>
+    </div>
+  </div>
+
+  <div id="specific-clients-container" class="specific-clients-container mt12 <%= 'hide' if @applicable_action_type != 'specific_clients' %>">
+    <div class="client-search-field">
+      <div class="controls">
+        <%= hidden_field_tag '', 
+            @selected_clients.map { |client| client[:id] }.join(','),
+            {
+              id: 'client-search-select',
+              class: "client-search #{"required" if @applicable_action_type == 'specific_clients'}",
+              data: {
+                placeholder: t('catalog.category.item.search_clients_placeholder'),
+                url: '/search/autocomplete/workspaces'
+              }
+            } %>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="text/javascript">
+  jQuery(document).ready(function() {
+    var selectedClients = <%= @selected_clients.to_json.html_safe %>;
+    var specificClientsContainer = jQuery('#specific-clients-container');
+    var requesterVisibilitySection = jQuery('#requester-visibility');
+    var requesterAgentDivider = jQuery('#requester-agent-divider');
+    var applicableActionTypeSelect = jQuery('#applicable-action-type-select');
+    var clientSearchSelect = jQuery('#client-search-select');
+
+    // Pre-populate with existing selected clients data for Select2 initialization
+    var initialData = selectedClients.map(function(client) {
+      return { id: client.id, text: client.name, state: client.state };
+    });
+
+    // Function to update hidden inputs for form submission
+    function updateHiddenInputs(clientIds) {
+      // Remove existing hidden inputs
+      jQuery('input[name="catalog_item[applicable_to_workspace_ids][]"]').remove();
+      
+      // Add new hidden inputs for form submission
+      if (clientIds && clientIds.length > 0) {
+        clientIds.forEach(function(clientId) {
+          jQuery('<input>').attr({
+            type: 'hidden',
+            name: 'catalog_item[applicable_to_workspace_ids][]',
+            value: clientId
+          }).appendTo(specificClientsContainer);
+        });
+      } else {
+        // For 'none' option or empty array, add a hidden input with empty value
+        // This ensures Rails receives the parameter and calls the setter to clear the association
+        jQuery('<input>').attr({
+          type: 'hidden',
+          name: 'catalog_item[applicable_to_workspace_ids][]',
+          value: '',
+        }).appendTo(specificClientsContainer);
+      }
+    }
+
+    var REQUESTER_GROUP_LEVEL = "<%= Catalog::ItemConstants::REQUESTER_GROUP_VISIBILITY[:group_level] %>";
+    function isRequesterGroupSelected() {
+      return jQuery('#catalog_item_group_visibility').val() == REQUESTER_GROUP_LEVEL;
+    }
+
+    // Centralized function to handle mode-based UI and hidden inputs
+    function applyMode(mode, options) {
+      var isInit = options && options.isInit;
+      var groupSelected = isRequesterGroupSelected();
+
+      clientSearchSelect.toggleClass('required', mode === 'specific_clients');
+      jQuery('#requester-groups-container .requester-group-search-select2')
+        .toggleClass('required', groupSelected && mode === 'specific_clients');
+
+      if (mode === 'none') {
+        requesterVisibilitySection.hide();
+        requesterAgentDivider.hide();
+        updateHiddenInputs([]);
+      } else if (mode === 'all_clients') {
+        requesterVisibilitySection.show();
+        requesterAgentDivider.show();
+        updateHiddenInputs([1]);
+      } else {
+        requesterVisibilitySection.show();
+        requesterAgentDivider.show();
+        // For specific clients on initial load, ensure hidden inputs are populated and UI is in sync
+        if (isInit && selectedClients.length > 0) {
+          var preselectedIds = selectedClients.map(function(client) { return client.id; });
+          updateHiddenInputs(preselectedIds);
+          clientSearchSelect.trigger('change');
+        }
+      }
+    }
+
+    // Delegate Select2 and mode handling to the shared module
+    ApplicableToClients.init({
+      initialData: initialData,
+      onInit: function(api) {
+        var mode = api.getMode();
+        applyMode(mode, { isInit: true });
+      },
+      onModeChange: function(val, api) {
+        applyMode(val, { isInit: false });
+      },
+      onClientsChange: function(ids) {
+        updateHiddenInputs(ids);
+      }
+    });
+  });
+</script>

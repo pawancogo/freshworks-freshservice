@@ -1,0 +1,135 @@
+---
+description: "Add new document storage provider – full workflow (itildesk + TC/ + fs-docker PR). Apply when adding a new storage provider (e.g. Box) or when asked to run the 'add storage provider' flow."
+alwaysApply: false
+globs: "config/marketplace.yml,spec/support/document_storage_provider_registry.rb,components/document_generator/lib/doc_template/constants.rb,spec/support/integration/document_storage/**/*,spec/integration/document_storage/**/*"
+---
+
+# Add New Document Storage Provider – Full Workflow
+
+Use this rule when **adding a new document storage provider** (e.g. Box). Execute the steps below in order. The same backend tests run for every provider in the registry; no new spec logic is required beyond config, registry, constants, and optional TC/artifacts.
+
+**Provider key and app id:** Get `<provider_key>` and `<extension_id>` from the user (see [Inputs](#inputs-get-these-from-the-user-before-starting)); use them consistently everywhere below.
+
+---
+
+## Inputs (get these from the user before starting)
+
+| Input | Placeholder | Example / notes |
+|-------|-------------|------------------|
+| **Storage provider key** | `<provider_key>` | e.g. `box_document`, `sharepoint_document` |
+| **App id** (marketplace extension ID) | `<extension_id>` | e.g. `12345`, `697728` |
+| **TC CSV** | Source or path for the provider's test case CSV | URL, file path, or "use sharepoint as template only" |
+| **itildesk repo path** | `<itildesk_repo_path>` | e.g. `/Users/me/itildesk` or current workspace |
+| **itildesk branch name** | `<itildesk_branch>` | e.g. `feature/box-document-storage` |
+| **fs-docker repo path** | `<fs_docker_repo_path>` | e.g. `../fs-docker` or `/Users/me/fs-docker` |
+| **fs-docker branch name** | `<fs_docker_branch>` | e.g. `feature/box-document-config` |
+
+Use these values in the steps below (e.g. when creating branches, running commands, or creating PRs).
+
+---
+
+## Step 1: Marketplace config (itildesk)
+
+- **File:** `config/marketplace.yml`
+- **Action:** Under `mkp_extension_ids:`, add one line:
+  - `<provider_key>: <extension_id>`
+  - Example: `box_document: 12345`
+
+---
+
+## Step 2: Provider registry (itildesk)
+
+- **File:** `spec/support/document_storage_provider_registry.rb`
+- **Action:** In the `DOCUMENT_STORAGE_PROVIDERS` array, add one line:
+  - `'<provider_key>'`
+  - Example: `'box_document'`
+- **Note:** The key must match the key used in `config/marketplace.yml`.
+
+---
+
+## Step 3: Display name constant (itildesk)
+
+- **File:** `components/document_generator/lib/doc_template/constants.rb`
+- **Action:** In `STORAGE_PROVIDERS_DISPLAY_NAMES`, add an entry:
+  - `'<provider_key>' => '<Display Name>'`
+  - Example: `'box_document' => 'Box'`
+
+---
+
+## Step 4: Test case CSV and test suite (itildesk)
+
+- **TC CSV (optional but recommended):**
+  - Get content from **TC CSV** input (see [Inputs](#inputs-get-these-from-the-user-before-starting)): user-provided path/URL, or create from template only.
+  - Add **`spec/support/integration/document_storage/TC/<provider_key>_document_TCs.csv`** under `<itildesk_repo_path>`.
+  - Use **`TC/sharepoint_document_TCs.csv`** as structure reference (columns: ID, Title, Steps, Expected Results, etc.) if no CSV was provided.
+- **Backend coverage mapping (optional):**
+  - Add **`spec/support/integration/document_storage/TC_mappings/<provider_key>_BACKEND_COVERAGE_MAPPING.md`**
+  - Use **`TC_mappings/sharepoint_BACKEND_COVERAGE_MAPPING.md`** as a template (backend behaviour is provider-agnostic; map TCs to existing specs or Frontend/E2E).
+- **README:** Add a row in the "Functional test coverage and CSV mappings" table in **`spec/support/integration/document_storage/README.md`** for the new provider.
+- **Update spec cases to match the new provider’s TC CSV (do this when the new provider has a TC CSV):**
+  - **Principle:** Every backend-testable case in the new provider’s TC CSV must have a **corresponding** spec example for the newly added storage app. If new cases exist in the new TC CSV that don’t map to any existing example, add new spec examples; then ensure all relevant TCs (existing and new) have their TC IDs in `testID`.
+  - **1) Add new provider TC IDs to existing examples:** Each existing backend example uses `testID` for traceability. Find the equivalent TC ID(s) in the new provider’s CSV by behaviour and append them (e.g. `testID: 'TC-61788216'` → `testID: %w[TC-61788216 TC-<new_id>]`).
+  - **2) If the new TC CSV has new cases with no equivalent existing example:** Add **new** spec examples (in existing spec files or shared examples) that cover that behaviour, with `testID` set to the new provider’s TC ID(s). The new provider then has corresponding spec cases for those new TCs. Update shared examples or integration specs so the new behaviour is exercised for all providers in the registry (including the new one) where applicable.
+  - **Reference:** `spec/support/integration/document_storage/TC_mappings/sharepoint_BACKEND_COVERAGE_MAPPING.md` (Traceability table) and the new provider’s CSV (ID column + Title/Steps to match behaviour).
+  - **Files to edit:**
+    - `spec/integration/document_storage/document_storage_configuration_integration_spec.rb` – empty list context, placeholder `it`.
+    - `spec/support/integration/document_storage/storage_app_shared_examples.rb` – “storage apps list includes only installed”, “document template storage path validation” (empty path, invalid chars, unsupported placeholder, valid static path, supported placeholder, trim); add new shared examples if the new CSV introduces new backend behaviours.
+    - `spec/integration/document_storage/storage_app_uninstall_integration_spec.rb` – both `describe` blocks for DELETE disconnect.
+    - `spec/integration/document_storage/storage_app_disable_flow_integration_spec.rb` – `describe 'GET /api/_/storage_apps'`.
+  - **Mapping logic:** For each existing spec example with a `testID`, find matching TC(s) in the new CSV by behaviour (e.g. “empty list when no storage app” → “no storage app installed” / “prompt to install”; “dropdown only installed and enabled” → “dropdown only shows installed and enabled”; path validation, uninstall, disable as in SharePoint mapping). For any remaining backend-relevant TCs in the new CSV with no matching example, add new examples and set `testID` to those TC IDs.
+  - **BACKEND_COVERAGE_MAPPING:** In `<provider_key>_BACKEND_COVERAGE_MAPPING.md`, add a “Traceability: &lt;Provider&gt; TC ID ↔ testID in specs” table for all backend-covered TCs (existing and newly added examples).
+- **Integration specs:** Specs under `spec/integration/document_storage/` iterate over `DocumentStorageProviderRegistry.all`, so the new provider is included automatically. Ensure every backend-relevant case in the new TC CSV has a corresponding spec example (either by adding TC IDs to existing examples or by adding new examples for new cases).
+
+---
+
+## Step 5: Create PR (itildesk)
+
+- **Repo:** `<itildesk_repo_path>` · **Branch:** `<itildesk_branch>` (create if needed).
+- Create a PR with the itildesk changes from Steps 1–4:
+  - `config/marketplace.yml`
+  - `spec/support/document_storage_provider_registry.rb`
+  - `components/document_generator/lib/doc_template/constants.rb`
+  - Optional: `spec/support/integration/document_storage/TC/<provider_key>_document_TCs.csv`, `TC_mappings/<provider_key>_BACKEND_COVERAGE_MAPPING.md`, README table update.
+  - When the new provider has a TC CSV: updated spec cases so the new provider’s TCs have corresponding examples—add new provider TC IDs to existing `testID`; add new spec examples for any new cases in the CSV that don’t map to existing examples.
+
+---
+
+## Step 6: fs-docker PR (separate repo)
+
+- **Repo:** `<fs_docker_repo_path>` · **Branch:** `<fs_docker_branch>` (create if needed).
+- **Reference commit:** `5b17063749742e5d132d60b6ff468618485ecdbb` (adds `sharepoint_document` to app configs).
+- **Action:** Add the new storage provider to the same app config files that were changed in that commit:
+  - **Files (pattern):** `app/configs/production_*.json`, `app/configs/staging_*.json` (e.g. `production_ap-south-1.json`, `production_us-east-1.json`, `staging_eu-central-1.json`, etc.).
+  - **Change:** In each config file, add or update the relevant key for the new provider (same structure as in the reference commit for `sharepoint_document`).
+- **Create a separate PR** in the fs-docker repo with these config changes.
+
+**To inspect the reference commit:**
+```bash
+cd <fs_docker_repo_path> && git show 5b17063749742e5d132d60b6ff468618485ecdbb --no-stat -p
+```
+Use the diff to replicate the same type of change for the new `<provider_key>`.
+
+---
+
+## Verification (itildesk)
+
+After Steps 1–2 (and optionally 3–4), run from `<itildesk_repo_path>`; the new provider is included automatically:
+
+```bash
+cd <itildesk_repo_path> && bundle exec rspec spec/integration/document_storage/ --format documentation
+```
+
+---
+
+## Quick reference
+
+| Step | Location | What to add |
+|------|----------|-------------|
+| 1 | `config/marketplace.yml` | `<provider_key>: <extension_id>` under `mkp_extension_ids` |
+| 2 | `spec/support/document_storage_provider_registry.rb` | `'<provider_key>'` in `DOCUMENT_STORAGE_PROVIDERS` |
+| 3 | `components/document_generator/lib/doc_template/constants.rb` | `'<provider_key>' => '<Display Name>'` in `STORAGE_PROVIDERS_DISPLAY_NAMES` |
+| 4 | `spec/support/integration/document_storage/TC/`, `TC_mappings/`, and specs | Optional: CSV + BACKEND_COVERAGE_MAPPING.md + README row; **when CSV exists:** ensure every backend TC has a corresponding spec example (add new provider TC IDs to existing testID; add new examples for new cases in CSV) |
+| 5 | itildesk (`<itildesk_repo_path>`, branch `<itildesk_branch>`) | Create PR with changes from 1–4 |
+| 6 | fs-docker (`<fs_docker_repo_path>`, branch `<fs_docker_branch>`) | Create PR adding provider to app/configs/*.json (see commit 5b17063749742e5d132d60b6ff468618485ecdbb) |
+
+**Inputs to obtain:** `<provider_key>`, `<extension_id>`, TC CSV (source/path), `<itildesk_repo_path>`, `<itildesk_branch>`, `<fs_docker_repo_path>`, `<fs_docker_branch>`.

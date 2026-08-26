@@ -1,0 +1,72 @@
+<div class="itil-description">
+	<div id="empty_notes" rel="empty" class="content-status <%= 'hide' if @components.present?%>">
+		<span class='no_data'><%= t('itil.tabs.no_components') %></span>
+		<%if @config_item.is_active? && privilege?(:manage_ci, @config_item)%>
+			<%= link_to t('itil.tabs.add_new').html_safe, "#component", :onclick => "jQuery('#cmdb-component-list').trigger('click')" %>
+		<% end %>
+	</div>
+	<div class="add-component <%='hide' unless @components.present? %>">
+		<%if @config_item.is_active? && privilege?(:manage_ci, @config_item)%>
+			<%= link_to t('cmdb.components.add_new'), list_components_cmdb_item_components_path(:item_id => @config_item.display_id, :ref_id => @config_item.ci_type.ref_id), :title => t('cmdb.components.add_new'), :id => "cmdb-component-list", :class => "ficon-plus-0 lightgrey itil-add-link", "data-target" => "#cmdb-list-new", :rel => "freshdialog"%>
+		<% end %>
+	</div>
+  <table id="cmdb_assets_comp" class="config_item_components_view">
+	<% @components.each do |component|%>
+	  <% counter = 0%>
+	  <tr>
+	  <td rowspan="<%= component.data_set.count%>" class="spanned-col row-with-key-<%= component.component_type%>"><%= component.label %></td>
+		<% component.data_set.each do |c_key, c_value|%>
+		 		<%unless counter == 0%><tr><%end%><%counter+=1%>
+				<td>
+					<div><%= link_to_if((@config_item.is_active? && privilege?(:manage_ci, @config_item)),send("#{component.config_key}_display_name", c_value), "#", "data-original-title" => "Edit Component", :class => "edit_component_link cmdb-add-link", "data-remote-load" => edit_cmdb_item_component_path(:item_id => @config_item.display_id, :id => component.id, :key => c_key), "data-id" => "edit_component_link", "data-target" => "#cmdb-list", "data-original-title" => "Edit Component", :rel => "freshdialog")%>
+					</div>
+					
+					<div><%= component_fields_view(c_value, component).html_safe%></div>
+				</td>
+				<td data-id="row-with-key-<%= component.component_type%>">
+					<% bool = has_chart?(component) %>
+					<%= component_fields_percent_circle(c_value).html_safe if bool %>
+					<%if @config_item.is_active? && privilege?(:manage_ci, @config_item)%>
+						<%= link_to "", "#", :title => "Edit Component", :id => "edit_cmdb_component", :class => "edit_component_link icon-pencil-3 edit_btn cmdb-add-link tooltip", "data-remote-load" => edit_cmdb_item_component_path(:item_id => @config_item.display_id, :id => component.id, :key => c_key), "data-target" => "#cmdb-list", "data-id" => "edit_component_link", "data-original-title" => "Edit Component", :rel => "freshdialog"%>
+						<%= link_to_remote "", url: cmdb_item_component_path(item_id: @config_item.display_id, id: component.id, key: c_key), before: "var deleted_row= jQuery(this); var parent_td = jQuery(this).closest('tr').find('td:first');", success: "component_row_handling(#{bool},deleted_row, parent_td);", method: :delete, confirm: t('confirm_delete_message', human_name: "component"), html: {class: "icon-trash delete_btn tooltip", title: t('delete')}%></td>
+					<% end %>
+			</tr>
+			<%end%>
+			<% counter =0 %>
+		<%end%>
+	</table>
+</div>
+<div class="clear"></div>
+
+  <%= javascript_tag do %>
+	  jQuery(document).on('click', '#cmdb-component-list', function(e){
+	  	jQuery('.modal-footer').hide();
+	  })
+
+	  function component_row_handling(percent_circle_present,deleted_row, parent_td){
+		if(percent_circle_present==true) {
+		  	deleted_row=deleted_row.parent();
+		}
+	  	if(parent_td.attr('rowspan') && parent_td.attr('rowspan') > 1){
+  			var parent = parent_td.parent();
+  			parent_td.attr('rowspan', parent_td.attr('rowspan')-1);
+  			parent_td.parent().next().prepend(parent_td);
+  			parent.remove();
+  		}
+  		else{
+  			var rowspan_row = parent_td.closest('table').find('.'+deleted_row.parent().data('id'));
+  			rowspan_row.attr('rowspan', rowspan_row.attr('rowspan')-1); 
+  			deleted_row.closest('tr').remove();
+  		}
+  		jQuery('#componentCount').html('(' + jQuery('table.config_item_components_view').find('tbody tr').length + ')');
+  		if(jQuery('table.config_item_components_view').has('tr').length == 0)
+  		{
+  			jQuery("#empty_notes").show();
+  			jQuery("#cmdb-component-list").parent().hide();
+  		}
+  		else
+  		{
+  			jQuery("#cmdb-component-list").parent().show();
+  		}
+	}
+  <%end%>

@@ -1,0 +1,218 @@
+<div id="change_tabs" class="cmdb_tabs">
+  <%= cmdb_item_tabs(showList) %>
+  <div class="tab-content cmdb_tabs_content hide">
+    <div id="overview" class="active">
+      <div class="parent_data" id="">
+        <h2><%= t("cmdb.items.new.general_fields") %></h2>
+        <table class="asset_detail_items">
+          <tbody>
+            <% overview_fields(@config_item).each do |field| %>
+              <tr>
+                <td><%= field['overview_label'] %></td>
+                <td class="<%= 'paragraph-text' if field['col_type'].eql?('paragraph')%>" data-ellipsis-cmdb="true">
+                <% if field['field_name'].eql?('asset_tag') %>
+                  <a id="barcode_refer_link" href="#barcode-modal" rel="freshdialog" data-submit-label="<%= I18n.t("cmdb.items.barcode.print") %>" class='btn btn-mini' title="<%= I18n.t("cmdb.items.barcode.preview") %>">
+                  <i id="barcode_symbol" class="ficon-barcode tooltip" title="<%= I18n.t("cmdb.items.barcode.title") %>"></i> 
+                  </a>
+                <% end %>
+                <% if field['field_value'].is_a?(Hash) && field['field_value'].key?(:href) %>
+                  <a href="<%= field['field_value'][:href] %>", target='_blank'> <%= field['field_value'][:value] %> </a>
+                <% else %>
+                  <%= field['field_value']%>
+                <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <div class="parent_data" id="field_data">
+        <%= render partial: "show_fields",:locals => {:field_array => @field_array}%>
+      </div>
+    </div>
+
+    <div id='component'><!-- Start Component -->
+      <div class="loading-box"></div>
+    </div><!-- End Component -->
+    <div id='virtual_machines'><!-- Start Component -->
+      <div class="loading-box"></div>
+    </div><!-- End Component -->
+    <div id="relationships">
+      <div class="loading-box"></div>
+    </div>
+
+    <div id="requests">
+      <div class="loading-box"></div>
+    </div>
+
+    <div id="purchase_orders">
+      <div class="loading-box"></div>
+    </div>
+
+    <div id="activities">
+      <div class="loading-box"></div>
+    </div>
+
+    <div id="software">
+      <div class="loading-box"></div>
+    </div>
+
+    <div id="expenses">
+      <div class="loading-box"></div>
+    </div>
+
+    <div id="assignment_history">
+      <div class="loading-box"></div>
+    </div>
+
+    <div id="contracts">
+      <div class="loading-box"></div>
+    </div>
+  </div>
+  <div class="clear"></div>
+</div>
+
+<div id="barcode-modal" class="hide">
+  <div class="barcode_displayed" >
+    <div id="iframeContent">
+        <%= stylesheet_link_tag_with_rtl :'cdn/barcode_style' ,media: 'all' %>
+        <div id="bulk_barcodes_section">
+
+        </div>
+        </div>
+        <div id='bulk_error_container'>
+        <div class="hide" id="bulk_error_list"></div>
+        </div>
+    </div>
+      <iframe name="print_frame" id="print_frame" class="barcode_frame" height=0 width=0>
+      </iframe>
+  </div> 
+</div>
+<script type='text/javascript'>
+  
+  // Asset activity - set cookie if filter is already applied for activities tab
+  <% if Account.current.asset_activity_filter? %>
+    var assetActivityFilterData = ItilUtil.localstorage.get('cmdb_asset_activity_filter');
+    if(assetActivityFilterData && assetActivityFilterData[<%= @config_item.id %>]) {
+      assetActivityFilterData = assetActivityFilterData[<%= @config_item.id %>];
+      jQuery('#activitiesTab').attr('data-remote-load', jQuery('#activitiesTab').attr('data-remote-load') + '&filter=' + encodeURIComponent(assetActivityFilterData));
+    }
+  <% end %>
+
+  jQuery(document).ready(function($){
+    jQuery('.config_items a').attr("target","_blank");
+    var barcode_response = <%= @barcode_response[:success] %> ;
+    var err = '<%= @barcode_response[:errors] %>' ;
+    if (!barcode_response) {
+      if(err != ''){
+         jQuery('#barcode_refer_link').attr('href','javascript:void(0)').removeClass('btn');
+         jQuery('#barcode_symbol').removeClass('ficon-barcode').addClass('ficon-exclamation tooltip').attr('title',err);
+      }
+      else{
+        jQuery('#barcode_refer_link').addClass('disabled');
+        jQuery('#barcode_symbol').removeClass('tooltip');
+      }
+    }
+  });
+  jQuery(".tabs").bind("change", function(e){
+    jQuery(".cmdb_tabs_content").removeClass("hide");
+  });
+  jQuery("body").on("shown.bs.modal", "#barcode-modal", function(){
+    jQuery("#print_frame").contents().find("body").html(jQuery("#iframeContent").html());
+  });    
+  jQuery( ".tabs" ).tabs().addClass( "ui-tabs-vertical ui-helper-clearfix" );
+  jQuery( ".tabs li" ).removeClass( "ui-corner-top" ).addClass( "ui-corner-left" );
+  jQuery(".config_items tr td pre").readmore({
+    selector: ".config_items tr td pre",
+    collapsedHeight:50
+  });
+
+  jQuery("body").on("click","#barcode-modal-submit",function(){
+    window.frames["print_frame"].window.focus();
+    window.frames["print_frame"].window.print();
+  });
+
+        
+  /* Barcode Preview */
+  
+      var default_label_width_inches = 2.5;
+      var default_label_height_inches = 1;
+      var default_space_between_labels = 5;
+      var items_to_barcode = <%=@config_item.display_id%>;
+      var barcodes,layoutProps;
+      jQuery.ajax({
+          url: '/cmdb/barcode/bulk_barcodes',
+          data: {ids: items_to_barcode},
+          type: "POST",
+          datatype: "JSON",
+          success: function(result){
+              try {
+              layoutProps = result.barcode_data.layoutProps;                        
+              barcodes = result.barcode_data.barcodes;
+              jQuery('#bulk_barcodes_section').html('');
+              //convert inches to pixels *96
+              if(layoutProps != null){
+                  if(!layoutProps.ald_qrcode_values){
+                    layoutProps.ald_qrcode_values ={};
+                  }
+                  layoutProps.label_width = parseFloat(layoutProps.label_width) * 96;
+                  layoutProps.label_height = parseFloat(layoutProps.label_height) * 96;  
+                  //convert mm to pixels *3.8
+                  layoutProps.space_between_labels = jQuery.isNumeric(layoutProps.space_between_labels)? parseFloat(layoutProps.space_between_labels) * 3.8 : 0;      
+                  layoutProps.labels_per_row = jQuery.isNumeric(layoutProps.labels_per_row)? layoutProps.labels_per_row : 1;      
+                  jQuery('#bulk_barcodes_section').html('<style> .barcode_label_wrapper{height:'+layoutProps.label_height+'px;  width:'+layoutProps.label_width+'px; margin-bottom:'+layoutProps.space_between_labels+'px; margin-right:'+layoutProps.space_between_labels+'px;} .label_barcode{ top:'+layoutProps.ald_barcode_values.y+'px; left:'+layoutProps.ald_barcode_values.x+'px; width:'+layoutProps.ald_barcode_values.W+'px; height:'+layoutProps.ald_barcode_values.H+'px; } .label_qrcode{ top:'+layoutProps.ald_qrcode_values.y+'px; left:'+layoutProps.ald_qrcode_values.x+'px; width:'+layoutProps.ald_qrcode_values.W+'px; height:'+layoutProps.ald_qrcode_values.H+'px; } .label_txt{ top:'+layoutProps.ald_text_values.y+'px; left:'+layoutProps.ald_text_values.x+'px; width:'+layoutProps.ald_text_values.W+'px; height:'+layoutProps.ald_text_values.H+'px;} .label_img{ top:'+layoutProps.ald_image_values.y+'px; left:'+layoutProps.ald_image_values.x+'px; width:'+layoutProps.ald_image_values.W+'px; height:'+layoutProps.ald_image_values.H+'px; } </style>');
+                                    
+              }else{
+                  layoutProps = {};
+                  //Default width and height for barcode label
+                  layoutProps.label_width = default_label_width_inches * 96;
+                  layoutProps.label_height = default_label_height_inches * 96;
+                  layoutProps.space_between_labels =  default_space_between_labels * 3.8; 
+                  jQuery('#bulk_barcodes_section').html('<style> .barcode_label_wrapper{height:'+layoutProps.label_height+'px;  width:'+layoutProps.label_width+'px; margin-bottom:'+layoutProps.space_between_labels+'px; margin-right:'+layoutProps.space_between_labels+'px;}</style>');     
+              }
+              var validLabelsGenerated = 0;
+              for(var j=0;j<barcodes.length;j++){        
+                  if(barcodes[j]['image_url'] != '' && barcodes[j].success){
+                      var template =  jQuery('<div/>', {
+                          class: 'barcode_label_wrapper'
+                      })
+                      
+                      if(!!layoutProps.ald_barcode_values){
+                          tempElem = '<figure class="label_barcode"><img class="barcode_image" src="'+barcodes[j]['image_url']+'"/></figure>';
+                          template .append(tempElem);
+                      }
+
+                      if(!!layoutProps.ald_qrcode_values && !jQuery.isEmptyObject(layoutProps.ald_qrcode_values)){
+                          tempElem = '<figure class="label_qrcode"><img class="qrcode_image" src="'+barcodes[j]['image_url']+'"/></figure>';
+                          template .append(tempElem);
+                      }
+
+
+                      if(!!layoutProps.ald_image_values){
+                          tempElem = jQuery('<img class="label_img">');
+                          tempElem.attr('src', window.location.origin +"/inline/attachment?token="+layoutProps.ald_image_values.image_token);    
+                          template .append(tempElem);                        
+                      }
+
+                      if(!!layoutProps.ald_text_values){
+                          tempElem = jQuery('<span />').attr('class', 'label_txt').html(barcodes[j].txt_val.replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+                          template .append(tempElem);
+                      }
+
+                      if(!result.barcode_data.layoutProps){
+                          template .append('<figure class="label_barcode"><img class="barcode_image" src="'+barcodes[j]['image_url']+'"/></figure>');
+                          tempElem = jQuery('<span />').attr('class', 'label_txt barcode_lbl').html(barcodes[j].asset_value);
+                          template .append(tempElem);
+                      }
+                      template.addClass('barcode_label_wrapper');
+                      jQuery('#bulk_barcodes_section').append(template);
+                      jQuery("#print_frame").contents().find("body").html(jQuery("#iframeContent").html());
+                      validLabelsGenerated  +=1;
+                  }
+              }
+              }
+              catch(e){}
+          }
+      });
+  /* Barcode Preview End*/
+</script>

@@ -1,0 +1,385 @@
+<%#  This file needs cleanup --Siva %>
+
+<% content_for :sidebar do %>
+<% content_for :layoutType do %> new_ticket_theme_body <% end %>
+  <div class="field_template_helpnote">
+    <%= render partial: "itil/field_templates/helpnote", locals: { mod: mod } %>
+  </div>
+  <div class="shared_fields">
+    <%= render partial: "itil/field_templates/shared_fields" %>
+  </div>
+  <% if current_account.business_rules_enabled? and (mod == 'ticket' or mod === 'change') %>
+    <div class="business_rules_helpnote">
+      <%= render partial: "itil/field_templates/business_rules_helpnote"%>
+    </div>
+  <% end %>
+<% end %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, page_title: t("itil.field_template.#{mod}_fields"), show_button: false, no_sticky_header: true, back_text: t('itil.field_template.field_manager'), back_url: resource_locator('field_templates', :index) ) %>
+<% end %>
+<div class="hide" id="confirm_popup_for_tkt"><%= t("custom_fields.confirm_message").html_safe %></div>
+
+<% 
+	# Ruby variable declarations
+	global_workspace = Workspace.current.try(:global_workspace?)
+	multi_workspace_mode = Workspace.multi_workspace_mode?
+	local_workspace = multi_workspace_mode && !Workspace.current.try(:global_workspace?)
+	has_task_new_fields = Account.current.itsm_task_new_field_types?
+	has_formula_attachment_fields = Account.current.features_included?(:formula_attachment_fields) && has_task_new_fields
+	addn_field_type_availability = {
+		formula_field: has_formula_attachment_fields,
+		rich_text_field: Account.current.features_included?(:rte_fields) && has_task_new_fields,
+		attachment_field: has_formula_attachment_fields
+	}
+%>
+<% if addn_field_type_availability[:attachment_field] %>
+  <%= stylesheet_link_tag_with_rtl :'cdn/attachment-field' %>
+<% end %>
+
+<div id="enhance-admin-form-fields" class="ticket_fields_home">
+  <div class='page-header-sticky customFieldsHeader' id="field-manager-header" data-sticky-bottom="true" data-scroll-top="true" rel='sticky'>
+    <div class='sticky-header-wrapper'>
+      <div class="tkt-details-sticky sticky-header-wrapper cntct-cust-header">
+          <%= generate_breadcrumbs(params, nil, ignore_path: true ,page_title: t("itil.field_template.#{mod}_fields"), show_button: false, no_sticky_header: true) %>
+          <div class="pull-right mb20">
+            <%= link_to "#{ t('cancel') }", resource_locator('field_templates', :index), class: "btn cancel-custom-form" %> <%= submit_tag t("itil.field_template.save"), class: "btn btn-primary save-custom-form", "data-commit" => t('saving') %>
+            <% if CustomTranslate.enabled? %>
+            <button id="save_itil_fields"
+              class="hide btn btn-primary" 
+              title="<%= t('ticket_fields.section.confirm_text') %>" 
+              data-backdrop="static" 
+              data-target="#confirm_popup_for_tkt" 
+              data-reset-on-close="false" 
+              data-submit-label="<%= t("confirm") %>" 
+              data-close-label="<%=t("cancel") %>" 
+              data-classes="itil_new_dialog" 
+              rel="freshdialog"><%= t("itil.field_template.save") %></button>
+            <% end %>
+          </div>
+      </div>
+      <div class="clear"></div>
+      <div class="templates_rules <%= local_workspace ? 'hide' : '' %>">
+        <%= field_templates_list(mod) %>
+      </div>
+    </div>
+  </div>
+
+  <% content_for :dialogs do %>
+    <div id="CustomFieldsPropsDialog"></div>
+  <% end %>
+
+  <%= render partial: "itil/field_templates/field_template_translations" %>
+
+  <%= javascript_tag do %>
+    attach_ci = '<%= current_account.ham_enabled? ? 'enabled' : 'disabled' %>';
+    msp_enabled = <%= current_account.features_included?(:msp_plugin) %>;
+		esm_cloud_type_enabled = <%= current_account.esm_cloud_type? %>;
+	window['translate'] = {};
+	tf_lang = translation_keys;
+	translate.get = function(name){
+		return tf_lang[name] || "";
+	};
+	<% if has_formula_attachment_fields %>
+		window.catalogGlobalData = window.catalogGlobalData || {};
+		window.catalogGlobalData.exprOperations = <%= {
+		functions: Va::Expression::Constants::EXPR_FUNCTIONS,
+		operators: Va::Expression::Constants::EXPR_OPERATIONS
+		}.to_json.html_safe %>;
+	<% end %>
+  <% end %>
+
+  <div class="templates_rules ticket_field_template new_ticket_theme_wrapper">
+
+    <!-- Custom Field button for TPCR modules -->
+      <%= render partial: "/shared/field_templates_buttons" %>
+
+    <div class="tab-content">
+      <div id="<%= mod %>_fields">
+        <div class="loading-box"></div>
+      </div>
+      <div id="task_fields">
+        <div class="task-fields-content">
+          <%= render partial: "itil/custom_fields/custom_fields_formfield_props",
+                     locals: { id: "#{mod}-task-custom-fields-dialog", lookup_supported: false, is_task: true, isDropdownSortingEnabled: true, enableBulkEdit: true, openFieldPropsInASlider: Account.current.itsm_task_field_slider?, formulaFieldEnabled: has_formula_attachment_fields, attachmentFieldEnabled: addn_field_type_availability[:attachment_field]}%>
+            
+          <div id="task-fields-form-section">
+            <!-- Custom form fields drag drop -->
+            <%= form_tag "", id: "#{mod}TaskFieldsUpdateForm", class: "generic_custom_fields_form" do |f| %>
+                <%= render partial: 'itil/custom_fields/itil_drag_drop_custom_fields',
+                            locals: {
+                                is_task_fields: true,
+                                ul_id: "#{mod}-task-fields-form",
+                                display_container_id: "task-custom-item-field-form",
+                                field_delete_warning_text: t("js_translations.employee_onboarding.errors.field_delete_warning"),
+                                addn_field_type_availability: addn_field_type_availability
+                            }
+                %>
+            <% end %>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+<a id="tab-change-confirm" class="hide" href="#tab_change_warning_popup" title="<%= I18n.t('ticket_fields.warning_popup_title') %>" rel="freshdialog" data-submit-label="<%= I18n.t('ticket_fields.index.save') %>" data-width="512px" data-classes="modal-medium" data-close-on-submit="true" data-backdrop="static"></a>
+<div id="tab_change_warning_popup" class="tab-change-modal hide"><p><%= I18n.t('ticket_fields.warning_popup_message') %></p></div>
+
+
+<%= javascript_include_tag :"cdn/itil_form_settings#{script_params}", script_attrs %>
+<%= javascript_include_tag :"cdn/dynamic_form_fields.js#{script_params}", script_attrs %>
+<script type="text/javascript">
+	function unbindCustomFieldEvents(){ 
+		if(!df_status){
+			onLoadDFStatus();
+		}
+
+		jQuery('.custom-field-form, .static-field-form, .static-ws-field-form')
+			.off("click",".custom-field")
+			.off("mouseover mouseout","li.custom-field")
+			.off("click",".delete-field")
+			.off('click', ".section-wrapper")
+			.off('click', ".new-section")
+			.off('mouseout', ".section-wrapper")        
+		jQuery(document)
+			.off("click","#PropsSubmitBtn")
+			.off("click","#cancel-btn")
+			.off("hidden",".modal")
+			.off("show",".custom-fields-props-dialog.modal")
+			.off("hide",".custom-fields-props-dialog.modal")
+			.off("click","#confirmDeleteSubmit")
+			.off("click","#confirmDeleteCancel")
+			.off('submit',"#CustomProperties")
+			.off("keypress","#CustomProperties input")
+			.off('mouseover', ".section-wrapper")
+			.off('click', "#sectionCancelBtn")
+			.off("click",".new-planning-field")
+			.off('click', "#sectionSubmitBtn");
+		jQuery(document).off('.sections');
+		jQuery('#custom_ticket_form').off('.sections');
+		jQuery('.save-custom-form').off('click');
+		jQuery(".custom-fields").find('li').off();
+		jQuery(".custom_form_outer ul").find('li').off();
+		jQuery(".custom_form_outer ul").empty();
+		jQuery("#CustomFieldsPropsDialog").find('*').addBack().unbind("click");
+	}
+	
+	function onLoadDFStatus() {
+		jQuery("#default_nested").removeClass('disabled');
+		jQuery(".category_status").removeClass('disabled');
+		jQuery("#nested_a").addClass('disabled');
+	}
+	function tabChangeToggleIcons() {
+		jQuery("#default_nested").addClass('disabled');
+		jQuery(".category_status").addClass('disabled');
+		jQuery("#nested_a").removeClass('disabled');
+	}
+
+	jQuery(function($){
+
+		jQuery(document).off(".field_warning").on("click.field_warning","#tab_change_warning_popup-submit",function(){
+			jQuery(".save-custom-form").trigger("click");
+		});
+		jQuery('.show_more').on('click', function(){
+			jQuery('.field_template_helpnote').addClass('see_more');
+		});
+
+		jQuery('.show_less').on('click', function(){
+			jQuery('.field_template_helpnote').removeClass('see_more');
+		});
+
+		setTimeout(function(){
+			var headerHeight = jQuery('#header-top-bar').outerHeight();
+			var fieldManagerHeaderHeight = jQuery('#field-manager-header').outerHeight();
+			<% if personalized_onboarding_enabled? || (current_account.msp? && admin_trial_user?)  %>
+				// when onboarding Personalisation banner is present
+				headerHeight += jQuery('#personalisation-header').outerHeight();
+			<% end %>
+			// TODO [CLEANUP_CLASSIC_UI]: The dew_migration_banner height calculation is added for the DEW migration banner displayed prior to enforcing DEW globally. This block can be removed once DEW is rolled out to all users. %>
+			<% if dew_migration_banner_enabled? && !dew_migration_info_dismissed? %>
+				headerHeight += jQuery('#dew_migration_banner').outerHeight();
+			<% end %>
+			jQuery(".new-ticket-theme").css({'position': 'sticky', 'top': headerHeight + fieldManagerHeaderHeight});
+		},1000);
+		
+		jQuery('.field_template_helpnote').css("height", "auto");
+		jQuery('ul.tabs').addClass('disabled');
+
+		jQuery('.tabs a').on('click', function() {
+			if(jQuery(".templates_rules").hasClass("unsaved_changes") && !jQuery(this).closest("li").hasClass("active")){
+				jQuery("#tab-change-confirm").trigger("click");
+				return false;
+			}
+			var selectedTab = jQuery(this).attr("id");
+			var fieldsList = jQuery("#custom-fields");
+			var clonedContentField = jQuery("#cloned_li_fields .content_field").clone();
+			var clonedMultiSelectField = jQuery("#cloned_li_fields .multi_select_field").clone();
+			var dropdownField = fieldsList.find("li[data-type='dropdown']");
+			var nestedField =  fieldsList.find("li[data-type='nested_field']");
+			var globalWorkspace = <%= Workspace.current.try(:global_workspace?) %>;
+
+			function removeFields() {
+				fieldsList.find(".content_field, .multi_select_field").remove();
+			}
+			function removeContentField() {
+				fieldsList.find(".content_field").remove();
+			}
+			function addContentField() {
+				if (fieldsList.find(".content_field").length === 0) {
+					nestedField.after(clonedContentField);
+				}
+			}
+			function addMultiSelectField() {
+				if (fieldsList.find(".multi_select_field").length === 0) {
+					dropdownField.after(clonedMultiSelectField);
+				}
+			}
+
+			if (selectedTab === "ticket_fieldsTab") {
+				addContentField();
+				addMultiSelectField();
+			} else if (selectedTab === "change_fieldsTab") {
+				if (!globalWorkspace) {
+					addContentField();
+				} else {
+					removeContentField();
+				}
+				addMultiSelectField();
+			} else {
+				removeFields();
+			}
+
+			if(selectedTab === 'task_fieldsTab') {
+				load_task_fields();
+				jQuery('.templates_rules').addClass('tab-task');
+				jQuery('.field_template_helpnote .sidepanel h3.title').addClass('hide');
+				jQuery('h3.task-title').removeClass('hide');
+				jQuery('.templates_rules .field-picker.new-ticket-theme').hide();
+				jQuery('p.about-field-section').addClass('hide');
+				jQuery('p.about-task-section').removeClass('hide');
+				jQuery('.shared_fields_els.task-custom-fields').removeClass('hide');
+				jQuery('.shared_fields_els.custom-fields').addClass('hide');
+				jQuery('.shared_fields_els.task-custom-field').removeClass('hide');
+				jQuery('.task_shared_fields_text').removeClass('hide');
+				jQuery('.shared_fields_text').addClass('hide');
+				jQuery('.about-task-dynamic-section').addClass('hide');
+				jQuery('.business_rules_helpnote').addClass('hide');
+				jQuery('.required_for_create').removeClass('hide');
+				jQuery('.required_for_closure').removeClass('hide');
+			} else {
+				jQuery('h3.title').removeClass('hide');
+				jQuery('h3.task-title').addClass('hide');
+				jQuery('h3.task-title').addClass('hide');
+				jQuery('p.about-field-section').removeClass('hide');
+				jQuery('p.about-task-section').addClass('hide');
+				jQuery('.templates_rules .field-picker.new-ticket-theme').show();
+				jQuery('.shared_fields_els.task-custom-fields').addClass('hide');
+				jQuery('.shared_fields_els.custom-fields').removeClass('hide');
+				jQuery('.shared_fields_els.task-custom-field').addClass('hide');
+				jQuery('.task_shared_fields_text').addClass('hide');
+				jQuery('.shared_fields_text').removeClass('hide');
+				jQuery('.about-task-dynamic-section').removeClass('hide');
+				jQuery('.business_rules_helpnote').removeClass('hide');
+				jQuery('.required_for_create').addClass('hide');
+				jQuery('.required_for_closure').addClass('hide');
+			}
+
+			// Unbind events
+			unbindCustomFieldEvents();
+		});
+		
+		var task_fields_loaded = false;
+
+		function load_task_fields() {
+			if (task_fields_loaded == true)
+			return;
+			task_fields_loaded = true;
+			privateApiAjax({
+			url: API_V2_PATH + "/<%= mod %>_task_fields",
+			type: 'get',
+			dataType: 'json',
+			contentType: 'application/json',
+			success: function(data) {
+				//setting noSort flag on title and description field as they are not shortable
+				if(data && data.<%= mod %>_task_fields) {
+					data.<%= mod %>_task_fields.forEach(field => {
+						field.noSort = field.name === "title" || field.name === "description" || field.name === "workspace_id";
+						field.hideField = field.name === 'workspace_id' && <%= !multi_workspace_mode %>;
+					});
+				}
+
+				jQuery('#enhance-admin-form-fields #<%= mod %>-task-fields-loader').hide();
+				var formData = {
+				fields: data.<%= mod %>_task_fields
+				};
+				var fieldsMaxCount = data.meta.field_limit_by_type
+				var formulaPlaceholders = <%= has_formula_attachment_fields ? formula_placeholders_for_task.to_json.html_safe : '[]' %>;
+				var options = {
+				formData: formData,
+				custom_field_type_map : <%= Itil::ItTaskFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe  %>,
+				custom_field_type_map_inverse : <%= Itil::ItTaskFormField::LEGACY_FIELD_TYPE_KEYS_BY_TOKEN.to_json.html_safe %>,
+				formName: "<%= mod %>-task-fields",
+				formContainer : jQuery("form#<%= mod %>TaskFieldsUpdateForm"),
+				displayContainer : jQuery("ul#task-custom-item-field-form"),     
+				dialogContainer : jQuery("#<%= mod %>-task-custom-fields-dialog"),                     
+				propertiesContainer : jQuery("#<%= mod %>-task-custom-fields-dialog-item-field-properties"),
+				formFieldSection : jQuery('#<%= mod %>-task-fields-form-section'),
+				formFieldMain : jQuery('#enhance-admin-form-fields .it-task-fields-main'),
+				saveButton : '#enhance-admin-form-fields .save-custom-form',
+				isTaskField : true,
+				saveApiUrl : API_V2_PATH + "/<%= mod %>_task_fields",
+				payloadKey : "<%= mod %>_task_field",
+				successMsg : '<%= t('itil.field_template.it_task_form_success', :module => mod.titleize ) %>',
+				escapeDropdownChoice: true,
+				fieldsMaxCount: fieldsMaxCount,
+				show_field_limit: true,
+				openFieldPropsInASlider: <%= Account.current.itsm_task_field_slider? %>,
+				formulaPlaceholders: formulaPlaceholders,
+				customAttachmentEnabled: <%= addn_field_type_availability[:attachment_field] %>
+				};
+				jQuery('#enhance-admin-form-fields #task-custom-item-field-form').show();
+				var itilTaskFields = new DynamicFormFields(options);
+				itilTaskFields.init();
+			},
+			error: function(data) {
+				err_msg = JSON.parse(data.responseText).message.error_msg;
+				toastr.error(err_msg);
+			}
+			});
+		}
+
+
+		<% if CustomTranslate.enabled? %>
+			var moduleName = 'itil';
+
+			jQuery(document).on('click', '#confirm_popup_for_tkt-submit', function(){
+				jQuery('#save_'+moduleName+'_fields').addClass('disabled');
+				jQuery('#confirm_popup_for_tkt-cancel').trigger('click');
+				jQuery('.save-custom-form').trigger('click');
+			});
+
+			jQuery(document).on('click', '.templates_rules ul a', function(){
+				var popup = true;
+				if (moduleName == 'ticket'){
+					popup = jQuery(this).attr('id').indexOf('ticket') > -1;
+				}
+				jQuery('.save-custom-form').toggleClass('hide', popup);
+				jQuery('#save_'+moduleName+'_fields').toggleClass('hide', !popup);
+			});
+		<% end %>
+	});
+
+	jQuery(document).ready(function() {
+		var hash = window.location.hash && <%= !local_workspace %> ? window.location.hash + "Tab" : "#<%= mod %>_fieldsTab";
+
+		jQuery(DOMPurify.sanitize(hash)).closest("li").removeClass("active");
+		jQuery(DOMPurify.sanitize(hash)).click();
+	})
+
+	jQuery(window).on('load', function(){
+		jQuery('ul.tabs').removeClass('disabled');
+	})
+</script>
+
+
+

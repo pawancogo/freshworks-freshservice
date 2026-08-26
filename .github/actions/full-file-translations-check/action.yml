@@ -1,0 +1,141 @@
+name: Full-File-Translation-Conditions-Checker
+description: 'Check if exactly one non-english translation file changes are present'
+
+inputs: 
+  base_branch:
+    description: 'Base branch of the pull request'
+    default: ${{ github.event.pull_request.head.ref }} 
+  target_branch:
+    description: 'Target branch of the pull request'
+    default: ${{ github.event.pull_request.base.ref }}
+  latest_commit: 
+    description: 'Latest commit of the pull request'
+    default: ${{ github.event.pull_request.head.sha }}
+  locale_folder: 
+    description: 'Folder path for locale files'
+    default: config/locales/**
+  translation_folder:
+    description: 'Folder path for translation files'
+    default: frontend/translations/**
+  excluded_translation_file:
+    description: 'Files to exclude from the check'
+    default: frontend/translations/alpha.json
+  excluded_locale_file:
+    description: 'Files to exclude from the check'
+    default: config/locales/alpha.yml
+
+outputs:
+  translation_condition_met: 
+    description: 'Check if exactly one non-english translation file changes are present'
+    value: ${{ steps.set_output.outputs.conditions_met }}
+
+runs:
+  using: composite
+  steps:
+      - run: git fetch --no-tags --prune origin ${{ inputs.target_branch }}
+        shell: bash
+
+      - run: git fetch --no-tags --prune origin ${{ inputs.base_branch }}
+        shell: bash
+
+      - name: Check for exactly one non-english translation file changes.
+        id: verify_total_file_changes
+        run: |
+          # Get the list of changed files in locale and translation folders
+          locale_files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/${{ inputs.target_branch }}... -- ${{ inputs.locale_folder }} | grep -v ${{ inputs.excluded_locale_file }}  || true)
+          translation_files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/${{ inputs.target_branch }}... -- ${{ inputs.translation_folder }} | grep -v ${{ inputs.excluded_translation_file }}  || true)
+          echo "Locale files: $locale_files"
+          echo "Translation files: $translation_files"
+
+          # Check if locale and translation files are not empty
+          if [[ -n "$locale_files" && -n "$translation_files" ]]; then
+            # Combine locale and translation files into one array
+            TOTAL_CHANGES=($locale_files $translation_files)
+            sorted_files=($(for file in "${TOTAL_CHANGES[@]}"; do echo "$file"; done | sort -t. -k1,1))
+            
+            # Initialize file count associative array
+            declare -A file_count
+            en_yml_count=0
+            en_json_count=0
+            non_en_yml_count=0
+            non_en_json_count=0
+            # Iterate through sorted files and count occurrences
+            for file in "${sorted_files[@]}"; do
+              echo "Processing file: $file"
+              # Increase count for each file type
+              file_count[$file]=$((file_count[$file]+1))
+              if [[ "$file" == config/locales/en.yml ]]; then
+                en_yml_count=$((en_yml_count + 1))
+              elif [[ "$file" == frontend/translations/en.json ]]; then
+                en_json_count=$((en_json_count + 1))
+              elif [[ "$file" == config/locales/*.yml && "$file" != config/locales/en.yml ]]; then
+                non_en_yml_count=$((non_en_yml_count + 1))
+                non_en_yml_file="$file"
+              elif [[ "$file" == frontend/translations/*.json && "$file" != frontend/translations/en.json ]]; then
+                non_en_json_count=$((non_en_json_count + 1))
+                non_en_json_file="$file"
+              fi
+            done
+                
+            echo -e "en.yml count: $en_yml_count\nen.json count: $en_json_count"
+            echo -e "Non-en yml count: $non_en_yml_count\nNon-en json count: $non_en_json_count"
+
+            # Check if the condition is met
+            if [[ $en_yml_count -le 1 && $en_json_count -le 1 && $non_en_yml_count -eq 1 && $non_en_json_count -eq 1 ]]; then
+              echo "in if condition"
+              # Extract the base names of the non-en files
+              non_en_yml_base=$(basename "$non_en_yml_file" .yml)
+              non_en_json_base=$(basename "$non_en_json_file" .json)
+              
+              echo "Non-en yml base: $non_en_yml_base"
+              echo "Non-en json base: $non_en_json_base"
+              # Check if the base names match
+              if [[ "$non_en_yml_base" == "$non_en_json_base" ]]; then
+                echo "translation_files_present=true" >> $GITHUB_OUTPUT
+              else
+                echo "translation_files_present=false" >> $GITHUB_OUTPUT
+              fi
+            else
+              echo "in else condition"
+              echo "translation_files_present=false" >> $GITHUB_OUTPUT
+            fi
+          else
+            echo "translation_files_present=false" >> $GITHUB_OUTPUT
+          fi
+        shell: bash
+
+      - name: Check for synchronized actions
+        if: ${{ github.event.action == 'synchronize' }}
+        id: verify_commit_changes
+        run: |
+          locale_files=$(git --no-pager show --name-only --pretty="" --diff-filter='ACMDR' $LATEST_COMMIT -- ${{ inputs.locale_folder }})
+          translation_files=$(git --no-pager show --name-only --pretty="" --diff-filter='ACMDR' $LATEST_COMMIT -- ${{ inputs.translation_folder }})
+          if [ -n "$locale_files" ] || [ -n "$translation_files" ] && [ "${{steps.verify_total_file_changes.outputs.translation_files_present}}" == "true" ]; then
+            echo "Conditions met for latest commit"
+            echo "conditions_met=true" >> $GITHUB_OUTPUT
+          fi
+        shell: bash
+
+      - name: Check for non-synchronized actions
+        if: ${{ github.event.action != 'synchronize' }}
+        id: verify_pr_changes
+        run: |
+          if [ "${{steps.verify_total_file_changes.outputs.translation_files_present}}" == "true" ]; then
+            echo "Conditions met for all file changes"
+            echo "conditions_met=true" >> $GITHUB_OUTPUT
+          fi
+        shell: bash
+        
+      - name: Set Output
+        id: set_output
+        run: |
+          echo "Results for latest commit: ${{ steps.verify_commit_changes.outputs.conditions_met }}"
+          echo "Results for all file changes: ${{ steps.verify_pr_changes.outputs.conditions_met }}"
+          if [[ -n "${{ steps.verify_commit_changes.outputs.conditions_met }}" || -n "${{ steps.verify_pr_changes.outputs.conditions_met }}" ]]; then
+            echo "conditions_met=true" >> $GITHUB_OUTPUT
+            echo "Conditions met"
+          else 
+            echo "conditions_met=false" >> $GITHUB_OUTPUT
+            echo "Conditions not met"
+          fi
+        shell: bash

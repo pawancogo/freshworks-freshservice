@@ -1,0 +1,151 @@
+<%= stylesheet_link_tag_with_rtl :'cdn/placeholder' %>
+<% content_for :layoutType do %>fresh-plug-page<% end %>
+<% content_for :helpcard do -%>
+
+  <% if current_account.features?(:fa_developer) %>
+    <div class="dev-shortcuts">
+      <h3 class="title"><%= t('marketplace.developer_shortcuts').html_safe %></h3>
+      <ul>
+        <li class="shortcuts">
+          <a href="<%= MarketplaceConfig::DEV_URL %>/dashboard/<%= current_account.host %>/login" target="_blank"><%= t('marketplace.go_to_dev_portal') %></a>
+        </li>
+      </ul>
+    </div>
+  <% end %>
+
+  <div class="helpcard">
+    <%= msp_content_change("integrations.custom_application.helptext").html_safe %>
+  </div>
+  <div id="sample_preview" class="hide">
+    <div class="titlebar">
+      <a class="preview_link" href="#">
+        <span class='pull-left'> <%= t('integrations.freshplugs.refresh') %> </span>
+        <span class='ficon-refresh refresh-icon'></span>
+      </a>
+      <%= t('integrations.freshplugs.custom_widget_preview').html_safe %>
+    </div>
+    <div id="preview" class=""></div>
+  </div>
+
+<%- end %>
+  <%widget = @application.custom_widget
+  disp_in_pages = widget.display_in_pages_option || {}%>
+
+  <ul class="clearfix fp_form">  
+    <li class="inline-field">
+      <div class="fields">
+        <ul class="app-form">
+          <li class="field">
+            <label class="caption"><%=t('integrations.custom_application.name').html_safe%><span class="required_star">*</span></label>
+            <%= text_field_tag "application[display_name]", @application.display_name, :class => 'required'%>
+          </li>
+          <li class="field">
+            <label class="caption"><%=t('integrations.custom_application.description').html_safe%></label>
+            <%= text_field_tag "application[description]", @application.description%>
+          </li>
+          <li class="field clearfix">
+            <div class="pull-left">
+            <label class="caption"><%=t('integrations.freshplugs.show_page').html_safe%></label>
+          </div>
+          <div class=" show_widget_list">
+            <label class="checkwrapper">
+              <%= select_tag "application[view_pages][]", options_for_select(list_options,@application.widget ? @application.widget.options["display_in_pages"][0] : ""),:class => "w50"%>
+            </label>
+          </div>
+          </li>
+          <li>
+          </li>
+          <li class="field preview_placeholder_options">
+            <label class="pull-left"><%=t('integrations.custom_application.script').html_safe%></label>
+            <div class="custom_app_preview_link pull-right">
+              <a href="#" class="toggle_preview slim-button ficon-right_arrow" data-default-text="<%= t('integrations.custom_apps.show_preview') %>" data-toggled-class="active" data-default-class="" data-toggled-text="<%= t('integrations.custom_apps.hide_preview') %>"><%= t('integrations.custom_apps.show_preview') %></a>
+            </div>
+            <a class='l_placeholder slim-button pull-right' href='javascript:void(0)'><%= t('integrations.custom_application.form.insert_placeholder').html_safe %></a>
+            <div class="code_container">
+              <%= f.code_editor_tag nil , nil , :id => "application_script" , :name => "application[script]" , :value => widget.script, :class => "insert-placeholder-target" %> 
+            </div>
+          </li>
+        </ul>
+      </div>
+
+    </li>
+  </ul>
+<%#<div id="capsule_widget" domain="freshdeskdemo.capsulecrm.com" title="Custom CRM App"><div class="content"></div></div><script type="text/javascript">CustomWidget.include_js("/javascripts/capsule_crm.js");capsuleBundle={ t:"b43cff831b56cec58fa8cd95c21b47f5", reqId:"{{requester.id}}", reqName:"{{requester.name | escape_html}}", reqOrg:"{{requester.company_name}}", reqPhone:"{{requester.phone}}", reqEmail:"{{requester.email}}"}; </script>%>
+<% content_for :pagefixed do %>
+  <%= render :partial => "/shared/itil_placeholder", :locals => { :placeholders => (helpdesk_placeholders.merge! requester_place_holders.merge! problem_place_holders.merge! change_place_holders.merge! service_requester_place_holders.merge! asset_placeholders) }  %>
+<% end %>
+<%= javascript_tag do %>
+        fields = {};
+      fields['helpdesk_tickets_show_page_side_bar'] = ['tickets','ticket_fields','helpdesk'];
+      fields['contacts_show_page_side_bar']=['requesters'];
+      fields['itil_problem_show_page_side_bar']=['problems','problem_fields'];
+      fields['itil_change_show_page_side_bar']=['changes','change_fields'];
+      fields['itil_change_edit_page_side_bar']=['changes','change_fields'];
+      fields['helpdesk_service_request_page_side_bar']=['items']
+      fields['asset_show_page_side_bar']=['assets','asset_fields']
+      if(jQuery('#application_view_pages_').selected().val().indexOf('new_page')!= -1)
+      {
+        jQuery('.l_placeholder').hide();
+      }
+      else{
+        jQuery('.l_placeholder').show();
+    }
+  jQuery('.preview_link').bind("click", function(ev){
+      ev.preventDefault();
+      preview_box = jQuery("#preview")
+      preview_box.html("<div class='sloading loading-small loading-block'>Generating Preview</div>"); 
+      params = {"application_script": jQuery("#application_script").data('CodeMirrorInstance').getValue()};
+      jQuery.ajax({
+        url: "/admin/integrations/freshplugs/custom_widget_preview/",
+        type: "POST",
+        data: params,
+        dataType: "script",
+        success: function(msg){ 
+        }
+      }); 
+  });
+
+  jQuery('.toggle_preview').click(function(ev) {
+    ev.preventDefault();
+    var sample_preview = jQuery('#sample_preview');
+    sample_preview.toggleClass('hide');
+    var elem = jQuery(this);
+    if (sample_preview.hasClass('hide')) {
+      elem.text(elem.data('default-text')).removeClass(elem.data('toggled-class')).addClass(elem.data('default-class'));
+    } else {
+      elem.text(elem.data('toggled-text')).removeClass(elem.data('default-class')).addClass(elem.data('toggled-class'));
+
+      jQuery('.preview_link').trigger('click');
+    }
+  }); 
+
+  jQuery('#application_view_pages_').live('change',function(){
+    if(jQuery('#application_view_pages_').selected().val().indexOf('new_page')!= -1)
+      {
+        jQuery('.l_placeholder').hide();
+      }
+      else{
+        jQuery('.l_placeholder').show();
+    }
+})
+
+  jQuery('#placeholder_close').live("click",function(ev){
+      for(a in fields){jQuery.each(fields[a],function(indx,vals){
+        jQuery('#'+vals).parent().hide();
+      })}
+})
+
+    jQuery('.l_placeholder').bind("click", function(ev){
+      ev.preventDefault();
+          jQuery('#display_error_on_placeholder').hide();
+          jQuery('#place-dialog').slideDown('fast', function(){
+            jQuery(this).groupPlaceholders({'truncateItems': false});
+            key_val = jQuery('#application_view_pages_').selected().val();
+            jQuery.each(fields[key_val],function(indx,vals){
+              jQuery('#'+vals).parent().show();
+            })
+          });
+      jQuery('#application_script').focus();
+  });
+
+<%end%>

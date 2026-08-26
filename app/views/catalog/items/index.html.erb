@@ -1,0 +1,483 @@
+<% content_for :layoutType do -%>service-catalog<%- end %>
+<% inPreviewMode = params[:preview]=== 'true' && params[:language].present? %>
+<% moreButtonItems = [] %>
+<% isCategoryHierarchyAllowed = Account.current.itsm_category_hierarchy? %>
+<%
+  is_shared_catalog = WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields')
+  catalog_url_path = (Workspace.current.global_workspace? && !is_shared_catalog) ? :admin_catalog_items : :catalog_items
+%>
+
+<% # Build dropdown <li> items conditionally %>
+<% previewTranslationLi = "" %>
+<% manageTranslationsLi = "" %>
+
+<% sharedFieldsLi = "<li><a href='/b/ws/#{current_workspace.display_id}/admin/service-catalog/shared-fields'>#{I18n.t('sr_shared_fields.manage_shared_fields')}</a></li>" %>
+
+<% previewTranslationLi = "<li><a href='?preview=true&language=#{current_account.language}'>#{I18n.t("multi_lingual.preview_translation")}</a></li>" %>
+<% manageTranslationsLi = "<li><a href='/ws/#{current_workspace.display_id}/a/admin/catalog-items/manage-translation'>#{I18n.t('multi_lingual.manage_translations')}</a></li>" %>
+
+<% if !isCategoryHierarchyAllowed %>
+  <% moreButtonItems << sharedFieldsLi if sharedFieldsLi.present? %>
+  <% moreButtonItems << manageTranslationsLi if manageTranslationsLi.present? %>
+<% end %>
+
+<% if moreButtonItems.any? %>
+  <% moreButton = "<div class='btn-group inline-block' id='more-sc-actions-button'>
+    <a href='#' class='btn ficon-more' data-toggle='dropdown'></a>
+    <ul class='dropdown-menu pull-right'>
+      #{moreButtonItems.join}
+    </ul>
+  </div>" %>
+<% end %>
+
+<% previewBtn = "<a class='btn preview-translation-btn' href='?preview=true&language=#{current_account.language}'>#{I18n.t("multi_lingual.preview_translation")}</a>" %>
+<% createScBtn = "<a class='btn create-sc-btn' href='#'>#{I18n.t("js_translations.catalog.multi_level.create_service_category")}</a>" %>
+<% exitPreviewBtn = "<a class='btn' href='/ws/#{current_workspace.display_id}/catalog/items'>#{I18n.t("multi_lingual.exit_preview")}</a>" %>
+<% addNewCatalogDropdown = "<a href='#' data-toggle='dropdown' class='btn btn-primary dropdown-toggle catalog-add-buttons'>#{t('catalog.category.new')} <span class='caret'></span></a>
+  <ul class='dropdown-menu'>
+    <li>
+      <a class='service-category-new' 
+         href='#'
+         data-target='#new-category-modal'
+         title='#{t('catalog.category.new_service_category')}'
+         data-submit-label='#{t('create')}'
+         data-close-label='#{t('cancel')}'
+         rel='freshdialog'>
+          #{t('catalog.category.add_category')}
+      </a>
+    </li>
+    <li>
+      #{link_to t('catalog.category.item.add_item'), resource_locator(:catalog_item, :new), id: 'item_new_btn'}
+    </li>
+  </ul>" %>
+
+<% # Build the moreOptionsDropdown only with enabled features %>
+<% moreOptionsDropdownList = [sharedFieldsLi, previewTranslationLi, manageTranslationsLi].select(&:present?).join %>
+<% moreOptionsDropdown = "" %>
+<% if moreOptionsDropdownList.present? %>
+  <% moreOptionsDropdown = "<a href='#' data-toggle='dropdown' class='btn dropdown-toggle more-options-dropdown-button'>#{I18n.t("js_translations.catalog.multi_level.more_options")} <span class='caret'></span></a>
+    <ul class='dropdown-menu'>
+      #{moreOptionsDropdownList}
+    </ul>" %>
+<% end %>
+<% page_title_html = if is_shared_catalog && !inPreviewMode
+  "<div class='client-filter-container'><div class='client-filter-label'>#{t('js_translations.catalog.categories.add_clients.applicable_to.title')}</div><div class='client-filter-dropdown-wrapper'><div class='client-filter-select-container'><input type='hidden' id='client-filter-select' class='client-filter-select' data-placeholder='#{t('catalog.category.all_clients')}' /></div></div></div>".html_safe
+else
+  t("catalog.category.service_catalog")
+end %>
+
+<% extra = "<div class='btn-group mr7 #{moreButtonItems.any? ? "catalog-action-buttons" : ""}'>
+  #{!isCategoryHierarchyAllowed ?  previewBtn : ""}
+  #{isCategoryHierarchyAllowed ? "#{createScBtn}#{moreOptionsDropdown}" : addNewCatalogDropdown}
+  #{moreButtonItems.any? ? moreButton : ""}
+</div>" %>
+
+<%= render(:partial => "/itil/getting_started/continue_setup_progress") %>
+
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :no_sticky_header => true, :show_button => false, :page_title => t("catalog.category.service_catalog")) %>
+<% end %>
+
+<div id="catalog-container-page" class="clearfix esm">
+    <% if inPreviewMode %>
+    <%= generate_breadcrumbs(params, nil, :ignore_path => true , :show_button => false, :page_title => I18n.t("multi_lingual.preview_translation"), :extra_buttons_html => exitPreviewBtn) %>
+    <div class='preview-dropdown-section'>
+      <label class='support-lang-label'><%= t("multi_lingual.select_preview_lang_text") %></label>
+      <span id='supported-language-dropdown'></input>
+    </div>
+    <% else %>
+      <%= generate_breadcrumbs(
+            params,
+            nil,
+            :ignore_path => true,
+            :show_button => false,
+            :page_title => page_title_html,
+            :extra_buttons_html => extra
+          ) %>
+    <% end %>
+    <div id="new-category-modal"></div>
+    <div id="edit-category-modal"></div>
+    <div id="delete-confirm-modal"></div>
+    <div id="move-category-modal"></div>
+    <div id="change-status-modal"></div>
+    <div id="items-requester-visibility-modal"></div>
+    <div id="items-agent-visibility-modal"></div>
+    <div id="items-client-applicability-add-modal"></div>
+    <div id="items-client-applicability-remove-modal"></div>
+    <div id="applicable-workspaces-modal"></div>
+    <div class="category-items-container <%= inPreviewMode ? "with-preview-mode" : "" %>">
+    <div class="pull-left catalog-sidebar <%= 'multi-level-hierarchy' if isCategoryHierarchyAllowed %>">
+      <% if !isCategoryHierarchyAllowed %>
+        <%= render(:partial => "/catalog/shared/categories_list", :locals => {:sort_order => @sort_order, :inPreviewMode => inPreviewMode, :selectedLangForPreview => params[:language] }) %>
+      <% else %>
+        <div id="multi-level-sidebar" class="multi-level-categories-list"></div>
+      <% end %>
+    </div>
+    <div class="pull-left catalog-mainpage">
+        <div class="catalog-ws-info alert-info alert">
+          <i class="ficon-info_icon info-icon"></i>
+          <span class="info-text"><%= t("catalog.draft_ws_info") %></span>
+          <i class="ficon-cross"></i>
+        </div>
+        <%= render(:partial => "/catalog/shared/search_items_input", :locals => {:catalog_path => :catalog_items, :inPreviewMode => inPreviewMode, :selectedLangForPreview => params[:language]}) %>
+        <%= render(:partial => "/catalog/shared/list_items_container", :locals => {:template => 'list_items', :inPreviewMode => inPreviewMode, :selectedLangForPreview => params[:language], :isCategoryHierarchyAllowed => isCategoryHierarchyAllowed }) %>
+    </div>
+    </div>
+</div>
+<%= javascript_include_tag :'cdn/catalog_utils.js' %>
+<% if is_shared_catalog %>
+<%= javascript_include_tag :'cdn/applicable_to_clients.js' %>
+<%= javascript_include_tag :'cdn/msp-utils' %>
+<% end %>
+<%= javascript_include_tag :'cdn/esm-utils' %>
+<script>
+  jQuery(document).ready(function() {
+    <% selectedLangForPreview = inPreviewMode ? params[:language].to_sym : '' %>
+    <% localeObj = inPreviewMode ? { locale: selectedLangForPreview } : {} %>
+    var selectedLangForPreview = "<%= selectedLangForPreview %>";
+    var inPreviewMode = <%= inPreviewMode %>;
+    var sortOrder = "<%= @sort_order %>";
+    var isCategoryHierarchyAllowed = <%= isCategoryHierarchyAllowed %>;
+    var editCategoriesOrderUrl = "<%= resource_locator(:catalog_categories, :categories_reorder) %>";
+    var customOrderCategoriesUrl = "<%= resource_locator(:catalog_categories, :view_categories) %>";
+    var allItemsUrl = "<%= resource_locator(catalog_url_path, :fetch_catalog_items) %>";
+    if (inPreviewMode) {
+      allItemsUrl += "?preview=" + encodeURIComponent(inPreviewMode) + "&language=" + encodeURIComponent(selectedLangForPreview);
+    }
+    
+    // Initialize CatalogUtils instance early so it can be used by client filter
+    var catalogUtils = CatalogUtils();
+    
+    <% if is_shared_catalog && !inPreviewMode %>
+    var selectedWorkspace = <%= raw (@selected_workspace || { id: Workspace::GLOBAL_WORKSPACE_DISPLAY_ID, name: CLIENT_FILTER.ALL_CLIENTS_TEXT }).to_json %>;
+    var CLIENT_FILTER = {
+      ALL: 'all',
+      NONE: 'none',
+      GLOBAL_WORKSPACE_ID: '<%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>',
+      NONE_WORKSPACE_ID: '-1',
+      SEARCH_PLACEHOLDER: '<%= t("js_translations.catalog.categories.add_clients.search_clients_placeholder") %>',
+      LOADING_TEXT: '<%= t("js_translations.loading") %>',
+      LOADING_FAILED: '<%= t("js_translations.loading_failed") %>',
+      ALL_CLIENTS_TEXT: '<%= t("catalog.category.all_clients") %>',
+      NONE_TEXT: '<%= t("catalog.category.none") %>'
+    };
+    
+    var isSearching = false;
+    var currentWorkspaceId = selectedWorkspace.id;
+    var $clientFilterSelect = jQuery('#client-filter-select');
+    
+    function getDefaultOptions(hasError) {
+      var defaultOptions = [
+        { id: CLIENT_FILTER.ALL, text: CLIENT_FILTER.ALL_CLIENTS_TEXT, name: CLIENT_FILTER.ALL_CLIENTS_TEXT },
+        { id: CLIENT_FILTER.NONE, text: CLIENT_FILTER.NONE_TEXT, name: CLIENT_FILTER.NONE_TEXT },
+        { id: 'separator', text: '', disabled: true, isSeparator: true }
+      ];
+      
+      if (hasError) {
+        defaultOptions.push({
+          id: 'error-state',
+          text: CLIENT_FILTER.LOADING_FAILED,
+          disabled: true,
+          isErrorState: true
+        });
+      }
+      
+      return defaultOptions;
+    }
+    
+    function getActiveCategoryUrl() {
+      var $activeElement;
+      
+      if (isCategoryHierarchyAllowed) {
+        $activeElement = jQuery('#categories li.active .category-item');
+        if (!$activeElement.length) {
+          $activeElement = jQuery('.ml-service-category-title.active');
+        }
+      } else {
+        $activeElement = jQuery('#categories li.active a');
+      }
+      
+      return $activeElement.length ? $activeElement.data('url') : allItemsUrl;
+    }
+    
+    function getWorkspaceIdForClient(clientId) {
+      var workspaceIdMap = {
+        'all': CLIENT_FILTER.GLOBAL_WORKSPACE_ID,
+        'none': CLIENT_FILTER.NONE_WORKSPACE_ID
+      };
+      return workspaceIdMap[clientId] || clientId;
+    }
+    
+    function renderClientOption(client) {
+      if (!client.id) return client.text;
+      
+      if (client.isSeparator) {
+        return '<div class="select2-result-separator"></div>';
+      }
+      
+      if (client.isErrorState) {
+        return '<div class="select2-ajax-error">' + 
+                 client.text + 
+               '</div>';
+      }
+      
+      if (client.id === CLIENT_FILTER.ALL || client.id === CLIENT_FILTER.NONE) {
+        return '<div class="client-option" data-option-id="' + client.id + '">' +
+                 '<div class="client-name">' + client.text + '</div>' +
+               '</div>';
+      }
+      
+      var logoData = {
+        workspace_logo: client.workspace_logo || null,
+        name: client.name,
+        preferences: client.preferences || {},
+        logo_cls: 'small-drop',
+        show_name: false
+      };    
+      var logoHtml = Handlebars.helpers.workspace_logo(logoData, "/images/fillers/profile_blank_thumb.gif").string;
+      
+      return '<div class="client-option">' +
+               logoHtml +
+               '<div class="client-name">' + client.name + '</div>' +
+             '</div>';
+    }
+    
+    // Initialize Select2 dropdown
+    $clientFilterSelect.select2({
+      minimumInputLength: 0,
+      placeholder: CLIENT_FILTER.ALL_CLIENTS_TEXT,
+      allowClear: false,
+      dropdownCssClass: 'clients-select2-dropdown catalog-filter-dropdown',
+      formatSearching: function() { return CLIENT_FILTER.LOADING_TEXT; },
+      formatAjaxError: function() { return CLIENT_FILTER.LOADING_FAILED; },
+      ajax: {
+        url: function(term) {
+          return (term && term.length) ? '/search/autocomplete/workspaces' : '/api/_/workspaces';
+        },
+        dataType: 'json',
+        cache: true,
+        quietMillis: 250,
+        data: function (term, page) {
+          isSearching = !!(term && term.length);
+          var params = {};
+          
+          if (isSearching) {
+            params.q = term;
+            params.qf = 'name';
+            params.state = 'active';
+          } else {
+            params.es_search = true;
+            params.filter = 'all';
+            params.order_by = 'created_at';
+            params.order_type = 'desc';
+            params.page = page || 1;
+            params.per_page = 30;
+          }
+          
+          return params;
+        },
+        transport: function(params) {
+          var ajaxRequest = jQuery.ajax(params);
+          
+          ajaxRequest.fail(function(jqXHR, textStatus, errorThrown) {
+            console.error('Client filter API error:', errorThrown);
+            
+            if (!isSearching && (!params.data.page || params.data.page === 1)) {
+              if (params.success) {
+                params.success({
+                  results: [],
+                  workspaces: [],
+                  has_more: false,
+                  _hasError: true 
+                });
+              }
+            } else if (params.error) {
+              params.error(jqXHR, textStatus, errorThrown);
+            }
+          });
+          
+          return ajaxRequest;
+        },
+        results: function (data, page) {
+          var currentPage = page || 1;
+          var items = data.results || data.workspaces || [];
+          var hasError = data._hasError === true;
+          
+          if (!isSearching && currentPage === 1) {
+            items = hasError ? getDefaultOptions(true) : getDefaultOptions(false).concat(items);
+          }
+          
+          return { 
+            results: items, 
+            more: (data.has_more || (data.meta && data.meta.total_pages > currentPage)) || false
+          };
+        }
+      },
+      escapeMarkup: function (m) { return m; },
+      formatResult: renderClientOption,
+      formatSelection: function(client) {
+        if (!client.id) return client && client.text;
+        if (client.id === CLIENT_FILTER.ALL || client.id === CLIENT_FILTER.NONE) return client.text;
+        return client.name;
+      },
+      initSelection: function(element, callback) {
+        callback({
+          id: selectedWorkspace.id,
+          text: selectedWorkspace.name,
+          name: selectedWorkspace.name
+        });
+      }
+    });
+    
+    $clientFilterSelect.select2('val', selectedWorkspace.id);
+    
+    // Trigger initial fetch on open
+    $clientFilterSelect.on('select2-open', function(){
+      var $this = jQuery(this);
+      jQuery('.select2-drop-active .select2-input').attr('placeholder', CLIENT_FILTER.SEARCH_PLACEHOLDER);
+      
+      setTimeout(function() {
+        $this.select2('search', '');
+      }, 10);
+    });
+    
+    // Handle client filter change
+    $clientFilterSelect.on('change', function() {
+      var selectedClient = jQuery(this).val();
+      var catalogContainer = jQuery('.catalog-mainpage');
+      
+      currentWorkspaceId = getWorkspaceIdForClient(selectedClient);
+      catalogUtils.updateCurrentWorkspaceId(currentWorkspaceId);
+      
+      catalogContainer.addClass('loading');
+      jQuery('#catalog_items_container').html('<div class="loading-box" />');
+      
+      if (isCategoryHierarchyAllowed && typeof catalogUtils.refreshCategories === 'function') {
+        catalogUtils.refreshCategories();
+      }
+      
+      // Get active category URL and refresh catalog items
+      var refreshUrl = getActiveCategoryUrl();
+      
+      if (refreshUrl) {
+        refreshUrl = catalogUtils.addWorkspaceIdToUrl(refreshUrl, currentWorkspaceId);
+        
+        jQuery.ajax({
+          url: refreshUrl,
+          type: 'GET',
+          success: function (data) {
+            jQuery('#catalog_items_container').html(data);
+            catalogContainer.removeClass('loading');
+          },
+          error: function (err) {
+            console.error('Error refreshing catalog items:', err);
+            catalogContainer.removeClass('loading');
+          }
+        });
+      } else {
+        catalogContainer.removeClass('loading');
+      }
+    });
+    <% end %>
+    
+    // Initialize CatalogUtils with configuration
+    catalogUtils.init({
+      newItemPath: "<%= resource_locator(:catalog_item, :new) %>",
+      visibilityPublished: "<%=t('catalog.category.visibility_published')%>",
+      published: <%= Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:published]%>,
+      visibilityDrafts: "<%=t('catalog.list.drafts')%>",
+      drafts: <%= Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:draft]%>,
+      title: "<%=t('catalog.list.title')%>",
+      bulkDeletePath: "<%= resource_locator(:catalog_items, :bulk_delete) %>",
+      bulkUpdatePath: "<%= resource_locator(:catalog_items, :bulk_update) %>",
+      searchPath: "<%= resource_locator(:catalog_items, :fetch_catalog_items) %>",
+      categoriesPath: "<%= resource_locator(:catalog_categories, :index) %>",
+      allUsers: "<%= t('catalog.category.item.all_users')%>",
+      group: "<%= t('js_translations.group')%>",
+      categoryOptionsTag: '<%= construct_category_options_tag(current_workspace.catalog_categories, 0).html_safe%>',
+      confirmDelete: "<%=t('delete')%>",
+      confirmCancel: "<%=t('cancel')%>",
+      isDraftWorkspace: <%= current_workspace.try(:draft?) %>,
+      isSharedCatalog: <%= is_shared_catalog %>,
+      workspaceName: "<%= current_workspace.try(:name) %>",
+      currentWorkspaceId: <%= is_shared_catalog && !inPreviewMode ? 'currentWorkspaceId' : 'null' %>,
+      visibilityObj: {
+        allRequestersId: "<%=Catalog::ItemConstants::REQUESTER_GROUP_VISIBILITY[:all_requesters]%>",
+        allAgentsId: "<%=WorkspaceStrategies::Helpers::ServiceCatalog.fetch('agent_group_visibility_scope')[:all_agents]%>",
+        requesterGrpVisibilityId: "<%=Catalog::ItemConstants::REQUESTER_GROUP_VISIBILITY[:group_level]%>",
+        agentGrpVisibilityId: "<%=WorkspaceStrategies::Helpers::ServiceCatalog.fetch('agent_group_visibility_scope')[:group_level]%>",
+        agentWsVisibilityId: "<%= WorkspaceStrategies::Helpers::ServiceCatalog.fetch('agent_group_visibility_scope')[:workspace_level] %>",
+        requesterGrpsOptionsTag: '<%= construct_group_options_tag(current_account.requester_groups).html_safe%>',
+        agentGrpsOptionsTag: '<%= construct_group_options_tag(current_account.groups_from_cache).html_safe%>',
+        agentWsOptionsTag: '<%= construct_ws_options_tag(current_account.workspaces.visible.includes(:workspace_logo)).html_safe %>',
+        requesterVisibilityTypeOptions: "<%= construct_visibility_type_options_tag(Catalog::ItemConstants::REQUESTER_GROUP_VISIBILITY_BY_KEY, 'requester').html_safe %>",
+        agentVisibilityTypeOptions: "<%= construct_visibility_type_options_tag(Catalog::ItemConstants.agent_visibility_by_key_options, 'agent').html_safe %>",
+        visibilityOperationTypes: [
+          {
+            id: 'add-groups',
+            value: '2',
+            name: I18n.t('js_translations.sandbox.service_catalog.catalog/category.add_group'),
+            checked: true
+          },
+          {
+            id: 'replace-groups',
+            value: '1',
+            name: I18n.t('js_translations.sandbox.service_catalog.catalog/category.replace_group')
+          }
+        ],
+        agentGrpPlaceholder: "<%= I18n.t('js_translations.catalog.items.agent_group_placeholder') %>",
+        requesterGrpPlaceholder: "<%= msp_content_change("js_translations.catalog.items.requester_group_placeholder") %>",
+        wsPlaceholder: "<%= I18n.t('js_translations.catalog.items.workspaces_placeholder') %>",
+        appendGrps: 2 //From the visibilityOperationTypes object
+      },
+      previewObj: {
+        wsId: "<%= current_workspace.display_id %>",
+        inPreviewMode: <%= inPreviewMode %>
+      },
+      isCategoryHierarchyAllowed: <%= isCategoryHierarchyAllowed %>,
+      hierarchyDetails: {
+        sortOrder: sortOrder,
+        inPreviewMode: inPreviewMode,
+        workspaceGlobal: <%= Workspace.current.global_workspace? %>,
+        workspaceMultiMode: <%= Workspace.multi_workspace_mode? %>,
+        selectedWorkspaceId: <%= (@selected_workspace ? @selected_workspace[:id] : Workspace::GLOBAL_WORKSPACE_DISPLAY_ID).to_i %>,
+        newCategoriesCount: <%= @new_categories_count %>,
+        categoryContext: <%= @category_context.to_json.html_safe %>,
+        workspaces: {
+          <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>: "<%= Workspace::GLOBAL_WORKSPACE_NAME %>"
+        },
+        editCategoriesOrderUrl: editCategoriesOrderUrl,
+        customOrderCategoriesUrl: customOrderCategoriesUrl,
+        allItemsUrl: allItemsUrl,
+        wsId: "<%= current_workspace.display_id %>",
+        hierarchyMaxLevel: <%= @hierarchy_max_level || 0 %>,
+        categoryUpdateInProgress: <%= @category_update_in_progress || false %>,
+        canDeleteServiceCatalog: <%= privilege?(:delete_service_catalog) %>,
+        categoryPortalCustomizationEnabled: <%= @category_portal_customization_enabled || false %>,
+        supportPortalV1Enabled: <%= @support_portal_v1 || false %>,
+        translations: {
+          allServiceItems: "<%=t('js_translations.catalog.multi_level.all_service_items', **localeObj)%>",
+          categories: "<%=t('js_translations.catalog.multi_level.categories', **localeObj)%>",
+          showMore: "<%=t('js_translations.common.show_more', **localeObj)%>",
+        }
+      }
+    });
+    
+  })
+</script>
+
+<%= javascript_tag do %>
+    jQuery(document).ready(function() {
+    jQuery('.catalog-ws-info .ficon-cross').on('click', function(event) {
+      event.preventDefault();
+      jQuery('.catalog-ws-info').addClass('hide-ws-info');
+      localStorage.setItem('hideCatalogWsInfo', true);
+    });
+    jQuery('.catalog-ws-info a').addClass('hide');
+    var hideWsInfo = localStorage.getItem('hideCatalogWsInfo');
+    var isPublishedWorkspace = <%= raw Workspace.current.state != 0 %>;
+    if (hideWsInfo || isPublishedWorkspace) {
+      jQuery('.catalog-ws-info').addClass('hide-ws-info');
+    }
+  });
+<% end %>

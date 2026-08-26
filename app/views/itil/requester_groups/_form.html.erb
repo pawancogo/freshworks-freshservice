@@ -1,0 +1,171 @@
+<%
+  not_old_sandbox = !Account.current.old_sandbox?
+  msp_enabled = Account.current.msp?
+  can_show_client = msp_enabled && Workspace.current.try(:display_id) == Workspace::GLOBAL_WORKSPACE_DISPLAY_ID
+  has_restricted_placeholder_access = User.current.privilege?(:manage_restricted_field_group_placeholders)
+  disable_input = not_old_sandbox && @has_restricted_fields && !has_restricted_placeholder_access
+  banner_content = ''
+  if not_old_sandbox && @has_restricted_fields
+    banner_content = has_restricted_placeholder_access ? I18n.t('js_translations.user_field_groups.banner.private_fields_used_warning') : I18n.t('js_translations.user_field_groups.banner.private_fields_access_warning')
+  end
+%>
+
+<% content_for :helpcard do %>
+  <%= render :partial => "helpnote" %>
+<% end %>
+<% content_for :layoutType do -%>tree_struct<%- end %>
+<% content_for :header_title do %>
+  <%
+    breadcrumbs_params = params.deep_dup
+    breadcrumbs_params[:controller] = 'admin/requester_groups'
+  %>
+  <%= generate_breadcrumbs(breadcrumbs_params || params, nil, :no_sticky_header => true, :show_button => false, :page_title => title, :back_text => msp_content_change('itil.requester_groups.requester_group'), :back_url => workspaces_admin_requester_groups_path(Workspace.current.display_id))  %>
+<% end %>
+<% edit_page = @action === :edit %>
+<% manual_form = (@requester_group.manual_addition ? true : false) if edit_page %>
+<% requesters_list = @requester_group.requesters.includes(:member_workspaces).paginate(:page=>1, :per_page => 20) if edit_page %>
+<% disableClass =  edit_page ? "" : 'disabled' %>
+<% if params[:action].eql?("new") || params[:action].eql?("create") %>
+    <% flag_url = workspaces_requester_groups_path(Workspace.current.display_id) %>
+    <% existing_url = workspaces_itil_requester_groups_path(Workspace.current.display_id) %>
+<% else %>
+    <% flag_url = workspaces_requester_group_path(Workspace.current.display_id) %>
+    <% existing_url = workspaces_itil_requester_groups_path(Workspace.current.display_id) %>
+<% end %>
+<%= form_for @requester_group, :html => {:rel => "validate",:id => "requester_group_form"},:url => flag_url do |f|%>
+  <%= generate_breadcrumbs(params, f, :ignore_path => true, :page_title => title, :submit_text => "account.save", :cancel_url => workspaces_admin_requester_groups_path(Workspace.current.display_id), :submit_btn_additional_classes => disableClass )  %>
+  <% is_description_empty = !@requester_group.description.present? %>
+  <%= f.error_messages %>
+  <% if banner_content.present? %>
+		<div class="fs-banner warning banner-spacing ml16 mr24"><div class="banner-content"><%= banner_content %></div></div>
+  <% end %>
+  <div class="row-fluid requester-group-management">
+    <div class="requester-group-details-container">
+      <div class="content-container">
+        <div class="label-container">
+          <%= f.label :name, required_star(t('integrations.custom_application.name')), :class => "control-label"%>
+        </div>
+        <div class="field ">
+          <%= f.text_field :name, :class => "span7 required", :maxlength => "255", :value => @requester_group.name ? CGI.unescapeHTML(@requester_group.name): '' %>
+        </div>
+        <div class='description-field <% if is_description_empty %> hide <% end %>'>
+          <div class="label-container">
+            <%= f.label :description, t('integrations.custom_application.description'), 
+            :class => "control-label"%>
+          </div>
+          <div class="field">
+            <%= f.text_area :description, :class => "text smallpara span10", :rows => "5", :value => @requester_group.description ? CGI.unescapeHTML(@requester_group.description): '' %>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <% if is_description_empty %>
+      <span class="description-link req-group-link">
+        <%= t('itil.requester_groups.add_description') %>
+      </span>
+    <% end %>
+    <div class='seperator'></div>
+    <h3 class="s-title add-heading members-add-heading <% if edit_page %> hide <% end %>"> <%= t('itil.requester_groups.members_heading') %></h3>
+  </div>
+
+  <% unless edit_page %>
+    
+            
+    <div class='form-links'>
+      <div class = 'row-fluid'>
+        <span class="condition-type-desc span5">
+          <span class="condition-based-link req-group-link">
+            <%= msp_content_change('itil.requester_groups.add_condition_group') %>
+          </span>
+          <section class='condition-group-desc'>
+            <%= t('itil.requester_groups.condition_group_description')%>
+          </section>
+        </span>
+        <span class="text-or span1"><%= t('or')%></span>
+        <span class="manual-type-desc span5">
+          <span class="manual-based-link req-group-link">
+            <%= msp_content_change('itil.requester_groups.add_manual_group') %>
+          </span>
+          <section class='condition-group-desc'>
+            <%= t('itil.requester_groups.manual_group_description')%>
+          </section>
+       </span>
+      </div>
+      <div class="warning-description-txt" id="requester-groups-warning"> </div>
+    </div>
+    
+    <%= render :partial=>'manual_form', :locals => {:f => f, :isEditpage => edit_page} %>
+    <%= render :partial=>'conditional_form', :locals => {:f => f, :isEditpage => edit_page} %>
+
+  <% else %>
+    <% if manual_form %>
+      <%= render :partial=>'manual_form', :locals => {:f => f, :isEditpage => edit_page  } %>
+    <% else %>
+      <%= render :partial=>'conditional_form', :locals => {:f => f, :isEditpage => edit_page} %>
+    <% end %>
+  <%end%>
+
+  <h3 class="s-title members-heading hide"> <%= t('itil.requester_groups.members_heading') %></h3>
+
+
+  <section class="member-table hide<%= ' msp' if can_show_client %>">
+    <div class="head">
+      <div class="name">
+        <%= t('itil.requester_groups.mem_name') %>
+      </div>
+      <div class="email">
+        <%= t('common.primary_email')%>
+      </div>
+      <% if can_show_client %>
+        <div class="workspace">
+          <%= t('clients.client') %>
+        </div>
+      <% end %>
+
+    </div>
+    <div class="no-member-section">
+      <img src="<%= asset_path("requesterGroupEmptyState.svg")%>" alt='' class="no-req-img">
+      <div class="no-req-des">
+        <%= t('itil.requester_groups.no_requester_des')%>
+      </div>
+    </div>
+  </section> 
+  <div class="hide" id="pageless-container"></div>
+
+<% end %>
+
+
+
+<%= javascript_tag do %>
+
+jQuery(document).ready(function(){
+  var options = {
+    req_group_id: "<%= @requester_group.id %>",
+    workspace_id: "<%= Workspace.current.display_id %>",
+    reqSearchPath: "<%= search_autocomplete_requesters_path %>",
+    addReqPlaceholder: "<%= msp_content_change('itil.requester_groups.add_requester_placeholder').html_safe %>",
+    currentWorkspaceId: <%= Workspace.current.try(:display_id) || 1 %>,
+    isMSPEnabled: <%= msp_enabled %>
+  };
+  var reqGroupActions = new reqGroupsFromActions();
+  reqGroupActions.newPageActions(options);
+
+  <% if edit_page %>
+    var editOptions = {
+      requesterList: [<%= get_requesters_details( requesters_list ).html_safe %>], 
+      groupUrl: "<%= show_members_workspaces_requester_group_path(workspace_id: Workspace.current.display_id, id: @requester_group.id) %>",
+      totalPages: '<%= requesters_list.total_pages %>',
+      isManualForm: <%= manual_form %>,
+      canShowClient: <%= can_show_client %>,
+      blankLogoPath: "<%= asset_host_url %>/assets/fillers/profile_blank_thumb.gif"
+    };
+    reqGroupActions.editPageActions(editOptions);
+    <% if disable_input %>
+      jQuery('#requester_group_form').find('.content-container, .conditional-group-form').addClass('inaccessble-pf-used');
+      jQuery('#itil_requester_group_submit').addClass('disabled');
+    <% end %>
+  <% end %>
+});
+
+<%end%>

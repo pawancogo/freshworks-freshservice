@@ -1,0 +1,152 @@
+<% isRFCEnabled = ((mod_type == 'Change') && current_account.portal_config?(:request_for_change)) %>
+<% submitText = isRFCEnabled ? t("itil.shared.note_form.add_private_note") : t("add") %>
+
+<%= javascript_tag do %>
+
+  jQuery(document).ready(function(){
+    if(window.paramType == "add_note"){
+      jQuery('#note_form_container').removeClass('hide');
+      jQuery.scrollTo('#note_form_container');
+    }
+  });
+  
+  function lookup(searchString, callback) {
+    new Ajax.Request('<%=search_autocomplete_agents_path%>?q='+searchString, { 
+      method: "get",
+      onSuccess: function(response) {
+        var choices = $A();
+        response.responseJSON.results.each(function(item){
+          if(item.email == "") {
+            choices.push([item.value, item.id]);
+          } else {
+            choices.push([item.value +" <"+item.id+">", item.value +" <"+item.id+">" ]);
+          }
+        });
+        callback(choices);
+      } 
+    });
+  }
+  var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 10});
+  var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+
+<% end %>
+<div class="ui-form dont-validate hide" id="note_form_container">
+  <h3><%= t('itil.shared.add_note') %></h3>
+  <% add_note_class = "itil_note_form" %>
+  <% add_note_class += " change-note" if mod_type == 'Change' %>
+  <%= form_for [@item, @item.notes.build], :html => { :id => "notes_form", :class => add_note_class, :"data-domhelper-name" => "submitNote", :multipart => true, :method => "post" } do |f| %>
+   <ul>
+      <li class="inline-field field" id="reply-form-container">
+        <label for="reply_emails"><%= t("itil.problem.notify_form.to") %>:</label>
+            <div class="email_container">
+              <input type="text" id="reply_emails" name="itil_note[to_emails]" />
+              <%= javascript_tag do %>
+              new Autocompleter.MultiValue("reply_emails", cachedLookup, [], {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/, minChars: 1});
+              <% end %>
+            </div>
+            <label for="reply_emails" generated="true" id="reply_emails_error"></label>
+      </li>
+     <li>
+       <input type="hidden" name="parent_type" value="<%= @item.notes.build.notable_type%>">
+       <input type="hidden" name="parent_id" value="<%= @item.display_id%>">
+       <%= f.label :description, required_star(t('description'))%>
+       <%= f.text_area :body_html, :id => "add_note_text", :class => "required required_redactor" %>
+     </li>
+     <li class="planning_buttons">
+        <div class="size_exceeded hide">
+          <span><%= t('warning') %>!</span><%= t('attachment_size_exceeded', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+        </div>
+        <div class="inline-field field attachment-options continous" id="attachment-options-note">
+          <%= render :partial => "itil/shared/attachment_form", :locals => { :mod => "itil" , :nsc_param => "itil_note" } %>
+        </div>
+        <!-- public and private note dropdown -->
+        <%if isRFCEnabled %>
+          <div id="toggle-note-visibility" class="dropdown toggle-dropdown">
+            <input type="hidden" name="itil_note[private]" id="toggle_note_value_hidden" value="1"/>
+            <input type="checkbox" id="toggle_note_value" value="1" class="hide" data-domhelper-name="noteType" checked="checked"/>
+            <a href="#" id="note_vis_dropdown" class="dropdown-toggle drop-right" role="button" data-toggle="dropdown">
+              <i class="ficon-private note_icon"></i>
+              <span><%= t("itil.shared.note_form.private_note") %></span>
+            </a>
+            <ul aria-labelledby="note_vis_dropdown" class="dropdown-menu" id="toggle_note_dropdown_list" role="menu">
+              <li data-filter='private' id="toggle_note_private" class="active toggle_note_option">
+                <a href="javascript:void(0);" class="active">
+                  <i class="pull-left ficon-private note_icon"></i>
+                  <div class="pull-left note_details">
+                    <span class="note_type"><%= t("itil.shared.note_form.private_note") %></span>
+                    <span class="note_desc"><%= t("itil.shared.note_form.private_note_tip") %></span>
+                  </div>
+                </a>
+              </li>
+              <li data-filter='public' id="toggle_note_public" class="toggle_note_option toggle-button">
+                <a href="javascript:void(0);">
+                  <i class="pull-left ficon-public note_icon"></i>
+                  <div class="pull-left note_details">
+                    <span class="note_type"><%= t("itil.shared.note_form.public_note") %></span>
+                    <span class="note_desc"><%= t("itil.shared.note_form.public_note_tip") %></span>
+                  </div>
+                </a>
+                </li>
+            </ul>
+          </div>
+        <% end %>
+        <div class="pull-right">
+
+          <%= button_to_function(t('cancel'), "reset_note_form(); show_add_note_label();", :class => "btn notes_cancel" ) %>
+          <%= submit_tag(submitText, :class => "btn btn-primary has_attachment_form", :id => "notes_submit", :defaultText => submitText, :publicText => t("itil.shared.note_form.add_public_note"), "data-attr" => "#{t('itil.shared.adding')}...") %>
+        </div>
+        <div class="clear"></div>
+     </li>
+   </ul>
+  <% end %>
+</div>
+
+<%= javascript_tag do %>
+  
+  jQuery('#notes_form').submit(function(ev){
+    var obj = {optional:function(arg){return false}}; //Dummy object to bypass Optional Validation on //multimail method
+    var emails = "";
+    var error_obj = jQuery('#reply_emails_error');
+    var multi_email_field = '[name="itil_note[to_emails][]"]'
+    jQuery(this).validate();
+    jQuery('.notes_cancel').show();
+    jQuery(multi_email_field).each(function(i, email) { 
+      var emailValue = email.value;
+      if(emailValue.indexOf("<") != -1)
+        emailValue = emailValue.substring(emailValue.indexOf("<")+1 , emailValue.length-1);
+      emails = emails+ (i==0 ? "" : ",") + emailValue
+    });
+    var isInvalidEmail = !jQuery.validator.methods.multiemail.call(obj, emails,jQuery(multi_email_field));
+    if(isInvalidEmail && emails != '') {
+      ev.preventDefault();
+      error_obj.html("<%= t('itil.email_notifications.multiemail_error')%>");
+      error_obj.show();
+      return false;
+    }
+    else {   
+      error_obj.html("");
+      error_obj.hide();
+    }
+  });
+
+  jQuery('.notes_cancel').on('click', function(){
+      jQuery('.error, #reply_emails_error').hide();
+  });
+
+  jQuery('body').off('.change_note_add');
+  jQuery("body").on("click.change_note_add", ".itil_note_form #notes_submit", function(e){
+    jQuery('.content-status a').show();
+    jQuery('.notes_cancel').hide();
+    jQuery.scrollTo('#notes_list');
+    jQuery('#notes_list').scrollTop(0);
+    jQuery('#notes_form').submit();
+    return false;
+  });
+
+  <% if isRFCEnabled %>
+    ChangeDetailsNoteVisibility();
+    jQuery("body").on("click.change_note_add", ".itil-add-link#add_notes", function(e){ 
+        jQuery("#toggle_note_value").val(1).prop("checked",true).trigger("change");
+    });
+  <% end %>
+<%end%>

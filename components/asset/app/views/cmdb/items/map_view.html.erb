@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<head>
+	<%= stylesheet_link_tag_with_rtl :'cdn/itil_asset_mapview' %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/fresh_icons/style' %>
+	<%= csrf_meta_tag %>
+	<%= render :partial => 'layouts/shared/i18n' %>
+	<%=javascript_tag do %>
+	 	var cloudfront_host_url = '<%= "#{asset_host_url}" %>';
+	 <% end %>
+	 <script type="text/javascript">
+		window.ARRAY_PROTO_LEGACY_FALLBACK = Boolean(<%= Account.array_proto_legacy_fallback? %>);
+	</script>
+	<%= javascript_include_tag :'cdn/cmdb_asset_relationship_map' %>
+	<%= javascript_include_tag :'cdn/modern_tooltip' %>
+	<script>
+		jQuery.noConflict();
+	</script>
+	 <%= render :partial => 'layouts/shared/app_analytics' if current_user.present? && Account.current.is_analytics_enabled? %>
+</head>
+<body>
+
+	<% baseId = @config_item.display_id %>
+	<% config_item_id = @config_item.id %>
+
+	<div id="asset-map-controls">
+		<div class="main-asset-name jstree-default" id="">
+			<a href="#" onclick="return false;"><i id="main-asset-icon" data-name="" class=""></i><span id="main-asset-name"></span></a>
+		</div>
+		<div class="control-buttons">
+			<button id="btn_ZoomIn"><span class="ficon-plus"></span></button>
+			<button id="btn_ZoomOut"><span class="ficon-minus"></span></button>
+			<button id="btn_ZoomReset"><span class="ficon-fit-to-screen"></span></button>
+		</div>
+	</div>
+	<div id="add-new-asset-dialog" class="add-new-asset-pane">
+
+	</div>
+	<div id="add-asset-batch" class="push-right-pane">
+		<div class="pane-header larger-text">
+			<%= I18n.t('cmdb.relationships.add') %> - <span id="right-pane-header" class="blue-text"></span>
+			<button id="close-pane-add-assets" class="pull-right close-pane"><span class="ficon-close-pane"></span></button>
+		</div>
+		<div class="pane-body">
+
+			<div id="more-assets-header-wrapper">
+				<table id="more-assets-header" style="width:100%">
+					<tr>
+						<td style="padding-left:10px;width: 46%;">
+							<select id="ci-type-dropdown">
+								<%= @ci_types%>
+							</select>
+						</td>
+						<td colspan="2">
+							<input id="bulk_search_input" style="margin-left: -10px;margin-top: 4px;" type="text" placeholder="<%=I18n.t('cmdb.items.map.search_for_assets')%>">
+						</td>
+					</tr>
+				</table>
+			</div>
+			<div id="bulk-update-relationship" class="bulk-update-relationship">
+				<table>
+					<thead>
+						<tr>
+              <td><%= t('cmdb.relationships.relationship') %></td>
+              <td><%= t('cmdb.relationships.inverse_relationship') %></td>
+						</tr>
+					</thead>
+					<tbody id="bulk-update-table">
+					</tbody>
+				</table>
+			</div>
+			<div id="ci_details_table" class="ci_details_table">
+			</div>
+		</div>
+		<div class="pane-footer">
+		 <div id="error_message" class="pull-left">
+		  Select value for relationship type
+		 </div>
+			<div class="pull-right">
+				<a href="#" class="btn"  id="add-bulk-asset-cancel"><%= I18n.t('cmdb.items.map.cancel') %></a>
+				<a href="#" class="btn btn-primary" id="add-bulk-asset-save"><%= I18n.t('cmdb.items.map.add') %></a>
+			</div>
+		</div>
+	</div>
+	<div id="view-asset-details" class="push-right-pane">
+		<div class="pane-header larger-text">
+			<span id="ci-type-name"> </span>Loading Asset Details.... <span id="pane-header-asset-name" class="blue-text"></span>
+			<button id="close-pane-asset-details" class="pull-right close-pane"><span class="ficon-close-pane"></span></button>
+		</div>
+		<div class='loading-box'></div>
+	</div>
+	<div class="mapview">
+		<div class="dynamic-doubletree-container ui-widget-content" id="dynamic-doubletree-container">
+			<div class="overlay-divs">
+			</div>
+		</div>
+	</div>
+	
+	<%= javascript_tag do %>
+		var assetDropDown = [];
+		var baseAssetId = '<%= baseId %>' ;
+		var json = '<%= @map_view.to_json.html_safe %>';
+		var relidArray = [<%= @relationship_types.map(&:id).join(',')%>];
+		var relationship_array = '<%=  @relationship_types.to_json.html_safe %>';
+		
+		relationship_array = JSON.parse(relationship_array);
+		var isAdmin = true;
+
+		json = JSON.parse(json);
+
+		jQuery("#right-pane-header").text(json.name);
+
+		var ciTypesArray = [];
+		var bulkDropdown;
+		for (i = 0; i < relationship_array.length; i++) {
+			bulkDropdown += "<tr><td data-val='"+relidArray[i]+"'>"+relationship_array[i].relationship_type.forward_relationship.toString()+"</td><td data-val='"+relidArray[i]+"'>"+relationship_array[i].relationship_type.backward_relationship.toString()+"</td></tr>";
+		}
+
+		jQuery("#bulk-update-table").html(bulkDropdown);
+		jQuery(document).ready(function() {	
+			jQuery('body').animate({
+       		 scrollLeft: 0,
+       		 scrollTop:0,
+   		 }, 500);
+
+		jQuery(window).scroll(100, function() {
+   			 jQuery(".select2-container.select2-dropdown-open").select2('close');
+ 		});
+
+		jQuery( "#dynamic-doubletree-container" ).draggable();
+		var options = {
+            json: json,
+            relationship_array: relationship_array,
+            flag:null,
+            duplicateRelations:null,
+            callDepth:1,
+            baseAssetId:baseAssetId,
+            isAdmin:isAdmin
+    	}
+
+		jQuery(".dynamic-doubletree-container").interactiveAssetMap(options);
+
+		var triggerAdd = function(a){
+			var offset = jQuery(".root").children(".add-new-child").show().offset();
+			 jQuery(".root").children(".add-new-child").trigger("click");
+			 jQuery("#add-new-asset-dialog").css({
+			 	left:offset.left + 40,
+			 	top:offset.top - 100
+			 })
+
+		}
+
+		
+
+	setTimeout(function(){ 
+		if(location.search.slice(1)==="additem=true"){
+		 		triggerAdd();
+			}
+	 }, 1000);
+
+		
+		jQuery("#ci-type-dropdown").select2({
+			placeholder: "Select CI Type",
+			attachtoContainerClass: ".push-right-pane"
+		});
+
+		jQuery("#close-pane-add-assets,#add-bulk-asset-cancel").click(function() {
+			jQuery("#add-asset-batch").hide();
+			return false;
+		});
+		jQuery("#close-pane-asset-details").click(function() {
+			jQuery("#view-asset-details").effect('slide', { direction: 'right', mode: 'hide' }, 300);
+			return false;
+		});
+		jQuery("#bulk-update-relationship td").click(function(){
+			var selectValue = jQuery(this).attr('data-val');
+			var seletText = jQuery(this).text();
+			selectValue = parseInt(selectValue);
+			jQuery("#items_of_ci :checkbox:checked").closest("tr").find(".bulk_relationship_dropdown").select2('data', {id: selectValue, text: seletText});
+			jQuery("#bulk-update-relationship").effect('slide', { direction: 'up', mode: 'hide' }, 300);
+		});
+
+		
+	});
+	<% end %>
+</body>

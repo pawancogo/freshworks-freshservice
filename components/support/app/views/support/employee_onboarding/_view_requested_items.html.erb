@@ -1,0 +1,80 @@
+<%# Employee Onboarding Ticket - Requested Items List %>
+<div id="req-summary-accordion">
+  <% requested_catalog_items = requested_item_details %>
+  <% requested_catalog_items.each do |requested_item_hash| %>
+    <div class="item-container">
+      <div class="item-head">
+        <%= content_tag(:span, requested_item_hash[:name].html_safe, :class => "item-name",) %>
+        <div class="item-details">
+          <%= content_tag(:span, "#{t('catalog.item.quantity')} : <span>#{requested_item_hash[:quantity]}</span>".html_safe, :class => "item-quantity" ) if requested_item_hash[:quantity]%>
+          <%= content_tag(:span, "#{t('catalog.item.cost')} : <span>#{current_account.currency_symbol} #{"%.2f" % requested_item_hash[:requested_item_cost]}</span>".html_safe, :class => "item-cost" ) if requested_item_hash[:requested_item_cost] %>
+          <%= content_tag(:span, "#{t('catalog.item.stage')} : <span>#{h (requested_item_hash[:requested_item] && requested_item_hash[:requested_item].loaned? ) ? Catalog::RequestedItem.loaner_requested_item_stage_names_by_key.fetch(requested_item_hash[:stage]) : Catalog::RequestedItem.requested_item_stage_names_by_key.fetch(requested_item_hash[:stage], "Requested")}</span>".html_safe, :class => "item-stage",)%>
+        </div>
+      </div>
+      <% fields = requested_item_hash[:fields] %>
+      <%= content_tag(:div, render(:partial => "/catalog/request_items/catalog_fields_show", :locals => {:requested_item => requested_item_hash[:requested_item], :fields => fields, :is_portal => true}), :class => "item-content") if requested_item_hash[:requested_item] %>
+    </div>
+  <% end %>
+</div>
+
+<script type="text/javascript">
+
+  jQuery(function($) {
+
+      var $mainContainer = $('#onboarding-ticket-show');
+      var $onboardingTabSection = $mainContainer.find('#onboarding-tabs-section');
+      var $onboardingTabs = $onboardingTabSection.find('#onboarding-tabs');
+      var reqItemsCount  = <%= requested_catalog_items.length %>;
+      var childTktsCount = <%= current_account.ticket_archival? ? (@ticket.minor_tickets.count + @ticket.minor_archived_tickets.count) : @ticket.minor_tickets.count %>;
+      var hasParent      = <%= current_account.ticket_archival? ? (@ticket.major_ticket.present? || @ticket.major_archived_ticket.present?) :  @ticket.major_ticket.present? %>;
+
+      // Can show tabs ?
+      var canShowOnboardingTabs = childTktsCount > 0 ||  reqItemsCount > 0 || hasParent;
+      !canShowOnboardingTabs && $onboardingTabSection.hide();
+
+      var setCount = function(tab, count) {
+          var $count = $onboardingTabs.find('#' + tab + '-count');
+          count > 0 && $count.text('(' + count + ')');
+      };
+
+      // Set count for child tickets & requested items tabs
+      setCount('requested-items', reqItemsCount);
+      setCount('child-tickets', childTktsCount);
+
+      var fetchTicketDetails = function() {
+          var $this = $(this);
+          var $target = $($this.attr('href'));
+          $this.data("url") && $target.load($this.data("url"), function() {
+              $this.data("url", "");
+              setTimeout(function(){ handleEllipsis(); }, 150);
+          });
+      };
+
+      // Fetch child tickets / parent ticket based on current ticket
+      var $onbChildOrParentTicketTab = $onboardingTabs.find('#onboarding-child-ticketsTab, #onboarding-parent-ticketTab');
+      $onbChildOrParentTicketTab
+          .off('click', fetchTicketDetails)
+          .on('click', fetchTicketDetails);
+
+      // Set first tab as default
+      setTimeout(function(){ $onboardingTabs.find('li:first-child a').trigger('click'); }, 250);
+
+      var $onbRequestedItems = $('#onboarding-requested-items');
+      $onbRequestedItems.find('.item-content').each(function(){
+          if($(this).find('.catalog-fields-table tr').length === 0) {
+              $(this).remove();
+          }
+      });
+      $onbRequestedItems.find('.catalog-fields-table tr').each(function(){
+          $(this).find('td:only-child').attr('colspan', '2');
+      });
+
+      // Delaying the class addition here, to prevent class overriding from 'portal-app-actions.js'.
+      setTimeout(function() {
+          var $accordionItemContent = $mainContainer.find('#req-summary-accordion .item-content');
+          $accordionItemContent.addClass("display-none");
+      }, 250);
+
+  });
+
+</script>

@@ -1,0 +1,199 @@
+<%= javascript_tag do %>
+  jQuery(document).ready(function(){ 
+    jQuery("#PortalUrl").blur(function(){
+      input_url = jQuery('#PortalUrl').val();
+      protocol_exists = !(input_url.indexOf('http://') && input_url.indexOf('https://'));
+      if(protocol_exists){
+        get_index = input_url.indexOf("://");
+        result_url = input_url.substring(get_index+3);
+        jQuery('#PortalUrl').val(result_url);
+      }
+    });
+  }); 
+<% end %>
+<% 
+  disableFieldOnFidMigInprogress = current_account.freshid_v2_sso_migration? || current_account.freshid_v2_silent_migration_in_progress? ? 'disabled' : ''
+  portal_language_helptext = new_multiple_portals_ui? ? t('admin.products.portal.portal_language_helptext') : msp_content_change('admin.products.portal.portal_language_info')
+  params = { full_domain: current_account.full_domain, domain_ownership_txt: current_account.domain_ownership_txt }
+  cname_helptext = new_multiple_portals_ui? ?
+                     t('admin.products.portal.cname_configure_info_with_cname_verification_helptext', **params) :
+                     msp_content_change('admin.products.portal.cname_configure_info_with_cname_verification', **params)
+%>
+<div class="row-fluid">
+  <h4 class="heading caption lead"><%= t('admin.products.portal.portal_settings') %></h4>
+  <div class ="products-portal-region">
+    <div class="fields">
+      <%=portal_name_field portal%>
+      <% if new_multiple_portals_ui? %>  <!-- new flag check -->
+        <div class="control-group">
+          <%= content_tag(:label, t('admin.portal_settings.description'), :class => "control-label") %>
+          <div class="controls">
+            <%= portal.text_area :description %>
+          </div>
+        </div>
+      <% end %>
+      <%= render :partial => "portal_association_field", locals: { :form => portal, :portal_object => @multiple_portal } %>
+      <% if Rails.env.staging? && Account.current.skip_portal_cname_chk? %>
+        <div class="control-group">
+          <%= content_tag(:label, (t('admin.products.portal.portal_url') + "<span class='required_star'>*</span>").html_safe, :class => "control-label") %>
+          <div class="controls">
+          <%= portal.text_field :portal_url, :class => "portal_url url_without_protocol auto required #{disableFieldOnFidMigInprogress}", :id => "PortalUrl",
+            :"data-domain" => Helpdesk::HOST[Rails.env.to_sym], :size => "50" %>
+            <span class="portal_url_if_long">
+              <%= content_tag(:div, cname_helptext.html_safe, :class => "info-data") %>
+            </span>
+          </div> 
+        </div>
+      <% else %>
+        <%= render :partial => "/admin/shared/fcm", 
+                   locals: { portal: portal, item: portal_object, required: true, disable_portal_url: disableFieldOnFidMigInprogress != '', 
+                             showCRR: false, portalPage: true, enable_new_multiple_portals_ui: new_multiple_portals_ui? } %>
+      <% end %>
+      <div class="control-group">
+    	<% if feature?(:multi_language) %>
+    	  <%= content_tag(:label, t('admin.products.portal.portal_language'), :class => "control-label") %>
+          <div class="controls">
+            <%= portal.select :language, I18n.available_locales_with_name , 
+                              {:selected =>  (!portal_object.blank?) ? portal_object.language.to_sym() : current_portal.language.to_sym() } ,
+                               :class => "select2 w520"%>
+    		    <%= content_tag(:div, portal_language_helptext, :class => "info-data") %>
+          </div>
+        </div>
+    	<% end %>
+      <% if multi_account_msp_enabled? || Account.current.msp_enabled? %>
+          <div class="control-group">
+            <label class="control-label"><%= t("admin.products.portal.solution_categories").html_safe %></label>
+            <div class="controls">
+              <input type="hidden" name="product[portal_attributes][solution_category_ids][]" value="" />
+              <%# changing to avoid multiple join queries %>
+              <%= select_tag "product[portal_attributes][solution_category_ids][]", options_for_select(@solution_categories, portal_object.solution_category_ids), {:class => "select2 input-xlarge", :multiple => true, :placeholder => t("admin.products.portal.select_solution_category").html_safe} %>
+              <%= content_tag(:div, msp_content_change('admin.products.portal.solution_categories_info').html_safe, :class => "info-data") %>
+            </div>
+          </div>
+      <% end %>
+    </div>
+    <% if new_multiple_portals_ui? %>
+      <%= render partial: "itil/multiple_portals/portal_branding_settings", locals: { portal: portal, portal_object: portal_object, disable_logo_field: disableFieldOnFidMigInprogress } %>
+      <%= render partial: "settings", locals: { :portal_form => portal, :show_settings_in_portal => true } %>
+    <% else %>
+      <div class="fields">
+        <span class="seperator"></span>
+        <h4 class="heading caption tabbed lead rebranding-header"><%= t('admin.products.portal.portal_rebranding') %></h4>
+        <div class="control-group">
+          <label class="control-label"><%= t("admin.products.portal.logo_and_favicon") %></label>
+          <div class="controls">
+            <div class="row-fluid portal-logo <%= disableFieldOnFidMigInprogress %>">
+              <div class="span8">
+                <%= render :partial => "/shared/logo_image",
+                           :locals => { :item => portal_object, :field_name => "product[portal_attributes]"} %>
+              </div>
+              <div class="span4 fav-icon-cls">
+                <%= render :partial => "/shared/fav_image",
+                           :locals => { :item => portal_object, :field_name => "product[portal_attributes]"} %>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="control-group">
+          <div class="control-label"><%= t("linkback_overlabel") %></div>
+          <div class="controls">
+            <label class="overlabel" for="link_back_text">
+              http://<%= portal_object.portal_url.presence %>
+            </label>
+            <input name="product[portal_attributes][preferences][logo_link]" id="link_back_text" value="<%=(portal_object[:preferences]||{}).fetch(:logo_link, '')%>" class="text url auto" size="50" />
+            <div class="info-data"> <%= msp_content_change("linkback_info") %> </div>
+          </div>
+        </div>
+        <div class="control-group">
+          <label class="control-label"><%= t("admin.products.portal.helpdesk_phone") %></label>
+          <div class="controls">
+            <label class="overlabel" for="contact_info_text"><%= t("admin.products.portal.contact_us") %> @ 888 888 888</label>
+            <input name="product[portal_attributes][preferences][contact_info]" id="contact_info_text"
+                   value="<%=%Q(#{portal_pref(portal_object, :contact_info)}) %>" class="text auto" size="50" />
+          </div>
+        </div>
+      </div>
+    <% end %>
+    <%= render partial: "itil/multiple_portals/portal_sso", locals: { portal: portal, portal_object: portal_object } %>
+  </div>
+</div>
+
+
+<% if new_multiple_portals_ui? %>
+  <%# TODO [CLEANUP_CLASSIC_UI]: Remove the classic-ui handling (else part) from below and remove cdn/account_portal_prefernce_utils_old.js file when Classic UI is deprecated %>
+  <% if classic_ui_enabled? == false %>
+    <%= javascript_include_tag('cdn/account_portal_prefernce_utils') %>
+  <% else %>
+    <%= javascript_include_tag('cdn/account_portal_prefernce_utils_old') %>
+  <% end %>
+  <%= stylesheet_link_tag('cdn/colpick') %>
+  <%= stylesheet_link_tag_with_rtl('cdn/ui_theme_selection') %>
+  <%= javascript_include_tag('cdn/dew_color_customization') %>
+  <%= javascript_tag do %>
+    jQuery(document).ready(function(){
+        if (colorPickerUtils) {
+          colorPickerUtils.changeColorLoggedInPortal = <%= defined?(current_portal) && current_portal.id == portal_object.id %>;
+        }
+    });
+  <% end %>
+<% end %>
+<%= javascript_include_tag :'cdn/portal_settings.js' %>
+<%= javascript_tag do %>
+  jQuery(document).ready(function(){
+    <% if current_account.features_included?(:multiple_portals) %>
+      var portalClients = <%= raw get_portal_workspaces(@multiple_portal)&.to_json  %>;
+      var currentPortal = <%= (portal_object.slice(:id, :name, :portal_url) || {})&.to_json&.html_safe %>;
+      if(portalClients && portalClients.length > 0) {
+        portalClients = portalClients.map(function(portalClient) {
+          return Object.assign({}, portalClient, { portal: currentPortal });
+        });
+      }
+      <% if Rails.env.staging? && Account.current.skip_portal_cname_chk? %>
+        const portalForm = jQuery('#PortalUrl').parents('form').validate();
+        if(portalForm) {
+            jQuery.extend(portalForm.settings, {
+                submitHandler: function(form) {
+                  jQuery(form).trigger('portal.submit')
+                }
+            });
+        }
+      <% end %>
+      <% if defined?(current_portal) %>
+      window.PortalSettings.loggedInPortal = <%= (current_portal.slice(:id, :name, :portal_url) || {})&.to_json&.html_safe %>;
+      window.PortalSettings.loggedInPortal.clients = <%= raw get_portal_workspaces(current_portal)&.to_json  %>;
+      <% end %>
+      window.PortalSettings.currentPortalInfo = currentPortal || null;
+      window.PortalSettings.mspClientId = <%= Client::MSP_CLIENT_DISPLAY_ID %> || 0;
+      window.PortalSettings.initialize(portalClients || []);
+    <% end %>
+  });
+<% end %>
+
+<% content_for :onload_script do %>
+  jQuery("[data-rebrand-form]").on("change", function(ev){
+    jQuery(this).data('formChanged', true)
+  })
+
+  jQuery("[rel=customize-portal]").on("click", function(ev){
+    var form = jQuery(this).parents('form:first')
+    if(form.data('formChanged') && form.valid()){
+      <% if portal_object.template.present? %>
+        ev.preventDefault()
+        if(confirm("<%= t('.save_and_customize').html_safe %>")){
+          setPostParam(form, "customize_portal", true)
+          form.submit()
+        }
+      <% else %>  
+        setPostParam(form, "customize_portal", true)
+      <% end %>
+    }
+  })
+
+  if(<%= disableFieldOnFidMigInprogress != '' %>) {
+    jQuery("#product_submit").addClass("disabled");
+  }
+
+  setTimeout(function(){
+    jQuery('#client_form_field').select2('destroy').hide(); // destroying the select2 instance of hidden select field
+  }, 100);
+<% end %>

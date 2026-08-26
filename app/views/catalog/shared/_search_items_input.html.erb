@@ -1,0 +1,172 @@
+<%
+  isCategoryHierarchyAllowed = Account.current.itsm_category_hierarchy?
+  is_shared_catalog = WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields')
+  categoryPortalCustomizationEnabled = @category_portal_customization_enabled || false
+  supportPortalV1Enabled = @support_portal_v1 || false
+%>
+
+<div class="category-search-container">
+  <div>
+    <div id="category-action">
+      <% if inPreviewMode %>
+        <h3 id="category_title">
+          <%= t('catalog.list.title', **{ locale: selectedLangForPreview.to_sym}) %>
+        </h3>
+      <% else %>
+        <h3 id="category_title" data-toggle='dropdown'>
+          <%=t('catalog.list.title')%>
+          <span class="ficon-caret-down"></span>
+        </h3>
+        <ul class="dropdown-menu" id="select_filter">
+          <li>
+            <%=
+              link_to_remote(
+                t('catalog.list.title'),
+                {
+                  update: 'catalog_items_container',
+                  url: resource_locator(
+                    catalog_path, :fetch_catalog_items, item_visibility: Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[nil]
+                  ),
+                  method: :get,
+                  before: "jQuery('#catalog_search').val('')",
+                  loading: "jQuery('#catalog_items_container').html('<div class=\"loading-box\" />')"
+                },
+                title: t('catalog.category.visibility_published')
+              )
+            %>
+          </li>
+          <li>
+            <%=
+              link_to_remote(
+                t('catalog.category.visibility_published'),
+                {
+                  update: 'catalog_items_container',
+                  url: resource_locator(
+                    catalog_path, :fetch_catalog_items, item_visibility: Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:published]
+                  ),
+                  method: :get,
+                  before: "jQuery('#catalog_search').val('')",
+                  loading: "jQuery('#catalog_items_container').html('<div class=\"loading-box\" />')"
+                },
+                title: t('catalog.category.visibility_published')
+              )
+            %>
+          </li>
+          <li>
+            <%=
+              link_to_remote(
+                t('catalog.list.drafts'),
+                {
+                  update: 'catalog_items_container',
+                  url: resource_locator(
+                    catalog_path, :fetch_catalog_items, item_visibility: Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:draft]
+                  ),
+                  method: :get,
+                  before: "jQuery('#catalog_search').val('')",
+                  loading: "jQuery('#catalog_items_container').html('<div class=\"loading-box\" />')"
+                },
+                title: t('catalog.category.visibility_published')
+              )
+            %>
+          </li>
+        </ul>
+        <% if isCategoryHierarchyAllowed %>
+          <a class="hide"
+            id="category_edit_btn"
+            href="#"
+            title="<%= t('js_translations.catalog.categories.edit_category') %>">
+            <i class="icon-pencil-3"></i>
+          </a>
+        <% else %>
+          <a class="hide"
+            id="category_edit_btn"
+            href="#"
+            data-target="#edit-category-modal"
+            title="<%= t('js_translations.catalog.categories.edit_category') %>"
+            data-submit-label="<%= t('update') %>"
+            data-close-label="<%= t('cancel') %>"
+            data-template-footer="<div class='modal-footer'><%if (privilege?(:delete_service_catalog))%><input id='category-delete' type='button' class='btn' title='<%=t('js_translations.catalog.categories.delete_category')%>' value='<%= t('delete') %>'/><%end%></div>"
+            rel="freshdialog">
+            <i class="icon-pencil-3"></i>
+          </a>
+        <% end %>
+      <% end %>
+    </div>
+    <div id="category-details">
+      <span><%=t('js_translations.common.workspace')%>:</span>
+      <span id="category-workspace-name"></span>
+      <span id="category-workspace-draft" data-placement="belowLeft">
+        <%=t("js_translations.workspace.in_setup")%>
+      </span>
+    </div>
+    <% unless is_shared_catalog%>
+    <div id="category-desc" class="item-description"><%=t(isCategoryHierarchyAllowed ? 'js_translations.catalog.multi_level.all_items_description' : 'js_translations.catalog.items.all_items_description')%></div>
+    <% end %>
+  </div>
+  <% unless inPreviewMode %>
+    <div class="catalog-sc-actions">
+      <div class="search-div <%= 'multi-level-search' if isCategoryHierarchyAllowed %>">
+        <div class="search-item-container">
+          <span class="ficon-search"></span>
+          <input type="text" placeholder="<%= t(isCategoryHierarchyAllowed ?  'catalog.search.search_placeholder' : 'catalog.search.placeholder') %>" id ="catalog_search" />
+        </div>
+        <%=
+          link_to_remote(
+            "",
+            url: resource_locator(catalog_path, :fetch_catalog_items),
+            update: 'catalog_items_container',
+            before: "loading_box('#catalog_items_container')",
+            method: :get,
+            html: {
+              class: 'hide',
+              id: 'take_to_index'
+            }
+          )
+        %>
+      </div>
+      <% if isCategoryHierarchyAllowed && (!(Workspace.multi_workspace_mode? && Workspace.current.global_workspace?) || is_shared_catalog) %>
+        <div class="btn-group create-catalog-btns-container">
+          <a href='#' data-toggle='dropdown' class='btn btn-primary dropdown-toggle create-catalog-btns'><%= t('js_translations.create') %> <span class='caret'></span></a>
+          <ul class='dropdown-menu'>
+            <li>
+              <a class="service-category-new <%= ' disable-option' if categoryPortalCustomizationEnabled || supportPortalV1Enabled %>" href='#'>
+                <%= I18n.t("js_translations.catalog.multi_level.sub_category") %>
+                <span class="subcategory-error-msg">
+                  <% if categoryPortalCustomizationEnabled %>
+                    <%= t('js_translations.catalog.multi_level.customized_portal_restriction') %>
+                  <% elsif supportPortalV1Enabled %>
+                    <%= t('js_translations.catalog.multi_level.v1_portal_restriction') %>
+                  <% end %>
+                </span>
+              </a>
+            </li>
+            <li>
+              <%= link_to t('catalog.category.item.add_item'), resource_locator(:catalog_item, :new), id: 'item_new_btn' %>
+            </li>
+          </ul> 
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+</div>
+
+<%= javascript_tag do %>
+  jQuery(document).ready(function() {
+    jQuery('#category_edit_btn').data('user-workspaces', <%= @accessible_ws_array.to_json %>);
+    jQuery("#catalog_search").on("input", function(){
+      var searchValue = jQuery(this).val();
+      if(searchValue.length > 0){
+        jQuery(".close-icon").show();
+      } else {
+        jQuery(".close-icon").hide();
+      }
+    });
+
+    jQuery(".close-icon").on("click", function(e){
+      e.preventDefault();
+      e.stopPropagation();
+      jQuery("#catalog_search").val("");
+      jQuery(this).hide();
+    });
+  });
+<% end %>

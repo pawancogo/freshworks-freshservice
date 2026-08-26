@@ -1,0 +1,120 @@
+<% 
+  attach_id ||= mod
+  original_attachments ||= {:regular => [], :cloud_files => []}
+  original_attachments[:regular] ||= []
+  original_attachments[:cloud_files] ||= []
+  res_arg = defined?(service_param) ? "" : ( defined?(content_param) ? "[content]" : "[resource]")
+  changes ||= false
+  template_form ||= false
+%>
+<div class="attachments-wrap clearfix" <% if attach_id == 'change' %>data-field-name="attachment_ids" <% end %>>
+<div id="<%=attach_id%>-container" class="attachments-container">
+   <% total_attachments = original_attachments[:regular].size + original_attachments[:cloud_files].size if original_attachments.present? %>
+   <div class="attachment_contents wrapper-attach-file">
+      <label <% if attach_id == 'change' %> data-field-label="attachment_ids" <% end %>> <%= t('attachments')%> (<i class="a-count"><%= total_attachments || 0 %></i>): </label>
+      <div class="attachment_list shared_attachment_list" id="<%=attach_id%>-attachments">
+         <% if original_attachments.present? %>
+         <% original_attachments[:regular].each do |attachment| %>
+         <div class="item" id="<%= dom_id(attachment)%>" rel="original_attachment">
+          <%= link_to_remote("", url: helpdesk_attachment_path(attachment), method: 'delete', 
+            html: { class: "attachment-close delete" },
+            confirm: "You're about to permanently delete this attachment. Continue?", 
+            success: "jQuery('ul.attachment_list_#{mod}').find('li.#{dom_id(attachment)}').remove();") %>
+          <div class="attachment-type file-types-def">
+            <a href="javascript:void(0)"><%= attachment.content_file_name %></a>
+          </div>
+         </div>
+         <% end %>
+         <% original_attachments[:cloud_files].each do |cloud_file| %>
+         <div class="item" rel="original_attachment">
+            <a class="attachment-close"  href="javascript:void(0)"
+               fileContainer="<%=attach_id%>-container" fileList="<%=attach_id%>-attachments" 
+               onclick="jQuery(this).parent().hide(); jQuery(this).next().prop('disabled', true); Helpdesk.Multifile.updateCount(this); return false;"></a>
+            <input type="hidden" name="[cloud_file_attachments][]" value="<%={:link=>cloud_file.url,:name=>cloud_file.filename, :provider => cloud_file.provider, :original_attachment => true}.to_json %>" rel="original_attachment" />
+            <div class="attachment-type file-types-def">
+               <a href="javascript:void(0)"><%= cloud_file.filename %> </a>
+            </div>
+         </div>
+         <% end %>
+         <% end %>
+      </div>
+      <%nameWhenFilled_value = "#{nsc_param}[attachments][]#{res_arg}"
+      nameWhenFilled_value="itil_change[#{nsc_param}][attachments_attributes][]#{res_arg}" if changes
+      nameWhenFilled_value="itil_form_template[chn_planning_templates_attributes][#{nsc_param}][attachments_attributes][]#{res_arg}" if template_form
+      %>
+      <div class="attach-wrapper row-fluid" data-field-name="attachment_ids">
+        <div>
+          <% installed_cloud_apps = cloud_files_installed? %>
+          <% if installed_cloud_apps && mod == "itil"%>
+            <div class="dropdown dropup">
+                <a class="dropdown-toggle attach-link" data-toggle="dropdown" href="#" data-field-label="attachment_ids">
+                  <i class="wicon-paper-clip"></i><%=I18n.t('attach')%><b class="ficon-arrow-down ml4"></b>
+                </a>
+                <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel">
+                  <li class="portal-attach">
+                     <a data-file-id="<%=attach_id%>" href="javascript:void(0)" class="attach-link-wrap">
+                        <%= I18n.t('portal.attach_file').html_safe %>
+                        <div class="attach-file attach-link-file" id="<%= attach_id %>-attach-container">  
+                           <input type="file" name="emptyfile" 
+                              id="<%=attach_id%>_file"
+                              data-attach-id="<%=attach_id%>"
+                              nameWhenFilled="<%=nameWhenFilled_value%>"
+                              fileContainer="<%=attach_id%>-container" 
+                              fileList="<%=attach_id%>-attachments"
+                              sendFocusTo="<%=attach_id%>-body"
+                              <%= "accept=#{current_account.whitelisted_attachment_extensions.join(',')}" if current_account.whitelisted_attachment_extensions? %> />
+                        </div>
+                     </a>
+                  </li>
+                  <% installed_cloud_apps.each do |app| %>
+                    <%= render :partial => "integrations/applications/#{app}", :locals => {:attach_id => attach_id} %>
+                  <% end %>
+                </ul>
+              </div>
+            <% else %>
+              <div class="hidden_upload custom_tip_bottom attachment-msg" title='<%=t('attachment_help_info', attachment_limit: AccountConstants.max_attachment_size_limit)%>' class='custom-tip-top'>
+                  <div class="add_attachment"><span class="ficon-attach"></span> <%= t('attach_file') %> </div>
+                  <input type="file" id="<%=attach_id%>_file" name="emptyfile"
+                    nameWhenFilled="<%=nameWhenFilled_value%>"
+                    fileContainer="<%=attach_id%>-container" 
+                    fileList="<%=attach_id%>-attachments" 
+                    sendFocusTo="<%=attach_id%>-body"
+                    <%= "accept=#{current_account.whitelisted_attachment_extensions.join(',')}" if current_account.whitelisted_attachment_extensions? %> />
+              </div>
+            <% end %>
+            <div class="attachments-list-form" id="<%= attach_id %>-container" style="display:none">
+               <div id="<%= attach_id %>-attachments" class="shared_attachment_list"></div>
+            </div>
+        </div>
+        <script type="text/javascript">
+            // Fix for Firefox/IE - To override :hover style persistance after click on input[type=file] element
+            jQuery('div.attach-wrapper a[data-toggle="dropdown"]').bind('click', function(){
+              jQuery(this).parents('div.attach-wrapper').find('a.attach-link-wrap').first().css({
+                    'background-color': 'inherit',
+                    'background-image': 'inherit',
+                    'color': 'inherit',
+                    'box-shadow': 'inherit'
+                });
+            });
+            jQuery('li.portal-attach a.attach-link-wrap')
+              .bind('mouseover', function(){
+                jQuery(this).removeAttr('style');
+              })
+              .bind('mousemove', function(event){
+                // Fix to move "Browse" button along with mouse pointer - fix for IE.
+                p=jQuery(this).find('div').first();
+                newLeft = Math.min(175, Math.max(event.clientX - p.offset().left + p.position().left - 5, 0));
+                window.title = newLeft;
+                p.css({left: newLeft, top: 0});
+              })
+        </script>
+      </div>
+   </div>
+</div>
+</div>
+
+ <%#
+	  A template MUST be added in the parent view explicitly, which will be used by the multifile.js to create rows in the attachments table (unlike 'helpdesk/shared/attachment_form.erb' partial)
+
+    Reference : views/projects/show.html.erb
+ %>

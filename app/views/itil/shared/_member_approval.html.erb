@@ -1,0 +1,142 @@
+<%
+  member_style = ""
+  is_delegate_eob_eof = !current_account.skip_delegate_eob_eof?
+%>
+<% if current_account.public_url_restricted? %>
+    <% member_style = "ml20" %>
+    <i class='ficon-right_arrow approval-expand pull-left' data-id= "<%= approval.id %>"></i>
+<% end %>
+<div class="row-fluid member-details <%=member_style %>" data-status='<%= "#{approval.approval_status}" %>' data-id= '<%= "#{approval.member.id}" %>'
+      data-level-id = "<%= approval.level_id %>">
+  <div class="span2">
+    <div class="itil-user-thumb pull-left">
+      <%= link_to user_avatar(approval.member), approval.member, :class => 'avatar-wrap', :name => "approval#{approval.id}" if approval.member %>
+      <%= link_to approval.member.name, approval.member, "data-ellipsis" => "true", :title => approval.member.name, :class => "tooltip" %>
+    </div>
+  </div>
+  <%= render :partial => "itil/shared/approval_details", :locals => {:approval => approval} %>
+</div>
+<% if is_delegate_eob_eof && approval.delegatee.present? && approval.approval_status == Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:requested] %>
+  <div class="fs-banner info" id="delegate-banner-info">
+    <div class="banner-content">
+      <%= t('itil.ticket.approvals.delegation_info', delegator: "#{approval.member.name}", delegatee: "#{approval.delegatee.name}", delegatee_email: "#{approval.delegatee.email}").html_safe %>
+    </div>
+  </div>
+<% end %>
+<div class="hide approval-content"><div class="loading-box"></div><div class="content-value"></div></div>
+
+<script type="text/javascript">
+  jQuery(function($){
+   <% if current_account.public_url_restricted? %>
+      $(".member-approval").addClass("cursor-pointer");
+      $(".member-approval").off("click").on("click", function(e) {
+          var target = jQuery(e.target);
+          var allowClick = !(target.is("a") || target.is("textarea") || target.is("input"));
+          if(allowClick) {
+              var $this = $(this);
+              var $arrow = $this.find(".approval-expand");
+              var contEle = $this.find(".approval-content");
+              if ($arrow.hasClass("ficon-right_arrow")) {
+                  contEle.show();
+                  $arrow.removeClass("ficon-right_arrow").addClass("ficon-down_arrow");
+                  if (contEle.find(".loading-box").length) {
+                      jQuery.ajax({
+                          type: 'GET',
+                          url: "/itil/approvals/" + $arrow.data("id") + "/approval_content",
+                          dataType: "json",
+                          success: function (data) {
+                              if(data.content_type !== undefined) {
+                                  contEle.find(".loading-box").hide();
+                                  contEle.find(".content-value").html(data.content);
+                              } else {
+                                  contEle.html(data.content);
+                              }
+                          }
+                      });
+                  }
+              } else {
+                  $arrow.removeClass("ficon-down_arrow").addClass("ficon-right_arrow");
+                  contEle.hide();
+              }
+          }
+       });
+   <% end %>
+
+    $(".member-approval").hover(function(){
+      $(this).find(".fixed-width-container").removeClass("hide");
+    },function(){
+      //if reminder has been sent, do not trigger event.
+      if($(this).find(".fixed-width-container.disabled").length != 0)
+        return false;
+
+      //if approval form is present or visible, do not hide the fixed-width-container containing icons
+      if($(this).find("#approval_form_container").length == 0 || $(this).find("#approval_form_container").hasClass("hide"))
+      {
+        $(this).find(".fixed-width-container").addClass("hide");
+      }
+    });
+
+    <% if approval.can_be_approved_by?(current_user) && Itil::Approval::APPROVAL_TOKEN_BY_KEY[approval.approval_status].eql?(:requested) && !(@ticket && @ticket.spam) %>
+      
+        $('.cancel_approve').off('click').on('click', function(e){
+            $(".tab_container").addClass("hide");
+          });
+
+        $('#submit_<%= approval.id %>').on('click', function(e){
+          e.preventDefault();
+          <% is_delegatee = (current_user.id == approval.delegatee_id) ? true : false %>
+          <% token = approval.generate_jwt_token(is_delegatee) %>
+          var _closest = $(this).closest(".itil-description");
+          if(_closest.find("#approval_remark").valid())
+          {
+            $(e.target).attr("disabled", "true");
+            $.ajax({
+              url: "<%= "#{public_approval_path(:id => 'token')}?value=#{token}" %>",
+              type: "PUT",
+              data: {
+              "itil_approval[approval_status]": _closest.find('#approve_status').val(),
+              "itil_approval[remark]": _closest.find('#approval_remark').val()
+              },
+              success: function (data) {
+              <% if current_account.force_authn_for_public_url? %>
+                if(data.expired_key){
+                    window.location.href= "<%= support_login_path %>"
+                 }
+              <% end %>
+              },
+              error: function() {
+                $(e.target).removeAttr("disabled");
+              }
+            });
+          }
+        });
+
+        $('#approval .remark_toggle, .itil-planning .remark_toggle').off('click').on('click', function(e){
+          e.preventDefault();
+          e.stopPropagation();
+          $(".tab_container").addClass("hide");
+          var button_text;
+          var _closest = $(this).closest(".itil-description");
+          if($(this).data("status") == 1)
+          {
+            _closest.find(".remark_form .required_star").hide();
+            _closest.find("#approval_remark-error").hide();
+            _closest.find("#approval_remark").removeClass("required");
+            _closest.find("#approval_form_container").addClass("approval_posrel");
+            button_text = "<%= t('itil.approvals.approve') %>";
+          }
+          else
+          {
+            _closest.find(".remark_form .required_star").show();
+            _closest.find("#approval_remark").addClass("required");
+            _closest.find("#approval_form_container").removeClass("approval_posrel");
+            button_text = "<%= t('itil.approvals.reject') %>";
+          }
+          _closest.find(".remark_form input[type='submit']").val(button_text);
+          _closest.find('#approve_status').val($(this).data("status"));
+          _closest.find(".tab_container").removeClass("hide").show();
+        });
+
+    <% end %>
+  });
+</script>

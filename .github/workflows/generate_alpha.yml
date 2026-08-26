@@ -1,0 +1,159 @@
+  name: CI
+
+  on:
+    pull_request:
+      types:
+        - opened
+        - synchronize
+        - reopened
+      paths:
+        - 'config/locales/en.yml'
+        - 'frontend/translations/en.json'
+        - 'config/locales/alpha.yml'
+        - 'frontend/translations/alpha.json'
+      branches:
+        - prestaging
+
+  concurrency:
+    group: ${{ github.ref }}
+    cancel-in-progress: true
+
+  jobs:
+    generate_alpha_file:
+      name: 'Update alpha.yml/json'
+      runs-on: [fs-shared]
+      steps:
+        - name: Checkout code
+          uses: actions/checkout@v3.5.0
+          with:
+            ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+            ref: ${{ github.head_ref }}
+            fetch-depth: 0
+
+        - name: Fetch latest prestaging branch
+          run: |
+            git fetch origin prestaging
+
+        - name: Merge prestaging into local branch
+          run: |
+            git config user.name "freshservice-runway"
+            git config user.email "freshservice-runway@freshworks.com"
+
+            echo "🔍 Finding common base commit..."
+            BASE_COMMIT=$(git merge-base ${{ github.head_ref }} origin/prestaging)
+            if [ -z "$BASE_COMMIT" ]; then
+                echo "❌ No common base commit found. Merge manually."
+                echo "early_exit=true" >> $GITHUB_ENV
+                echo "early_exit_reason=Missing base commit" >> $GITHUB_ENV
+                exit 0
+            fi
+
+            echo "🔄 Merging prestaging into current branch..."
+            if git merge --no-commit --no-ff origin/prestaging; then
+                echo "✅ Merge successful. No conflicts detected."
+            else
+                echo "❌ Merge conflict detected!"
+                git merge --abort
+                git reset --hard
+                echo "early_exit=true" >> $GITHUB_ENV
+                echo "early_exit_reason=Merge conflict detected" >> $GITHUB_ENV
+                exit 0
+            fi
+
+            echo "✅ Merge completed successfully!"
+
+        - name: Install yamllint
+          run: |
+            # Fix the expired GPG key for GitHub CLI
+            sudo apt-key del 23F3D4EA75716059
+            curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /usr/share/keyrings/githubcli-archive-keyring.gpg > /dev/null
+            echo "deb [arch=amd64 signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+
+            sudo apt-get update
+            sudo apt install -y yamllint
+
+        - name: Validate indentation
+          run: |
+            error_output=$(yamllint -f parsable --config-file .github/config/.yamllint.yml config/locales/en.yml | grep 'error') || true
+
+            if [[ -z "$error_output" ]]; then
+              echo "YAML indentation passed!!."
+            elif [[ -n "$error_output" ]]; then
+              echo "Error: $error_output"
+              echo "YAML indentation failed due to error(s)" >> $GITHUB_STEP_SUMMARY
+              echo "Mandatory Check. Can't be bypassed. Kindly check with Mohanraj Pandiyan(mohanraj.pandiyan@freshworks.com) / Sivalingam Selvasekaran (sivalingam.selvasekaran@freshworks.com)" >> $GITHUB_STEP_SUMMARY
+              echo "Confluence Link: (https://confluence.freshworks.com/pages/viewpage.action?pageId=537274659)" >> $GITHUB_STEP_SUMMARY
+              exit 1
+            fi
+
+        - name: Set up Ruby
+          uses: ruby/setup-ruby@v1
+          with:
+            ruby-version: '3.4.2'
+
+        - name: Generate alpha.yml
+          run: |
+            if ruby scripts/alpha_file_updater.rb 'alpha.yml'; then
+              echo "alpha.yml generated successfully"
+            else
+              echo "Error generating alpha.yml"
+              echo "Error generating alpha.yml" >> $GITHUB_STEP_SUMMARY
+              echo "Mandatory Check. Can't be bypassed. Kindly check with Mohanraj Pandiyan(mohanraj.pandiyan@freshworks.com) / Sivalingam Selvasekaran (sivalingam.selvasekaran@freshworks.com)" >> $GITHUB_STEP_SUMMARY
+              echo "Confluence Link: (https://confluence.freshworks.com/pages/viewpage.action?pageId=537274659)" >> $GITHUB_STEP_SUMMARY
+              exit 1
+            fi
+        - name: Generate alpha.json
+          run: |
+            if ruby scripts/alpha_file_updater.rb 'alpha.json'; then
+              echo "alpha.json generated successfully"
+            else
+              echo "Error generating alpha.json" >> $GITHUB_STEP_SUMMARY
+              echo "Mandatory Check. Can't be bypassed. Kindly check with Mohanraj Pandiyan(mohanraj.pandiyan@freshworks.com) / Sivalingam Selvasekaran (sivalingam.selvasekaran@freshworks.com)" >> $GITHUB_STEP_SUMMARY
+              echo "Confluence Link: (https://confluence.freshworks.com/pages/viewpage.action?pageId=537274659)" >> $GITHUB_STEP_SUMMARY
+              echo "Error generating alpha.json"
+              exit 1
+            fi
+
+        - name: Commit and push alpha.yml and alpha.json
+          env:
+            GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          run: |
+            set -e 
+
+            git reset HEAD
+
+            git config user.name "freshservice-runway"
+            git config user.email "freshservice-runway@freshworks.com"
+
+            push=false
+            for file in config/locales/alpha.yml frontend/translations/alpha.json; do
+              if git diff --quiet HEAD $file; then
+                echo "$file not generated or no changes, skipping commit"
+              else
+                git add $file
+                git commit -m "$file is updated"
+                push=true
+              fi
+            done
+
+            if [ "$push" = true ]; then
+              git push origin ${{ github.head_ref }}
+            fi
+
+        - name: Notify Slack - Early Exit
+          if: env.early_exit == 'true'
+          run: |
+            curl -X POST -H 'Content-type: application/json' --data '{
+              "text": "⚠️ *GitHub Action Stopped Early!* Reason: `${{ env.early_exit_reason }}` \n🔗 Check logs: <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}>"
+            }' $ALPHA_SLACK_WEBHOOK_URL
+          env:
+            ALPHA_SLACK_WEBHOOK_URL: ${{ secrets.ALPHA_SLACK_WEBHOOK_URL }}
+
+        - name: Notify Slack - Build Failure
+          if: failure()
+          run: |
+            curl -X POST -H 'Content-type: application/json' --data '{
+              "text": "🚨 *GitHub Action Failed!* \n🔗 Check logs: <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}>"
+            }' $ALPHA_SLACK_WEBHOOK_URL
+          env:
+            ALPHA_SLACK_WEBHOOK_URL: ${{ secrets.ALPHA_SLACK_WEBHOOK_URL }}

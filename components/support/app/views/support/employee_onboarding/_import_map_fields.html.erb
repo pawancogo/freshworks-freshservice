@@ -1,0 +1,235 @@
+
+<%
+  @fields = JSON.parse @fields
+  @items = JSON.parse @items
+
+  # TO BE MOVED INTO HELPER
+  get_csv_headers = raw @rows[0].map { |e| e.downcase.strip }.to_json
+
+  # formatting headers, to be used in select2
+  array_hash = (([nil] + @rows.first).inject([]){ |o, e| o << [e, o.size-1]})
+  array_hash[0] = ["...",""]
+%>
+
+<div id="import_ci_csv">
+
+  <script>
+      jQuery(document).ready(function ($) {
+
+          // Collect values
+          var sample_value = <%= raw @rows[1].to_json %>;
+          var header = <%= get_csv_headers %> || [];
+          var fields = <%= @fields.to_json.html_safe %> || [];
+          var items = <%= @items.to_json.html_safe %> || [];
+
+          // DOM
+          var select_arr = $('.field_select').filter('select');
+
+          // Flattens nested array of objects recursively
+          function _flatten(arr, list, type) {
+              $.each(list, function(i, list_item) {
+                  arr.push(list_item);
+                  isNested(type, list_item) && _flatten(arr, list_item.fields, type);
+              });
+              return arr;
+          }
+
+          function isNested(type, field) {
+            if(type === 'fields'){
+              return (field['field_options']['isSection'] === 'true' || field['field_options']['dependent'] === 'true');
+            }else{
+              return _.isArray(field.fields);
+            }
+          }
+          // Auto map values by position in the CSV headers
+          function autoMap(label, dropdownEl) {
+              label = label.toLowerCase();
+              var position = $.inArray(label, header);
+              if (position >= 0) {
+                  var dropdown_row = $(dropdownEl).closest('tr');
+                  var is_nested = $(dropdown_row).hasClass('nested_child');
+                  if (!is_nested || (is_nested && !!$(dropdown_row).prev().find('select').val())) {
+                      $(dropdownEl).val(position).trigger('change');
+                      $("#" + dropdownEl.id + "-error").remove();
+                  }
+              } else {
+                  $(dropdownEl).select2('val', $(dropdownEl).find('option:first').val()).trigger('change');
+              }
+          }
+
+          // Auto map fields with CSV headers based on matching label
+          function enableAutoMap() {
+
+              // Step 1 : Flatten out nested fields
+              var flatFields = _flatten([], fields, 'fields');
+
+              // Step 2: Item and item's fields are squashed together as one array
+              var item_fields = _flatten([], items, 'items');
+
+              // Step 3: Iterate over all 'CSV Fields' column 'select' fields and map incoming field values
+              var iteratingItemName; // declared outside the loop, to retain item's name when iterating an item's fields
+              $.each(select_arr, function (i, dropdown) {
+
+                  // FIELDS
+                  var field = flatFields[i];
+                  if(field) {
+                      autoMap(field.label, dropdown);
+                  } else {
+                      // ITEMS
+                      var item_field = item_fields[i - flatFields.length];
+                      var isItem = item_field.type === undefined;             // differentiating item vs field with the attribute 'type'
+                      isItem && (iteratingItemName = item_field.name);
+                      if(item_field) {
+                          var label = isItem ? item_field.name : (iteratingItemName + '[' + item_field.label + ']');  // !!! !!! !!!
+                          autoMap(label, dropdown);
+                      }
+                  }
+              });
+          }
+
+          // On CSV column fields selection change
+          $(".field_select").change(function () {
+              var $this = $(this);
+              var table_header_val = $(this).val();
+              if (table_header_val != null && table_header_val !== "") {
+                  $this.parent().prev().find('.map-field-line').addClass('map-field-line-chosen');
+                  $this.parent().prev().find('.map-field-circle').addClass('map-field-circle-chosen');
+              }
+              else {
+                  $this.parent().prev().find('.map-field-line').removeClass('map-field-line-chosen');
+                  $this.parent().prev().find('.map-field-circle').removeClass('map-field-circle-chosen');
+              }
+              // Set sample value next to current dropdown on COL3
+              var display_text = (sample_value && sample_value[table_header_val]) || "";
+              $this.parent().next().children().html(display_text);
+          });
+
+          $('select').select2({ minimumResultsForSearch: 10 });
+
+          // On any nested fields change
+          $(".nested select, .nested_child select, .dynamic select, .dynamic_nested_child select").on('change', function () {
+              var $this = $(this);
+              var data_type = $this.closest("tr").attr("data-type");
+              var $nestedChild;
+              if ($this.select2("val") === "") {
+                  if ($this.closest("tr").hasClass("dynamic")) {
+                    $nestedChild = $(".dynamic_child." + data_type);
+                    $nestedChild.find("select").select2("val", "").trigger("change");
+                  }
+                  else if ($this.closest("tr").hasClass("dynamic_nested_child")) {
+                      $nestedChild = $this.closest("tr").next("tr.dynamic_nested_child");
+                      $nestedChild.find("select.field_select").select2("val", "").trigger("change");
+                  }
+                  else if ($this.closest("tr").hasClass("nested")) {
+                      $nestedChild = $(".nested_child." + data_type);
+                      $nestedChild.find("select").select2("val", "");
+                  } else {
+                      $nestedChild = $this.closest("tr").next("tr.nested_child");
+                      $nestedChild.find("select.field_select").select2("val", "");
+                  }
+                  $nestedChild.find("div.sample_data").html("");
+                  $nestedChild.hide();
+              } else {
+                  if($this.closest("tr").hasClass("dynamic")){
+                    $nestedChild = $(".dynamic_child." + data_type);
+                    $nestedChild.show();
+                  }
+                  else if ($this.closest("tr").hasClass("dynamic_nested_child")) {
+                    $this.parents("tr").next("tr.dynamic_nested_child").show();
+                  }
+                  else
+                    $this.parents("tr").next("tr.nested_child").show();
+              }
+          });
+
+          enableAutoMap();
+
+          $(".import-items-form .sideModal").scrollTop(0);
+
+          // Trigger validation on self
+          $(".field_select").on('change', function () { $(this).valid(); });
+      });
+  </script>
+
+  <%= form_tag nil, :method => :post, id: "map-fields-form" do %>
+
+    <input type="hidden" name="type" value="employee_onboarding" />
+
+    <ul class="ui-form import_csv_2">
+
+      <%# Step info %>
+      <li>
+        <div class="mt10">
+          <label for="file" class="import-items-step">
+            <%= t("support.employee_onboarding.index.step2") %> : <%= t("support.employee_onboarding.index.import_step2") %>
+          </label>
+        </div>
+      </li>
+
+      <%# Fields mappping section %>
+      <li class="map_fields">
+
+        <%# Date format selection section %>
+        <div>
+          <table class="date-format">
+            <thead>
+            <tr>
+              <td><%= t("support.employee_onboarding.index.date_format") %></td>
+              <td>
+                <%= select_tag "date_format",
+                               options_for_select(Support::EmployeeOnboarding::ImportHelper::DATE_FORMAT_FOR_UI.collect {|key, val| [key, val]}),
+                               { :class => "dropdown select2" } %>
+              </td>
+            </tr>
+            </thead>
+          </table>
+        </div>
+
+        <%# Auto mapping note %>
+        <div class="mt10">
+          <label class="auto-map-note">
+            <%= t("support.employee_onboarding.index.auto_map_notification") %>
+          </label>
+        </div>
+
+        <%# Headers %>
+        <div class="field_header ci_type">
+          <h3 class="freshservice-fields"><%= t('support.employee_onboarding.index.freshservice_fields') %></h3>
+          <h3 class="csv-fields"><%= t('support.employee_onboarding.index.csv_fields') %></h3>
+        </div>
+
+        <%# FORM FIELDS MAPPING SECTION %>
+        <table class="details_table">
+          <thead>
+            <%= render :partial => "import_map_fields_list",
+                       :locals => { :type => 'form_fields', :fields => @fields, :parent_id => '',
+                                    :format_params => false,  :array_hash => array_hash } %>
+          </thead>
+        </table>
+
+        <%# ITEM FIELDS MAPPING SECTION %>
+        <table class="details_table">
+          <thead>
+            <% @items.each do |item| %>
+
+              <%# Item name header %>
+              <tr><td class="csv-section-header"><%= item["name"] %></td></tr>
+
+              <%# Item selection row %>
+              <%= render :partial => "import_map_fields_row",
+                     :locals => { :type => 'item', :field => item,
+                                  :format_params => false,  :array_hash => array_hash,
+                                  row_class: 'mapping-row', row_data_type: nil } %>
+
+              <%# Item fields rows %>
+              <%= render :partial => "import_map_fields_list",
+                         :locals => { :type => 'item_fields', :fields => item["fields"], :parent_id => item['id'],
+                                      :format_params => true,  :array_hash => array_hash } %>
+            <% end %>
+          </thead>
+        </table>
+      </li>
+    </ul>
+  <% end -%>
+
+</div>

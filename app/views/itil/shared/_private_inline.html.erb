@@ -1,0 +1,48 @@
+<%= javascript_tag do %>
+(function($) {
+    var MODULE_DATA = {
+        inline_attachments  : '<%= inline_attachments_list %>',
+        private_inline_enabled : <%= current_account.features_included?(:private_inline) %>,
+        display_id : <%= item_display_id %>,
+        is_edit : <%= is_edit %>,
+        module_name : '<%= module_name %>' 
+    };
+    var refresh_url = "/helpdesk/tickets/inline_attachments_list/",
+        REFRESH_DURATION = 900000,
+        refresh_interval;
+
+    fetch_image_url = function(_map) {
+        var inline_image = "img.inline-image",
+            img_id,
+            _this;
+        var img_obj = _map || JSON.parse(MODULE_DATA.inline_attachments);
+        if (!$.isEmptyObject(img_obj))
+            $(inline_image).each(function(_i, _e) {
+                img_id = $(_e).data('id');
+                if(img_obj[img_id]){
+                    if(!MODULE_DATA.is_edit && MODULE_DATA.module_name == "Ticket"){
+                        $(_e).attr('src', "<%= asset_host_url %>/assets/fillers/image_upload_placeholder.gif");
+                        $(_e).attr('data-src', img_obj[img_id]);
+                    }else
+                        $(_e).attr('src', img_obj[img_id]);
+                }
+            });
+        if(!MODULE_DATA.is_edit && MODULE_DATA.module_name == "Ticket"){
+            $("img.inline-image").unveil(100);
+            refresh_interval = setInterval(refresh_image_url, REFRESH_DURATION);
+        }
+    }
+
+    refresh_image_url = function() {
+        $.get(refresh_url + MODULE_DATA.display_id, function(response) {
+            clearInterval(refresh_interval);
+            fetch_image_url(response);
+        });
+    }
+    if(MODULE_DATA.private_inline_enabled)
+        $(document).ready(function(){
+            setTimeout(fetch_image_url, MODULE_DATA.is_edit ? 500 :0);
+            $(document).on("ticket_show_more",refresh_image_url);
+        })
+})(jQuery);
+<% end %>

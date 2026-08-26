@@ -1,0 +1,180 @@
+{{#if this.isAssociating}}
+	<div class="shimmer">
+		<div class="shimmer-state">
+			<div role="img" class="loading" aria-label={{t "fs.common.loading"}}></div>
+			<span>{{t "fs.common.modules.associations.associating"}}</span>
+		</div>
+	</div>
+{{/if}}
+
+<section class="existing-entities">
+	<div class="search-section {{if this.showSelectAll "show-select-all" ""}}">
+		{{#if this.showSelectAll}}
+			<UiComponents::CheckBox
+				@value                 = {{this.selectAllState.value}}
+				@indeterminate	       = {{this.selectAllState.indeterminate}}
+				@showLabelOnSelected   = {{true}}
+				@showLabelOnUnSelected = {{true}}
+				@checkBoxEvent         = {{this.selectAllRows}} />
+
+			{{#if this.selectedList.length}}
+				<span class="border-spacer"></span>
+				<div class="association-selected-count ellipsis">
+					{{t "fs.components.multiselect_checkbox.selected_count" count=this.selectedList.length}}
+				</div>
+			{{/if}}
+		{{/if}}
+		{{#if this.loadedExistingItems.length}}
+			<div class="search-text-box {{if this.searchText 'has-text'}}">
+				{{svg-jar "dropdown-search" class="search-icon" aria-hidden="true"}}
+				<Input 
+					@type="text"
+					class="search-text-box"
+					@value={{this.searchText}}
+					{{on "input" (perform this.fetchItemOnSearch)}}
+					placeholder={{t (concat "fs.common.modules.associations.search_" @config.subModuleName)}}
+					data-test-id="test-existing-search-bar"
+					aria-label={{t (concat "fs.common.modules.associations.search_" @config.subModuleName)}}/>
+				{{#if this.searchText}}
+					<button
+						type="button"
+						class="btn btn-icon btn-no-bg close-icon"
+						aria-label={{t "fs.common.clear_search"}}
+						{{on "click" this.resetAssociationsSearch}}>
+						{{svg-jar "cross" class="ember-svg size-20" role="presentation"}}
+					</button>
+				{{/if}}
+			</div>
+		{{/if}}
+	</div>
+
+	<div class="chip-list-wrapper mt12">
+		{{#each this.displaySelectedList as |item|}}
+			{{#if (or item.humanDisplayId item.poNumber)}}
+				<div class="chip-cell">
+					<span class="cell-id">
+						{{if item.humanDisplayId item.humanDisplayId item.poNumber }}
+					</span>
+					<button type="button" class="cell-close-btn ml2" {{ on 'click' (fn this.selectRow item)}}>
+						{{svg-jar "cross" class="ember-svg size-16"}}
+					</button>
+				</div>
+			{{/if}}
+		{{/each}}
+		{{#if (gt this.selectedList.length this.displaySelectedList.length)}}
+			<button type="button" class="show-more-button" {{on "click" (fn (mut this.showMoreSelectedList) true)}}>
+				{{ t "fs.common.modules.associations.remaining_count" count=this.listRemainingCount }}
+			</button>
+		{{/if}}
+	</div>
+
+
+	<div>
+		{{#if (or this.fetchItemOnSearch.isRunning this.fetchExistingItems.isRunning)}}
+			<UiComponents::Shimmer @type="split-card" @count={{4}} />
+		{{else}}
+			{{#if this.existingItems.length}}
+				<table class="association-link-table">
+					<thead>
+						<tr>
+							<th></th>
+							<th>{{if (eq @config.subModuleName "purchase_order") (t "fs.common.name") (t "fs.common.subject")}}</th>
+							<th>{{t "fs.common.status"}}</th>
+						</tr>
+					</thead>
+					<tbody>
+						{{#each this.existingItems as |item|}}
+							<tr>
+								<td>
+									{{#if @config.multiple}}
+										<UiComponents::CheckBox
+											@id                    = {{concat "association-link-" item.id}}
+											@value                 = {{if item.selected "checked"}}
+											@disabled              = {{if (or item.disabled (and (not item.selected) (gte this.selectedList.length 30))) "true"}}
+											@checkBoxEvent         = {{fn this.selectRow item}}
+											data-test-id="check-box-cell" />
+									{{else}}
+										<Input @type="radio" id={{concat "association-link-" item.id}} @checked={{if (eq this.associateExistingItem item) true false}} name="association-existing-radio" data-test-id="test-association-link-btn" class="association-link-btn" {{on "change" (fn this.linkAssociate item)}}/>
+									{{/if}}
+								</td>
+								<td>
+									{{#if (is-multi-workspace-mode)}}
+										<UiComponents::Workspace::Logo 
+											@workspace={{if item.workspace item.workspace (compute this.workspaces.getWorkspaceObjectById item.workspaceId)}} 
+											@class="element-inline-middle mini-logo mr4" 
+											@showTooltip="true" />
+									{{/if}}
+									<label for={{concat "association-link-" item.id}} class="association-label">
+										<span class="subject ellipsis">{{if item.subject item.subject item.name}}</span>
+									</label>
+									{{!-- PURCHASE ORDER ONLY --}}
+									{{#if item.humanDisplayId}}
+										<span class="entity-display">{{concat "#" item.humanDisplayId}}</span>
+									{{/if}}
+									{{!-- PURCHASE ORDER ONLY --}}
+									<a 
+										href={{compute (fn this.entityUrl item @config.subModuleName)}}
+										title={{or item.subject item.name}} 
+										class="ellipsis entity-link" 
+										target="_blank" 
+										rel="noopener noreferrer">
+										<span class="new-tab">{{svg-jar "open-new-tab" class="app-icon"}}</span>
+									</a>
+									{{!-- PURCHASE ORDER ONLY --}}
+									{{#if item.poNumber}}
+										<span class="po-order-number">{{t "fs.common.modules.associations.order_no"}}: {{item.poNumber}}</span>
+									{{/if}}
+									{{!-- PURCHASE ORDER ONLY --}}
+								</td>
+								<td>{{or (or item.poStatus item.statusName) item.statusNameText}}</td>
+							</tr>
+						{{/each}}
+					</tbody>
+				</table>
+				{{#unless this.searchEnabled}}
+					<InfinityLoader
+						@infinityModel={{this.loadedExistingItems}}
+						@infinityLoad={{this.loadMore}}
+						@hideOnInfinity={{true}}>
+						<UiComponents::Shimmer @type="split-card" @count={{1}} />
+					</InfinityLoader>
+				{{/unless}}
+			{{else}}
+				<div class="empty-states">
+					<div class="empty-state-img">
+						<img src="/a/assets/images/empty-states/empty-child-tickets.svg" alt="">
+					</div>
+					<div class="empty-existing-entity">
+						{{#if this.searchEnabled}}
+							<p>{{t "fs.common.modules.associations.search_empty_state" searchTerm=this.searchTerm}}</p>
+							<p>{{t "fs.common.modules.associations.search_empty_state_try_again"}}</p>
+						{{else}}
+							{{t (concat-multiple "fs.common.modules.associations." @config.subModuleName "_existing_list_empty_state")}}
+						{{/if}}
+					</div>
+				</div>
+			{{/if}}
+		{{/if}}
+	</div>
+	<EmberWormhole @to={{@footerTargetId}}>
+		{{#if @config.multiple}}
+			<div class="selected-association-helptext {{if this.existingItems.length "" "hide"}}">
+				<span>{{html-safe (t "fs.common.modules.associations.max_count" count=this.selectedList.length)}}</span>
+				<span class="border-spacer"></span>
+				<span class="helptext">{{t "fs.common.modules.associations.max_associations_helptext"}}</span>
+			</div>
+		{{/if}}
+
+		<button 
+			type="button"
+			{{on "click" this.cancelExistingList}}
+			class="btn existing-{{@config.subModuleName}}-cancel-btn"
+			data-test-id="existing-{{@config.subModuleName}}-cancel">
+			{{t "fs.form.button.cancel"}}
+		</button>
+
+		<button type="submit" class="btn btn-primary" {{on "click" (perform this.linkExistingAssociate)}} disabled={{or this.isAssociateBtnDisabled this.isAssociating this.fetchItemOnSearch.isRunning}}>
+			{{t "fs.common.modules.associations.associate_label"}}
+		</button>
+	</EmberWormhole>
+</section>

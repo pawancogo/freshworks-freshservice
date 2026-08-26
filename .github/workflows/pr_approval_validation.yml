@@ -1,0 +1,292 @@
+name: Review
+
+on: 
+    pull_request_review:
+      types: [submitted, edited, dismissed]
+      
+env:
+    GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+    TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+    BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+    LATEST_COMMIT: ${{ github.event.pull_request.head.sha }}
+    OWNER: ${{ github.repository_owner }}
+    REPO: ${{ github.event.repository.name }}
+    PR_NO: ${{ github.event.pull_request.number }}
+    GIT_REPO: ${{ github.repository }}
+    JENKINS_TOKEN_CI: ${{ secrets.JENKINS_TOKEN_CI}}
+    SQUADS_REGEX: ${{ vars.SQUAD_TO_RUN_PREDICTED_RSPEC }}
+    FILE_PATH: fs-ci-data/itildesk_reviewers.json
+    AWS_ACCOUNT_ID: 442227716440 # freshservice-staging AWS account ID
+    AWS_BUCKET: fs-automation
+    COMMON_MODULES:  '["frontend", "backend"]'
+    FRONTEND_FILES_AND_FOLDERS: '^(frontend/|frontend_linters/|.*\.js\.erb$|.*\.html\.erb$|.*\.js$|.*\.scss$|.*\.css$|.*\.ejs$|.*\.hbs$|.*\.svg$|.*\.html$|.*\.portal$|.*\.rjs$|.*\.jst$|.*\.erb$)'
+    BACKEND_FILES_AND_FOLDERS: '^(.*\.rb$|!app/models/portal.rb)'
+    SIGNUP_REVIEWERS: '["bpadmanaban_fwinc", "srraju_fwinc", "asubbarayan_fwinc"]'
+    SIGNUP_FILES_AND_FOLDERS: db/fixtures lib/account_signup app/models/features app/workers/account_signup app/models/signup.rb app/models/account/callbacks.rb
+    PRICING_REVIEWERS: '["bpadmanaban_fwinc", "srraju_fwinc", "asubbarayan_fwinc"]'
+    PRICING_FILES_AND_FOLDERS: app/controllers/billing components/billing lib/billing lib/saas app/models/features app/views/subscriptions app/models/subscription app/workers/subscription app/models/subscription.rb app/models/itil/itil_subscription.rb app/models/account/constants.rb app/models/subscription/itil_subscription.rb lib/audit_log/transformers/subscription.rb app/controllers/subsciptions_controller.rb app/controllers/itil/subscriptions_controller.rb app/controllers/concerns/subscription_addon_concern.rb lib/account_cancel_methods.rb lib/drop_feature_data_methods.rb app/workers/destroy_feature_data.rb app/models/helpdesk/subscription.rb app/mailers/subscription_notifier.rb app/workers/account/downgrade_request_validator.rb
+    SIDEKIQ_MIDDLEWARE_FILES_AND_FOLDERS: lib/middleware/sidekiq
+    SIDEKIQ_MIDDLEWARE_REVIEWERS: '["aarvind_fwinc", "athirumani_fwinc"]'
+    FULL_FILE_TRANSLATIONS_REVIEWERS: '["schandramouli_fwinc", "cmouli_fwinc"]'
+    AWS_LAMBDA_YML_REVIEWERS: '["aarvind_fwinc", "athirumani_fwinc"]'
+    AWS_LAMBDA_YML_FILES_AND_FOLDERS: config/aws_lambda.yml
+    GIT_EVENT: ${{ github.event_name }}
+    
+concurrency:
+    group: PR-Approval-${{ github.head_ref || github.ref_name }}
+    cancel-in-progress: false
+
+jobs:
+  filter_modules:
+    runs-on: [fs-shared]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+
+      - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+      - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+        # Step 1: Retrieve Reviewers File from S3
+      - name: Retrieve Reviewers File from S3
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/get_s3_file@main
+        with:
+            account_id: ${{ env.AWS_ACCOUNT_ID }}
+            bucket: ${{ env.AWS_BUCKET }}
+            file_path: ${{ env.FILE_PATH }}
+            output_file: itildesk_reviewers.json
+
+        # Step 2: Fetch Reviewers from JSON
+      - name: Fetch Reviewers
+        id: fetch_reviewers
+        uses: ./.github/actions/fetch-reviewers
+        with:
+            reviewer_file_name: itildesk_reviewers.json
+            base_branch: ${{ env.BASE_BRANCH }}
+
+        # Step 3: Get Approvers List
+        # This step uses the `freshdesk/fs_git_workflows_helper` action to get the list of approvers for the pull request.
+      - name: Get Approvers List
+        id: approvers_list
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/get_approvers@main
+        with:
+            github_token: ${{ env.GITHUB_TOKEN }}
+            github_owner: ${{ env.OWNER }}
+            github_repo:  ${{ env.REPO }}
+            pr_no:        ${{ env.PR_NO }}
+
+        # Step 4: Check for pricing file changes
+        # This step checks if there are any changes in the pricing files and sets an output variable if changes are found.
+      - name: Check for pricing file changes
+        id: pricing_file_changes
+        run: |
+            files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH... -- $PRICING_FILES_AND_FOLDERS)
+            if [ -n "$files" ]; then
+                echo "pricing_files_present=true" >> $GITHUB_OUTPUT
+            fi 
+
+        # Step 5: Check for Signup file changes
+        # This step checks if there are any changes in the signup files and sets an output variable if changes are found.
+      - name: Check for Signup file changes
+        id: signup_file_changes
+        run: |
+            files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH... -- $SIGNUP_FILES_AND_FOLDERS)
+            if [ -n "$files" ]; then
+                echo "signup_files_present=true" >> $GITHUB_OUTPUT
+            fi 
+
+        # Step 6: Check for Sidekiq Middleware file changes
+        # This step checks if there are any changes in the Sidekiq Middleware files and sets an output variable if changes are found.
+      - name: Check for Sidekiq Middleware file changes
+        id: sidekiq_middleware_file_changes
+        run: |
+            files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH... -- $SIDEKIQ_MIDDLEWARE_FILES_AND_FOLDERS)
+            if [ -n "$files" ]; then
+                echo "sidekiq_middleware_files_present=true" >> $GITHUB_OUTPUT
+            fi 
+
+        # Step 7: Check for Lambda file changes
+        # This step checks if there are any changes in the Lambda files and sets an output variable if changes are found.
+      - name: Check for AWS Lambda Yml changes
+        id: lambda_file_changes
+        run: |
+            files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH... -- $AWS_LAMBDA_YML_FILES_AND_FOLDERS)
+            if [ -n "$files" ]; then
+                echo "lambda_files_present=true" >> $GITHUB_OUTPUT
+            fi 
+        
+        # Step 8: Check for backend file changes
+        # This step checks if there are any changes in the backend files and sets an output variable if changes are found.
+      - name: Check for backend file changes
+        id: backend_file_changes
+        run: |
+            all_files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH...)
+            # Get files that do not match the frontend folders or files
+            backend_files=$(echo "$all_files" | grep -E "$BACKEND_FILES_AND_FOLDERS" || true)
+            echo $backend_files
+            if [ -n "$backend_files" ]; then
+                echo "backend_files_present=true" >> $GITHUB_OUTPUT
+            fi
+
+        # Step 9: Check for frontend file changes
+        # This step checks if there are any changes in the frontend files and sets an output variable if changes are found.
+      - name: Check for frontend file changes
+        id: frontend_file_changes
+        run: |
+            all_files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH...)
+            # Get files that match the frontend folders or files
+            frontend_files=$(echo "$all_files" | grep -E "$FRONTEND_FILES_AND_FOLDERS" || true)
+            echo $frontend_files
+            if [ -n "$frontend_files" ]; then
+                echo "frontend_files_present=true" >> $GITHUB_OUTPUT
+            fi
+          
+        # Step 9: Check for full file translations changes
+        # This step checks for full file translations changes and sets an output variable if changes are found.
+      - name: Check for full file translations changes
+        id: full_file_translation
+        uses: ./.github/actions/full-file-translations-check
+        with:
+          base_branch: ${{ github.event.pull_request.head.ref }}
+          target_branch: ${{ github.event.pull_request.base.ref }}
+          latest_commit: ${{ github.event.pull_request.head.sha }}
+          locale_folder: config/locales/**
+          translation_folder: frontend/translations/**
+          excluded_translation_file: frontend/translations/alpha.json
+          excluded_locale_file: config/locales/alpha.yml
+
+        # Step 10: Check for common file changes
+        # This step checks for common file changes and sets an output variable if changes are found.
+      - name: Check for common file changes
+        id: common_file_changes
+        run: |
+            all_files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH...)
+            # Get files that do not match the frontend and backend folders or files
+            non_common_files=$(echo "$all_files"  | grep -vE "$FRONTEND_FILES_AND_FOLDERS" | grep -vE "$BACKEND_FILES_AND_FOLDERS" || true)
+            echo $non_common_files
+            if [ -n "$non_common_files" ]; then
+              echo "common_files_present=true" >> $GITHUB_OUTPUT
+            fi
+
+        # Step 11: Set Output
+        # This step collects the outputs from the previous steps and creates a JSON array of the modules that have changes. It sets this JSON array as an output variable.
+      - name: Set Output
+        id: set_outputs
+        run: |
+          declare -A step_outputs=(
+            ["Pricing"]="${{ steps.pricing_file_changes.outputs.pricing_files_present }}"
+            ["Signup"]="${{ steps.signup_file_changes.outputs.signup_files_present }}"
+            ["Sidekiq_Middleware"]="${{ steps.sidekiq_middleware_file_changes.outputs.sidekiq_middleware_files_present }}"
+            ["Full_File_Translations"]="${{ steps.full_file_translation.outputs.translation_condition_met }}"
+            ["AWS_Lambda_Yml"]="${{ steps.lambda_file_changes.outputs.lambda_files_present }}"
+            ["backend"]="${{ steps.backend_file_changes.outputs.backend_files_present }}"
+            ["frontend"]="${{ steps.frontend_file_changes.outputs.frontend_files_present }}"
+            ["common"]="${{ steps.common_file_changes.outputs.common_files_present }}"
+          )
+
+          modules=()
+          for module in "${!step_outputs[@]}"; do
+            if [ "${step_outputs[$module]}" = "true" ]; then
+              modules+=("$module")
+            fi
+          done
+
+          modules_json=$(printf '%s\n' "${modules[@]}" | jq -R . | jq -cs)
+          echo "modules=$modules_json" >> $GITHUB_OUTPUT
+          echo $modules_json
+
+    outputs:
+        modules: ${{ steps.set_outputs.outputs.modules }}
+        tech_archs: ${{ steps.fetch_reviewers.outputs.tech_archs }}
+        squad_reviewers: ${{ steps.fetch_reviewers.outputs.squad_reviewers }}
+        backend_reviewers: ${{ steps.fetch_reviewers.outputs.backend_reviewers }}
+        frontend_reviewers: ${{ steps.fetch_reviewers.outputs.frontend_reviewers }}
+        current_approvers: ${{ steps.approvers_list.outputs.current_approvers }}
+
+  Processing-Approval:
+    runs-on: [fs-shared]
+    needs: [filter_modules]
+    strategy:
+      matrix:
+        module: ${{ fromJson(needs.filter_modules.outputs.modules) }}
+      fail-fast: false
+    steps:
+      # Step 1: Checkout code
+      # This step checks out the code from the repository using the `actions/checkout` action.
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+        
+      # Step 2: Fetch the target and base branches
+      - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+      - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+      # Step 3: Set Reviewers
+      # This step determines the reviewers for the current module based on the module name and sets them as an output variable.
+      - name: Set Reviewers 
+        id: set_reviewers
+        uses: actions/github-script@v7
+        with:
+          script: |
+            let reviewers;
+            if (JSON.parse('${{ env.COMMON_MODULES }}').includes('${{ matrix.module }}' || '${{ matrix.module }}' === 'common')) {
+              reviewers = ${{ needs.filter_modules.outputs.squad_reviewers }};
+            } else {
+              const moduleName = "${{ matrix.module }}".toUpperCase();
+              reviewers = process.env[`${moduleName}_REVIEWERS`];
+            }
+            return reviewers;
+          
+      # Step 4: Set All leads
+      # This step determines the leads for the current module based on the module name and sets them as an output variable.
+      - name: Set All leads
+        id: all_leads
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const commonModules = JSON.parse('${{ env.COMMON_MODULES }}');
+            const moduleName = "${{ matrix.module }}";
+            let leads;
+
+            if (moduleName === "common") {
+              let frontend_leads = JSON.parse(${{ needs.filter_modules.outputs.frontend_reviewers }});
+              let backend_leads = JSON.parse(${{ needs.filter_modules.outputs.backend_reviewers }});
+              leads = [...frontend_leads, ...backend_leads];
+              console.log("Leads:", leads);
+              return JSON.stringify(leads);
+            }
+            else {
+              // Parse the outputs object directly
+              const reviewersOutput = ${{ toJson(needs.filter_modules.outputs) }};
+
+              if (commonModules.includes(moduleName)) {
+                // Access the specific reviewers
+                leads = reviewersOutput[`${moduleName}_reviewers`];
+              }
+              else {
+                leads = reviewersOutput["backend_reviewers"]; // Dummy fallback
+              }
+              console.log("Leads:", JSON.parse(leads));
+              return JSON.parse(leads);
+            }
+
+      # Step 5: Verify Required reviewers have approved
+      # This step uses the `approval-validation` action to verify that the required reviewers have approved the pull request.
+      - name: Verify Required reviewers have approved.
+        uses: ./.github/actions/approval-validation
+        with:
+          module: ${{ matrix.module }}
+          latest_commit: ${{ env.LATEST_COMMIT }}
+          run_id: ${{ github.run_id }}
+          owner: ${{ env.OWNER }}
+          repo: ${{ env.REPO }}
+          github_token: ${{ env.GITHUB_TOKEN }}
+          required_reviewers: ${{ steps.set_reviewers.outputs.result }}
+          all_leads: ${{ steps.all_leads.outputs.result }}
+          tech_archs: ${{ needs.filter_modules.outputs.tech_archs }}
+          current_approvers: ${{ needs.filter_modules.outputs.current_approvers }}
+  

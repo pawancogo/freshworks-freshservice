@@ -1,0 +1,757 @@
+---
+alwaysApply: false
+description: "Request spec generation guidelines for ITILDesk. Apply when users ask for request specs (type: :request) or integration tests for API endpoints. Do NOT generate controller specs. Place specs under spec/integration . Use integration_spec_helper, Sinatra mocks for externals, FactoryBot for setup, and cover auth, happy/negative paths, and Sidekiq modes."
+---
+
+# generate_request_specs
+
+Integration test playbook for writing 100% accurate Request specs (type: :request) for ITILDesk. These specs validate the complete HTTP request lifecycle from routing to response.
+
+## What Request Specs Validate
+
+Request specs (integration tests) validate the **complete HTTP request lifecycle**—from the moment a request hits your application to the response returned to the client:
+
+- **Full request cycle**: Routing, middleware, controllers, and response rendering
+- **Real HTTP behavior**: Actual HTTP methods (GET, POST, PATCH, DELETE) with realistic headers and bodies
+- **Authentication and authorization**: Security mechanisms work correctly
+- **Full stack**: Catches issues unit tests miss (routing, middleware, serialization)
+
+Request specs are more realistic and catch integration issues earlier than controller specs.
+
+## Overview
+This guide standardizes how to write high-quality Request specs (type: :request) for ITILDesk. It replaces controller specs entirely. Request specs must validate the full HTTP lifecycle using realistic headers, params, and bodies, while avoiding real external calls.
+
+**IMPORTANT**: Create ONLY ONE EXAMPLE unless explicitly asked for more. Follow exactly what the user specifies for endpoint, payload, and expectations. DO NOT copy patterns from controller specs - request specs work differently with middleware and are isolated from test context. DO NOT modify integration_spec_helper.rb unless explicitly instructed by the user.
+
+Target stack: Rails 7.0, Ruby 3.4.2, RSpec 3.13
+
+## CRITICAL POLICY
+- ONLY write request specs (type: :request). DO NOT generate controller specs.
+- Place specs under spec/integration.
+- Use integration_spec_helper (auto-selected via :request type).
+- **DO NOT modify integration_spec_helper.rb** unless explicitly instructed by the user.
+- **CREATE ONLY ONE EXAMPLE** unless explicitly asked for more. Follow exactly what the user specifies for endpoint, payload, and expectations.
+- **DO NOT copy patterns from controller specs** - request specs work differently with middleware and are isolated from test context.
+- Never hit external services. Stub with existing Sinatra mocks for:
+  - formserv-staging.freshworksapi.com
+  - central-staging.freshworksapi.com
+  - mailservice.email-stag.com
+  - scheduler-staging.freshworksapi.com
+  - leg-stage.freshworksapi.com
+  - staging.freshreportsdev.com
+- Use FactoryBot for data. No inline creates inside examples.
+- Tests must be independent; no cross-example dependencies. Ensure cleanup.
+- **Example isolation** - when creating multiple `it` blocks, each example must be fully self-contained and runnable in isolation. Do not rely on data, state, or side effects from other examples. Integration tests run in parallel and random order; shared state will cause flaky failures.
+- **Time efficiency** - keep each example fast. Target under 10 seconds per example. Avoid unnecessary setup, excessive API round-trips, or blocking operations.
+- **AVOID direct database assertions** - use API responses or additional API calls instead.
+- **Happy and negative paths** - cover both success (2xx) and error (4xx) cases per resource.
+- **Realistic data** - use meaningful test data that mirrors real-world usage.
+- **API helpers** - use existing helpers from `spec/support/integration/`; if none exists, create one (never inline raw `post`/`get` without a helper for reusable endpoints).
+- **MSP tests** - when the user mentions MSP, add `msp: true` to the describe/context block; the helper creates/loads an MSP account automatically.
+
+## SCOPE AND FILE PLACEMENT
+- Use RSpec metadata: `type: :request`
+- Use `integration_spec_helper` (auto-selected when `type: :request` is included)
+- Place files under one of these locations:
+  - `spec/integration/`
+  This includes component-defined public endpoints like `/api/v2/...` that are implemented in an engine (e.g., Ticket merge)
+
+Examples: Use only these specs as style references. Do NOT copy patterns from controller specs.
+spec/integration/ticket/create_ticket_and_add_note_spec.rb
+spec/integration/employee_offboarding_spec.rb
+spec/integration/user/list_all_agents_spec.rb
+spec/integration/user/contacts_spec.rb
+spec/integration/user/agents_spec.rb
+spec/integration/roles/list_all_roles_spec.rb
+spec/integration/journey/journey_spec.rb
+spec/integration/catalog/item/rte_fields_downgrade_spec.rb
+spec/integration/catalog/item/reference_form_spec.rb
+spec/integration/catalog/item/catalog_item_v2_spec.rb
+spec/integration/catalog/item/catalog_item_spec.rb
+spec/integration/catalog/item/catalog_item_service_request_formula_spec.rb
+spec/integration/catalog/item/catalog_item_placeholder_spec.rb
+spec/integration/catalog/item/catalog_item_formula_field_spec.rb
+spec/integration/business_rules/service_request_business_rules_spec.rb
+
+
+Avoid controller-spec naming like `contacts_controller_spec.rb`.
+
+## HELPER LOADING
+`spec/spec_helper_selector.rb` auto-loads `integration_spec_helper` when `type: :request` is present. Do not require helpers manually.
+
+```ruby
+RSpec.describe 'API Example', type: :request do
+  # integration_spec_helper is loaded automatically
+end
+```
+
+## API HELPERS AND PRIVATE API LOCATIONS
+
+**CRITICAL**: When writing integration tests, use existing API helpers. If no helper exists for the endpoint, **create one** under `spec/support/integration/`.
+
+### Where Private APIs Are Defined
+- **OpenAPI spec (canonical)**: `/Users/deraj/Documents/freshservice-private-apis/_build/freshservice-private.yaml` — full API contract (paths, methods, params, schemas). Use this to determine exact endpoints and request/response structure when creating helpers.
+- **Main app**: `config/routes/api/routes.rb` — private routes use `scope '/_'` → `/api/_/...`
+- **Components**: Each component's `config/routes.rb` — e.g. `components/cmdb/config/routes.rb` for CMDB
+- **Private API prefix**: `/api/_/` (e.g. `/api/_/departments`, `/api/_/agents`, `/api/_/vendors`)
+
+### Helper Location (MANDATORY)
+All integration API helpers **MUST** be placed under:
+```
+spec/support/integration/
+```
+
+Subdirectory structure matches domain:
+- `spec/support/integration/user_management/` — agents, departments, requesters, requester_groups, agent_groups, agent_roles
+- `spec/support/integration/cmdb/` — vendors, products, product_vendors
+- `spec/support/integration/assets/` — assets, asset_types, asset_fields
+- `spec/support/integration/core/` — tickets, changes, releases, business_hours, purchase_orders, service_catalog
+- `spec/support/integration/admin/` — MSP mode, etc.
+- `spec/support/integration/` (root) — contract, workspace, department (legacy), search, channel
+
+### When to Create Helpers
+**If the integration test needs to call an API and no helper exists for that resource:**
+1. Consult `freshservice-private.yaml` for the exact path, HTTP method, and parameter schema
+2. Create a new helper file under `spec/support/integration/` following the existing domain structure (e.g., `user_management`, `cmdb`, etc.)
+3. Follow the existing pattern (see `spec/support/integration/user_management/department_api_helper.rb` or `spec/support/integration/cmdb/vendor_api_helper.rb`)
+4. Include `Integration::BaseApiHelper`
+5. Define `RESOURCE_PATH = '/api/_/resource_name'`
+6. For POST/PUT: wrap params in resource key, e.g. `body = { department: params }` (API expects `params[:department]`)
+7. Use `parse_response_body` and `parse_response_body!` from BaseApiHelper
+8. Integration_spec_helper auto-loads all `spec/support/integration/**/*.rb` — no manual require needed
+
+### Helper Pattern (Template)
+```ruby
+# spec/support/integration/cmdb/resource_api_helper.rb
+# frozen_string_literal: true
+
+require_relative '../base_api_helper'
+
+module Integration
+  module Cmdb
+    module ResourceApiHelper
+      include Integration::BaseApiHelper
+
+      RESOURCE_PATH = '/api/_/resources'
+
+      def create_resource(name:, headers: {}, **extra_params)
+        params = compact_params(name: name).merge(extra_params)
+        body = { resource: params }  # API expects params[:resource]
+        post RESOURCE_PATH, params: body.to_json, headers: { 'Content-Type' => 'application/json' }.merge(headers)
+        parse_response_body
+      end
+
+      def get_resource(id:, headers: {})
+        get "#{RESOURCE_PATH}/#{id}", headers: headers
+        parse_response_body
+      end
+    end
+  end
+end
+```
+
+### Integration helper policy (`spec/integration/**`)
+
+- **`include` only** modules whose implementation lives under **`spec/support/integration/**`**. The harness **`IntegrationTestHelpers`** is in **`spec/support/integration/integration_test_helpers.rb`** and is **`config.include`d** for all `type: :request` examples in **`integration_spec_helper`** — you normally do **not** need `include IntegrationTestHelpers` in a spec file.
+- **Wrappers** for legacy `spec/support/*.rb` factories (so specs never `include UsersHelper`, `RolesHelper`, … directly): **`Integration::UserManagement::AgentFactoryHelper`**, **`RolesFactoryHelper`**, **`Integration::Workspace::WorkspacesIntegrationHelper`**, **`Integration::UsersTestIntegrationHelper`**, etc.
+- **Legacy**: many existing specs still `include` **`Catalog::ItemHelper`**, **`PortalApiHelpers`**, **`TicketHelper`**, component spec helpers, etc. **Do not add new** such includes. When editing a file, prefer migrating to **`spec/support/integration`** (new module or wrapper).
+- **Avoid new** `require` of arbitrary `spec/support/**/*.rb` or `components/**/spec/helpers` from integration specs; fold behavior into an integration helper that performs the `require` once.
+
+### Agent roles and agents (integration tests)
+
+- Do not `include UsersHelper`, `RolesHelper`, `WorkspacesHelper`, or other modules from `spec/support/*.rb` directly — use the integration wrappers below (they `require` the legacy support files internally).
+- **Roles** (create/list/update roles, privileges for **agents**): prefer **`Integration::UserManagement::AgentRoleApiHelper`** (HTTP `/api/_/roles`, v2 role read where applicable). For **DB-only** role factories (`create_role` via `RoleCreateService`), use **`Integration::UserManagement::RolesFactoryHelper`** — not `RolesHelper`.
+- **Agents** (private `/api/_/agents`, `create_agent!`, and factory **`add_test_agent`** / **`add_agent`**): use **`Integration::UserManagement::AgentApiHelper`**, which includes **`Integration::UserManagement::AgentFactoryHelper`** (wraps `UsersHelper`). Do not `include UsersHelper` in integration specs.
+- **Workspace** factory helpers (`WorkspacesHelper` methods): use **`Integration::Workspace::WorkspacesIntegrationHelper`** — not `WorkspacesHelper`.
+- After any integration **HTTP** call that can clear **`Account.current`** (e.g. `create_role`), call **`make_account_current`** before **`add_test_agent`** or other code that relies on `Account.current` / `WorkspaceStrategies` (avoids `WorkspaceStrategies::Helpers::User.fetch` resolving to `_privilege?` when mode is nil).
+- When **`add_test_agent`** must attach a role to a workspace, pass **explicit** **`workspace_info`** with **`Workspace.primary_workspace.display_id`** (or the intended workspace) if **`Workspace.current`** might not be that workspace when the let runs — otherwise `WorkspacePrivilege` rows can target the wrong `workspace_id` and scoped checks (e.g. `move_tickets`) fail.
+- For **requesters/contacts** (non-agent users), use **`Integration::UserManagement::RequesterApiHelper`** (or the appropriate helper), not agent helpers.
+
+### Existing Helpers (Reference)
+| API Path | Helper Location |
+|----------|-----------------|
+| (harness) `generate_cookie`, `make_account_current`, … | spec/support/integration/integration_test_helpers.rb (`IntegrationTestHelpers`) |
+| (factory) `UsersTestHelper` methods | spec/support/integration/users_test_integration_helper.rb (`Integration::UsersTestIntegrationHelper`) |
+| (factory) `add_test_agent` / `add_agent` | spec/support/integration/user_management/agent_factory_helper.rb (`AgentFactoryHelper`; included by `AgentApiHelper`) |
+| (factory) `create_role` (DB) | spec/support/integration/user_management/roles_factory_helper.rb (`RolesFactoryHelper`) |
+| (factory) `WorkspacesHelper` methods | spec/support/integration/workspace/workspaces_integration_helper.rb (`WorkspacesIntegrationHelper`) |
+| /api/_/departments | spec/support/integration/user_management/department_api_helper.rb |
+| /api/_/agents | spec/support/integration/user_management/agent_api_helper.rb |
+| /api/_/roles | spec/support/integration/user_management/agent_role_api_helper.rb |
+| /api/_/requesters | spec/support/integration/user_management/requester_api_helper.rb |
+| /api/_/vendors | spec/support/integration/cmdb/vendor_api_helper.rb |
+| /api/_/products | spec/support/integration/cmdb/product_api_helper.rb |
+| /api/_/product_vendors | spec/support/integration/cmdb/vendor_api_helper.rb |
+| /api/_/assets | spec/support/integration/assets/assets_api_helper.rb |
+| /api/_/workspaces | spec/support/integration/workspace_api_helper.rb |
+| /api/_/contracts | spec/support/integration/contract_api_helper.rb |
+| /api/_/business_hours | spec/support/integration/core/business_hours_api_helper.rb |
+
+In specs: `include Integration::UserManagement::DepartmentApiHelper` (or appropriate module).
+
+## MSP (MULTI-TENANT / MANAGED SERVICE PROVIDER) TESTS
+
+**When the user mentions MSP** in their integration test request, the spec **MUST** run against an MSP account.
+
+### Setup
+Add `msp: true` metadata to the describe or context block that needs MSP mode:
+
+```ruby
+RSpec.describe 'MSP Feature Name', type: :request do
+  describe 'specific scenario in MSP mode', msp: true do
+    let(:user) { @account.account_managers.first }
+    # ...
+  end
+end
+```
+
+### What Happens
+- `integration_spec_helper` creates an MSP account via `spec/fixtures/seeds/msp_account.rb` if one does not exist
+- Before each example with `msp: true`, it loads the MSP account: `load_account(Account.msp)` (sets `@account`, `host!`, and makes it current)
+- Use `@account.account_managers.first` or `@account.acct_admin` for the authenticated user — the MSP seed creates these
+
+### Example
+See `spec/integration/user/contact_group_membership_spec.rb` for a full MSP integration test pattern.
+
+## TEST DATA SETUP
+- Prefer FactoryBot factories for model data
+- Avoid ad-hoc inline `Model.create!` in examples
+- Keep tests independent; do not create cross-example dependencies
+- Ensure cleanup: rely on transactional tests, and clear Sidekiq jobs between examples
+
+### Example isolation (multiple it blocks)
+When writing multiple `it` blocks in the same spec:
+- **Each example must be fully self-contained** — create all required data (users, resources) inside that example or via `let`/`before` scoped to that example
+- **No cross-example dependencies** — do not assume example A runs before example B; do not share `@instance_variables`, `let!`, or `before(:all)` data across examples
+- Integration specs will run in parallel and random order; examples that depend on others will fail intermittently
+
+### Time efficiency
+- Target **< 10 seconds per example**. Avoid:
+  - Redundant API calls or setup that could be minimized
+  - Excessive nesting (e.g. creating many entities when one suffices)
+  - Blocking or slow operations (use mocks, fake mode for Sidekiq)
+
+```ruby
+let(:user) { create(:user, :agent) }
+let(:headers) { {} }
+```
+
+## EXTERNAL INTEGRATIONS: ALWAYS STUB
+**CRITICAL**: Never hit external services. Always analyze the controller/endpoint code to identify external HTTP calls and mock them using **Sinatra-based mocks**.
+
+### MOCKING STRATEGY
+**ALWAYS use Sinatra mocks** for external service calls:
+
+1. **Use existing Sinatra mocks** (located in `spec/support/`):
+   - `FakeFormserv` for FormServ API (`formserv-staging.freshworksapi.com`)
+   - `FakeFreshid` for FreshID API (`freshidtest.local.dev`)
+   - `FakeLegoServ` for Lego API (`leg-stage.freshworksapi.com`)
+   - `FakeCentralServ` for Central API (`central-staging.freshworksapi.com`)
+   - `FakeEmailserv` for Email API (`mailservice.email-stag.com`)
+
+2. **Create new Sinatra mocks** if no existing mock is available (follow the pattern in `spec/support/fake_*.rb`)
+
+### AUTOMATIC EXTERNAL SERVICE DETECTION
+When creating request specs, **ALWAYS**:
+
+1. **Analyze the controller code** to identify external HTTP calls by looking for:
+   - `HTTParty` calls
+   - `Net::HTTP` usage
+   - `RestClient` calls
+   - `Faraday` requests
+   - `HTTP` gem usage
+   - Any method that makes HTTP requests to external domains
+
+2. **Check for these known external domains**:
+   - FormServ: `formserv-staging.freshworksapi.com` → **Use FakeFormserv**
+   - FreshID: `freshidtest.local.dev` → **Use FakeFreshid**
+   - Central: `central-staging.freshworksapi.com` → **Use FakeCentralServ**
+   - Email Platform: `mailservice.email-stag.com` → **Use FakeEmailserv**
+   - Lego: `leg-stage.freshworksapi.com` → **Use FakeLegoServ**
+   - Kairos: `scheduler-staging.freshworksapi.com` → **Create new Sinatra mock**
+   - Analytics: `staging.freshreportsdev.com` → **Create new Sinatra mock**
+   - Any domain ending in `.freshworksapi.com`
+   - Any domain ending in `.freshreportsdev.com`
+   - Any domain ending in `.email-stag.com`
+
+3. **Look for external service patterns** in controller code:
+   ```ruby
+   # Look for these patterns and mock them:
+   HTTParty.post(url, ...)
+   Net::HTTP.post_form(uri, ...)
+   RestClient.post(url, ...)
+   Faraday.post(url, ...)
+   HTTP.post(url, ...)
+   ```
+
+### MANDATORY MOCKING STRATEGY
+For each external service detected:
+
+#### **Sinatra Mocks (ALWAYS PREFERRED)**
+Use existing Sinatra mocks when available - they automatically handle realistic responses:
+
+```ruby
+before do
+  # Mock FormServ calls with Sinatra
+  stub_request(:put, /formserv-staging\.freshworksapi\.com/).to_rack(FakeFormserv)
+  
+  # Mock FreshID calls with Sinatra
+  stub_request(:any, /freshidtest\.local\.dev/).to_rack(FakeFreshid)
+  
+  # Mock Central calls with Sinatra
+  stub_request(:post, /central-staging\.freshworksapi\.com/).to_rack(FakeCentralServ)
+  
+  # Mock Email calls with Sinatra
+  stub_request(:post, /mailservice\.email-stag\.com/).to_rack(FakeEmailserv)
+  
+  # Mock Lego calls with Sinatra
+  stub_request(:any, /leg-stage\.freshworksapi\.com/).to_rack(FakeLegoServ)
+end
+
+after do
+  # No cleanup needed for Sinatra mocks
+end
+```
+
+#### **Creating New Sinatra Mocks**
+If no Sinatra mock exists for a service, create one following the pattern in `spec/support/fake_*.rb`:
+
+```ruby
+# Example: spec/support/fake_kairos.rb
+require 'sinatra/base'
+class FakeKairos < Sinatra::Base
+  post '/api/schedule' do
+    content_type :json
+    status 200
+    { scheduled_id: SecureRandom.uuid, status: 'scheduled' }.to_json
+  end
+end
+
+# Then use it in tests:
+stub_request(:post, /scheduler-staging\.freshworksapi\.com/).to_rack(FakeKairos)
+```
+
+#### **Benefits of Sinatra Mocks:**
+- **Automatic realistic responses** - no need to craft mock JSON
+- **Stateful behavior** - can handle complex request sequences  
+- **Route handling** - supports multiple endpoints automatically
+- **No cleanup required** - no reset needed
+- **Better maintainability** - responses evolve with real API changes
+- **Consistent with codebase** - follows established patterns
+
+#### **WebMock Stub Registration**
+The `webmock_helper` registers stubs via `stub_fake_services` in `before(:example)`. If using `before(:all)` or `after(:all)`, WebMock may reset and drop stubs. In that case, re-register Formserv and other stubs in the reset callback:
+
+```ruby
+# Only needed when using before(:all)/after(:all) - avoid Unregistered stub errors
+WebMock.class_eval do
+  def self.reset!
+    WebMock::RequestRegistry.instance.reset!
+    WebMock::StubRegistry.instance.reset!
+    stub_request(:any, /formserv-staging.freshworksapi.com/).to_rack(FakeFormserv)
+    stub_request(:any, /central-staging.freshworksapi.com/).to_rack(FakeCentralServ) if EnvHelper.mock_central?
+    # ... other stubs
+  end
+end if Rails.env.test?
+```
+
+### EXTERNAL SERVICE DETECTION CHECKLIST
+Before writing any request spec, **MUST**:
+
+- [ ] Read the controller file to identify external HTTP calls
+- [ ] Check for HTTParty, Net::HTTP, RestClient, Faraday usage
+- [ ] Look for any calls to external domains
+- [ ] **USE Sinatra mocks** - check `spec/support/fake_*.rb` files first
+- [ ] Create new Sinatra mock if none exists for the service
+- [ ] Mock ALL external services found
+- [ ] Test that mocks are working (no real external calls)
+
+### COMMON EXTERNAL SERVICE PATTERNS TO MOCK
+
+#### **Sinatra Mock Patterns**
+```ruby
+# FormServ (most common) - Use FakeFormserv
+stub_request(:put, /formserv-staging\.freshworksapi\.com/).to_rack(FakeFormserv)
+
+# FreshID - Use FakeFreshid  
+stub_request(:any, /freshidtest\.local\.dev/).to_rack(FakeFreshid)
+
+# Central API - Use FakeCentralServ
+stub_request(:post, /central-staging\.freshworksapi\.com/).to_rack(FakeCentralServ)
+
+# Email service - Use FakeEmailserv
+stub_request(:post, /mailservice\.email-stag\.com/).to_rack(FakeEmailserv)
+
+# Lego service - Use FakeLegoServ
+stub_request(:any, /leg-stage\.freshworksapi\.com/).to_rack(FakeLegoServ)
+
+# For new services, create similar Sinatra mocks
+stub_request(:post, /scheduler-staging\.freshworksapi\.com/).to_rack(FakeKairos)
+stub_request(:post, /staging\.freshreportsdev\.com/).to_rack(FakeAnalytics)
+```
+
+#### **AVAILABLE SINATRA MOCKS (spec/support/)**
+- `FakeFormserv` - FormServ API (form management)
+- `FakeFreshid` - FreshID API (authentication)  
+- `FakeLegoServ` - Lego API (data entities)
+- `FakeCentralServ` - Central API (cross-service communication)
+- `FakeEmailserv` - Email API (notifications)
+
+#### **CREATING NEW SINATRA MOCKS**
+Follow the pattern in existing `spec/support/fake_*.rb` files. Use fixtures for complex responses:
+
+```ruby
+# spec/support/fake_status_page_service.rb
+require 'sinatra/base'
+
+class FakeStatusPageService < Sinatra::Base
+  get '/api/channel/status/account/incidents' do
+    json_response(200, 'external_incidents.json')
+  end
+
+  post '/api/channel/status/pages' do
+    content_type :json
+    status 201
+    { status_page: { id: 100, name: 'Test Status Page', domain: 'localhost.status.freshservice-dev.com' } }.to_json
+  end
+
+  private
+
+  def json_response(response_code, file_name)
+    content_type :json
+    status response_code
+    File.open(File.dirname(__FILE__) + '/../fixtures/status_page/' + file_name, 'rb').read
+  end
+end
+
+# In test: stub_request(:any, /localhost:6789/).to_rack(FakeStatusPageService)
+```
+
+## AUTHENTICATION AND AUTHORIZATION
+Cover both supported flows:
+- Cookie-based (unsigned) session
+- API key/Bearer header based
+
+Channel internal routes (namespace `channel`) often require JWT token auth. For those endpoints, simply set `headers['Authorization'] = auth_token` (the auth_token method is available automatically via integration_spec_helper).
+
+Repository helpers (available automatically via integration_spec_helper):
+- `generate_cookie(user)` for cookie auth
+- `generate_authorization_header(user)` for header-based auth  
+- `auth_token` for JWT token auth (Channel internal routes)
+- `auth_token_for(iss:, account_id:)` for custom JWT tokens
+- `jwt_token_for(iss:, account_id:)` for raw JWT tokens
+
+Assert both success and denial paths.
+
+```ruby
+# Cookie-based
+headers['HTTP_COOKIE'] = generate_cookie(user)
+get '/api/_/agents', headers: headers
+expect(response).to have_http_status(:ok)
+
+# Missing/invalid auth
+headers['HTTP_COOKIE'] = nil
+get '/api/_/agents', headers: headers
+expect(response).to have_http_status(:forbidden)
+```
+
+## HTTP LIFECYCLE ASSERTIONS (MANDATORY)
+
+Every request spec **MUST** validate:
+1. **HTTP status code**: `expect(response).to have_http_status(:created)` (or :ok, :no_content, etc.)
+2. **Content type** (when JSON): `expect(response.content_type).to eq('application/json; charset=utf-8')`
+3. **Response body**: Parse and validate JSON structure and content
+
+**CRITICAL: Never use direct database assertions.** Always verify through API responses or additional API calls.
+
+```ruby
+headers['Authorization'] = generate_authorization_header(user)
+payload = { api_contact: { first_name: 'Jane', primary_email: 'jane@example.com' } }
+post '/api/v2/requesters', params: payload.to_json, headers: headers
+
+expect(response).to have_http_status(:created)
+expect(response.content_type).to eq('application/json; charset=utf-8')
+json = JSON.parse(response.body)
+expect(json.dig('requester', 'primary_email')).to eq('jane@example.com')
+
+# Good: Verify via API response, not direct DB access
+expect(json.dig('requester', 'id')).to be_present
+expect(json.dig('requester', 'first_name')).to eq('Jane')
+```
+
+## ASSERTION GUIDELINES
+❌ **AVOID**: Direct database queries in assertions
+```ruby
+# BAD - Direct DB access
+user = User.find_by(email: 'jane@example.com')
+expect(user.first_name).to eq('Jane')
+```
+
+✅ **PREFER**: API-based verification
+```ruby
+# GOOD - Use API response
+json = JSON.parse(response.body)
+expect(json.dig('requester', 'first_name')).to eq('Jane')
+
+# GOOD - Make additional API call if needed
+get "/api/v2/requesters/#{json.dig('requester', 'id')}", headers: headers
+verify_json = JSON.parse(response.body)
+expect(verify_json.dig('requester', 'first_name')).to eq('Jane')
+```
+
+## DERIVING PATHS FOR CHANNEL INTERNAL ENDPOINTS
+Open `config/routes/api/routes.rb` and look for calls to `internal_private_routes_for(..., namespace: 'channel')`. For Journeys:
+
+```ruby
+namespace :journey, path: 'employee_journeys' do
+  resources :users, controller: '/channel/journeys/users', only: [:create, :destroy]
+  # member: patch :update, delete :forget
+end
+```
+
+This maps create to: `POST /api/channel/employee_journeys/users`.
+
+## DERIVING PATHS FOR COMPONENT-DEFINED PUBLIC ENDPOINTS
+Component engines may expose public endpoints directly (e.g., Ticket engine):
+
+```ruby
+post 'api/v2/merge-tickets' => 'ticket/merge_tickets#complete_merge'
+```
+
+This maps to `POST /api/v2/merge-tickets`. Place the request spec under `spec/integration/`.
+
+If the action enqueues Sidekiq jobs and the test needs to assert side-effects immediately, wrap the request in `Sidekiq::Testing.inline!`.
+
+```ruby
+Sidekiq::Testing.inline! do
+  post '/api/v2/merge-tickets', params: payload.to_json, headers: headers
+end
+```
+
+## FEATURE FLAG MANAGEMENT
+If a controller enforces a feature flag (e.g., `Account.current.features_included?(:journeys)`), use the helper methods available via integration_spec_helper:
+
+```ruby
+before do
+  make_account_current do |account|
+    enable_feature(:journeys)  # Enable the required feature
+  end
+end
+
+after do
+  make_account_current do |account|
+    disable_feature(:journeys)  # Clean up the feature
+  end
+end
+```
+
+For tests that need to verify behavior when a feature is disabled:
+
+```ruby
+it 'returns 403 when feature is disabled', testID: 'XXXX' do
+  disable_feature(:journeys)  # Disable feature for this specific test
+  
+  post '/api/channel/employee_journeys/users', params: payload.to_json, headers: headers
+  expect(response).to have_http_status(:forbidden)
+end
+```
+
+### Available Helper Methods (via integration_spec_helper)
+- `make_account_current(domain = 'localhost.freshgenie.com', &block)` - Sets up account context by domain. If a block is provided, it will be executed within the context of the current account
+- `enable_feature(feature_name)` - Enables a feature for the current account (e.g., `:journeys`, `:cmdb`)
+- `disable_feature(feature_name)` - Disables a feature for the current account
+
+## STATUS CODES TO COVER
+Validate both happy and negative paths per resource:
+- 2xx: 200 OK, 201 Created, 204 No Content
+- 4xx: 400 Bad Request (validation), 401 Unauthorized, 404 Not Found, 422 Unprocessable Entity
+
+Aim for at least one representative happy path and targeted negative-path examples for each major action.
+
+## SIDEKIQ TESTING IN REQUEST SPECS
+Use the official Sidekiq testing harness:
+- Queue/enqueue expectations: `Sidekiq::Testing.fake!`
+- Inline execution when verifying side effects: `Sidekiq::Testing.inline!`
+
+Guidelines:
+- Default to fake mode; assert job enqueued and arguments
+- Switch to inline for testing the actual job execution path
+- Always clear jobs after examples
+
+```ruby
+before { Sidekiq::Testing.fake! }
+after  { Sidekiq::Worker.clear_all }
+
+it 'enqueues a notification job' do
+  headers['Authorization'] = generate_authorization_header(user)
+  post '/api/v2/requesters', params: payload.to_json, headers: headers
+  expect(NotificationWorker.jobs.size).to eq(1)
+end
+
+context 'inline execution' do
+  before { Sidekiq::Testing.inline! }
+
+  it 'executes job side effects' do
+    expect { NotificationWorker.perform_async(123) }.not_to raise_error
+  end
+end
+```
+
+## STRUCTURE: ONE SPEC PER RESOURCE
+Organize by RESTful resource, not controllers. Good:
+- `spec/integration/requesters_spec.rb`
+- `spec/integration/tickets_spec.rb`
+
+Avoid: `spec/requests/contacts_controller_spec.rb`
+
+Group by action inside each file using `describe` blocks: index/list, show, create, update, delete.
+
+## testID ANNOTATION (FRESHRELEASE)
+Annotate examples with the associated business use case id via `testID:` metadata. If unknown, request the FreshRelease ID from the author.
+
+```ruby
+it 'creates a contact with minimal attributes', testID: '12345' do
+  # ...
+end
+```
+
+## QUICK TEMPLATE
+```ruby
+# frozen_string_literal: true
+
+RSpec.describe 'API <Resource>', type: :request do
+  let(:user)    { create(:user, :agent) }
+  let(:headers) { {} }
+
+  before do
+    headers['Authorization'] = generate_authorization_header(user)
+    make_account_current do |account|
+      enable_feature(:feature_name) # If endpoint requires specific feature
+    end
+    
+    # Mock external services - Use Sinatra mocks
+    stub_request(:put, /formserv-staging\.freshworksapi\.com/).to_rack(FakeFormserv)
+    stub_request(:any, /freshidtest\.local\.dev/).to_rack(FakeFreshid)
+    
+    # Create new Sinatra mocks if needed for other services
+    # stub_request(:post, /scheduler-staging\.freshworksapi\.com/).to_rack(FakeKairos)
+  end
+
+  after do
+    make_account_current do |account|
+      disable_feature(:feature_name) # Clean up feature
+    end
+    # No cleanup needed for Sinatra mocks
+  end
+
+  describe 'POST /api/v2/<resource>' do
+    it 'creates <resource>', testID: 'XXXX' do
+      post '/api/v2/<resource>', params: { ... }.to_json, headers: headers
+      expect(response).to have_http_status(:created)
+      
+      # Good: Assert using API response, not DB
+      json = JSON.parse(response.body)
+      expect(json.dig('<resource>', 'id')).to be_present
+      expect(json.dig('<resource>', 'field')).to eq('expected_value')
+    end
+
+    it 'returns 400 on invalid input', testID: 'XXXX' do
+      post '/api/v2/<resource>', params: { invalid: true }.to_json, headers: headers
+      expect(response).to have_http_status(:bad_request)
+    end
+
+    it 'returns 403 when feature disabled', testID: 'XXXX' do
+      disable_feature(:feature_name)
+      post '/api/v2/<resource>', params: { ... }.to_json, headers: headers
+      expect(response).to have_http_status(:forbidden)
+    end
+  end
+end
+```
+
+### Sidekiq inline execution (when asserting immediate side-effects)
+```ruby
+Sidekiq::Testing.inline! do
+  post '/api/v2/<endpoint>', params: payload.to_json, headers: headers
+end
+```
+
+## EXAMPLE: Journeys Guest User Create
+```ruby
+# frozen_string_literal: true
+
+RSpec.describe 'API Journeys Users', type: :request do
+  let(:headers) { {} }
+  let(:email) { 'guest@example.com' }
+  let(:journey_request_id) { 12 }
+
+  before do
+    headers['Authorization'] = auth_token
+    make_account_current do |account|
+      enable_feature(:journeys)
+    end
+    
+    # Mock external services with Sinatra (if endpoint uses them)
+    stub_request(:any, /freshidtest\.local\.dev/).to_rack(FakeFreshid)
+    stub_request(:put, /formserv-staging\.freshworksapi\.com/).to_rack(FakeFormserv)
+  end
+
+  after do
+    make_account_current do |account|
+      disable_feature(:journeys)
+    end
+    # No cleanup needed since we used Sinatra mocks
+  end
+
+  it 'creates guest user', testID: 'XXXX' do
+    post '/api/channel/employee_journeys/users',
+         params: { email: email, journey_request_id: journey_request_id }.to_json,
+         headers: headers
+    expect(response).to have_http_status(:created)
+  end
+
+  it 'returns 403 when journeys disabled', testID: 'XXXX' do
+    disable_feature(:journeys)
+    post '/api/channel/employee_journeys/users',
+         params: { email: email, journey_request_id: journey_request_id }.to_json,
+         headers: headers
+    expect(response).to have_http_status(:forbidden)
+  end
+end
+```
+
+## EXAMPLE PATTERNS FROM REPOSITORY
+Use these existing files as style references:
+- `spec/integration/agents_spec.rb`
+- `spec/integration/contacts_create_spec.rb`
+
+## RUNNING REQUEST SPECS
+```bash
+# Entire suite
+bundle exec rspec --tag type:request --format documentation
+
+# Single file
+bundle exec rspec spec/integration/requesters_spec.rb --format documentation
+
+# Specific example
+bundle exec rspec spec/integration/requesters_spec.rb:42 --format documentation
+```
+
+## CHECKLIST (BEFORE SUBMITTING)
+- Uses `type: :request` and is located under the correct directory
+- **Creates ONLY ONE EXAMPLE** unless explicitly asked for more - follow exactly what user specifies for endpoint, payload, and expectations
+- **Avoids controller spec patterns** - request specs work differently with middleware and are isolated from test context
+- Uses FactoryBot; no inline DB setup in examples
+- No real external HTTP requests (Sinatra mocks only)
+- Sidekiq jobs validated appropriately (fake vs inline) and cleared
+- Includes `testID:` metadata per example
+- Tests are independent and leave the environment clean; each example runs in isolation (no data/state from other examples)
+- Each example completes in under 10 seconds
+- **Validates via API only** - no `Model.find`, `Model.where`, or direct DB queries in assertions
+- **Every example asserts** - HTTP status, content type (when JSON), and response body structure
+- **Uses API helpers** from `spec/support/integration/`; creates a helper there if none exists for the endpoint under test
+- **MSP context**: if user mentions MSP, adds `msp: true` so MSP account is created/loaded for the test
+
+## REFERENCES
+- Style examples: `spec/integration/*`
+- Helper auto-selection: `spec/support/integration/*` (loads integration_spec_helper for :request)

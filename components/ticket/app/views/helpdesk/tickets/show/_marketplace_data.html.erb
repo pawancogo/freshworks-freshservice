@@ -1,0 +1,69 @@
+<script type='text/javascript'>
+  <% ticket_json_data = @item.as_json({}, false)
+  @item.populate_access_token if @item.access_token.blank?
+  ticket_json_data["helpdesk_ticket"].merge!(public_url: public_ticket_url(@item.access_token,host: @item.portal_host, protocol: @item.url_protocol)) %>
+  var dom_helper_data = <%= raw(json_escape(ticket_json_data.to_json)) %>
+
+  current_user = <%= raw current_user.agent && json_escape({:agent => current_user.agent.attributes.except("account_id").merge(current_user.as_json).merge(:group_ids=> current_user.agent.groups.map(&:id))}.to_json)
+                 %>;
+  requester = <%= raw json_escape(@ticket.requester.to_json)
+              %>;
+  requested_for = <%= raw json_escape(@ticket.requested_for_user.to_json)
+              %>;
+  department = <%= raw json_escape(@ticket.department.to_json)
+              %>;
+  <% agent_info =  @ticket.responder.nil? ? {} : @ticket.responder.agent %>
+  agent_info = <%= raw json_escape(agent_info.to_json)
+              %>;
+  tkt_associated_problem = <%= raw ((associated_problem = @ticket.list_problems) && json_escape(associated_problem.data_api_as_json.to_json)) || json_escape({:problem => {}}.to_json)
+              %>;
+  tkt_associated_change = <%= raw ((associated_change = @ticket.list_changes) && json_escape(associated_change.data_api_as_json.to_json)) || json_escape({:change => {}}.to_json)
+              %>;
+  tkt_tasks = <%= tkt_taks = {:tasks => []}
+                  @ticket.itil_tasks.order("id desc").limit(30).each do |task|
+                    task = task.data_api_as_json
+                    tkt_taks[:tasks].push(task["ittask".freeze]) if task["ittask".freeze]
+                  end
+                  raw json_escape(tkt_taks.to_json)
+              %>;
+  child_tickets = <%= 
+                    child_tkts = {:child_tickets => []}
+                    @ticket.minor_tickets.order("id desc").limit(30).each do |child_tkt|
+                      child_tkt = child_tkt.data_api_as_json
+                      child_tkts[:child_tickets].push(child_tkt["ticket".freeze]) if child_tkt["ticket".freeze]
+                    end
+                    raw json_escape(child_tkts.to_json)
+                  %>;
+  requester_config_items = <%= 
+                    requester_config_items = {:config_assets => []}
+                    @ticket.requester.config_items.order("id desc").limit(30).each do |config_item|
+                      config_item = config_item.data_api_as_json
+                      requester_config_items[:config_assets].push(config_item["configitem".freeze]) if config_item["configitem".freeze]
+                    end
+                    raw json_escape(requester_config_items.to_json)
+              %>;
+
+    tkt_config_items = <%= 
+                          tkt_config_items = {:config_assets => []}
+                          @ticket.config_items.order("id desc").limit(30).each do |config_item|
+                            config_item = config_item.data_api_as_json
+                            tkt_config_items[:config_assets].push(config_item["configitem".freeze]) if config_item["configitem".freeze]
+                          end
+                          raw json_escape(tkt_config_items.to_json)
+                      %>;
+  
+  
+  <%
+    group = Hash.new
+    if @ticket.group.present? 
+      group["id"] = @ticket.group.id
+      group["name"] = @ticket.group.name
+      group["agent_ids"] = @ticket.group.agents.pluck(:id)
+      group["workspace_id"] = @ticket.group.workspace_id
+    else 
+      group = {}
+    end
+  %>
+  group = <%= raw json_escape(group.to_json)
+              %>;
+</script>

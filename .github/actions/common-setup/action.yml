@@ -1,0 +1,38 @@
+name: CI setup
+description: 'Sets up common setup code'
+inputs:
+  private_key: 
+    required: true
+  contribute_gem:
+    required: true
+    
+runs:
+  using: composite
+  steps:
+    - name: Set up SSH key and known_hosts
+      run: |
+        sudo mkdir -p /home/runner/.ssh
+        sudo ssh-keyscan github.com | sudo tee -a /home/runner/.ssh/known_hosts
+        echo "${{ inputs.private_key }}" | sudo tee /home/runner/.ssh/id_rsa > /dev/null
+        sudo chmod 600 /home/runner/.ssh/id_rsa
+        sudo chown -R runner: /home/runner/.ssh
+      shell: bash
+
+    - name: Ruby setup
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: 3.4.2
+          
+    - uses: actions/cache@v3
+      with:
+        path: vendor/bundle
+        key: ${{ runner.os }}-gems-${{ hashFiles('**/Gemfile.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-gems-
+
+    - name: Bundle install
+      run: |
+        bundle config gems.contribsys.com ${{ inputs.contribute_gem }}
+        bundle config path vendor/bundle > /dev/null 2>&1
+        bundle install --jobs 4 --retry 3
+      shell: bash

@@ -1,0 +1,250 @@
+<% freshid_org_v2_enabled = Account.current.freshid_org_v2_enabled? %>
+<%= form_for @user, :remote => true, :url => itil_requesters_path, :method => 'post',
+      :html => { :id => "add_requester_form", :rel => "validate" } do |add_requester| %>
+  <div id="errorExplanation" class="errorExplanation" style="display:none;">
+  </div>
+  <div id="errorMessages" style="display:none;">
+  </div>
+  <% if freshid_org_v2_enabled %>
+    <div id="message-banner"></div>
+    <ul class="ui-form">
+      <li>
+        <%= add_requester.label t('user.email') %>
+        <%= add_requester.fields_for :user_emails do |ue| %>
+          <%= ue.text_field :email, :class => "require_from_group user_info email" %>
+        <% end %>
+        <div id="searching-user-email"> 
+          <div class="loading-box hide"></div>
+        </div>
+      </li>
+      <li>
+        <%= add_requester.label t('user.first_name') %>
+        <%= add_requester.text_field :first_name, :class => "required" %>
+      </li>
+      <li>
+        <%= add_requester.label t('user.last_name') %>
+        <%= add_requester.text_field :last_name %>
+      </li>
+      <li>
+        <%= add_requester.label t('user.work_phone') %>
+        <%= add_requester.text_field :phone, :class => "require_from_group user_info" %>
+      </li>
+      <li>
+        <%= add_requester.label t('user.mobile_phone') %>
+        <%= add_requester.text_field :mobile, :class => "require_from_group user_info" %>
+      </li>
+      <li>
+        <%= add_requester.fields_for :department_users_attributes do |user_departments| %>
+        <% dept_required = get_mandatory_requester_field("department")
+             requiredStar = dept_required.nil? ? "" : "<span class='required_star'>*</span>"
+        %>
+        <%= user_departments.label :department, (msp_content_change('itil.requesters.form.department') + "#{requiredStar}").html_safe %>
+        <%= user_departments.hidden_field(:department_id) %>
+        <%end%>
+      </li>
+    </ul>
+  <% else %>
+    <ul class="ui-form">
+      <li>
+        <%= add_requester.label t('user.name'), (t('user.name') + "<span class='required_star'>*</span>").html_safe%>
+        <%= add_requester.text_field :name, :class => "required"%>
+      </li>
+      <li>
+        <%= add_requester.label t('user.email'), (t('user.email') + "<span class='required_star'>*</span>").html_safe %>
+        <%= add_requester.fields_for :user_emails do |ue| %>
+          <%= ue.text_field :email, :class => "require_from_group user_info email" %>
+        <% end %>
+      </li>
+      <li>
+        <%= add_requester.label t('user.phone_no') %>
+        <%= add_requester.text_field :phone, :class => "require_from_group user_info" %>
+      </li>
+      <li>
+        <%= add_requester.fields_for :department_users_attributes do |user_departments| %>
+        <% dept_required = get_mandatory_requester_field("department")
+             requiredStar = dept_required.nil? ? "" : "<span class='required_star'>*</span>"
+        %>
+        <%= user_departments.label :department, (msp_content_change('itil.requesters.form.department') + "#{requiredStar}").html_safe %>
+        <%= user_departments.hidden_field(:department_id) %>
+        <%end%>
+      </li>
+    </ul>
+  <% end %>
+  <div class="button-container">
+    <%= link_to t('cancel'), "javascript:void(0);", :class => "btn", :id => "cancel_button" %>
+    <%= add_requester.submit t('create'), :class => "btn btn-primary" %>
+  </div>
+<% end %>
+
+<%= javascript_tag do %>
+  jQuery('#cancel_button').click( function(){
+    if(active_dialog!=null){
+      active_dialog.dialog('close');
+    }
+    <% if freshid_org_v2_enabled %>
+      clearForm();
+    <% end %>
+  });
+
+  jQuery('.ui-dialog').addClass('requester-form-container');
+
+  <% if freshid_org_v2_enabled %>
+
+  function clearForm() {
+    jQuery('#message-banner').empty();
+    fillFreshidFields({});
+    var disable_options = {
+      disable: false,
+      disable_non_freshid_fields: false
+    };
+    manageForm(disable_options);
+    jQuery('#user_department_users_attributes_department_id').select2('val','');
+  }
+
+  function fillFreshidFields(data) {
+    jQuery('#user_first_name').val(data.first_name);
+    jQuery('#user_last_name').val(data.last_name);
+    jQuery('#user_phone').val(data.phone);
+    jQuery('#user_mobile').val(data.mobile);
+  }
+
+  function manageForm(options) {
+    var freshid_fields = jQuery('#user_first_name, #user_last_name, #user_phone, #user_mobile');
+    var non_freshid_fields = jQuery('#user_department_users_attributes_department_id');
+    var submit_button = jQuery('#user_submit');
+
+    freshid_fields.toggleClass('disabled', options.disable);
+    freshid_fields.prop('disabled', options.disable);
+
+    non_freshid_fields.toggleClass('disabled', options.disable_non_freshid_fields);
+    non_freshid_fields.prop('disabled', options.disable_non_freshid_fields);
+
+    submit_button.prop('disabled', options.disable_non_freshid_fields);
+
+  }
+  jQuery(document).ready(function(){
+
+  jQuery('#requester_form').submit(function() {
+    e.preventDefault();
+    return false;
+  })
+
+
+  jQuery('.ui-icon-closethick').click(function() {
+    clearForm();
+  });
+  
+
+  jQuery('#user_user_emails_attributes_0_email').change(function(){
+    var self = jQuery(this);
+    if(self.valid()) {
+      jQuery('.loading-box').show();
+      privateApiAjax({
+        url: API_V2_PATH+"/freshid/user_info",
+        method: "GET",
+        data: {"new_email": self.val(), "old_email": "" },
+        dataType: "json",
+        success: function(data){
+          manageFields(data);
+        }
+      });
+      jQuery('.loading-box').hide();
+    } else {
+      clearForm();
+    }
+  });
+
+
+    function showBannerAndManageForm(bannerContent, shouldDisableFreshId) {
+      var disable_options = {
+        disable: true,
+        disable_non_freshid_fields: shouldDisableFreshId
+      };
+      jQuery('#message-banner').fsBanner({
+        content: bannerContent,
+        canClose: false,
+        type: shouldDisableFreshId ? 'warning' : 'info'
+      });
+      manageForm(disable_options);
+    }
+
+  function manageFields(data) {
+    var user_alias_taken = <%= Account.current.login_with_alias? %> && data.user_alias_taken;
+    if(data.user_info || user_alias_taken) {
+
+      if(user_alias_taken) {
+        showBannerAndManageForm("<%= I18n.t('js_translations.alias_passed_instead_email') %>", true);
+      } else {
+        fillFreshidFields(data.user_info);
+        var bannerMsg = data.existing_user ? 'js_translations.user_exist_same_acc' : 'js_translations.user_exist_other_acc';
+        showBannerAndManageForm(I18n.t(bannerMsg), data.existing_user);
+      }
+    } else {
+      clearForm();
+    }
+  }
+
+  });
+
+  <% end %>
+
+  jQuery('#user_name').focus();
+
+
+       select2_department_format = function(result, container, query) {
+    return result.name;
+  }
+
+  select2_department_results = function(result, container, query) {
+    name = result.name;
+    display_result = "<b>"+ name + "</b><br><span class='select2_list_detail'></span>";
+    return display_result;
+  }
+
+  jQuery("#user_department_users_attributes_department_id").select2({
+    placeholder: "<%= msp_content_change('itil.requesters.form.department_search')%>",
+    minimumInputLength: 2,
+    multiple: true,
+    allowClear: true,
+    maximumSelectionSize: 1,
+    dropdownOffset: true,
+    data: [],
+    ajax: {
+        url: "/search/autocomplete/departments",
+        dataType: 'json',
+        data: function (term) {
+            return {
+                v: term,
+            };
+        },
+        results: function (data) {
+          var results = [];
+          jQuery.each(data.results, function(i, item){
+            results.push({id: item.id, name: item.value});
+          });
+          return {results: results}
+
+        }
+    },
+    initSelection : function (element, callback) {
+      var data = []
+      callback(data);
+    },
+    specialFormatting: true,
+    formatResult: select2_department_results,
+    formatSelection: select2_department_format,
+    formatNoMatches: function () { return "<%= msp_content_change('user.no_department')%>"; },
+    formatInputTooShort: function (input, min) {
+      return I18n.t("js_translations.enter_characters", {char_count: (min - input.length)}); },
+    formatSelectionTooBig: function (limit) {
+      return "You can only select " + limit + " <%= msp_content_change('user.department')%>" + (limit == 1 ? "" : "s"); },
+  });
+
+
+  jQuery("#user_department_users_attributes_department_id").select2("val",[]);
+  
+  jQuery('#add_requester_form').on('ajax:before', function(){
+      if(!jQuery(this).valid()){return false};
+  });
+ 
+<%end%>

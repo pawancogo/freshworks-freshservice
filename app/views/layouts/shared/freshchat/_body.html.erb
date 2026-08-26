@@ -1,0 +1,75 @@
+<% if current_account && current_account.freshchat_linked? && current_account.freshchat_configs['portal_widget_enabled'].to_s.to_bool &&
+ (current_account.freshchat_configs['portal_check'] == "all" || (current_account.freshchat_configs['selected_portals'].present? && current_account.freshchat_configs['selected_portals'].include?(current_portal.name))) %> 
+  <script>
+  //default support widget script from freshchat
+  jQuery(document).ready(function () {
+   function initFreshChat(skipWaiting) {
+		if (!window.fcWidget) {
+			!skipWaiting && setTimeout(function() {
+				initFreshChat(true);
+			}, 500);
+			return;
+		}
+    window.fcWidget.init({
+      config: {
+       <%if BaseRedis.sismember?(Redis::RedisKeys::FRESHCHAT_WIDGET_CUSTOMISATION_OVERRIDE, current_account.id)%>
+            headerProperty: {
+              backgroundColor: "<%=current_account.main_portal.preferences[:tab_color]%>",
+              fontName: 'Arial'
+            },
+       <%end%>
+      cssNames: {
+        widget: 'freshchat_frame',
+      },
+    },
+      token: "<%=current_account.freshchat_configs[:token]%>",
+      host: "<%=FreshchatConfig['visitorWidgetHostUrl']%>",
+      locale: "<%=current_portal.language%>",
+      <%if current_user%>
+          externalId: '<%= current_user.email %>',
+          firstName: <%= json_escape(current_user.first_name.to_json.html_safe)%>,
+          lastName: <%= json_escape((current_user.last_name || "").to_json.html_safe) %>,
+          email: '<%= current_user.email %>',
+      <%end%>
+    });  
+  window.fcWidget.on("widget:opened", function(resp) {
+      jQuery("#ask-bot").hide();
+  });
+  window.fcWidget.on("widget:closed", function(resp) {
+      jQuery("#ask-bot").show();
+  });
+  window.fcWidget.on("widget:loaded", function(resp) {
+      var freshChatFrame = jQuery('#fc_frame');
+      freshChatFrame.attr('tabindex', 0);
+      freshChatFrame.attr('aria-label', '<%= t("freshchat.aria.closed_state")%>');
+      if(freshChatFrame.length) {
+        freshChatFrame.on('keyup', function(event) {
+          if(event.keyCode === 13 && window.fcWidget) {
+            if(!window.fcWidget.isOpen()) {
+              freshChatFrame.attr('aria-label', '<%= t("freshchat.aria.open_state")%>');
+              window.fcWidget.open();
+            }
+            else {
+              freshChatFrame.attr('aria-label', '<%= t("freshchat.aria.closed_state")%>');
+              window.fcWidget.close();
+            }
+          }
+        });
+      }
+  });
+  }
+  function initialize(i,t){
+    var e;
+    i.getElementById(t) ? initFreshChat() : ((e=i.createElement("script")).id=t,e.async=!0,e.src= "<%=FreshchatConfig['visitorWidgetHostUrl']%>/js/widget.js",e.onload=initFreshChat,i.head.appendChild(e))
+    }
+  function initiateCall()
+    {initialize(document,"freshchat-js-sdk")}
+  if(document.readyState === 'complete') {
+    initiateCall();
+  }
+  else {
+    window.addEventListener ? window.addEventListener("load",initiateCall,!1) : window.attachEvent("load",initiateCall,!1);
+  }
+  })
+</script>
+<% end %>

@@ -1,0 +1,593 @@
+<% 
+  if (CommonConstants::ITIL_MODULES.include?(module_type.to_sym)) 
+    action_url = "/itil/#{module_type.pluralize}/#{module_object.display_id}"
+  else 
+    action_url = "/helpdesk/tickets/#{module_object.display_id}"
+  end
+  mandatory_field_objects = @item.workspace.send("#{module_type}_fields").where(field_type: [:default_subject,:default_description,:default_department]).each_with_object({}) {|object, hsh| hsh[object.field_type] = object}
+
+  if module_type.eql?('ticket'.freeze)
+    isTicketModule = true
+    requested_for_config = module_object.is_a?(Helpdesk::Ticket) && module_object.requested_parent_item&.item&.requested_for
+    requested_for_cond =  (requested_for_config&.dig('conditions').present? && JSON.parse(requested_for_config&.dig('conditions')).length != 0)
+    api_requested_for_cond = requested_for_config&.dig('api_config').present?
+  end
+
+  department = current_account.departments.find_by(id: module_object.department_id) unless module_object.department_id.blank?
+   
+  dpt_name =   msp_enabled? ? t('ticket_fields.fields.company') : t('ticket_fields.fields.department');
+  dpt_name = required_star(dpt_name)  if mandatory_field_objects["default_department"].required?
+  is_change_module = module_type.eql?('change'.freeze)
+  cannot_add_requester = current_account.agent_cannot_add_requester?
+
+  if is_change_module
+    change_fields = @item.workspace.change_fields_from_cache
+    subject_field = change_fields.detect{|f| f.field_type.eql?("default_subject")}
+    description_field = change_fields.detect{|f| f.field_type.eql?("default_description")}
+    requester_field = change_fields.detect{|f| f.field_type.eql?("default_requester")}
+    department_field = change_fields.detect{|f| f.field_type.eql?("default_department")}
+  end
+%>
+<%= javascript_include_tag :'cdn/api_lookup.js' %>
+
+<div id="sidePanel_edit" >
+  <form id="edit_sideBarForm" action="<%= action_url %>" method="POST" enctype="multipart/form-data" onsubmit="editor.submit()">
+    <ul class="ui-form">
+
+      <li class="field hide">
+        <input type="hidden" name="_method" value="put" />
+        <% if isTicketModule %>
+          <input id="edit_helpdesk_ticket_status" name="helpdesk_ticket[status]" type="hidden" value='<%=module_object[:status]%>'/>
+          <input id="edit_helpdesk_ticket_ticket_type" name="helpdesk_ticket[ticket_type]" type="hidden" value='<%= module_object[:ticket_type] %>'/>
+          <input type="hidden" id="helpdesk_ticket_requester_id" name="helpdesk_ticket[requester_id]" value='<%=module_object[:requester_id]%>'/>
+          <input type="hidden" id="ticket_req_for_id" name="requested_for_id" />
+        <% end %>  
+      </li>
+
+      <li class="field">
+        <% sub_label_mandatory = t('ticket_fields.fields.subject')
+           if mandatory_field_objects["default_subject"].required? 
+             sub_label_mandatory = required_star(t('ticket_fields.fields.subject'))
+             sub_required = "required"
+           end 
+        %>
+        <%= label_tag nil,sub_label_mandatory %>
+        <%= text_field_tag :subject, CGI.unescapeHTML(module_object.subject),:id=> "side_panel_subject", :class => sub_required, :name => "#{module_name}[subject]", :placeholder => subject_field&.placeholder %>
+      </li>
+      <% if is_change_module %>
+        <div class="sidebar-ht helptext-info"> <%= subject_field.helptext %> </div>
+      <% end %>
+      <!-- there is no requester field in Releases -->
+      <% unless module_type.eql?('release'.freeze) %>
+        <li class="field">
+          <%= label_tag nil,required_star(t('ticket_fields.fields.requester')) %>
+          <% requester_info = module_object.requester %>
+          <% if module_object[:ticket_type].present? ? (requester_info && !requester_info.email.present? && !requester_info.phone.present?) : module_object.not_editable? %>
+            <%= text_field_tag :requester, module_object.requester_info,:id=> "#{module_name}_email", :name => "#{module_name}[email]", :"data-field" => "#{module_name}_requester_id",:disabled => true %>
+          <% else %>
+            <%= text_field_tag :requester, module_object.requester_info,:id=> "#{module_name}_email", :class => "required #{cannot_add_requester ? 'onlySuggestedRequester' : 'requester'}", :name => "#{module_name}[email]", :"data-field" => "#{module_name}_requester_id", "data-requester-check" => false, "data-initial-requester" => module_object.requester_info, "data-initial-requesterid" => module_object.requester_id, "data-add-requester" => true, :placeholder => requester_field&.placeholder %>
+          <% end %>
+
+          <div class="req-autocomplete-container autocomplete"></div>
+        </li>
+        <% if is_change_module %>
+          <div class="sidebar-ht helptext-info"> <%= requester_field.helptext %> </div>
+        <% end %>
+      <% end %>
+
+      <% if isTicketModule %>
+        <li id="requestor_for_li" class="field hide">
+          <%= label_tag nil,t('catalog.service_request.form.requested_for') %>
+          <%= text_field_tag :requested_for, module_object.requested_for_user.try(:get_info),:id=> "ticket_edit_requested_for", :"data-field" => "ticket_req_for_id", :class=>"#{cannot_add_requester ? 'onlySuggestedRequester' : 'requester'}", "data-requester-check" => false, "data-initial-requester" => module_object.requested_for_user.try(:get_info), "data-initial-requesterid" => module_object.new_record? ? "" : module_object.requested_for, 'data-field-value' => module_object.new_record? ? "" : module_object.requested_for_user.try(:get_info), 'data-email-value' => '' %>
+        </li>
+      <% end %>
+      <li class="field hide">
+          <%= label_tag "setDepartment", dpt_name %>
+      </li>
+      <% if is_change_module %>
+        <div class="sidebar-ht helptext-info"> <%= department_field.helptext %> </div>
+      <% end %>
+      <li class="field descWrapper" data-field-section="description_html">
+        <% if mandatory_field_objects["default_description"].required? %>
+          <%= label_tag nil,required_star(t('ticket_fields.fields.description')), "data-field-label" => "description_html" %>
+        <% else %>
+          <%= label_tag nil,content_tag(:span, t('ticket_fields.fields.description')), "data-field-label" => "description_html" %>
+        <% end %>
+        <% if isTicketModule %>
+          <%url = "/helpdesk/canned_responses/partial/responses_list"%>
+          <%url+= "?workspace_id=#{@ticket.workspace_id}" if Workspace.multi_workspace_mode? %>
+          <%= link_to( "", 
+                        url, 
+                        "data-template-footer" => '', :rel => 'freshdialog', 
+                        :id => "canned_response_show", "data-target" => "#canned_responses",
+                        :class =>"insert_ca_response redactor_insert_btns ficon-canned_response",
+                        "data-classes" => "side-modal associate-modal",
+												"data-destroy-on-close"=>"true",
+                        :title => t(:'ticket.canned_responses.ca_responses')) %>
+          <input id="helpdesk_ticket_ticket_body_attributes_id" name="helpdesk_ticket[ticket_body_attributes][id]" type="hidden" value='<%= module_object.ticket_body&.id%>' />
+        <% end %>
+        <div id="desc_wrapper"></div>
+      </li>
+      <% if is_change_module %>
+        <div class="sidebar-ht helptext-info"> <%= description_field.helptext %> </div>
+      <% end %>
+
+      <li id="sideBar_add_attach" class="field request_panel" data-field-section="attachment_ids">
+        <% if isTicketModule %>
+          <%= render( :partial => "/helpdesk/shared/attachment_form" , :locals => {:attach_id => "edit_ticket" }) %> 
+        <% elsif attachment_editable?(module_object, true) %>
+            <%= render( :partial => "/itil/shared/attachment_form", :locals => {:mod => 'itil', :nsc_param => module_name , :attach_id => module_type } ) %>
+        <% end %>  
+      </li>
+
+      <% unless module_object.attachments.empty? and module_object.cloud_files.empty? %>
+        <li id="sideBar_add_attach_list" data-field-section="attachment_ids">
+            <%= render( :partial => "ui/edit_attachment_list" ) %>    
+        </li>
+      <% end %>
+
+      <li>
+        <button id="edit_button" type="submit" name="edit_button" class="btn btn-primary has_attachment_form"><%= t('update') %></button>
+      </li>
+
+    </ul>
+  </form>
+</div>
+<a href="#add_requester_container" rel="freshdialog" id="add_req_btn" class="hide" title="<%= t("helpdesk.add_requester") %>" data-width="600" data-close-on-submit="true" data-show-close="true" data-classes="side-modal" data-destroy-on-close="true" data-backdrop="false"> </a>
+<div id="add_requester_container" class="hide"></div>
+<script type="text/javascript">
+      var itil_class_name = "<%= module_name%>";
+      var editor = {},
+          serviceReq = <%= module_object.is_a?(Helpdesk::Ticket) && module_object.service_request? %>,
+          moduleType = '<%= module_type %>';
+      if (moduleType == 'ticket' && serviceReq){
+        var requested_for_config = '<%= requested_for_config %>',
+            fsMapAttr = '<%= requested_for_config&.dig('api_config', 'fs_map_attr', 'id') %>',
+            itemId = '<%= module_object.is_a?(Helpdesk::Ticket) && module_object.requested_parent_item&.item_id %>';
+      }
+      editor.ticket_type = "<%= module_object[:ticket_type] %>"; 
+      editor.requester_id = "<%= module_name%>_email";
+      editor.invoke = function(ele){
+        ele.click();
+        editor.type = "<%= module_type %>";
+        var modalBodyHeight = window.innerHeight - 70;
+        jQuery("#edit_sidebar_container-content").css({"max-height":modalBodyHeight+"px"});
+        editor.modalToggle = ele;
+        jQuery(ele.attr("data-target")).removeClass("hide");
+        /* update the description box */
+        <%  if mandatory_field_objects["default_description"].required? 
+              required_redactor = "required_redactor"
+            end 
+        %>
+        //data attribute added to handle the agent cannot add requester
+        if(<%= cannot_add_requester %>){
+          jQuery("#<%= module_name %>_email").data({
+            "requester": "<%= module_object.requester_info %>",
+            "suggestedRequester": [],
+            "mspEnabled": <%= msp_enabled? %>
+          });
+        }
+        if(<%= cannot_add_requester || (module_type.eql?('ticket'.freeze) && (requested_for_cond || api_requested_for_cond)) %>) {
+          <% if isTicketModule %>
+            jQuery("#ticket_edit_requested_for").data({
+              "requester": "<%= module_object.requested_for_user.try(:get_info) %>",
+              "suggestedRequester": [],
+              "mspEnabled": <%= msp_enabled? %>
+            });
+          <% end %>
+        }
+        jQuery('#desc_wrapper').html('<%= escape_javascript(form_builder.text_area("editSideBar_redactor",  :value => module_object.description_html, :"data-wrap-font-family" => true, :id => "editSideBar_redactor", :name => "#{module_name}[#{module_type}_body_attributes][description_html]", :class => "ta_insert_cr #{required_redactor}")) %>');
+        
+        // It is safe to the redactor invocation here instead of placing inside doc.ready, 
+        // since this script gets executed only on exit button click in details page and not on load time itself.
+        invokeRedactor("editSideBar_redactor","ticket");
+
+        jQuery('#sidePanel_edit .disabled-field-group .redactor_editor').attr('contenteditable', false);
+        jQuery('#sidePanel_edit .mandate-field-group textarea').addClass('required_redactor');
+
+        if(editor.type == 'ticket'){
+          var validationClass = <%= cannot_add_requester %> ? "onlySuggestedRequester" : "requester";
+          if(window.isRequestType(editor.ticket_type)){
+            jQuery("#requestor_for_li").removeClass("hide");
+            jQuery("#ticket_edit_requested_for").attr("name","requested_for_email").addClass(validationClass);
+          }else{
+            jQuery("#requestor_for_li").addClass("hide");
+            jQuery("#ticket_edit_requested_for").removeAttr("name").removeClass(validationClass);
+          }
+          jQuery("#canned_response_show").data("editorId","editSideBar_redactor");
+          jQuery("#sidePanel_edit .attach_file label").addClass("ficon-attachment")
+          .html('<%= t('attach_file') %>  <span class="info"><%= t('attachment_help_info', attachment_limit: AccountConstants.max_attachment_size_limit) %><span>');
+
+          var br_attach_section = jQuery('#sideBar_add_attach.mandate-attachment-section');
+          if(br_attach_section.length){
+            br_attach_section.find('.attach_file label').append('<span class="required_star">*</span>');
+          }
+
+          jQuery("#edit_sideBarForm #canned_response_show")
+            .attr("href","/helpdesk/canned_responses/partial/responses_list?"
+              + "tkt_id=" + <%= module_object.id %> 
+              + "&tkt_display_id=" + <%= module_object.display_id %> 
+              + "&tkt_cr=true&is_tkt=true"
+              <%if Workspace.multi_workspace_mode?%>
+               + "&workspace_id="+<%= module_object.workspace_id%>
+              <%end%> 
+              + "&recent_ids=" + localStorage["local_ca_response"]);
+        }else{
+            jQuery('#sidePanel_edit #sideBar_add_attach .attachments-wrap').removeClass('clearfix').find(' .attachment_contents label').addClass('hide').parent().find('.add_attachment').html("<label class='ficon-attach'> <%= t('attach_file') %>  <span class='info'> <%= t('attachment_help_info', attachment_limit: AccountConstants.max_attachment_size_limit) %> <span> </label>");
+            if (editor.type == 'change') {
+                var br_attach_section = jQuery('#sideBar_add_attach.mandate-attachment-section');
+                if (br_attach_section.length) {
+                    br_attach_section.find('.attachment_contents').parent().find('.add_attachment label').append('<span class="required_star">*</span>');
+                }
+            }
+        }
+        /* req-email cointain its own value if we change the value and close it too */
+        if(editor.type != "release")
+        jQuery("#edit_sideBarForm .req-autocomplete-container").empty().parents('#edit_sideBarForm').valid();
+        jQuery("#ticket_edit_requested_for").focus();
+        jQuery("#requestor_for_li label.error").remove();
+        jQuery("body").css("overflow","hidden");
+        editor.addEvents();
+        editor.initializeAutocomplete();
+        editor.enforceFocusFn = jQuery.fn.modal.Constructor.prototype.enforceFocus;
+        jQuery.fn.modal.Constructor.prototype.enforceFocus = function() {};
+        if(editor.type != "release"){
+          editor.updateDepartment("",current_department);
+        }
+        jQuery("#add_requester_form").remove();
+        jQuery("#add_requester_btn").remove();  
+        editor.deptUpdated = true;
+      
+      }
+      
+      editor.addEvents = function(){
+        jQuery("body").on("click",".redactor_btn_image,.redactor_dropdown a, .redactor_editor img",editor.showModalEvent);
+        jQuery("#edit_sidebar_container-submit").click(editor.update);
+        jQuery(".descWrapper").on("click","#canned_response_show",function(){
+          setTimeout(function(){
+            jQuery("#canned_responses").removeClass("modal").addClass("side-modal sidePanelCannedRes in");
+            jQuery(".modal-backdrop:last").addClass("sideBarCannedOpac");
+            jQuery(".sidePanelCannedRes .modal-header #close_cr").remove();
+            jQuery(".sidePanelCannedRes .modal-header").prepend(
+              '<a id="close_cr" class="mb12" href="javascript:void(0)">' +
+                '<i class="ficon-arrow-left fsize-16 mr5"></i>' + '&nbsp' +
+                I18n.t("js_translations.canned_responses.go_back_to_ticket_desc") +
+              '</a>'
+            );
+          },100);
+        }); 
+
+        jQuery(document).on("pjax:beforeSend", function(e, contents) {
+          jQuery("#edit_sidebar_container").remove();
+          jQuery("#add_requester_container").remove();
+          if(jQuery("#redactor_modal").is(":visible")){
+            jQuery("#redactor_modal_close").click();
+          }
+        });
+        jQuery("#edit_sidebar_container>.modal-header>button.close, #edit_sidebar_container-cancel").click(function(){
+            /* remove selected attachments */
+            jQuery('#sideBar_add_attach .attachment-close').click();
+            if(jQuery("#redactor_modal").is(":visible")){
+              jQuery("#redactor_modal_close").click();
+            }
+            if(jQuery("#add_requester_container").is(":visible")){
+              jQuery("#add_requester_container [data-dismiss='modal']").click();
+            }
+            editor.exitSideBar();
+        });
+
+        jQuery("#sidePanel_edit .attach_file").on("click","label",function(){
+          jQuery('#sidePanel_edit .attach_file .uploader input[name="emptyfile"]').click();
+        });
+
+        jQuery("#"+editor.requester_id+",#ticket_edit_requested_for").bind("keyup", function(){
+          jQuery(this).data("requesterCheck", false);
+          editor.deptUpdated = false;
+        });
+
+        jQuery("body").on("click",".sidePanelCannedRes #close_cr", function(){
+          jQuery('#canned_responses').modal("hide");
+          jQuery(".sideBarCannedOpac").remove();
+        });
+
+        jQuery("body").on('keydown.cannedModal', function ( e ) {
+            if(e.which == 27){
+              editor.exitSideBar();
+            }
+        });
+        jQuery("body").off(".addRequester");
+        jQuery("body").on("click.addRequester", "#edit_sidebar_container #add_requester_btn_proxy",  function(ev){
+          ev.preventDefault();
+          jQuery('#edit_sidebar_container #add_req_btn').trigger("click");
+        });
+        jQuery("body").on("click.addRequester","#add_requester_container #user_submit", function(){
+          editor.deptUpdated = true;
+        })
+        jQuery("body").on("shown.bs.modal","#add_requester_container", editor.addRequester);
+      }
+
+      editor.exitSideBar = function(){
+        if(jQuery(".sidePanelCannedRes").is(":visible")){
+          jQuery('#canned_responses').modal("hide");
+          jQuery(".sideBarCannedOpac").remove();
+        }
+        if(jQuery("#add_requester_container").is(":visible")){
+          jQuery("#add_requester_container").modal("hide");
+        }
+        jQuery('#redactor_modal').hide().removeClass("side-modal sidePanel_redactor_modal");
+        jQuery(".sidePanelCannedRes .modal-header #close_cr").remove();
+        jQuery("#canned_responses").hide().addClass("modal").removeClass("side-modal sidePanelCannedRes");
+        jQuery("body").css("overflow","visible");
+        jQuery(".modal-backdrop").remove();
+        jQuery("body").off('keydown.cannedModal');
+        jQuery("#ca_responses-recent").remove();
+        jQuery("#folder-recent").closest("li").remove();
+        /* remove Department */
+        var deptLabelElem = jQuery('[for=setDepartment]').parent().find('[name="<%= module_name %>[department_id]"]');
+        if(deptLabelElem.length){
+          deptLabelElem.parent().addClass('hide');
+          deptLabelElem.select2('destroy').remove();
+        }
+
+        jQuery.fn.modal.Constructor.prototype.enforceFocus = editor.enforceFocusFn;
+      }
+
+      editor.showModalEvent = function(e){
+        if(jQuery("#edit_sidebar_container").hasClass("hide")){
+          jQuery('#redactor_modal').removeClass("side-modal sidePanel_redactor_modal");
+          jQuery("#redactor_modal_close").removeClass("ficon-left_arrow_tail").html("&times;");
+          jQuery("#redactor_modal_header").removeClass("sideBarRedActHeader");
+          jQuery("#canned_responses").removeClass("sidePanelCannedRes side-modal").addClass("modal");
+        }else{
+          jQuery('#redactor_modal').addClass("side-modal sidePanel_redactor_modal");
+          jQuery("#redactor_modal_close").addClass("ficon-left_arrow_tail").html("");
+          jQuery("#redactor_modal_header").addClass("sideBarRedActHeader");
+          jQuery("#redactor_modal_overlay").remove();
+          jQuery("#canned_responses").removeClass("modal").addClass("side-modal sidePanelCannedRes");
+        }
+      }
+
+      editor.submit = function(){
+        jQuery("#ticket_edit_requested_for").blur();
+        if(jQuery("#edit_sideBarForm").valid()){
+          if(editor.type == 'ticket' && jQuery("#ticket_edit_requested_for").val().trim().length==0){
+              jQuery("#ticket_edit_requested_for").val(jQuery("#edit_sideBarForm #"+editor.requester_id).val());
+          }
+          jQuery("#edit_button").text("<%= t('updating') %>").attr("disabled","disabled");
+        }
+        return true;
+      }
+      editor.departmentValPresent = function(data, selectedValue, curDptElement, isSearchEnable){
+        var currentSelectedValue = data[0];
+        for(var i=0; i<data.length; i++){
+          if((isSearchEnable && data[i].id ==selectedValue) || (!isSearchEnable && data[i].name == selectedValue)){
+            currentSelectedValue = data[i];
+            break;
+          }
+        }
+        if(isSearchEnable)
+          curDptElement.select2("data", {id: currentSelectedValue.id, name: currentSelectedValue.name});
+        else
+          curDptElement.select2("data", {id: currentSelectedValue.id, text: currentSelectedValue.name}); 
+      }
+
+      editor.departmentData = function(req_id, curDptElement, isDptSearchEnable, sideBarDptElement, req_email){
+        jQuery.ajax({
+          url: "/itil/departments/user_departments",
+          data: {
+            id: req_id, 
+            email: req_email
+          },
+          dataType: "json",
+          success: function(data){
+            var departmentElement = jQuery(sideBarDptElement)[0];
+            var selectedValue = departmentElement.value;
+            jQuery("#edit_sideBarForm " + sideBarDptElement + " option[value='']").remove()
+            if(isDptSearchEnable){
+              if(data[0].name == "..."){   
+                if(selectedValue == ""){
+                  curDptElement.select2('data', {id: "", name: ""});
+                }else{
+                  curDptElement.select2('data', {id: data[0].id, name: data[0].name});
+                }
+              }else{
+                editor.departmentValPresent(data, selectedValue, curDptElement, true);
+              }
+            }else{
+              var selectedValue = departmentElement.options[departmentElement.selectedIndex].text;
+              if(data[0].name == "..."){
+                if(selectedValue == "..."){
+                  jQuery("#edit_sideBarForm " + sideBarDptElement).prepend("<option value=" +data[0].id + ">" + data[0].name +"</option>")
+                  curDptElement.select2("data", {id: data[0].id, text: data[0].name});
+                }else{
+                  jQuery("#edit_sideBarForm " + sideBarDptElement).prepend("<option value=" +data[0].id + ">" + data[0].name +"</option>")
+                  curDptElement.select2("data", {id: data[0].id, text: data[0].name});
+                }               
+              }else{               
+                editor.departmentValPresent(data, selectedValue, curDptElement, false);
+              }
+            }
+          }
+        });
+      }
+      editor.updateDepartment = function(req_id, curr_dept, req_email){
+        var deptLabel = jQuery('[for=setDepartment]');
+        var isDptSearchEnable = <%= department_search_enabled? %>;
+        var sideBarDptElement = "#<%= module_name %>_department_id";
+        var cloneDptID = sideBarDptElement;
+        if(isDptSearchEnable){
+          cloneDptID = "#<%= module_name %>_department_clone_id";
+        }
+        if(!deptLabel.parent().find(cloneDptID).length){
+          if(isDptSearchEnable){  
+            var ele = '<%= escape_javascript render(:partial => "/itil/departments/department_scripts", :locals => { :department => ( department || module_object.try(:department)), :id => "#{module_name}_department_clone_id", 
+            :allowclear => (module_object.new_record? ? true : false) }) %>';
+            /* add the class */
+            var inputClass = "dropdown_blank";
+            if(jQuery(sideBarDptElement).hasClass('disabled')){
+              inputClass += " disabled";
+            }
+            <% if mandatory_field_objects["default_department"].required? %>
+              inputClass += " required";
+            <% end %>
+
+            ele += '<input class='+inputClass+' value="" type="text" name="<%= module_name %>[department_id]" id="<%= module_name %>_department_clone_id" title=" Department " >';
+            deptLabel.parent().append(ele).removeClass('hide');
+            
+          }else{
+            var deptClone = jQuery(cloneDptID).clone();
+            deptLabel.parent().append(deptClone).removeClass('hide');
+            deptLabel.parent().find(cloneDptID).select2();
+          }
+        }
+        var curDepartment = deptLabel.parent().find(cloneDptID);
+        var isDptDisabled = jQuery(sideBarDptElement).hasClass('disabled')
+        if(!isDptDisabled && !curr_dept){
+          editor.departmentData(req_id, curDepartment, isDptSearchEnable, sideBarDptElement, req_email);
+        }
+        if(curr_dept && typeof curr_dept == "object"){
+          curDepartment.select2("data", curr_dept);
+        }
+      }
+      var suggestedRequester = [],
+          delayTime = 300;
+      <% if api_requested_for_cond %>
+		    delayTime = 1000;
+	    <%end%>
+      <% populate_users = JSON.parse(requester_field[:field_options])&.dig('meta', 'populate_users') if is_change_module;
+         field_url = is_change_module ? (populate_users ? search_autocomplete_requesters_path : itil_agents_search_autocomplete_index_path) : search_autocomplete_requesters_path %>
+      editor.initializeAutocomplete= function(){
+        jQuery("#"+editor.requester_id+", #ticket_edit_requested_for").autocomplete({
+          minLength: 2,
+          appendTo: ".req-autocomplete-container",
+          source: function (request, response) {
+            var searchText = getSearchText(request.term).trim(),
+                url = "<%= field_url %>",
+                data = {q: searchText},
+                currentTarget = this.element.attr('id');
+            if (this.element.attr('id') == 'ticket_edit_requested_for'){
+              url = "/requested_for_choices";
+              data['item_id'] = itemId;
+            }
+            jQuery.ajax({
+                url: url,
+                data: data,
+                success: function (data) {
+                  suggestedRequester = jQuery.map(data.results,
+                  function (item) {
+                    return API_LOOKUP_UTILS.requestedForResponse(item);
+                  });
+                  if(<%= cannot_add_requester %>){
+                    jQuery("#<%= module_name %>_email").data('suggestedRequester', suggestedRequester);
+                    <% if isTicketModule %>
+                      jQuery("#ticket_edit_requested_for").data("suggestedRequester", suggestedRequester);
+                    <% end %>
+                    response(suggestedRequester.length > 0 ? suggestedRequester : [{value: "<%= t('no_results') %>"}]);
+                  } else if (<%= module_type.eql?('ticket'.freeze) && (requested_for_cond || api_requested_for_cond) %> && suggestedRequester.length == 0  && currentTarget == 'ticket_edit_requested_for'){
+                      response([{value: "<%= t('no_results') %>"}]);
+                  } else {
+                    response(suggestedRequester);
+                  }
+                }
+            });
+          },
+          select: function (event, ui) {
+            var $this = this;
+            if(<%= cannot_add_requester %> || (<%= module_type.eql?('ticket'.freeze) && (requested_for_cond || api_requested_for_cond)%> && event.target.id == 'ticket_edit_requested_for')) {
+              if(suggestedRequester.length > 0){
+                onSelectRequester(event, ui, $this)
+              } else {
+                event.preventDefault();
+              }
+            } else {
+              onSelectRequester(event, ui, $this)
+            }
+          }, 
+          change: function(event){
+            if(event.target && (((window.isRequestType(editor.ticket_type)) && event.target.id == 'ticket_edit_requested_for') 
+                    || ((!window.isRequestType(editor.ticket_type)) && event.target.id == editor.requester_id)) 
+                        && !editor.deptUpdated && jQuery(this).closest("form").valid()){
+                      editor.updateDepartment("","", event.target.value);
+            }
+            editor.deptUpdated = false;
+          }
+        });
+        jQuery("#ticket_edit_requested_for").autocomplete( "option", "delay", delayTime );
+        <% if module_type.eql?('ticket'.freeze) && (requested_for_cond || api_requested_for_cond) %>
+          jQuery("#ticket_edit_requested_for").on('blur', function(e){
+            var requested_for_val = jQuery(this).attr('data-field-value');
+            if (requested_for_val == '' || requested_for_val == undefined || requested_for_val !== jQuery(this).val() ){
+              jQuery(this).val('').trigger('change');
+            }
+          });
+        <% end %>
+      }
+      function getSearchText(searchText) {
+        if(searchText.indexOf('<') >= 0) {
+          return searchText.match(/\<(.*)\>/) ? searchText.match(/\<(.*)\>/)[1] : searchText;
+        } else {
+          return searchText;
+        }
+      }
+      function onSelectRequester(event, ui, $this) {
+        event.stopPropagation();
+        if (ui.item.ext_lookup){
+          var queryString;
+          if (_.include(['custom_number', 'default_reporting_manager', 'default_location_id'], ui.item.field_type)){
+            queryString = ui.item.fs_map_attr + ":" + ui.item.ext_map_val;
+          }else{
+            queryString = ui.item.fs_map_attr + ":" + "'" + ui.item.ext_map_val + "'";
+          }
+          privateApiAjax({
+            type: 'GET',
+            url: API_V2_PATH + '/ext_lookup_search/index?include_agents=true&query=' + queryString,
+            success: function(res) {
+              if (res.requesters && res.requesters.length !== 0){
+                ui.item.id = res.requesters[0].id;
+                ui.item.email = res.requesters[0].primary_email;
+                assignRequestforValue(event, ui, $this);
+              }else{
+                unassignRequestedfor(event, ui, $this);
+              }
+            },
+            error: function(err) {
+              unassignRequestedfor(event, ui, $this);
+            }
+          });
+        }else{
+          assignRequestforValue(event, ui, $this);
+        }
+        if(event.target && (((window.isRequestType(editor.ticket_type)) && event.target.id == 'ticket_edit_requested_for') || ((!window.isRequestType(editor.ticket_type)) && event.target.id == editor.requester_id))){
+          editor.updateDepartment(ui.item.id);
+          editor.deptUpdated = true;
+        }
+        setTimeout(jQuery.proxy(function(){
+          jQuery($this).data("requesterCheck", true);
+          jQuery($this).valid();
+        },$this),200);
+      }
+
+      function assignRequestforValue(event, ui, $this){
+        var ele = "#"+ jQuery(event.target).attr("id");
+        jQuery(ele).attr('data-field-value', ui.item.value);
+        jQuery(ele).val(ui.item.value);
+        var idField = jQuery($this).attr("data-field");
+        jQuery("#"+idField).val(ui.item.id);
+      }
+
+      function unassignRequestedfor(event, ui, $this){
+        var ele = "#"+ jQuery(event.target).attr("id");
+        jQuery(ele).val('');
+        var idField = jQuery($this).attr("data-field");
+        jQuery("#"+idField).val('');
+      }
+
+      editor.addRequester = function(){
+        jQuery("#add_requester_container .modal-header button").removeClass("close").addClass("ficon-left_arrow_tail");
+        jQuery.post( "<%= add_requester_itil_requesters_path %>", function( data ) {
+          jQuery("#add_requester_container-content" ).html( data );
+          jQuery("#add_requester_container-content #add_requester_form #cancel_button").attr("data-dismiss","modal");
+        });
+      }
+
+</script>

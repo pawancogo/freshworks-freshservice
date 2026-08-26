@@ -1,0 +1,209 @@
+{{page-title @title}}
+
+<AppLayout::PageWrapper
+	@class={{this.classNames}}
+	data-test-id="servicebot-app"
+	as |section|
+>
+	{{! Title & breadcrumb }}
+	<section.appTitle>
+		<UiComponents::LongBreadcrumbs
+			@breadcrumbs={{this.breadcrumbs}}
+			@showFirstBreadcrumb={{true}}
+			@breadcrumbClass="breadcrumb"
+			@allPathsLoaded={{false}}
+			@isAdminPage={{true}}
+		/>
+	</section.appTitle>
+
+	{{! Main page content }}
+	<section.content>
+		<div class="app-settings-page" data-test-id="app-settings-page">
+			{{! Heading section  }}
+			<div class="app-header" data-test-id="app-header">
+				<div class="app-icon">
+					{{svg-jar this.app.icon}}
+				</div>
+				<div class="header-content">
+					<div class="title-wrapper">
+						<h2 class="app-title" data-test-id="app-title">
+							{{this.app.title}}
+						</h2>
+						{{#if this.hasBadge}}
+							<div
+								class={{concat "ember-badge " @app.badgeClass}}
+								data-test-id="app-title-badge"
+							>
+								{{@app.badge}}
+							</div>
+						{{/if}}
+					</div>
+					<p class="app-description" data-test-id="app-description">
+						{{html-safe this.app.description}}
+					</p>
+				</div>
+				<div class="button-wrap">
+					{{#unless this.workspaces.length}}
+						<button
+							type="button"
+							data-test-id="app-settings-button"
+							{{on "click" this.toggleNotificationsModal}}
+						>
+							{{svg-jar "settings" class="ember-svg size-15"}}
+						</button>
+					{{/unless}}
+					<button
+						type="button"
+						class="delete-button"
+						data-test-id="app-delete-button"
+						{{on "click" (fn (mut this.showDeleteConfirmation) true)}}
+					>
+						{{svg-jar "delete" class="ember-svg size-15"}}
+					</button>
+				</div>
+			</div>
+
+			{{! Alert asking to authorize latest features }}
+			{{#if this.canShowReAuthButton}}
+				<Admin::Servicebot::SettingsPage::AuthorizeAlert
+					@learnMoreAuthInfo={{this.learnMoreAuthInfo}}
+					@openReAuthorizeUrl={{this.openReAuthorizeUrl}}
+				/>
+			{{/if}}
+		</div>
+
+		{{! Features associated with msteams/slack }}
+		<div data-test-id="feature-list" class="feature-list">
+
+			<Admin::Servicebot::SettingsPage::FeaturesListHeader
+				@appName 					= {{this.appConstants.fullAppName}}
+				@authUrl					= {{this.appConstants.authUrl}}
+				@workspacesLength = {{this.workspaces.length}}
+			/>
+
+			{{! List of workspaces & config cards }}
+			<Admin::Servicebot::SettingsPage::Workspaces
+				@workspaces={{this.workspaces}}
+				@onOpenWorkspace={{this.onOpenWorkspace}}
+				@initialOpenWorkspaceId={{this.initialOpenWorkspaceId}}
+				@learnMoreAuthInfo={{this.learnMoreAuthInfo}}
+				@openReAuthorizeUrl={{this.openReAuthorizeUrl}}
+				@accountFeatures={{this.accountFeatures}}
+				@deleteWorkspace={{this.onDeleteClick}}
+				@virtualAgent={{this.virtualAgent}}
+				@manageWorkspaceNotifications={{this.manageWorkspaceNotifications}}
+				@appConfig={{this.appConfig}}
+				@featureRenderOrder={{this.appConstants.featureRenderOrder}}
+				@firstWorkspaceFeatures={{this.appConstants.firstWorkspaceFeatures}}
+				@model={{@model}}
+				@appName={{this.appConstants.fullAppName}}
+				@appConstants={{this.appConstants}}
+				@appType={{this.appConstants.appType}}
+				as |workspace|
+			>
+				{{! List of feature cards with radio buttons in each workspace }}
+				{{#if (and workspace.featuresToRender workspace.featuresToRender.length)}}
+					{{#each workspace.featuresToRender as |feature|}}
+						{{! Passing activeWorkspaceId since workspace.id coming from yield hash doesn't track }}
+						<Admin::Servicebot::ConfigCard
+							@feature={{feature}}
+							@model={{@model}}
+							@apiMapping={{get this.APIMappings feature}}
+							@featureConfig={{get this.appConfig feature}}
+							@isSettingsPage={{true}}
+							@appName={{this.appConstants.fullAppName}}
+							@appType={{this.appConstants.appType}}
+							@virtualAgent={{this.virtualAgent}}
+							@hideOldManageChannel={{this.isActiveCardInTestMode}}
+							@updateFeatureState={{workspace.updateFeatureState}}
+							@workspaceId={{workspace.id}}
+							@workspaceName={{workspace.name}}
+							@onVAToggleChange={{this.onVAToggleChange}}
+						>
+							{{! Controlled rollout in VA config card (test mode) }}
+							<:testModeCardModule>
+								{{#if (and (eq feature "virtual_agent") this.isActiveCardInTestMode)}}
+									<Admin::Servicebot::SettingsPage::ControlledRollout::TestmodeCard
+										@appName={{@appName}}
+										@model={{@model}}
+										@onAddUsers={{this.onAddUsers}}
+										@onEditUsers={{this.onEditUsers}}
+										@testModeUsers={{this.activeCardTestModeUsers}}
+										@onCreateTestChannel={{this.onCreateTestChannel}}
+										@channelInfo={{this.activeCardChannelInfo}}
+										@onLaunchToEveryone={{this.onLaunchToEveryone}}
+										@workspaceId={{workspace.id}}
+										@workspaceName={{workspace.name}}
+									/>
+								{{/if}}
+							</:testModeCardModule>
+						</Admin::Servicebot::ConfigCard>
+					{{/each}}
+				{{else if (or this.showEmptyFeaturesList (call (fn this.shouldShowEmptyWorkspaceFeatureMessage workspace)))}}
+					<div class="empty-features-list" data-test-id="empty-features-list">
+						{{t "fs.servicebot.no_features_for_workspace"}}
+					</div>
+				{{/if}}
+			</Admin::Servicebot::SettingsPage::Workspaces>
+		</div>
+
+		{{! Manage settings modal }}
+		{{#if this.showNotificationsModal}}
+			{{component
+				this.notificationComponentPath
+				showNotificationsModal=this.showNotificationsModal
+				toggleModal=this.toggleNotificationsModal
+				isSetupModal=this.showSetupModal
+				workspaceId=this.modalWorkspaceId
+				workspaceName=this.modalWorkspaceName
+			}}
+		{{/if}}
+
+		<InteractivityBeacon />
+	</section.content>
+
+	<section.sidebar class="settings-sidepane">
+		<Admin::Servicebot::SettingsPage::Sidepane
+			@appConstants={{this.appConstants}}
+			@model={{@model}}
+			@appName={{@appName}}
+			@virtualAgent={{this.virtualAgent}}
+		/>
+	</section.sidebar>
+</AppLayout::PageWrapper>
+
+{{#if this.showStepperModal}}
+	<Admin::Servicebot::SettingsPage::Stepper
+		@toggleStepperModal={{this.toggleStepperModal}}
+		@model={{@model}}
+		@isEnterprise={{this.isEnterprisePlan}}
+		@workspaceId={{this.modalWorkspaceId}}
+	/>
+{{/if}}
+
+{{#if this.showDeleteConfirmation}}
+	<Admin::Servicebot::SettingsPage::DeleteConfirmationModal
+		@showDeleteConfirmation={{this.showDeleteConfirmation}}
+		@onModalClose={{this.onDeleteModalClose}}
+		@onModalSubmit={{this.onDeleteModalSubmit}}
+		@featureTitles={{this.accountFeatureTitles}}
+		@workspaceLength={{this.workspaces.length}}
+		@isMultiSlackWorkspaceApplicable={{this.isMultiSlackWorkspaceApplicable}}
+		@appName={{this.appConstants.fullAppName}}
+		@routeAppName={{@appName}}
+	/>
+{{/if}}
+
+{{#if this.showUserChannelConfigModal}}
+	<Admin::Servicebot::SettingsPage::ControlledRollout::UsersChannelConfigModal
+		@showUserChannelConfigModal={{this.showUserChannelConfigModal}}
+		@appName={{@appName}}
+		@testModeUsers={{this.activeCardTestModeUsers}}
+		@showOnlyUsers={{this.showOnlyUsers}}
+		@showCreateChannel={{this.showCreateChannel}}
+		@onCloseConfigModalAction={{this.closeConfigModalAction}}
+		@workspaceId={{this.activeWorkspaceId}}
+		@workspaceName={{this.activeWorkspaceName}}
+		@onUpdateChannelName={{this.onUpdateChannelName}}
+	/>
+{{/if}}

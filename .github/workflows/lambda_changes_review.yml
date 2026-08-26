@@ -1,0 +1,122 @@
+name: AWS_Lambda_Yml
+
+on: 
+  pull_request:
+    paths:
+      - config/aws_lambda.yml
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  FR_TOKEN: ${{ secrets.FR_SECRET }}
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+  LATEST_COMMIT: ${{ github.event.pull_request.head.sha }}
+  PR_NO: ${{ github.event.pull_request.number }}
+  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+  OWNER: ${{ github.repository_owner }}
+  REPO: ${{ github.event.repository.name }}
+  AWS_LAMBDA_YML_REVIEWERS: '["aarvind_fwinc", "athirumani_fwinc"]'
+  AWS_LAMBDA_YML_FILES_AND_FOLDERS: config/aws_lambda.yml
+
+concurrency:
+  group: Lambda-Review-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+    Request-Review:
+        if: github.event.pull_request.draft == false
+        runs-on: [fs-shared]
+        steps:
+            # Checkout the code
+            - name: Checkout code
+              uses: actions/checkout@v3.5.0
+              with:
+                ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+                fetch-depth: 200
+
+            # Fetch the target and base branches
+            - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+            - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+            # Check for non-synchronized actions
+            - name: Check for non-synchronized actions
+              if: ${{ github.event_name == 'pull_request' && github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review' || github.event.action == 'unlocked' }}
+              id: verify_total_file_changes
+              run: |
+                files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH... -- $AWS_LAMBDA_YML_FILES_AND_FOLDERS)
+                if [ -n "$files" ]; then
+                    echo "lambda_files_present=true" >> $GITHUB_OUTPUT
+                fi 
+        
+            # Check for synchronized actions
+            - name: Check for synchronized actions
+              if: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+              id: verify_commit_changes
+              run: |
+                files=$(git --no-pager show --name-only --pretty="" --diff-filter='ACMDR' --diff-merges=r $LATEST_COMMIT -- $AWS_LAMBDA_YML_FILES_AND_FOLDERS)
+                echo $files
+                if [ -n "$files" ]; then
+                    echo "lambda_files_present=true" >> $GITHUB_OUTPUT
+                fi
+
+            # Set Lambda Output
+            - name: Set Lambda Output
+              id: set_output_for_lambda
+              if: ${{ github.event_name == 'pull_request' }}
+              run: |
+                echo "${{ steps.verify_total_file_changes.outputs.lambda_files_present }}"
+                echo "${{ steps.verify_commit_changes.outputs.lambda_files_present }}"
+                if [[ -n "${{ steps.verify_total_file_changes.outputs.lambda_files_present }}" || -n "${{ steps.verify_commit_changes.outputs.lambda_files_present }}" ]]; then
+                    echo "lambda_files_present=true" >> $GITHUB_OUTPUT
+                fi
+
+            # Check whether PR Author is also a lead reviewer, if event is pull_request
+            - name: Check whether PR Author is also a lead reviewer
+              if: ${{ github.event_name == 'pull_request' && steps.set_output_for_lambda.outputs.lambda_files_present == 'true' }}
+              id: reviewers_to_request
+              uses: actions/github-script@v7
+              with:
+                script: |
+                  const leadReviewers = ${{ env.AWS_LAMBDA_YML_REVIEWERS }};
+                  const isLeadReviewer = leadReviewers.includes("${{ env.PR_AUTHOR }}");
+                  console.log(isLeadReviewer);
+                  let reviewersList = leadReviewers;
+                  if (isLeadReviewer) {
+                    reviewersList = leadReviewers.filter(reviewer => reviewer !== '${{ env.PR_AUTHOR }}');
+                  }
+                  return JSON.stringify(reviewersList);
+
+            # Request Lambda Reviewers
+            - name: Request Lambda Reviewers
+              if: ${{ github.event_name == 'pull_request' && steps.set_output_for_lambda.outputs.lambda_files_present == 'true' }}
+              uses: freshdesk/fs_git_workflows_helper/.github/actions/request_reviewers@main
+              with:
+                github_token: ${{ env.GITHUB_TOKEN }} 
+                reviewers: ${{ env.AWS_LAMBDA_YML_REVIEWERS }}
+                github_owner: ${{ env.OWNER }} 
+                github_repo:  ${{ env.REPO }}
+                pr_no:        ${{ env.PR_NO }}
+    
+            # Get Approvers List
+            - name: Get Approvers List
+              id: approvers_list
+              uses: freshdesk/fs_git_workflows_helper/.github/actions/get_approvers@main
+              with:
+                github_token: ${{ env.GITHUB_TOKEN }} 
+                github_owner: ${{ env.OWNER }} 
+                github_repo:  ${{ env.REPO }}
+                pr_no:        ${{ env.PR_NO }}
+            
+            # Verify Required reviewers have approved
+            - name: Verify Required reviewers have approved.
+              id: approval_status
+              uses: ./.github/actions/approval-validation
+              with:
+                module: "AWS_Lambda_Yml"
+                latest_commit: ${{ env.LATEST_COMMIT }}
+                run_id: ${{ github.run_id }}
+                owner: ${{ env.OWNER }}
+                repo: ${{ env.REPO }}
+                github_token: ${{ env.GITHUB_TOKEN }}
+                required_reviewers: ${{ toJson(env.AWS_LAMBDA_YML_REVIEWERS) }}
+                current_approvers: ${{ steps.approvers_list.outputs.current_approvers }}

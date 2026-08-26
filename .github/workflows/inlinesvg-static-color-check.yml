@@ -1,0 +1,98 @@
+name: Ember assets
+
+on:
+  pull_request:
+    paths:
+    - "frontend/public/assets/inline-svg/**/*.svg"
+    types: [opened, reopened, edited, synchronize]
+
+jobs:
+  inline-svg-static-color-check:
+    runs-on: [self-hosted, Linux]
+    
+    steps:
+    - uses: actions/checkout@v3.5.0
+      with: 
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+    - run: |
+        echo "🔄  Fetching the latest changes from the base branch..."
+        git fetch --no-tags --prune --depth=1 origin ${{ github.event.pull_request.base.ref }}
+
+    - name: Check SVG files for static colors
+      run: |
+          result=0
+          echo "🔍 Identifying SVG files that have been modified..."
+          echo
+          files=$(git diff origin/${{ github.event.pull_request.base.ref }} --name-only | awk '/frontend\/public\/assets\/inline-svg\/.*\.svg$/')
+          echo "✅ SVG files identified:"
+          echo
+          # Files to skip from static color check like logos, which doesn't need theme switching
+          skip_files=(
+            "frontend/public/assets/inline-svg/app-common/freddy-summary.svg"
+            "frontend/public/assets/inline-svg/app-colored-icons/freddy-dew.svg"
+            "frontend/public/assets/inline-svg/app-colored-icons/google-chat.svg"
+            "frontend/public/assets/inline-svg/dew/dew-firehydrant.svg"
+          )
+          
+          echo "⏳ Checking for static colors in SVG files..."
+          echo
+          error_files=()
+          for file in $files; do
+            # Check if file should be skipped
+            skip_file=false
+            for skip in "${skip_files[@]}"; do
+              if [[ "$file" == "$skip" ]]; then
+                skip_file=true
+                break
+              fi
+            done
+            
+            if [[ "$skip_file" == true ]]; then
+              echo "⏭️ Skipping $file"
+              continue
+            fi
+            
+            echo "🔬 Analyzing $file"
+            # Strip var(...) so hex/named fallbacks inside CSS variables (e.g. var(--token, #F97071)) are not flagged as static colors.
+            if sed -E 's/var\([^)]*\)//g' "$file" | grep -qE "(#(?:[a-fA-F0-9]{8}|[a-fA-F0-9]{6}|[a-fA-F0-9]{3,4}))|(rgba?\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(0|1|0?\.\d+))?\s*\))|((?:aqua|black|blueviolet|blue|fuchsia|gray|grey|green|lime|maroon|navy|olive|purple|red|silver|teal|white|yellow|aliceblue|antiquewhite|aquamarine|azure|beige|bisque|blanchedalmond|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|gainsboro|ghostwhite|gold|goldenrod|greenyellow|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|limegreen|linen|magenta|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|oldlace|olivedrab|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|rebeccapurple|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|thistle|tomato|turquoise|violet|wheat|whitesmoke|yellowgreen))"; then
+              if [[ ! " ${error_files[@]} " =~ " ${file} " ]]; then
+                error_files+=("$file")
+                result=1
+              fi
+            fi
+          done
+          if [ ${#error_files[@]} -ne 0 ]; then
+            echo "WARNING: The following SVG files contain static colors:"
+            for file in "${error_files[@]}"; do
+              printf '%s\n' "❌ $file"
+            done
+            echo
+            echo "🔧 Please replace static colors with CSS variables to support SVGs in multiple themes."
+            echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+            echo -e "For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Gnanavinay Murarisetty / Vamsi Kaja for queries.\n"
+            echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/inline-svg-static-color-check\033[0m\n"
+          fi
+          exit $result
+
+
+    #- name: Add comment on pull request
+    #  if: ${{ failure() }}
+    #  uses: actions/github-script@v5
+    #  with:
+    #    github-token: ${{ secrets.GITHUB_TOKEN }}
+    #    script: |
+    #      const { data: pullRequest } = await github.rest.pulls.get({
+    #        owner: context.repo.owner,
+    #        repo: context.repo.repo,
+    #        pull_number: context.payload.pull_request.number
+    #      });
+    #      const commentBody = "The pull request contains SVG files in the `inline-svg` folder that are too big. Please reduce the size of these files before merging or consider moving those files to another folder.";
+    #      await github.rest.pulls.createReview({
+    #        owner: context.repo.owner,
+    #        repo: context.repo.repo,
+    #        pull_number: context.payload.pull_request.number,
+    #        body: commentBody,
+    #        event: 'COMMENT',
+    #        comments: [{ path: 'frontend/public/assets/inline-svg', position: 1, body: commentBody }],
+    #        commit_id: pullRequest.head.sha
+    #      });

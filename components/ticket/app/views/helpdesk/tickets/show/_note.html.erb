@@ -1,0 +1,133 @@
+<% 
+note_view_id = dom_id(note)
+notedetails  = "note_details_#{note.id.to_s()}"
+forward_note_id = "cnt-fwd-#{note.id.to_s()}" 
+reply_note_id = "cnt-reply-#{note.id.to_s()}" 
+edit_id = "edit-#{note.id.to_s()}"
+notable_object = @ticket || @parent
+minimizable ||= false
+%>
+
+<div id="<%= note_view_id %>" 
+			data-timestamp="<%= note.created_at.to_i%>" 
+			class="conversation <%= 'minimized minimizable' if minimizable %> <%= 'source_email' if note.email? %>">
+	<% if note.user %>
+	<div class="avatar-wrap" name="note<%= note.id %>" id="note<%= note.id %>"><%= user_avatar(note.user) %></div>
+	<% end %>
+	<div class="commentbox 
+					<%= (note.user.blank? or note.user.agent?) ? 'commentbox-gray' : 'commentbox-requester' %> 
+					<%= 'private-note' if note.private_note? %>">
+		<% if note.private_note? %>
+			<%= content_tag(:span, "", :class => "ficon-private comment-lock") %>
+		<% end %>
+		
+		<div class="helpdesk_note">
+			<% if note.deleted? %>
+			<div class="tag">
+				<%= t("helpdesk.tickets.note.deleted_note").html_safe %>
+			</div>
+			<% else %>
+			<div class="actions">
+				<% if privilege?(:edit_conversation,notable_object) %>
+					<%= link_to('', helpdesk_ticket_note_path(notable_object.display_id, note.id), 
+						remote: true, method: :delete,  data: {confirm: t("helpdesk.tickets.note.delete_note")}, 
+						class: "red_links conv-action-icon conv-actions-delete tooltip",  'data-domhelper-name': "ticket-note-delete-btn", title: t('delete')) if note.user && note.user.agent?%>
+        <% end %>
+        <% if privilege?(:merge_or_split_ticket,notable_object) %>
+					<%= link_to('', { action: :split_the_ticket, controller: 'helpdesk/tickets', id: notable_object.display_id, note_id: note.id }, method: :post, data: { confirm: t("helpdesk.tickets.note.split_ticket_confirm") },
+						class: "tooltip conv-action-icon conv-actions-split tooltip",
+						title: t("helpdesk.tickets.note.split_this_as_new_ticket")) if note.can_split? %> 
+        <% end %>
+        <% if privilege?(:forward_ticket,notable_object) %>
+					<%= link_to_function('', 
+								"jQuery('##{forward_note_id}').show().trigger('afterShow'); invokeRedactor('#{forward_note_id}-body') " ,
+								"data-note-type" => "fwd",
+								:class => "conv-action-icon conv-actions-forward tooltip",
+								"data-domhelper-name" => "forward",
+								:title => t('fwd_to'))%>
+        <% end %>
+        <% if note.private && privilege?(:reply_ticket,notable_object) %>
+					<%= link_to_function('', 
+								"jQuery('##{reply_note_id}').show().trigger('afterShow'); invokeRedactor('#{reply_note_id}-body') " ,
+								"data-note-type" => "reply",
+								:class => "private-conv-action-reply tooltip",
+								"data-domhelper-name" => "reply",
+								:title => t('ticket.reply_to')) %>
+        <% end %>
+        <% if privilege?(:edit_note,notable_object) || (privilege?(:edit_note_own) && current_user && current_user.owns_object?(note)) %>
+					<%= link_to_function('', 
+								"jQuery('##{notedetails}').addClass('hide'); jQuery('##{edit_id}').show().trigger('afterShow')",
+								"data-note-type" => "note",
+								:class => "conv-action-icon conv-actions-edit tooltip", 'data-domhelper-name': "ticket-note-edit-btn", :title => t('edit')) if(note.note? && note.user && note.user.agent?)%>
+        <% end %>
+		    </div>
+		    <% end %>
+			<div class="author-mail-detail cc_bcc_info">
+				<% 
+					survey_response = note.survey_result
+					kind = survey_response.present? ? 'survey' : note.kind
+				%>
+				<% if note.kind == 'private_note' || note.kind == 'public_note' %>
+					<% action_name = note.created_at == note.updated_at ? 'create' : 'update' %>
+					<%= t("helpdesk.tickets.note.created_on_live.#{kind}.#{action_name}", 
+							:user_name => link_to_user(note.user), 
+							:note_date => formated_date(note.updated_at), 
+							:timestamp => note.updated_at.to_i
+						).html_safe %>
+				<% else %>
+					<%= t("helpdesk.tickets.note.created_on_live.#{kind}", 
+							:user_name => link_to_user(note.user), 
+							:note_date => formated_date(note.created_at), 
+							:timestamp => note.created_at.to_i 
+						).html_safe %>
+				<% end %>
+			</div>
+			<%  if privilege?(:manage_tickets)
+				conv_info = conversation_info(note) %>
+				<div class="author-mail-detail">
+				<%= content_tag :span, truncate(conv_info, :length => 100).html_safe, 
+						:rel => "hover-popover",
+						"data-placement" => "below",
+						"data-content" => conversation_popover_details(note).to_str%>
+				</div>
+			<% end %>
+			<% if current_account.freshcaller_linked? && note.phone_call.present? %>
+					<%= render :partial => "/helpdesk/tickets/show/fc_voice_recordings" ,:locals => {:ticket_or_note_obj => note}  %>
+			<% end %>
+			<%= content_tag :div, "", :id => "#{edit_id}", :class => "request_panel email-edit-form hide", :rel => "remote", 
+									"data-remote-url" => edit_helpdesk_ticket_note_path(notable_object.display_id, note.id) %>
+		    <%= content_tag :div, "", :id => forward_note_id, :class => "request_panel note-forward-form hide", :rel => "remote", 
+							"data-remote-url" => forward_conv_helpdesk_ticket_path({ 
+														:id => notable_object.display_id, 
+														:note_id => note.id }) %>
+
+      <% if note.private && privilege?(:reply_ticket,notable_object) %>
+          <%= content_tag :div, "", :id => reply_note_id, :class => "request_panel note-reply-form hide", :rel => "remote", 
+							"data-remote-url" => reply_to_conv_helpdesk_ticket_path({ 
+														:id => notable_object.display_id, 
+														:note_id => note.id }) %>
+      <% end %>
+       
+			<div class="details" id='<%= notedetails %>' data-note-id="<%= note.id %>">
+          <% if kind == 'survey' && survey_response.present? %>
+            <% if survey_response.survey.migrated_survey? %>
+              <% map_new_smily_notes = SurveyHelper.render_survey_code(survey_response.survey.options_count)[survey_response.rating] %>
+            <% end %>
+          <%= render :partial => "helpdesk/tickets/show/csat_response", :locals =>{emotion: map_new_smily_notes, result: survey_response, feedback_display: true} %>
+        <% else %>
+          <div class="request_mail <%= 'survey-note' if survey_response.present? %>">
+            <%= note.note_lite_body.body_html.html_safe %>
+            <%= content_tag :div, "", "data-note-id" => note.id, :class => "quote", "data-quote-status" => note.quoted_text_flag, "data-fwd-email" => note.fwd_email? %>
+          </div>
+        <% end %>
+
+			</div>		
+		
+			<div id="note_attachments_container_<%= note.id%>">
+				<% unless note.all_attachments.empty? and note.cloud_files.empty? %>				
+						<%= render :partial => "/helpdesk/tickets/show/note_attachments", :formats => [:html], :locals => { :note => note }%>
+				<% end %>
+			</div>
+		</div>
+	</div>
+</div>

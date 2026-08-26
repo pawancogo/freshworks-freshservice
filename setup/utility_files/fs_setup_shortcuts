@@ -1,0 +1,116 @@
+# Quick access methods
+get_fwss_secret() {
+  local fwss_key_name=$1
+  ~/fw-secrets-util get secret freshservice/"$fwss_key_name" --region=us-east-1 --tenant freshservice --environment=staging --assume-role arn:aws:iam::442227716440:role/fwss-secret-reader-freshservice | sed -n "s/.*\"$fwss_key_name\":\"\([^\"]*\)\".*/\1/p"
+}
+
+compose_fs_service() {
+   _fs_export_required_vars
+   GEM_CONTRIBSYS_KEY=$(get_fwss_secret gem-contribsys-key) FORMSERV_API_KEY=$(get_fwss_secret formserv-api-token) FROALA_API_KEY=$(get_fwss_secret froala-editor-key) COMPOSE_PROJECT_NAME=freshservice docker-compose -f setup/docker-compose.yml  -f setup/docker-compose-dev.yml up -d "$1" --no-recreate
+}
+
+# FS-JARVIS helper shortcuts
+_fs_setup_version() {
+    echo 1.0.0
+}
+
+_fs_podman_enable_docker_compatibility() {
+  export DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')"
+}
+
+_fs_rails() {
+    podman exec -it rails_app_server bash -c "export RAILS_ENV=development && bash"
+}
+
+_fs_rails_test() {
+    podman exec -it rails_app_server bash -c "export RAILS_ENV=test && bash"
+}
+
+_fs_ember() {
+    podman exec -it ember_server bash
+}
+
+_fs_setup_clean() {
+    podman stop $(podman ps -q) && podman rm $(podman ps -a -q) && podman volume prune
+}
+
+_fs_setup_install() {
+    cd "$(pwd)" && chmod -R +x setup && ./setup/installer/main.sh
+}
+
+_fs_ruby3_3_env() {
+    export BREW_RUBY_PATH=$(brew --prefix ruby@3.3)
+    export GEM_PATH="$GEM_HOME:$BREW_RUBY_PATH/lib/ruby/gems/3.3.0"
+    export GEM_HOME="$HOME/.gem/ruby/3.3.0"
+    export PATH="$GEM_HOME/bin:$BREW_RUBY_PATH/bin:$PATH"
+    echo "Ruby 3.3 environment set up with GEM_HOME: $GEM_HOME, GEM_PATH: $GEM_PATH and PATH: $GEM_HOME/bin"
+}
+
+_fs_docker_sync_restart() {
+    cd "$(pwd)" && \
+    _fs_podman_enable_docker_compatibility && \
+    _fs_ruby3_3_env && \
+    /opt/homebrew/opt/ruby@3.3/bin/gem exec docker-sync clean -c setup/docker-sync.yml && \
+    /opt/homebrew/opt/ruby@3.3/bin/gem exec docker-sync start -c setup/docker-sync.yml
+}
+
+_fs_setup_logs() {
+    cd "$(pwd)" && \
+    _fs_ruby3_3_env && \
+    _fs_podman_enable_docker_compatibility && \
+    (
+      /opt/homebrew/opt/ruby@3.3/bin/gem exec docker-sync logs -f &
+      docker-compose -f setup/docker-compose.yml -f setup/docker-compose-dev.yml logs -f &
+      wait
+    )
+}
+
+_fs_setup_start() {
+    _fs_run_safely podman machine start
+    _fs_podman_enable_docker_compatibility
+    podman start $(podman ps -a -q) && _fs_docker_sync_restart
+}
+
+_fs_setup_init_app_containers() {
+    _fs_azure_login
+    _fs_podman_enable_docker_compatibility
+    compose_fs_service rails_app && compose_fs_service ember_server && compose_fs_service sidekiq
+}
+
+_fs_export_required_vars() {
+   export UID
+}
+
+_fs_azure_login() {
+  nvm use 22.14 && aws-azure-login --mode gui
+}
+
+_fs_setup_reboot() {
+    JARVIS_MYSQL_VERSION=$(podman exec mysql_server mysql -u root -e "SELECT VERSION();" 2>/dev/null | tail -n 1 | tr -d ' ')
+
+    if [ "$JARVIS_MYSQL_VERSION" != "8.4.5" ]; then
+      log_error "MySQL version is not 8.4.5. Skipping reboot. Run fs-jarvis update to update MySQL version before rebooting."
+      exit 1
+    fi
+
+    podman stop rails_app_server ember_server sidekiq_server && \
+    podman rm rails_app_server ember_server sidekiq_server && \
+    _fs_run_safely bash -c "podman volume ls -q --filter dangling=true | grep -v 'freshservice_rails-bundle-data' | xargs -r podman volume rm -f" && \
+    _fs_docker_sync_restart && \
+    _fs_setup_init_app_containers
+}
+
+_fs_run_safely() {
+  local cmd="$*"
+  echo "Running command: $cmd"
+  "$@" > /dev/null || true
+  return 0;
+}
+
+_fs_setup_reset() {
+    _fs_run_safely bash -c "podman ps -q | grep -q . && podman stop \$(podman ps -q)"
+    _fs_run_safely bash -c "podman ps -a -q | grep -q . && podman rm \$(podman ps -a -q)"
+    _fs_run_safely bash -c "podman volume ls -q --filter dangling=true | grep -v 'freshservice_rails-bundle-data' | xargs -r podman volume rm -f"
+    fs-jarvis install
+}
+# _fs_run_safely podman image rm --all -f

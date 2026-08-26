@@ -1,0 +1,189 @@
+{{!--
+	USAGE OF THE COMPONENT
+
+	<AppComponents::AssociateAssetsModal
+		@toggleAssetModel			= boolean - to show/hide modal
+		@isLoanerSR						= boolean - (default: false), will be true for associating asset for loaner service requests,
+		@onAssetAssociate			= callback for 'Associate' asset submit
+		@isMultiSelect 				= boolean (default: true)
+		@disableAssetFilter			= boolean (default: false)
+		@hideUsedByColumn			= boolean (default: false)
+		@modalTitle					= string (default: Associate Assets)
+		@assetOptionIdToSelect		= number - id to select option in Asset type filter (default: 'All assets')
+		@requesterFilterOptions		= object - if present, "Requester asset's" will be shown in Asset type filter
+		@additionalQueryParams		= string - additional params to fetch assets
+	/>
+
+--}}
+<UiComponents::UiModal
+	@ariaLabel			 			= {{this.modalTitle}}
+	@toggleModal		 			= {{@toggleAssetModel}}
+	@defaultModal		 			= {{false}}
+	@canShowBackButton 	 	= {{@isStepModal}}
+	@closeOnOutsideClick 	= {{@closeOnOutsideClick}}
+	@closeOnEscape		 		= {{@closeOnEscape}}
+	@closeAction		 			= {{this.closeAssetModal}}
+	@submitText		     		= {{t "fs.form.button.associate"}}
+	@modalClassBindings	 	= "associate-asset-modal {{@customClass}}"
+	@modalTriggerId 			= {{@modalTriggerId}}
+	@sideModalDirection	 	= "right" as |modal|>
+
+	<modal.header>
+		<h1 class="title"> {{this.modalTitle}} </h1>
+	</modal.header>
+
+	<modal.body>
+		<section class="associate-asset-body">
+			<div class="asset-filter-search-section" data-test-id="asset-type-filter">
+				<PowerSelect
+					@classNames		=	"asset-type-filter"
+					@searchEnabled	=	{{true}}
+					@searchField	=	"label"
+					@renderInPlace	=	{{true}}
+					@options		=	{{this.assetTypes}}
+					@selected		=	{{this.selectedAssetType}}
+					@disabled		=	{{@disableAssetFilter}}
+					@allowRenderLikeSIC={{@allowRenderLikeSIC}}
+					@onchange		=	{{this.onAssetTypeChange}} 
+					@ariaLabel = {{t "fs.tickets.assets.asset_type"}}
+					as |field|>
+					{{field.label}}
+				</PowerSelect>
+
+				<div class="asset-search">
+					<div class="search-box {{if this.searchText 'has-text'}}">
+						{{svg-jar "dropdown-search" class="search-icon"}}
+						<Input
+							@type			=	"text"
+							class			=	"search-text-box"
+							@value			=	{{this.searchText}}
+							placeholder		=	{{this.searchAssetPlaceHolderTxt}}
+							data-test-id	=	"asset-search-bar"
+							aria-label		=	{{this.searchAssetPlaceHolderTxt}}
+							oninput			=	{{perform this.onAssetSearch value="target.value"}}
+							onkeyup			=	{{this.keyPressed}}
+						/>
+						{{#if this.searchText}}
+							<button
+								type="button"
+								class="btn btn-icon btn-no-bg close-icon"
+								aria-label={{t "fs.common.clear_search"}}
+								{{on "click" this.resetAssetSearch}}>
+								{{svg-jar "cross" class="ember-svg size-24" role="presentation"}}
+							</button>
+						{{/if}}
+					</div>
+				</div>
+			</div>
+			{{#if this.isLoanerSR}}
+				{{#if this.fetchAssetSuggestion.lastPerformed.isFinished}}
+					{{#if (or this.assetSearchResults.length (gt this.assetTotalPages 1))}}
+						<div class="asset-search-result" data-test-id="asset-search-result">
+							<div class="asset-card asset-list-header" data-test-id="asset-list-header">
+								<div class="select-all-asset {{unless @isMultiSelect 'asset-single-select'}}">
+									<UiComponents::CheckBox
+										@showLabelOnSelected  	= {{false}}
+										@showLabelOnUnSelected 	= {{false}}
+										@indeterminate          = {{this.indeterminateSelection}}
+										@id                     = "associate-asset-selectall-checkbox"
+										@checkBoxEvent					= {{this.onSelectAllAssetsClick}}
+										@value									= {{this.isAllAssetsSelected}}
+										@ariaLabel 							= {{t "fs.common.select_all"}} />
+								</div>
+								<div class="asset-name"> {{t "fs.common.name"}} </div>
+								{{#unless @hideUsedByColumn}}
+									<div class="asset-used-by"> {{t "fs.tickets.assets.used_by"}} </div>
+								{{/unless}}
+								<div class="asset-location"> {{t "fs.common.location"}} </div>
+							</div>
+							<ul class="asset-search-result-cards">
+								{{#each this.assetSearchResults as |asset|}}
+									<li class="asset-card asset-list-item" data-test-id="asset-list-item" data-asset-id={{asset.id}}>
+										<div class="select-asset">
+											{{#if @isMultiSelect}}
+
+												{{!-- template-lint-disable require-input-label --}}
+												<Input class="asset-checkbox"
+													id			= {{concat "associate-asset-checkbox-" asset.id}}
+													aria-labelledby = {{concat "associate-asset-name-" asset.id}}
+													@type		="checkbox"
+													data-test-id="asset-checkbox"
+													name		="asset-checkbox"
+													@checked	={{false}}
+													{{on "change" (fn this.onAssetCheckboxClick asset)}} />
+											{{else}}
+
+												{{!-- template-lint-disable require-input-label --}}
+												<Input class="asset-radio-btn"
+													id			= {{concat "associate-asset-radio-" asset.id}}
+													aria-labelledby = {{concat "associate-asset-name-" asset.id}}
+													@type		="radio"
+													@checked	={{false}}
+													data-test-id="asset-radio"
+													name		="asset-radio"
+													{{on "change" (fn this.onAssetRadioClick asset)}}/>
+											{{/if}}
+										</div>
+										<div id={{concat "associate-asset-name-" asset.id}} class="asset-name"> {{add-default-double-dash asset.name}} </div>
+										{{#unless @hideUsedByColumn}}
+											<div class="asset-used-by"> {{add-default-double-dash asset.user.name}} </div>
+										{{/unless}}
+										<div class="asset-location"> {{add-default-double-dash asset.location.name}} </div>
+									</li>
+								{{/each}}
+							</ul>
+							<UiComponents::Pagination
+								@pageBasedType	= {{true}}
+								@count			= {{this.count}}
+								@page			= {{this.page}}
+								@perPage		= {{this.perPage}}
+								@onPageChange	= {{this.setPageNav}}
+								@surroundCount	= {{this.paginationRoundCount}}
+								@paginationClass= {{"ember-pagination-new"}}>
+							</UiComponents::Pagination>
+						</div>
+					{{else}}
+						{{#if this.isServiceType}}
+							<div class="empty-sidemodal-list-content">
+								<AppComponents::EmptyState 
+									@imgUrl="/a/assets/images/module-tickets/empty-impacted-service.svg"
+									@emptyMessage={{t "fs.assets.associate_assets.empty_asset_search_result" }} />
+							</div>
+						{{else}}
+							<div class="empty-sidemodal-list-content">
+								<AppComponents::EmptyState
+									@imgUrl 		= "/a/assets/images/empty-states/empty-asset-search-result.svg"
+									@emptyMessage	= {{t "fs.assets.associate_assets.empty_asset_search_result"}}
+									@hintText		= {{t "fs.assets.associate_assets.empty_asset_search_hint"}}
+								/>
+							</div>
+						{{/if}}
+					{{/if}}
+				{{else}}
+					<UiComponents::Shimmer @type="split-card" @count={{4}} />
+				{{/if}}
+			{{else}}
+				<AppComponents::AssociateAssetsModal::AssociateAssetsTable
+					@fetchAssetData	=	{{this.fetchAssetData}}
+					@initialLoading	=	{{this.refreshMeta}}
+					@getAssetType 	=	{{this.getAssetType}}
+					@assetList		=	{{this.assetData}}
+					@page			=   {{this.page}}
+					@isMultiSelect  =   {{@isMultiSelect}}
+					@moduleName		=	{{@moduleName}}
+					@hasSelection	=	{{gt this.assetsToAssociate.length 0}}
+					@onRowSelection =   {{this.onRowSelection}}
+					@assetTableMeta =   {{this.assetTableMeta}}
+					@assetSubType = {{@assetSubType}}
+					@selectedAssetType = {{this.selectedAssetType}}
+				/>
+			{{/if}}
+		</section>
+	</modal.body>
+
+	<modal.footer
+		@closeModel = {{fn this.closeAssetModal true}}
+		@submitDisabled	=	{{this.modalSubmitDisabled}}
+		@submitAction		=	{{this.onAssociateAssetSubmit}}/>
+
+</UiComponents::UiModal>

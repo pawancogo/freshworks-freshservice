@@ -1,0 +1,1 @@
+//= require app/catalog_items/add_item

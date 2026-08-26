@@ -1,0 +1,1 @@
+//= require app/freshchat/freshchat_integration.js

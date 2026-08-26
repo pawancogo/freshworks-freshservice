@@ -1,0 +1,14 @@
+//= require prototype-1.6.js
+//= require jquery-1.8.3.min.js
+//= require jquery_ujs.js
+//= require jquery.pjax.js
+//= require subscription/bootstrap.js
+//= require frameworks/plugins/jquery.livequery.js
+//= require frameworks/plugins/jquery.itoggle.js
+//= require subscription/subscription_init.js
+//= require frameworks/plugins/jquery.validate.js
+//= require frameworks/plugins/jquery.ui.js
+//= require frameworks/plugins/jquery.ui.timepicker.addon.js
+//= require frameworks/plugins/select2.js
+//= require security.js
+//= require frameworks/jquery.serializejson.js

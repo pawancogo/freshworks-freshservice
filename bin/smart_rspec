@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Acquires one of parallel test DB / Redis slots (TEST_ENV_NUMBER "", 2, 3...)
+# via atomic per-slot lock directories, then runs RSpec. Prevents collisions when
+# multiple local processes share the same host (e.g. Cursor subagents).
+# The number of slots can be configured via SMART_RSPEC_MAX_SLOTS (default: 6).
+
+set -uo pipefail
+
+ITILDESK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LOCK_BASE="${ITILDESK_ROOT}/tmp/smart_rspec_locks"
+
+# Hardcoded configuration: developers can update this directly in the source.
+# A MAX_SLOTS of 6 with the default slot ("") reserved for developers leaves 5 slots (2-6) for agents.
+MAX_SLOTS=6
+
+mkdir -p "${LOCK_BASE}"
+
+try_slot() {
+  local slot=$1
+  local test_env_num=$2
+  shift 2
+  local lock="${LOCK_BASE}/slot_${slot}"
+
+  if ! mkdir "${lock}" 2>/dev/null; then
+    return 125
+  fi
+
+  (
+    cd "${ITILDESK_ROOT}" || exit 1
+    export TEST_ENV_NUMBER="${test_env_num}"
+    echo "smart_rspec: Acquired slot ${slot} (TEST_ENV_NUMBER='${test_env_num}'). Running rspec..." >&2
+    exec bundle exec rspec "$@"
+  ) &
+  local child_pid=$!
+
+  cleanup() {
+    # If the script is killed, kill the child rspec process too
+    kill -TERM "${child_pid}" 2>/dev/null || true
+    rmdir "${lock}" 2>/dev/null || true
+  }
+  trap cleanup EXIT INT TERM HUP
+
+  wait "${child_pid}"
+  local ret=$?
+  trap - EXIT INT TERM HUP
+  cleanup
+  return "${ret}"
+}
+
+while true; do
+  # We skip slot 1 (TEST_ENV_NUMBER="") so developers can run manual bundle exec rspec without collisions
+  for ((slot=2; slot<=MAX_SLOTS; slot++)); do
+    test_env_num="${slot}"
+
+    try_slot "${slot}" "${test_env_num}" "$@"
+    ec=$?
+
+    if [[ "${ec}" -eq 125 ]]; then
+      continue
+    fi
+    exit "${ec}"
+  done
+
+  echo "smart_rspec: all available test database slots (2 to ${MAX_SLOTS}) are busy. Waiting 3 seconds..." >&2
+  sleep 3
+done

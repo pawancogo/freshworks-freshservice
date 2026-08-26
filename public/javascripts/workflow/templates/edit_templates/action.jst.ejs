@@ -1,0 +1,275 @@
+<%
+	var hasDOM = ["autocomplete", "text", "number", "paragraph", "decimal", "nested_field", "single_email", "business_hours_dropdown", "date", "url"];
+	var forms= WORKFLOW_CONSTANTS.TEMPLATE_FORMS;
+	var single_actions = ['delete_ticket','mark_as_spam','skip_notification','send_to_pagerduty'];
+	var id = obj.name.concat('_').concat(Math.floor(Math.random()*10000));
+	var isTagMultiLookupField = obj.name == 'remove_tag' && obj.domtype == 'autocomplete_multiple_select';
+	if (isTagMultiLookupField) {
+		obj.choices = (_.isArray(data.value) ? data.value : [data.value]).map(function(val){ return [val, val] });
+	}
+	function getDataValue(data) {
+  	return data.name == 'add_a_cc'
+    ? [].concat(data.value, data.rg_list, data.ag_list).filter(Boolean)
+    : data.value;
+	}
+%>
+<% if((jQuery.inArray(obj.domtype, hasDOM) == -1 && obj.domtype != 'checkbox' && jQuery.inArray(obj.domtype, forms) == -1 && jQuery.inArray(obj.name, single_actions) == -1) || isTagMultiLookupField){ %>
+	<% var dataValue = getDataValue(data);
+	   var objKey, isDataValueArray = Array.isArray(dataValue), pluckContentValue;
+        if(typeof data.value == 'object' && obj.domtype == 'dependent_multiselect' && (data.value["user_data"] || data.value["cab_data"])){
+            objKey = [];
+            if(data.value.user_data){
+                objKey = objKey.concat(data.value.user_data);
+            }
+            if(data.value.cab_data){
+                objKey = objKey.concat(data.value.cab_data);
+            }
+            objKey = [].concat.apply([],objKey);
+            if(Array.isArray(objKey)){
+                pluckContentValue = [];
+                for(var i = 0; i < objKey.length; i++){
+                    pluckContentValue.push(obj.choices && context.pluck(obj.choices, objKey[i], data.init_data, data.name));
+                }
+            }
+            else{
+                pluckContentValue = obj.choices && context.pluck(obj.choices, objKey, data.init_data, data.name);
+            }
+        }
+				else if(!isDataValueArray && !data.readers){
+					// If multilevel key is present, cases for Reader
+					if(data.multilevel_key) {
+						objKey = data.multilevel_key;
+					}else if(typeof data.value == 'object'){
+							objKey = Object.keys(data.value)[0];
+							}else{
+								objKey = data.value;
+							}
+							pluckContentValue = obj.choices && context.pluck(obj.choices, objKey, data.init_data, data.name);
+					}
+    %>
+    <% if(data.readers) { %>
+		<% jQuery.each(data.readers, function(index, reader){  %>
+			<% if(!context.handleInvalidMultilevelCases(reader, obj)) { %>
+				<% var readerData = {
+						'id': reader.id,
+						'node_id': reader.node_id,
+						'value': reader.value,
+						'name': reader.name,
+						'parent': reader.parent
+					}
+				%>
+				<div class="filter-selected" 
+				     data-type="value" 
+				     data-id="<%- reader.id %>"
+				     data-node_id="<%- reader.node_id %>"
+				     value="<%- reader.value %>"
+				     data-val_type="reader">
+					<%- reader.name %>
+					<% if(workflow_module == 'change' && data.name == 'send_approval_mail') { %>
+                        <input type="hidden" name="value" value="<%- reader.value %>" userType="reader"/>
+                    <% }
+                    else{%>
+                        <input type="hidden" name="value" value="<%- reader.value %>" />
+                    <%}%>
+					<% if(data.name == 'send_approval_mail' && reader.node_id) { %>
+						<input type="hidden" name="approval_reader_data" value='<%- JSON.stringify(readerData) %>' />
+					<% } else if(data.name == "set_requester" && reader.node_id){ %>
+							<input type="hidden" name="set_requester_reader_data" value='<%- JSON.stringify(readerData) %>' />
+					<% } else if(data.name == "set_request_for" && reader.node_id){ %>
+							<input type="hidden" name="set_request_for_reader_data" value='<%- JSON.stringify(readerData) %>' />
+					<% } else if(data.name == 'add_watcher' && reader.node_id) { %>
+						<input type="hidden" name="add_watcher_reader_data" value='<%- JSON.stringify(readerData) %>' />
+					<% } else if(data.name == 'add_a_cc' && reader.node_id) { %>
+						<input type="hidden" name="add_a_cc_reader_data" value='<%- JSON.stringify(readerData) %>' />
+					<% } %>
+					<% if(obj.domtype == 'multiple_select' || obj.domtype == 'dependent_multiselect' ) { %>
+						<span class="close-pill"></span>
+					<% } %>
+				</div>
+			<% } %>
+		<% }) %>
+	<% } %>
+	<%if (data && data.lookup_data) { %>
+		<% jQuery.each(data.lookup_data, function(index, lookupData){  %>
+			<div class="filter-selected" 
+				     data-type="value" 
+				     data-id="<%- lookupData.id %>"
+				     data-node_id=""
+				     value="<%- lookupData.value %>"
+				     data-val_type="lookup">
+					<%- lookupData.name %>
+					<input type="hidden" name="<%- data.name %>_lookup_data" value='<%- lookupData.value %>' />
+					<% if(obj.domtype == 'multiple_select' || obj.domtype == 'dependent_multiselect' ) { %>
+						<span class="close-pill"></span>
+					<% } %>
+				</div>
+		<% }) %>
+	<% } %>
+	<% if(data.sr_lookup_fields) { %>
+		<% jQuery.each(data.sr_lookup_fields, function(index, item_fields){  %>
+			<% var itemId = index %>
+			<% jQuery.each(item_fields, function(dataIndex, dataObj){  %>
+				<% var itemData = {
+						'itemId': itemId,
+						'value': dataObj.value,
+						'name': dataObj.name,
+						'parent': 'sr_lookup_fields'
+					}
+				%>
+				<div class="filter-selected" 
+				     data-type="value" 
+				     data-id="<%- dataIndex %>"
+				     value="<%- dataObj.value %>"
+				     data-val_type="sr_lookup">
+					<%- dataObj.name %>
+					<input type="hidden" name="value" value="<%- dataObj.value %>" />
+					<% if(_.include(WORKFLOW_CONSTANTS.SERVICE_ITEM_LOOKUP_OPTS, data.name)) { %>
+						<% var input_name = data.name === 'responder_id' ? 'responder_id_service_item_data' : 'service_item_lookup_data' %>
+						<input type="hidden" name='<%= input_name %>' data-item-id='<%= itemId %>' value='<%- JSON.stringify(itemData) %>' />
+					<% } %>
+					<% if(obj.domtype == 'multiple_select') { %>
+						<span class="close-pill"></span>
+					<% } %>
+				</div>
+			<% }) %>
+		<% }) %>
+	<% } %>
+	<% if(isDataValueArray){ %>
+		<% 
+			var initData = data.name == 'add_a_cc' ? [].concat(data.init_data.ag_list_info || [], data.init_data.rg_list_info || [], data.init_data.user_info || []) : data.init_data; 
+			var dataValue = getDataValue(data); 
+		%>
+		<% jQuery.each(dataValue, function(index, value){ %>
+			<% pluckContentValue = context.pluck(obj.choices, value, initData, data.name); %> 
+			<% if(pluckContentValue != undefined){ %>
+				<div class="filter-selected" 
+				     data-type="value" 
+				     value="<%- value %>">
+					<%= pluckContentValue[1] %>
+					<% 
+						var bindName = pluckContentValue[2];
+						var bindNameMap = {
+	    				'requester_groups': 'rg_list',
+	    				'agent_groups': 'ag_list'
+						};
+						bindName = bindNameMap[bindName] || 'value'; 
+					%>
+					<input type="hidden" name="<%- bindName %>" value="<%- value %>" />
+					<% if(obj.domtype == 'multiple_select' || obj.domtype == 'autocomplete_multiple_select' || obj.domtype == 'autocomplete_multiple_select_subconditions') { %>
+						<span class="close-pill"></span>
+					<% } %>
+				</div>
+			<% } %>
+		<% }) %>
+
+		<% if(data.name == 'add_a_cc' && data.external_emails != undefined) { %>
+			<%= JST['workflow/templates/forms/external_emails']({ context: context, data: data, obj: obj }) %>
+		<% } %>
+		
+	<% } else if(obj.domtype == 'dependent_multiselect' && (context.module == 'change' || context.editdata.performer == 'parent_change') && pluckContentValue){%>
+			<% var is_array = pluckContentValue.some(function(obj){return Array.isArray(obj)}) 
+			if(is_array){
+                for(var i=0; i < pluckContentValue.length; i++){
+                    if(obj.nested_choices[objKey[i]]){
+                        usertype = "cab";
+                    }else{
+                        usertype = "user";
+					} %><% if(pluckContentValue[i]){ %>
+						<div class="filter-selected" data-type="value" value="<%= objKey[i] %>">
+								<i class="ficon-close close-pill"></i>
+									<%= pluckContentValue[i][1] %>
+										<input type="hidden" name="value" value="<%= objKey[i] %>" userType='<%- usertype %>' />
+						</div>
+						<% }
+					}
+			}else{%>
+                <div class="filter-selected"  data-type="value" value="<%= objKey %>">
+                    <%= pluckContentValue[1] %>
+                    <input type="hidden" name="value" value="<%= objKey %>" />
+                </div> 
+		<% }
+	   } else { %>
+			<% if(data.name == 'add_a_cc' && data.external_emails != undefined) { %>
+				<%= JST['workflow/templates/forms/external_emails']({ context: context, data: data, obj: obj }) %>
+			<% } %>
+			<% if(pluckContentValue != undefined){ %>
+				<!-- If multilevel key is present, the format of displaying value will be 'R1-Read for Reader.Name', along with additional params to be sent in the edit mode -->
+				<% if(data.multilevel_key){ %>  
+					<%
+						var selectedField = _.find(pluckContentValue[3], function(field){ return field.name == data.value})
+					%>
+					<% if(!_.isEmpty(selectedField)){ %>
+						<div class="filter-selected" data-type="value" value="<%- data.value %>">
+                            <% var multilevelLabel = pluckContentValue[1].split('-')[0].trim() + '.' + selectedField.value %>
+							<%= multilevelLabel %>
+							<input type="hidden" name="value" value="<%- data.value %>" />
+							<input type="hidden" name="parent_value" value="<%- data.parent_value %>" />
+							<input type="hidden" name="multilevel_key" value="<%- pluckContentValue[0] %>" />
+							<input type="hidden" name="multilevel_label" value="<%- multilevelLabel %>" />
+						</div>
+					<% } %>
+				<% } else if (data.value !== undefined) { %>
+					<div class="filter-selected" data-type="value" value="<%- data.value %>">
+				 		<% if(obj.domtype == 'dropdown' || obj.domtype == 'dropdown_blank' || obj.domtype == 'multiple_select'){ %>
+								<%= pluckContentValue[1] %>
+								<% if(obj.domtype == 'multiple_select') { %><span class="close-pill"></span><% } %>
+				 		<% }else { %>
+				 				<% if(data.value === ''){ %>
+				 					<%= translate('none') %>	
+				 				<%} else { %>
+				 					<%= data.value %>
+				 				<% } %>
+				 		<% } %>
+						<input type="hidden" name="value" value="<%- data.value %>" />
+					</div>
+				<% } %>
+			<% } %>
+	<% } %>
+<% } else if(obj.domtype == 'checkbox') { %>
+	<div class="filter-selected" data-type="value" value="<%- data.value %>">
+		<%= context.pluck([["0", translate('not_selected')],["1", translate('selected')]], data.value)[1] %>
+		<input type="hidden" name="value" value="<%- data.value %>" />
+	</div>
+<% } else if(!obj.hasOwnProperty('type')) { %>
+	<% if(data && data.sr_fields && obj.domtype == 'date') { %>
+		<% jQuery.each(data.sr_fields, function(index, item_fields){  %>
+			<% var itemData = {
+					'itemId': index,
+					'value': item_fields.value,
+					'name': item_fields.name,
+					'parent': 'sr_fields'
+				}
+			%>
+			<div class="filter-selected" 
+			     data-type="value" 
+			     data-id="<%- index %>"
+			     value="<%- item_fields.value %>">
+				<%- item_fields.name %>
+				<input type="hidden" name="value" value="<%- item_fields.value %>" />
+				<input type="hidden" name='custom_date_service_item_data' value='<%- JSON.stringify(itemData) %>' />
+				<input type='hidden' name='parent_value' value='service_request_fields'>
+				<input type='hidden' name='item_id' value="<%- index %>">
+			</div>
+		<% }) %>
+	<% } %>
+	<%
+		var isPresent = true;
+		if(data && data.multilevel_key) {
+			// Third parameter to the below function represents, if it is a reader object or generic data object
+			isPresent = !context.handleInvalidMultilevelCases(data, obj, 'data');
+		}
+		if(data && data.sr_fields) {
+			isPresent = false;
+		}
+	%>
+	<% if(isPresent) { %>
+		<%= JST['workflow/templates/forms/elements']({ context: context, type: 'filter-'.concat(obj.domtype), domtype: obj.domtype, field_type: obj.field_type, data: data, id:id, state: obj.state }) %>
+	<% } %>
+<% } %>
+<%
+	setTimeout(function(){
+		if(obj.name == 'send_approval_mail'){
+			jQuery('[data-id="'+obj._id+'"]').find('.approval_choice_select').select2('val', data.approval_type);
+		}
+  }, 100);
+%>

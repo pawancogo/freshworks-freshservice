@@ -1,0 +1,110 @@
+<%
+	count = 0
+	is_public_approval_page ||= false
+%>
+<% fields.each do |field|%> 
+	<%
+		next if @hidden_req_item_fields&.dig(requested_item.id.to_s)&.include?(field.name)
+	%>
+	<% if field.field_type.eql?("custom_checkbox")%>
+		<% if(count != 0) %> </tr> <% end %>
+	  	<% count = 0 %>
+	  	<tr>
+	  		<%= content_tag(:td, (check_box_tag(field.name, "", requested_item.fetch_field_value_for_approvals(field).to_s, :disabled => true) + label_tag(field.label.html_safe, field.label.html_safe)), :class => "#{field.field_type}", :colspan=>"2") if requested_item.fetch_field_value_for_approvals(field).present? %>
+	  	</tr>
+	  	<% elsif field.content_field? %>
+				<tr></tr>
+	  <% elsif field.lookup_field? %>
+    <% unless lookup_field_value&.send(field.column_name).blank? %>
+      <% if (count != 0) %> </tr> <% end %>
+      <% count = 0 %>
+      <% if lookup_field_details[field.name] %>
+        <tr>
+          <%= content_tag(:td, (label_tag(field.label.html_safe, field.label.html_safe) + lookup_field_details[field.name][:value]), :class => "#{field.field_type}", :colspan => "2") %>
+        </tr>
+      <% end %>
+    <% end %>
+	<% elsif field.attachment_field? %>
+		<% attachments = requested_item.fetch_field_value_for_approvals(field) %>
+		<% if attachments.present? %>
+    	<tr>
+    	  <%= content_tag(:td, class: field.field_type, colspan: "2") do %>
+    	    <%= label_tag(nil, field.label.html_safe) %>
+			<ul class="attachment_list">
+    	    <%= safe_join(attachments.map { |attached| attachment_list(attached, false, "custom_attachment_approval_page", nil) }) %>
+			</ul>
+			<% end %>
+    	</tr>
+		<% end %>
+	<% elsif field.rich_text_field? && requested_item.fetch_field_value_for_approvals(field).present? %>
+		<tr>
+		 	<%= content_tag(:td, (label_tag(field.label.html_safe,field.label.html_safe) + requested_item.fetch_field_value_for_approvals(field).to_s.html_safe), :class => "#{field.field_type}", :colspan=>"2") %>
+		</tr>
+  <% elsif field.multi_select_field? %>
+    	<% if requested_item.msf_data(field).present? %>
+    	<% if (count != 0) %> </tr> <%end%>
+        <tr>
+          <%= content_tag(:td, (label_tag(field.label.html_safe, field.label.html_safe) + requested_item.msf_data(field, :value_as_str)), :class => "#{field.field_type}", :colspan => "2") %>
+        </tr>
+    	<% end %>
+	<% else %>
+		<% if requested_item.fetch_field_value_for_approvals(field).present? %>
+			<% if ["custom_text", "custom_paragraph"].include? (field.field_type) %>
+				<% if(count != 0) %> </tr> <% end %>
+	  			<% count = 0 %>
+				<tr>
+					<%= content_tag(:td, (label_tag(field.label.html_safe,field.label.html_safe) + (" &#8200;").html_safe + (field.field_type.eql?("custom_paragraph") ? (content_tag(:pre, requested_item_value.send(field.column_name).to_s)) : requested_item.fetch_field_value_for_approvals(field).to_s)), :class => "#{field.field_type}", :colspan=>"2") %>
+				</tr>
+      <% elsif field.field_type.eql?("custom_url")  %>
+        <% if(count != 0) %> </tr> <% end %>
+        <% count = 0 %>
+        <tr>
+          <% val =  requested_item_value.safe_send(field.column_name).to_s %>
+          <% href_val = is_valid_url?(val) ? val : "javascript:void(0);" %>
+          <%= content_tag(:td, (label_tag(field.label.html_safe,field.label.html_safe)
+              .concat((" &#8200;").html_safe)
+              .concat(content_tag(:a, h(val), href: href_val, target: "_blank", rel: "noreferrer"))
+          ), class: "#{field.field_type}", colspan: "2") %>
+        </tr>
+			<% elsif field.field_type.eql?("custom_date") %>
+					<% if(count == 0) %> <tr> <% end %>
+					<% date_only = !field.field_options.nil? && field.field_options["date_only"].to_s == "true" %>
+					<%= content_tag(:td, (label_tag(field.label.html_safe,field.label.html_safe) + formated_date(requested_item.fetch_field_value_for_approvals(field),{:format=> date_only ? :short_day_with_week : :short_day_with_time, :include_year => true})), :class => "#{field.field_type}") %>
+					<% 
+					count+=1 
+					if(count == 2)
+						count = 0
+					%>
+						</tr>
+					<% end %>
+			<%else%>
+				<% if(count == 0) %> <tr> <% end %>
+				<td class="<%=field.field_type %>">
+					<label for="<%=field.label.html_safe%>"><%= field.label.html_safe %></label>
+					<%= CGI.unescape_html requested_item.fetch_field_value_for_approvals(field).to_s %>
+					<%if field.field_type.eql?("nested_field")%>
+						<% field.nested_fields.each_with_index do |nf,index|%>
+							<%= content_tag(:div, ("<span class='ficon-tree'></span>".html_safe + label_tag(nf.label.html_safe,nf.label.html_safe) + CGI.unescape_html(requested_item_value.send(nf.column_name))),:class => "nested_field_lvl_#{index+1}") unless requested_item_value.send(nf.column_name).blank? %>
+						<% end %>
+					<%end%>
+				</td>
+				<% count+=1 %>
+				<%if(count == 2)
+					count = 0 %>
+					</tr>
+				<% end %>
+			<%end%>
+		<%end%>
+	<%end%>
+	<% if field.has_section?
+			value = requested_item_value.send(field.column_name)
+			if value.present?
+				dependent_ids = field.fetch_opted_choice(value)
+				sec_fields = dependent_ids.each_with_object([]) { |id, arr|
+					arr << (is_portal ? field.fetch_portal_sec_field_by_id(id, is_public_approval_page) : field.fetch_sec_field_by_id(id))
+				}.compact
+			end
+		%>
+		<%= render :partial => "/catalog/request_items/catalog_fields", :locals => {:fields => sec_fields, :requested_item_value => requested_item_value,:lookup_field_value => lookup_field_value, :lookup_field_details => lookup_field_details, :requested_item => requested_item, :is_public_approval_page => is_public_approval_page } if sec_fields.present?%>
+	<% end %>
+<% end %>

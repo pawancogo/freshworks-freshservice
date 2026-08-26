@@ -1,0 +1,1000 @@
+<% content_for :pagefixed do %>
+  <%= stylesheet_link_tag_with_rtl :'cdn/autosuggest_inquisitor' %>  
+  <%= stylesheet_link_tag_with_rtl :'cdn/conditional_filter' %>
+  <%= javascript_include_tag :'cdn/conditional' %>
+  <%= javascript_tag do %>
+    var isSupervisor = <%= @is_supervisor ? true : false %>;
+    // Condition Parsing 
+    // This template contains the dom population information 
+    var conditional_dom = function(filter, id, compName, initFeed, val, classname, _dataAttr){
+      var type      = filter.domtype;
+      var initFeed  = initFeed || {};
+      var compName  = compName || "filter";
+      var value = val || "value";
+      var _data_attr = _dataAttr || {};
+      var _class_name = classname || '';
+      // Conditional Dom created based on the options available 
+      c_dom = "";
+      switch (type) {
+        case 'text':
+        case 'number':
+        case 'decimal':
+        case 'url':
+        case 'phone_number':
+        case 'autocompelete_select':
+        case 'autocompelete':
+          c_dom = FactoryUI.text("", value, unescapeHtml(DOMPurify.sanitize(initFeed[value])), type + ' required text row-fluid ');
+          jQuery(c_dom).prop("id", id);
+        break;
+        case 'date':
+          c_dom = FactoryUI.date("", value, initFeed[value], 'date text required datepicker_popover', "<%=AccountConstants::DATA_DATEFORMATS[AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format]][:datepicker] %>");
+        break;
+        case 'dropdown':
+        case 'dropdown_blank':
+          var choices = [];
+          var agent_updated_flag;
+          // hack for agent updated event to avoid migration - Setting a flag
+          if (initFeed.name === "responder_id" && initFeed[value] === undefined) { agent_updated_flag = 1; }
+          initFeed[value] = initFeed[value] || "";
+          filter.choices.each(function(arrayItem){
+            choices.push({
+              name: arrayItem[0],
+              value: unescapeHtml(arrayItem[1])
+            });
+          });
+          c_dom = FactoryUI.dropdown(choices, value, _class_name, _data_attr);
+          if(agent_updated_flag == 1){
+            jQuery(c_dom).val("--");
+          }
+          else{
+            jQuery(c_dom).val(initFeed[value]);
+          }
+
+          //Monkey patch
+          if(initFeed[value]==''){ jQuery(c_dom).attr('placeholder', 'None'); }
+        break;
+
+        case 'dropdown_with_cls':
+          var choices = [];
+          var agent_updated_flag;
+          // hack for agent updated event to avoid migration - Setting a flag
+          if (initFeed.name === "responder_id" && initFeed[value] === undefined) { agent_updated_flag = 1; }
+          initFeed[value] = initFeed[value] || "";
+          filter.choices.each(function(arrayItem){
+            choices.push({
+              name: arrayItem[0],
+              value: unescapeHtml(arrayItem[1]),
+              cls: arrayItem[2]
+            });
+          });
+          _class_name = _class_name + " location_cls";
+          c_dom = FactoryUI.dropdownwithoptioncls(choices, value, _class_name, _data_attr);
+          if(agent_updated_flag == 1){
+            jQuery(c_dom).val("--");
+          }
+          else{
+            jQuery(c_dom).val(initFeed[value]);
+          }
+
+          //Monkey patch
+          if(initFeed[value]==''){ jQuery(c_dom).attr('placeholder', 'None'); }
+        break;
+
+        case 'task':
+            var editId  = initFeed["identity"] || id,
+            enhanceTask = jQuery("<div class='enhance-task'> ").attr({
+              "data-id": editId
+            }),
+            taskFields = filter.fields,
+            dateFormat = '<%= AccountConstants::DATA_DATEFORMATS[AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format]][:datepicker].to_json.html_safe %>',
+            placeholderFormat= '<%=placeholder_format%>',
+            olaPolicyEnabled = <%=Account.current.ola_policy_enabled?('ticket')%>,
+            customFields = {
+              "custom_paragraph": "paragraph",
+              "custom_text": "text",
+              "custom_url": "url",
+              "custom_number": "numberWithoutDecimal",
+              "custom_decimal": "number"
+            },
+            taskGroups = '';
+            var taskWorkspaces = '';
+
+            // 12/24 hr format setting
+            jQuery.fn.timepickerinput.defaults.timeFormat = '<%=FsTimeFormat::FORMAT_MAPPINGS[:timepicker][FsTimeFormat.find_time_format]%>'; 
+
+            function addFieldChoices(fieldChoices){
+              return fieldChoices && fieldChoices.map(function(choice){
+                return {
+                      name:  choice[0],
+                      value: unescapeHtml(choice[1])
+                  };
+              });
+            }
+            var identity= FactoryUI.hidden("identity",editId);
+            
+            taskFields.forEach(function (field) {
+              var time, clear, requiredLabel, groupsValue, agentValue, assignToClass, 
+              taskField = '', 
+              checkbox = '', 
+              target = '',
+              required = field.required ? 'required' : '',
+              fieldValue = field.default ?  (initFeed[field.name] || '') : (initFeed['custom_field']?.[field.name] || ''),
+              labelName = editId+'['+field.name+']',
+              fieldName = '',
+              insideEnhanceTask = jQuery('<div class="row-fluid">');
+
+              if(field.field_type != 'custom_checkbox') {
+                if(required) {
+                  jQuery(insideEnhanceTask).append("<label class='span2'>"+ field.label+"<span class='required_star'>*</span></label>");
+                } else {
+                  jQuery(insideEnhanceTask).append("<label class='span2'>"+ field.label+"</label>")
+                }
+              }
+
+              if(field.name === 'title') {
+                jQuery(insideEnhanceTask).append(FactoryUI.text("",editId+'['+editId+']',initFeed[editId],"required title text").data(
+                  "ignorePlaceholders", 'triggered_event')).append(identity);
+              } else if(field.name === 'note') {
+                jQuery(insideEnhanceTask).append(FactoryUI.paragraph("", labelName ,DOMPurify.sanitize(initFeed["note"]), required +" paragraph-redactor insert-placeholder-target add-task-scenario"));
+              } else if(field.field_type ==='custom_dropdown' || field.name === 'due_in') {
+                if(field.name === "group_belongs"){
+                  taskGroups = FactoryUI.dropdown(addFieldChoices(field.choices), labelName, required+ " dropdown "+ _class_name, _data_attr);
+                  jQuery(taskGroups).val(fieldValue); 
+                  jQuery(insideEnhanceTask).append(taskGroups);
+                } else if(field.name === 'due_in' && olaPolicyEnabled) {
+                  taskField = FactoryUI.dropdown(addFieldChoices(field.choices), labelName, required+ " dropdown disabled "+ _class_name, _data_attr);
+                  jQuery(taskField).val(fieldValue); 
+                  jQuery(insideEnhanceTask).append(taskField).append('<i class="ficon-info-small tooltip align-tooltip" title="<%= I18n.t('js_translations.ola_policy.warn_msg') %>"></i>');
+                } else {
+                  taskField = FactoryUI.dropdown(addFieldChoices(field.choices), labelName, required+ " dropdown "+ _class_name, _data_attr);
+                  jQuery(taskField).val(fieldValue); 
+                  jQuery(insideEnhanceTask).append(taskField);
+                }
+              } else if(field.name == 'workspace_id') {
+                  taskWorkspaces = FactoryUI.dropdown(addFieldChoices(field.choices), labelName, required+ " dropdown "+ _class_name, _data_attr);
+                  jQuery(taskWorkspaces).val(fieldValue);
+                  jQuery(insideEnhanceTask).append(taskWorkspaces);
+              }else if(field.field_type === 'custom_date') {
+                fieldName = editId+"["+field.name+"_date]";
+                if(field.date_only) { 
+                  taskField =  jQuery('<input class="datepair date">').addClass(required)
+                                    .attr({
+                                      "placeholder": placeholderFormat,
+                                      "data-date-format": dateFormat,
+                                      "name": fieldName,
+                                      "value": fieldValue[0]
+                                    })
+                  clear = jQuery('<span class="clear_date_time">').append(I18n.t('js_translations.datepicker.clear'));
+                  jQuery(insideEnhanceTask).append(jQuery('<div class="date_time_box">').append(taskField).append(clear));                        
+                } else { 
+                  taskField =  jQuery('<input class="datepair date">').addClass(required)
+                                .attr({
+                                  "placeholder": placeholderFormat,
+                                  "data-date-format": dateFormat,
+                                  "name": fieldName,
+                                  "value": fieldValue && fieldValue[0]
+                                })
+                  time = jQuery('<input class="datepair time_input ui-timepicker-input">')
+                          .addClass(required)
+                          .attr({
+                            "placeholder": "HH:mm",
+                            "name": fieldName,
+                            "value": fieldValue && fieldValue[1]
+                          })
+                  clear = jQuery('<span class="clear_date_time">').append(I18n.t('js_translations.datepicker.clear'));
+                  jQuery(insideEnhanceTask).append(
+                    jQuery('<div class="date_time_box">')
+                    .append(taskField)
+                    .append(time)
+                    .append(clear))
+                }                
+              } else if(field.field_type === 'custom_checkbox') {
+                taskField = fieldValue ? "checked" : "";
+                checkbox =  jQuery('<input class="scenario-task-checkbox"  type="checkbox"'+ taskField +' >')
+                                .addClass(required)
+                                .attr({
+                                  "name": labelName,
+                                  "value": fieldValue
+                                })
+                  requiredLabel = required ?  jQuery('<label>'+ field.label +'<span class="required_star"> *</span></label>') : jQuery('<label>'+ field.label + '</label>');
+                  taskField = requiredLabel.append(checkbox);
+                  jQuery(insideEnhanceTask).addClass("checkbox").append(taskField);
+              } else if(customFields[field.field_type]) {
+                jQuery(insideEnhanceTask).append(FactoryUI[customFields[field.field_type]]('', labelName, fieldValue, required+' '+ customFields[field.field_type], '').prop('outerHTML') );
+              }
+  
+              jQuery(enhanceTask).append(insideEnhanceTask);  
+            })
+
+
+            jQuery('#ActionList').on('change', '.scenario-task-checkbox', function(ev) {
+              target = ev.target.checked;
+              jQuery('.scenario-task-checkbox').val(target ? target : '');
+            })
+
+            jQuery(taskGroups).change(function() {
+              var $this = jQuery(this);
+              groupsValue = $this.val();
+              assignToClass = $this.parents('fieldset').find('[name="'+editId+'[assign_to]"]');
+              var workspace_id = $this.parents('fieldset').find('[name="'+editId+'[workspace_id]"]').val();
+              var data_hash = {workspace_id: workspace_id};
+              agentValue = assignToClass.val();
+              jQuery.ajax({
+                type:        'GET',
+                data:        data_hash,
+                url:         '/helpdesk/commons/group_agents/'+groupsValue,
+                contentType: 'application/text',
+                success:     function(data){
+                  assignToClass.html(data);
+                  if(assignToClass.data("select2")){
+                    assignToClass.select2('val',agentValue ? agentValue: 'none');
+                  } else {
+                    assignToClass.val(agentValue);
+                  }
+                }
+              });
+            });
+            jQuery(taskWorkspaces).change(function() {
+              var $this = jQuery(this),
+                  workspaceValue = $this.val(),
+                  groupField = $this.parents('fieldset').find('[name="'+editId+'[group_belongs]"]'),
+                  groupValue = groupField.val();
+              jQuery.ajax({
+                type:        'GET',
+                url:         '/helpdesk/commons/workspace_groups/'+workspaceValue,
+                contentType: 'application/text',
+                success:     function(data){
+                  groupField.html(data);
+                  if(groupField.data("select2")){
+                    groupField.select2('val', groupValue ? groupValue: 'none');
+                  } else {
+                    groupField.val(groupValue);
+                  }
+                  groupField.trigger('change');
+                }
+              });
+            });
+            
+            
+
+            c_dom=jQuery('<div class="va_rules_task" />')
+                  .append(enhanceTask);
+                
+        break;
+        case 'business_hours_dropdown':
+          var mapSelectHash = function(type){
+                          var c = [];
+                          filter[type].each(function(aI){ 
+                            c.push({ name: aI[0], value: unescapeHtml(aI[1]) });
+                          });
+                          return c;
+                        },
+
+              $ch = FactoryUI
+                     .dropdown(mapSelectHash('choices'), value, _class_name, _data_attr)
+                     .val(initFeed.value),
+
+              $bh_val = mapSelectHash('business_hours_choices'),
+
+              $bh = FactoryUI
+                        .dropdown($bh_val, "business_hours_id", _class_name, _data_attr)
+                        .val(initFeed.business_hours_id);
+
+
+              if($bh_val.length > 1){
+                c_dom = jQuery("<div/>")
+                          .append($ch)
+                          .append($bh);
+              }else {
+                c_dom = jQuery("<div/>").append($ch)
+              }
+
+            break;
+        case 'optgroup':
+          c_dom = FactoryUI.optgroup(filter.choices, "value", _class_name, _data_attr);
+          jQuery(c_dom).val(initFeed["value"]);
+        break;
+        case 'paragraph':
+          var className = filter.is_mini_para ? "para-mini paragraph" : "paragraph",
+            fieldValue = unescapeHtml(DOMPurify.sanitize((initFeed[value]))),
+            currentCharCount = fieldValue ? fieldValue.length : 0,
+            countElement = jQuery("<div class='para-count va-para-count'><span class='current-count'>" + currentCharCount + "</span> / <%= Import::CustomField::MAX_LENGTH_MINI_PARAGRAPH %></div>");
+
+          c_dom = FactoryUI.paragraph("", value, fieldValue, className, id);
+
+          if(filter.is_mini_para) {
+            c_dom = jQuery("<div class='mini-paragraph field' />").append(c_dom).append(countElement);
+          }
+        break;
+        case 'comment':  
+          var placeholder = jQuery("<a class='l_placeholder btn btn-mini'><%= t('.insert_placeholder') %> &raquo;</a>")
+
+          c_dom = jQuery("<div class=\"s_comment\" />")
+                .append(placeholder)
+                .append(FactoryUI.paragraph("", "comment", DOMPurify.sanitize(initFeed["comment"]), "paragraph-redactor insert-placeholder-target"))
+                .append(FactoryUI.checkbox("<%= t('ticket.note_form.private_note') %>", "private", initFeed["private"]));
+        break;
+
+        case 'email_select':
+        case 'email_text':
+        case 'email':
+          var control = "";
+          if (type == 'email_select') {     
+            var choices = [];
+            filter.choices.each(function(arrayItem){
+              choices.push({
+                name: arrayItem[0],
+                value: unescapeHtml(arrayItem[1])
+              });
+            });
+            control = FactoryUI.dropdown(choices, "email_to", _class_name, _data_attr);        
+          }else{
+            control = FactoryUI.text("", "required email_to");       
+          }     
+        
+          if (type != 'email') {
+            jQuery(control).val(initFeed["email_to"]);
+            var to = jQuery('<div class="row-fluid" />')
+                      .append("<label class='span2'><%= t(".to") %> </label>")
+                      .append(control);
+          }
+
+          var placeholder1 = jQuery("<a class='l_placeholder btn btn-mini'><%= t('.insert_placeholder') %> &raquo;</a>")
+
+          email_init_body  = initFeed["email_body"];
+          email_init_body = (!email_init_body) ? "" : unescapeHtml(email_init_body);
+
+          var subject = jQuery('<div class="subject_div row-fluid" />')
+                  .append("<label class='span2'><%= t('.subject') %></label>")
+                  .append(jQuery('<div class="sub_placeholder"/>')
+                  .append(FactoryUI.text("", "email_subject", unescapeHtml(DOMPurify.sanitize(initFeed["email_subject"])), 'insert-placeholder-target').data(
+                  "ignorePlaceholders", 'triggered_event'))
+                  .append(placeholder1))
+
+          var body  = jQuery('<div class="body_div row-fluid" />')
+                  .append("<label class='span2'><%= t('.body') %></label>")
+                  .append(FactoryUI.paragraph("", "email_body", DOMPurify.sanitize(initFeed["email_body"]),"paragraph-redactor insert-placeholder-target").data(
+                  "ignorePlaceholders", 'triggered_event'))
+          c_dom = jQuery("<div class='s_email row-fluid' />")
+                .append(to)
+                .append(subject)
+                .append(body);
+        break;  
+        case 'single_email':
+          c_dom = FactoryUI.text("", value, DOMPurify.sanitize(initFeed[value]), type + ' required email text row-fluid ');
+        break; 
+        case 'checkbox':
+          if (compName == 'action' || compName == 'event') {
+            var choices = [{
+              name: 1,
+              value: compName == 'action' ? "<%= t(".selected") %>" : "<%= t(".checked") %>"
+            }, {
+              name: 0,
+              value: compName == 'action' ? "<%= t(".not_selected") %>" : "<%= t(".unchecked") %>"
+            }];
+            c_dom = FactoryUI.dropdown(choices, value, _class_name, _data_attr);
+            jQuery(c_dom).val(initFeed[value]);
+          } 
+        break;
+        case 'dependent_multiselect':
+          var choices = [];
+          value = value || "value"
+          initFeed['value'] = initFeed[value]
+          filter.choices.each(function(arrayItem){
+            choices.push({
+              name: arrayItem[0],
+              value: unescapeHtml(arrayItem[1])
+            });
+          });
+          var multiselect_choices = [];
+          var approval_type_select = [];
+          var dropdown = FactoryUI.dropdown(choices, value, _class_name, _data_attr);
+          var approval_choices = filter.approval_types;
+          var nested_choices = filter.nested_choices || [];
+          var class_for_multiselect = "select2 hide required";
+
+          if(initFeed['value'])
+          {
+            //if value exists, set dropdown value and initialize multiselect
+            jQuery(dropdown).val(initFeed['value'][0]);
+            nested_choices.each(function(choiceItem){
+              if(initFeed['value'][0] == choiceItem[0])
+              {
+                choiceItem[1].each(function(arrayItem){
+                  multiselect_choices.push({
+                    name: arrayItem[0],
+                    value: unescapeHtml(arrayItem[1])
+                  });
+                });
+                return false;
+              }  
+            });
+            class_for_multiselect = "select2 required";
+          }
+
+          var multiselect = FactoryUI.dropdown(multiselect_choices, value, class_for_multiselect) 
+          jQuery(multiselect).attr('placeholder',"Select Agent").prop({'multiple':'multiple'});
+
+          if(initFeed['value']) 
+          {
+            //remove dropdown value and fill the rest in the multiselect
+            initFeed['value'].shift();
+            jQuery(multiselect).val(initFeed['value']);
+          }
+
+          c_dom=jQuery('<div class="dependent-select" />').append(dropdown).append(multiselect);   
+
+          if (filter.name == "send_approval_mail"){
+            var approval_types = get_approval_types(filter.approval_types);
+            var approvalselect = FactoryUI.dropdown(approval_types, "approval_type", "select2", {'minimumResultsForSearch':'10'})
+            jQuery(approvalselect).attr("id","approval_choice_select");
+            c_dom.append(jQuery('<div id="approval_selection" />').append(FactoryUI.label('<%= t('dispatch.approved_by') %>')).append(approvalselect)) 
+          }
+          if(jQuery(multiselect).find("option:selected").length <= 1){
+            hide_approval_dropdown(jQuery(approvalselect));
+          } else {
+            show_approval_dropdown(jQuery(approvalselect));
+          }
+          
+          jQuery(multiselect).on("change", function(){
+              if(jQuery(multiselect).removeClass("hide").find("option:selected").length > 1){
+                show_approval_dropdown(jQuery("#approval_choice_select"));
+              } else {
+                hide_approval_dropdown(jQuery("#approval_choice_select"));
+              }
+          });
+
+          jQuery(dropdown).on("change", function(){ 
+            jQuery(multiselect).siblings(".select2-container-multi").find("li").each(function(index){
+              if(!jQuery(this).hasClass("select2-search-field")) 
+                jQuery(this).remove();
+            });
+            hide_approval_dropdown(jQuery("#approval_choice_select"));
+            var dropdown_value = jQuery(dropdown).val();
+            nested_choices.each(function(choiceItem){
+              if(dropdown_value == choiceItem[0])
+              {
+                multiselect_choices = [];
+                choiceItem[1].each(function(arrayItem){
+                  multiselect_choices.push({
+                    name: arrayItem[0],
+                    value: unescapeHtml(arrayItem[1])
+                  });
+                });
+                temp_dom = FactoryUI.dropdown(multiselect_choices, value, "select2 required")
+                jQuery(multiselect).html(jQuery(temp_dom).html());
+                return false;
+              }  
+            });
+            toggleMultiselect(dropdown_value != -1);
+          });
+
+          function toggleMultiselect(flag) {
+            flag ? jQuery(multiselect).siblings(".select2-container-multi").removeClass("hide") : jQuery(multiselect).siblings(".select2-container-multi").addClass("hide");
+          }
+
+        break;
+
+        case 'nested_field':
+          value = value || "value"
+          nested_fields_name = ""
+          switch (value)
+          {
+          case undefined:
+          case 'value':
+            nested_fields_name = 'nested_rules'
+            break;
+          default :
+            nested_fields_name = value+"_nested_rules"
+          }
+          initFeed['nested_rules'] = initFeed[nested_fields_name]
+          initFeed['value'] = initFeed[value]
+          _opts = { category_name: filter.name, 
+                    nested_fields: filter.nested_fields,
+                    type: compName, 
+                    initData: initFeed };
+          if (compName == 'event')
+            { _class_name = 'event_nested_field'; }
+          else
+            { _class_name = 'nested_field'; }
+
+          if(!filter.tree) filter.tree = new NestedField(filter.choices);
+          c_dom = jQuery("<div />").addClass(_class_name).nestedselect(filter.tree, _opts, value, _data_attr);
+        break;
+
+        case 'webhook':
+          var method_choices = [  { name: '1', value: 'GET'},
+                                  { name: '2', value: 'POST'},
+                                  { name: '3', value: 'PUT'},
+                                  { name: '4', value: 'PATCH'},
+                                  { name: '5', value: 'DELETE'} ]
+          var content_type_choices = [  { name: '2', value: 'JSON'},
+                                        { name: '1', value: 'XML'},
+                                        { name: '3', value: 'X-FORM-URLENCODED'} 
+                                      ]   
+          var content_layout_choices = [  { name: '1', value: "<%= t('.simple_layout') %>" },
+                                          { name: '2', value: "<%= t('.advanced_layout') %>" } ]
+
+          var method_dropdown = FactoryUI.dropdown(method_choices, "request_type", _class_name, _data_attr);
+          jQuery(method_dropdown).val(initFeed['request_type']);
+          var method = jQuery('<div class="row-fluid"/>')
+                        .append('<label class="span2"><%= t(".request_type") %></label>')
+                        .append(method_dropdown)
+                        .append(FactoryUI.link('<%= t('.how_to_use_webhook').html_safe %>', 'https://support.freshservice.com/support/solutions/articles/157143', 'using_webhooks'));
+
+          var placeholder1 = jQuery("<span class='placeholder_div'> <a class='l_placeholder btn btn-mini'><%= t('.insert_placeholder') %> &raquo;</a> </span>")
+          var uri_textarea = FactoryUI.paragraph("", "url", initFeed['url'], "text uri required insert-placeholder-target")
+                                .data("ignorePlaceholders", 'ticket_satisfaction_survey,ticket_suverymonkey_survey');
+
+          setTimeout(function(ev){
+            uri_textarea.autosize();
+          }, 500);
+
+          var url = jQuery('<div class="row-fluid"/>').append(jQuery('<span class="span2"/>')
+                      .append(FactoryUI.label('<%= t(".url") %>', 'required_label')).append('<b class="required_star">*</b>'))
+                      .append(placeholder1)
+                      .append(uri_textarea)  
+                      // No URL validation - for allowing placeholder in URL
+                      .append(FactoryUI.checkbox("<%= t('.url_req_auth') %>","need_authentication",initFeed['need_authentication'],"url_req_auth"));
+          var username_password = jQuery('<div class="row-fluid user_pass_webhook"/>')
+                          .append(FactoryUI.link("<%= t('.api_key?').html_safe %>", '#api_key', 'credentials_toggle'))
+                          .append(FactoryUI.text("<%= t('.username') %>", "username", initFeed['username'], 'username'));
+          var password = FactoryUI.password("<%= t('.password') %>", "password", '', 'text password')
+          username_password.append(password);
+          if(initFeed['need_authentication'] && initFeed['username']){
+            username_password.append(FactoryUI.link("<%= t('.change_password') %>", '#change_password', 'change_password'));
+            password.hide();
+          }
+          var api_key = jQuery('<div class="row-fluid api_webhook"/>')
+                    .append(FactoryUI.link("<%= t('.user_pass?').html_safe %>", '#user_pass', 'credentials_toggle'))
+                    .append(FactoryUI.text("<%= t('.api_key') %> ", "api_key", initFeed['api_key'], 'api_key text'));
+          var credentials = jQuery('<div class="row-fluid credentials"/>')
+                          .append(username_password)
+                          .append(api_key);
+            
+          var content_layout_radiobuttons = FactoryUI.radiobutton(content_layout_choices, "", 
+                                                      "content_layout", initFeed['content_layout']);
+
+          var simple_edit = jQuery('<div class="params_div"/>');
+          <% placeholders.each do |category, subcategories| %>
+            <% subcategories.each do |sc| %>
+              <% next if sc.blank?%>
+              checkbox_value = (initFeed['params'] && initFeed['params']['<%= sc[3] %>']!=undefined) ? "true" : "false"
+              checkbox_div_class = (checkbox_value == "true") ? " row-fluid highlighted" : " row-fluid"
+
+              simple_edit.append(FactoryUI.checkbox("<span><%= sc[1] %></span><span class='muted'>&nbsp&nbsp<%= sc[0] %></span>", "params[<%= sc[3] %>]", checkbox_value, "checkbox_label ", "<%= sc[0] %>", "checkbox", checkbox_div_class));
+            <% end %>
+          <% end %>
+          <% mod = local_assigns[:module_type] || "ticket" %>
+          var simple = jQuery('<div class="edit1 span10"/>')
+                        .append(simple_edit)
+                        .append(FactoryUI.label("<%= t('.simple_webhook_tip', :module => mod ) %>", 'tip'));
+
+          var placeholder2 = jQuery("<span class='placeholder_div body_div'> <a class='l_placeholder btn btn-mini'><%= t('.insert_placeholder') %> &raquo;</a> </span>")
+          var advanced_edit = jQuery("<div class='row-fluid'/>")
+                                .append(FactoryUI.paragraph("", "params", ((initFeed['content_layout']==2) ? initFeed['params'] :''), 'params insert-placeholder-target').data("ignorePlaceholders", 'ticket_satisfaction_survey,ticket_suverymonkey_survey'));
+          var advanced = jQuery('<div class="edit2 span10"/>')
+                          .append(placeholder2)
+                          .append(advanced_edit)
+                          .append(FactoryUI.label("<%= t('.advanced_webhook_tip', :module => mod.camelize ) %>", 'tip'))
+                          <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+                          .append('<strong><a href="#webhook_usecase" class="usecases" data-height="600" data-template-footer="" data-width="800" data-classes="modal-large" rel="freshdialog" target="_blank" title="<%= t('.webhook_usecase_tooltip')%>"><%= t('.webhook_usecase') %></a></strong>');
+          
+          var content_type_radiobuttons = FactoryUI.radiobutton(content_type_choices, "", "content_type", initFeed['content_type']);
+          
+          var params = jQuery('<div class="row-fluid request_content"/>')
+                        .append(jQuery('<div class="row-fluid"/>')
+                        .append('<label class="span2 content_type_label"><%= t(".content_type") %></label>')
+                        .append(content_type_radiobuttons))
+                        .append('<label class="span2 content_label"><%= t(".params") %></label>')
+                        .append(content_layout_radiobuttons)
+                        .append(simple)
+                        .append(advanced);
+
+          if(initFeed['content_type']==3)
+          { 
+            advanced_rb = jQuery(content_layout_radiobuttons).find('input[name=content_layout][value="2"]').first();
+            advanced_rb.attr("disabled", true); 
+            jQuery(content_layout_radiobuttons).find('label[for='+advanced_rb.attr("id")+']').addClass('muted'); 
+          }
+          if(initFeed['request_type']==1 || initFeed['request_type']==5 || !initFeed['request_type'])
+          { params.hide(); }
+          if(!initFeed['need_authentication'])
+          { credentials.hide(); }
+          if(initFeed['api_key']){ 
+            api_key.show(); username_password.hide(); 
+          }else{
+            api_key.hide(); username_password.show();
+          }
+          show_layout = initFeed['content_layout'] || 1;
+          (show_layout == 1) ? advanced.hide() : simple.hide();
+
+          c_dom = jQuery('<div class="webhook"/>').append(method).append(url).append(credentials)
+                    .append(params);
+        break;
+        
+        case 'multiple_select':
+          var choices = [];
+          filter.choices.each(function(arrayItem){
+            choices.push({
+              name: arrayItem[0],
+              value: unescapeHtml(arrayItem[1])
+            });
+          });
+          
+          var place_holder = (filter.name == "add_watcher") ? String("<%= I18n.t('select_watchers') %>") : filter.place_holder ;
+          if (filter.name == "send_approval_mail"){
+            multiple_select = FactoryUI.text(place_holder, "value", "", "req-search required");
+          }
+          else{
+            multiple_select = FactoryUI.dropdown(choices, "value", "select2 required");
+          }
+
+          jQuery(multiple_select).attr('placeholder',place_holder);
+          jQuery(multiple_select).prop({'multiple':'multiple'}).val(initFeed["value"]);
+          c_dom = jQuery('<div class="dependent multiple_select" />').append(multiple_select)
+          if (filter.name == "send_approval_mail"){
+            var approval_types = get_approval_types(filter.approval_types);
+            var approvalselect = FactoryUI.dropdown(approval_types, "approval_type", "select2",{'minimumResultsForSearch':'10'})
+            jQuery(approvalselect).attr("id","approval_choice_select");
+            c_dom.append(jQuery('<div id="approval_selection" />').append(FactoryUI.label('<%= t('dispatch.approved_by') %>')).append(approvalselect)) 
+            
+            c_dom.find('.req-search.required').select2({
+              place_holder: place_holder,
+              closeOnSelect : false,
+              multiple: true,
+              allowClear: true,
+              data: [],
+              ajax: {
+                url: "/search/autocomplete/agents_and_requesters.json",
+                dataType: 'json',
+                data: function (term) {
+                  return { v: term }
+                },
+                results: function (data) {
+                  data.unshift({'id': '0', 'name': String("<%=msp_content_change('itil.departments.department_head')%>")}, {'id': '-3', 'name': String("<%= I18n.t('user.reporting_manager') %>")})
+                  data.push({'sep': true , 'text': '<%= t("admin.workflow.type_to_search_users") %>'})
+                  return {results: data};
+                }
+              },
+              initSelection : function (element, callback) {
+                data = initFeed['init_data'] || [];
+                if(initFeed['value'].indexOf('0')!= -1){
+                  data.unshift({'id': '0', 'name': String("<%=msp_content_change('itil.departments.department_head')%>")})
+                }
+                if(initFeed['value'].indexOf('-3')!= -1){
+                  data.unshift({'id': '-3', 'name': String("<%= I18n.t('user.reporting_manager') %>")})
+                }
+                if(data!= null){
+                  callback(data);
+                }
+              },
+              formatResult: reqOptions,
+              formatSelection: reqOptions,
+              specialFormatting: true,
+              escapeMarkup: function(m) { return m; }
+            });
+
+            c_dom.find('.req-search.required .select2-input').width('');
+            
+            if(jQuery(multiple_select).val().split(',').length <= 1){
+              hide_approval_dropdown(jQuery(approvalselect));
+            } else {
+              show_approval_dropdown(jQuery(approvalselect));
+            }
+          }
+          
+          jQuery(multiple_select).on("change", function(){
+            if (jQuery(this).parents('.controls').find('select:first').val() == "send_approval_mail"){
+              if(jQuery(this).val().split(',').length <= 1){
+                hide_approval_dropdown(jQuery("#approval_choice_select"));
+              } else {
+                show_approval_dropdown(jQuery("#approval_choice_select"));
+              }
+            }
+          });
+        break;
+
+        case 'multiple_select_subconditions':
+          var choices = [];
+          var disabled_str = "disabled";
+          filter.choices.each(function(arrayItem){
+            choices.push({
+              name: arrayItem[0],
+              value: arrayItem[1]
+            });
+          });
+          
+          var place_holder = (filter.name == "add_watcher") ? String("<%= I18n.t('select_watchers') %>") : filter.place_holder ;
+          c_dom = jQuery("<div>").attr("id", "sub_conditions_div")
+          var select_dom = FactoryUI.dropdown(choices, "value", "select2 required")
+          jQuery(select_dom).attr('placeholder',place_holder);
+          jQuery(select_dom).prop({'multiple':'multiple'}).val(initFeed["value"]);
+
+          if(!jQuery.isEmptyObject(initFeed))
+            disabled_str = "";
+
+          var sub_trigger = jQuery("<div id='sub_conditions_trigger' class="+ disabled_str  + ">").attr("title", 
+          "<%= t('admin.va_rule.sub_condition_helptext')%>");
+          sub_trigger.qtip({
+                prerender: false,
+                position: { 
+                  my: 'bottom center',
+                  at: 'top center'
+                }, 
+                style : {
+                    classes: 'ui-tooltip-ticket ui-tooltip-rounded center-qtip'
+                }
+           });
+          c_dom.append(select_dom).append(sub_trigger.append("<i class='ficon-plus'></i>"));
+        break;
+        
+        case 'note':
+               var choices = [];
+                   filter.choices.each(function(arrayItem){
+                      choices.push({
+                                  name: arrayItem[0],
+                                  value: arrayItem[1]
+                                  });
+                           }); 
+
+
+               var placeholder1 = jQuery("<a class='l_placeholder btn btn-mini' id='note-placeholder'><%= t('.insert_placeholder') %> &raquo;</a>") ;                        
+               
+                var emails =  FactoryUI.dropdown(choices, 'value_'+id, 'select2');
+                jQuery(emails).addClass("note-action-emails").attr('placeholder',filter.place_holder);
+                jQuery(emails).prop({'multiple':'multiple'}).val(initFeed["value_" + initFeed["identity"]]); 
+
+                var to_note  =  jQuery('<div class="row-fluid note-mailto-body" />')
+                     .append('<label class="span2"><%= t("itil.problem.notify_form.to") %>:</label>')
+                     .append(emails);      
+               
+               var identity= FactoryUI.hidden("identity",id);
+
+              
+               
+               note_init_desc = initFeed["body_html_" + initFeed["identity"]];
+               note_init_desc = (!note_init_desc)? "" : unescapeHtml(note_init_desc);
+               var note_desc_div = FactoryUI.paragraph("","body_html_" + id,note_init_desc,"required");
+               jQuery(note_desc_div).addClass("note-action-desc  insert-placeholder-target").data("ignorePlaceholders",'triggered_event');
+               
+               var select_dropdown=jQuery("#target_div").find('.select2').length == 2 ? 
+                 jQuery("#target_div").find('.select2')[1] :jQuery("#target_div").find('.select2')[0]; 
+
+
+               if(select_dropdown)
+                 var sel_target = select_dropdown.options[select_dropdown.selectedIndex].value;
+               else
+                 var sel_target = null;
+                  
+               var note_body_id = "note-body-"+id;
+
+               var description_note=jQuery('<div class="note-desc-body row-fluid" />')
+                        .append('<label class="span2"><%= required_star(t("description")) %> </label>') 
+                        .append(jQuery('<div class="note-body" id="'+ note_body_id +'" />')
+                        .append(note_desc_div)
+                        .append(placeholder1));
+      
+
+                c_dom=jQuery('<div class="va_rules_note row-fluid" />')
+                .append(to_note)
+                .append(description_note)
+                .append(identity);   
+
+              if(sel_target == "Associated tickets")
+              {
+                jQuery(c_dom).find("#"+note_body_id).append(FactoryUI.checkbox("<%= t('ticket.note_form.private_note') %>", "private_"+id, initFeed["private_"+initFeed["identity"]])); 
+              }                                     
+
+        break;
+        <% if current_account.installed_applications.with_name(Integrations::Constants::APP_NAMES[:slack_v2]).present?%>
+        <%= render partial: "integrations/va_actions/slack", formats: [:js] %>
+        <% end %>
+
+        default:
+        c_dom = "";
+      }     
+      return c_dom;
+    }
+    var useMultiStageDropdown = <%= !!@is_supervisor %>;
+    var active_email_body = null;
+
+    function reqOptions(state){
+      if(state.sep){
+        return '<span class="muted">'+ state.text + '</span>'
+      }
+      if(!state.id) {
+        return '<span class="cursor-default">'+ state.text + '</span>'
+      }
+      else {
+        return state.name + (state.email ? ' &lt;' + state.email + '&gt;' : '');
+      }
+    }
+
+    function get_approval_types(approval_choices){
+      var approval_type_select = [];
+            approval_choices.each(function(choiceItem,index){
+              approval_type_select.push({
+                name: choiceItem[1],
+                value: choiceItem[0]
+              });
+            });
+      return approval_type_select;
+    }
+
+    function hide_approval_dropdown(approvalselect){
+      approvalselect.val(1).trigger('change.select2');
+      approvalselect.select2('destroy').hide();
+      approvalselect.siblings('label').hide();
+    }
+
+    function show_approval_dropdown(approvalselect){
+      approvalselect.show().select2({minimumResultsForSearch: 10});
+      approvalselect.siblings('label').show();
+    }
+
+   <% end %>
+<% end %>
+<% content_for :onload_script do %>
+  jQuery(document).ready(function(){
+    jQuery('[name="group_belongs"]').each(function(){jQuery(this).change()});
+  });
+  <% if (filter_type == "observer") %>  
+    // i18n For javascript entities
+    selectArray = ['','ticket','problem','change','release'];
+    target_array = $A([<%= @target_action_defs.html_safe if @target_action_defs %>]);
+    target_init=String(<%= @target_input.html_safe if @target_input %>);
+
+   var module_map = {  "ticket": <%= Va::Config::OBSERVER_RULE %>, "child_tickets" : 3 ,"problem" : <%= Va::Config::PROBLEM_OBSERVER_RULE %> ,"change" : <%= Va::Config::CHANGE_OBSERVER_RULE %> , "release" : <%= Va::Config::RELEASE_OBSERVER_RULE %>};
+
+    selected = module_map[module_type];
+    
+//helper functions
+
+var manipulateEventData = function(_filter_data){
+var filterList =[];
+jQuery.each(_filter_data, function(index,value){
+          filterList.push(value);
+      });
+      return filterList;
+}
+
+function target_choices(sel){
+  var choices=[];
+  switch(parseInt(sel))
+  {
+   case <%= Va::Config::PROBLEM_OBSERVER_RULE %>:
+       choices=target_array[0].problem
+       break;
+   case <%= Va::Config::CHANGE_OBSERVER_RULE %>:
+       choices=target_array[0].change
+       break;
+   case <%= Va::Config::RELEASE_OBSERVER_RULE %>:
+       choices=target_array[0].release
+       break; 
+   default :
+        choices=target_array[0].ticket
+        break;     
+  }
+  current_targets=[];
+  choices.each(function(item)
+    {
+      current_targets.push({
+      name: item.name,
+      value: unescapeHtml(item.value),
+      privilege: item.privilege
+    });
+  });
+ 
+ return current_targets;
+}
+
+   start = <%= Va::Config::OBSERVER_RULE %>;
+   end =  <%= Va::Config::RELEASE_OBSERVER_RULE %>;
+
+    event_lang = <%= t('event').to_json.html_safe %>;
+    event_rule =  new rules_filter("event", $A(<%= @all_events_defs.html_safe if @all_events_defs %>), "#eventDOM", { "init_feed":$A(<%= @event_input.html_safe if @event_input %>),module : module_type});
+
+    op_hash = preProcessCondition(<%= sanitize(@op_types) if @op_types %>, <%= sanitize(@op_list) if @op_list %>);
+    filter_rule = new rules_filter("filter", <%= @all_filters_defs.html_safe if @all_filters_defs %>, "#filterDOM", {"operators": op_hash, "init_feed":$A(<%= @filter_input.html_safe if @filter_input %>), subcondition_remove: true, "is_requester" : ( module_type == "ticket" ? true : false), module : module_type, "useMultiStageDropdown": useMultiStageDropdown, "dropdownCssClass": useMultiStageDropdown ? "multiline-rules-dropdown" : "rules-dropdown" });
+
+    //just adding a dummy constant 3 to support child tickets
+    var reverse_map = {  <%= Va::Config::OBSERVER_RULE %> : "ticket" , 3 : "child_tickets" , <%= Va::Config::PROBLEM_OBSERVER_RULE %> : "problem" ,
+    <%= Va::Config::CHANGE_OBSERVER_RULE %> : "change" , <%= Va::Config::RELEASE_OBSERVER_RULE %> : "release"};
+
+    map_targets = {"ticket" : <%= Va::Config::OBSERVER_RULE %>, "associated_child_tickets" : 3, "problem" : <%= Va::Config::PROBLEM_OBSERVER_RULE %> , "Associated tickets" : <%= Va::Config::OBSERVER_RULE %> ,"change" : <%= Va::Config::CHANGE_OBSERVER_RULE %> ,"Associated problems" : <%= Va::Config::PROBLEM_OBSERVER_RULE %>, "release" : <%= Va::Config::RELEASE_OBSERVER_RULE %> , "Associated changes" :<%= Va::Config::CHANGE_OBSERVER_RULE %> };
+
+
+      privileged_modules = [];
+      all_choices = target_choices(selected);
+      jQuery.each(all_choices, function(index,value){
+         if(value.privilege)
+            privileged_modules.push(value);
+      });
+      target_input_feed = reverse_map[selected]; //by default it will be main module
+      if(privileged_modules.length > 1)
+      {  
+          target_select=FactoryUI.dropdown(privileged_modules, "target",'select2');
+          target_input_feed = !String(<%= @target_input.html_safe if @target_input %>).empty()? String(<%= @target_input.html_safe if @target_input %>) : reverse_map[selected];
+          target_select.val(target_input_feed);
+          jQuery("#target_div").append(target_select);
+      }
+      if(selected >= 5){
+        jQuery('input[name="performer_data[type]"][value = 3]').attr("checked","checked");
+        jQuery('#event_performed_by').hide();
+      }
+      action_options = $A([<%= @all_actions_defs.html_safe if @all_actions_defs %>]);
+      target_module = !target_input_feed.empty()? reverse_map[map_targets[target_input_feed]] : reverse_map[selected];
+      module_to_load = (reverse_map[selected] == target_module) ? "main_module" : "support_module";
+      current_options = action_options[0][module_to_load];
+
+      action_rule = new rules_filter("action",current_options, "#actionDOM", {"init_feed":$A(<%= @action_input.html_safe if @action_input %>), selectListArr: selectArray,change_filter_data : manipulateEventData,selected_module:selected,refreshed_list:true,module : module_type});
+
+
+  jQuery(document).on("change", "#target_div .select2", function(){
+      
+        k=this;
+        val=k.options[k.selectedIndex].value;
+        var action_init_feed = (val == target_init)? $A(<%= @action_input.html_safe if @action_input %>):[];
+
+        
+         action_rule.refresh_list();
+         action_options = $A([<%= @all_actions_defs.html_safe if @all_actions_defs %>]);
+         module_to_load = (reverse_map[map_targets[val]] == reverse_map[selected]) ? "main_module" : "support_module";
+         module_to_load == "main_module" ? jQuery('#placeholder_close_support').click() : 
+                                           jQuery('#placeholder_close').click();
+         current_options = action_options[0][module_to_load];
+         action_rule = new rules_filter("action", current_options, "#actionDOM", {"init_feed":action_init_feed, selectListArr: selectArray,change_filter_data : manipulateEventData,selected_module:selected,refreshed_list:true,module : module_type});
+    
+ });
+  
+
+ObserverDom.init();
+  <% end %>
+  <% if (filter_type == "va_rule") %>
+  selectArray = ['','ticket','change'];
+  module_type = jQuery('[name="module_type"]').val();
+  CONDITION_FILTER_ADDITIONAL_OPTIONS = self.CONDITION_FILTER_ADDITIONAL_OPTIONS || {}
+  var filter_array = <%= @filter_defs.html_safe if @filter_defs %>;
+
+    op_hash = preProcessCondition(<%= @op_types.html_safe if @op_types %>, <%= @op_list.html_safe if @op_list %>);
+    var options = {
+        "operators"   : op_hash,
+        "dropdownCssClass": "rules-dropdown",
+        "init_feed"   :$A(<%= json_escape(@filter_input.html_safe) if @filter_input %>),
+        subcondition_remove: true,
+        "is_requester": (module_type == "ticket" ? true : false),
+        isMspMode: account_attributes.mode === 'msp',
+        postProcessFormatResult: CONDITION_FILTER_ADDITIONAL_OPTIONS.postProcessFormatResult,
+        autoCompleteSelectFormatResult: CONDITION_FILTER_ADDITIONAL_OPTIONS.autoCompleteSelectFormatResult,
+        autoCompleteSelectFormatSelected: CONDITION_FILTER_ADDITIONAL_OPTIONS.autoCompleteSelectFormatSelected,
+        autoSuggestUrlBuilder: CONDITION_FILTER_ADDITIONAL_OPTIONS.autoSuggestUrlBuilder,
+        autoCompleteQueryBuilder: CONDITION_FILTER_ADDITIONAL_OPTIONS.autoCompleteQueryBuilder
+      }
+    if(<%= @is_supervisor ? true : false %>) {
+      options['is_requester'] = false;
+      options['useMultistageDropdown'] = true;
+      options['dropdownCssClass'] = options['useMultistageDropdown'] ? "multiline-rules-dropdown" : "condition-filter-select2 rules-dropdown";
+      if(filter_array['ticket'])
+        filter_array = filter_array['ticket'];
+    }
+    if (options['useMultistageDropdown']) {
+      filter_array = filter_array.map(i => Object.assign({}, i, {id: i.id || i.name}));
+    }
+    filter_rule = new rules_filter("filter", filter_array, "#filterDOM", options);
+  <% end %> 
+ <% if (filter_type != "observer") %>
+  CONDITION_FILTER_ADDITIONAL_OPTIONS = self.CONDITION_FILTER_ADDITIONAL_OPTIONS || {}
+  var action_rules_options = {
+    "dropdownCssClass": <%= @is_supervisor ? true : false %> ? "condition-filter-select2" : "",
+    "init_feed":$A(<%= json_escape(@action_input.html_safe) if @action_input %>),
+    postProcessFormatResult: CONDITION_FILTER_ADDITIONAL_OPTIONS.postProcessFormatResult,
+    autoCompleteSelectFormatResult: CONDITION_FILTER_ADDITIONAL_OPTIONS.autoCompleteSelectFormatResult,
+    autoCompleteSelectFormatSelected: CONDITION_FILTER_ADDITIONAL_OPTIONS.autoCompleteSelectFormatSelected,
+    autoSuggestUrlBuilder: CONDITION_FILTER_ADDITIONAL_OPTIONS.autoSuggestUrlBuilder,
+    autoCompleteQueryBuilder: CONDITION_FILTER_ADDITIONAL_OPTIONS.autoCompleteQueryBuilder
+  };
+  action_rule = new rules_filter("action", $A(<%= @action_defs.html_safe if @action_defs %>), "#actionDOM", action_rules_options);
+<% end %>  
+  
+<% end %>

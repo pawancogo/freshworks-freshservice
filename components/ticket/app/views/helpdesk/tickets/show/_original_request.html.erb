@@ -1,0 +1,108 @@
+<%= link_to user_avatar(@ticket.requester), @ticket.requester, :class => 'avatar-wrap' %>
+<div class="itil-detail-note">
+	<div class="conversation_thread">
+		<div id="ticket_original_request_section">
+		<% if privilege?(:edit_ticket_properties,@ticket) && !@ticket.deleted && !@ticket.spam%>
+			<i id="edit_ticket_icon" class="ficon-edit edit_sidebar_icon tooltip" data-domhelper-name="editTicket" title='<%=t('ticket.edit_btn')%>'></i>
+		<% end %>
+			<h2 class="subject <%= 'show_full' if @ticket.deleted or @ticket.spam or params[:format]=='widget' %>">
+				<% if @ticket.spam %>
+					<% cannot_restore = @ticket.minor_ticket? && @ticket.major_ticket.spam%>
+					<span class='label spam'>
+						<%unless params[:format] == 'widget'%>
+							<%if cannot_restore%>
+									<a title ="<%= I18n.t('itil.related_tickets.child_spam_tickets_restore')%>" class="tooltip">
+									×</a>
+							<%else%>
+								<%= link_to("×", unspam_helpdesk_ticket_path(@ticket), :method => :put,
+												:class => "tooltip", 
+												:title => (cannot_restore ? t('itil.related_tickets.child_spam_tickets_restore') : t('ticket.ham_btn_title'))) %>
+							<%end%>
+						<%end%>
+						<%= t("ticket.spam") %>
+
+					</span>
+				<% end %>
+				<% if @ticket.deleted %>
+					<% cannot_restore = @ticket.minor_ticket? && @ticket.major_ticket.deleted%>
+					<span class='label deleted'>
+						<%unless params[:format]=='widget' %>
+							<% if cannot_restore %>
+									<a title ="<%= I18n.t('itil.related_tickets.child_tickets_restore')%>" class="tooltip">
+									×</a> 
+							<% elsif privilege?(:delete_ticket)%>
+								<%= link_to("×", restore_helpdesk_ticket_path(@ticket), :method => :put, 
+										:class => "tooltip", 
+										:title => (cannot_restore ? t('itil.related_tickets.child_tickets_restore') : t('ticket.restore_btn_title')) ) %>
+							<% end %>
+						<%end%>
+						<%= t("ticket.deleted") %>
+					</span>
+				<% end %>
+				<%= h(@ticket.subject) %>
+			</h2>
+			<div class="author-mail-detail">
+				<div>
+					<%= link_to_user(@ticket.requester).html_safe %> <%= t('ticket.reported') %> 
+					<abbr data-livestamp="<%= @ticket.created_at.to_i %>"></abbr> 
+					(<%= formated_date(@ticket.created_at) %>)
+					<%= t('ticket.via')%>
+					<span id="tkt-src-detail"><%= @ticket.source_name %></span>
+					<%= requested_for %> <!-- added for Itil -->
+				</div>
+				<div class="info"> 
+					<%= content_tag :div, multiple_emails_container(@to_emails, I18n.t('itil.ticket.to')) unless @ticket.cc_email_hash.blank? or @to_emails.blank? %>
+					<%= content_tag(:div, multiple_cc_emails_container(@ticket.cc_email_hash).html_safe,
+						:rel => "hover-popover",
+						"data-placement" 	=> "below",
+						"data-content"		=> "<div class='email-details'><dl>#{ticket_popover_details(@ticket)}<dl/></div>",
+						:class => "ellipsis").html_safe unless @ticket.cc_email_hash.blank? %>
+		      	</div> 
+			</div>
+			<div id="ticket_original_request" class="request_mail" data-field-section="description_html">
+		    	<%= @ticket.description_html.html_safe if @ticket.description != "Not given." %>
+			</div>
+				<% if current_account.freshcaller_linked? && @ticket.phone_call.present?%>
+					<% if @ticket.phone_call.config_data[:type] == "abandoned" %>
+						<div><%= I18n.t('admin.freshcaller.description.abandoned') %> <%=@ticket.phone_call.config_data[:from] %> <%= I18n.t('admin.freshcaller.description.to') %> <%=@ticket.phone_call.config_data[:to] %> </div>
+					<% else %>
+						  <%= render :partial => "/helpdesk/tickets/show/fc_voice_recordings" ,:locals => {:ticket_or_note_obj => @ticket}  %>
+					<%end%>
+				<% end %>
+		</div>
+	</div>
+
+  <% if @ticket.onboarding? && @ticket.onboarding_data.present?  %>
+    <%= render :partial => "/helpdesk/tickets/show/ticket_onboarding_data" %>
+  <% end %>
+
+  <% if @ticket.offboarding? && @ticket.offboarding_data.present?  %>
+	<%= render :partial => "/helpdesk/tickets/show/ticket_offboarding_data" %>
+  <% end %>
+
+	<% unless @ticket.attachments.empty? and @ticket.cloud_files.empty? %>
+		<span class="seperator"></span>
+		<div class="attachments-wrap clearfix" data-domhelper-name="attachments-wrap" data-field-section="attachment_ids">
+			<div class="attachment-info-wrapper">
+				<span><strong><%= pluralize(@ticket.attachments.size + @ticket.cloud_files.size, t('attachment'), t('attachments'))%></strong></span>
+				<span class="attachment-tooltip tooltip" title="<%= t('helpdesk.tickets.attachments_virus_scan_info') %>"><i class="icon-info"></i></span>
+			</div>
+			
+			<ul class="attachment_list">
+			    <% @ticket.attachments.each do |attached| %> 
+			    	<%= attachment_list(attached, privilege?(:edit_ticket_properties,@ticket), "ticket",nil) %>
+			    <% end %>
+
+			    <% @ticket.cloud_files.each do |cloud_file| %> 
+					<%= attachment_list(cloud_file, privilege?(:edit_ticket_properties,@ticket), "cloud_file",nil) %>
+				<% end %>
+			</ul>
+		</div>
+	<% end %>
+	<%= itil_ticket_tabs %>
+</div>
+<script>
+		jQuery("#edit_ticket_icon").click(function(){
+			editor.invoke(jQuery("#edit_ticket_sideBar"));
+		});
+</script>

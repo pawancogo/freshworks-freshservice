@@ -1,0 +1,189 @@
+<AppLayout::PageWrapper class="templates-page" as |section|>
+	<section.title>
+		<EmberWormhole @to="header-page-title-container">
+			<UiComponents::LongBreadcrumbs
+				@breadcrumbs={{this.breadcrumbs}}
+				@showFirstBreadcrumb={{true}}
+				@breadcrumbClass="ember-breadcrumb templates-breadcrumb"
+				@allPathsLoaded={{false}}
+				@isAdminPage={{true}}
+			/>
+		</EmberWormhole>
+
+		<h3 class="title">{{t "fs.module_admin.document_templates.all_document_templates"}}</h3>
+
+		{{#if (or (not this.loadTemplates.isRunning) (eq this.documentTemplates.length 0))}}
+			<div class="titlebar-btns flex">
+				<LinkTo @route="admin.document-templates.esign-settings" class="btn btn-secondary flex-center" role="button" data-test-id="esign-settings-btn">
+					{{svg-jar "settings" class="ember-svg size-16 mr8"}}
+					<span>{{t "fs.module_admin.document_templates.esign_settings.title"}}</span>
+				</LinkTo>
+				<button type="button" data-test-save="new-template" class="btn btn-primary" {{on "click" this.createTemplate}}>
+					{{t "fs.module_admin.document_templates.create_template"}}
+				</button>
+			</div>
+		{{/if}}
+	</section.title>
+	<section.content>
+		<div class="template-list" data-test-id="template-list-container">
+			{{#if (gt this.disabledApps.length 0)}}
+				<UiComponents::Alerts @type="error" @icon="circle-error" @iconClass="ember-svg" @class="app-disabled-error-info">
+					{{html-safe this.appDisabledBannerText}}
+				</UiComponents::Alerts>
+			{{/if}}
+
+			<header class="flex f-align-center template-list-header">
+				{{#if this.isModernUI}}
+					{{!-- column space for checkbox --}}
+					<div></div>
+				{{/if}}
+				<div>
+					{{t "fs.common.template"}}
+				</div>
+				<div>
+					{{t "fs.module_admin.document_templates.linked_service_items"}}
+				</div>
+				<div>
+					{{t "fs.module_admin.document_templates.esign_provider"}}
+				</div>
+			</header>
+			{{#if this.loadTemplates.isRunning}}
+				<UiComponents::Shimmer @count={{6}} />
+			{{else if (gt this.documentTemplates.length 0)}}
+				{{#each this.documentTemplates as |template|}}
+					<UiComponents::ToggleCheckboxCard
+						@class="template-list-item"
+						@value={{template.transformedState}}
+						@disabled={{false}}
+						@refreshToggle={{template.refreshToggle}}
+						@info={{hash label=template.name subText=template.description}}
+						@onToggleSwitch={{fn this.confirmStatusChange template}}
+						@labelRouteInfo={{hash route="admin.document-templates.edit" model=template.id}}
+						@showBtnsOnHover={{true}}
+					>
+						<Admin::DocumentTemplates::List::LinkedServiceItemQuickInfo
+							@template              = {{template}}
+							@workspaceId           = {{this.currentWorkspaceId}}
+							@onClickRemainingCount = {{fn this.onClickLinkedServiceItemsCount template}}
+						/>
+						<div class="flex f-align-center esign-provider">
+							{{!-- Check if the template has signature info configured --}}
+							{{#if template.signatureInfo}}
+								{{!-- Find the correct e-sign provider based on resolvedEsignAppId --}}
+								{{#let (if (eq template.resolvedEsignAppId 0) this.nativeEsignApp (find-by "id" (to-string template.resolvedEsignAppId) this.esignApps)) as |esignProvider|}}
+									{{!-- Show provider icon if available --}}
+									{{#if esignProvider.iconUrl}}
+										<img src={{esignProvider.iconUrl}} alt={{esignProvider.name}} class="esign-provider-icon" />
+									{{/if}}
+									<span class="ellipsis" aria-label="{{esignProvider.name}}" data-test-id="esign-provider-details">
+										<UiComponents::TippyTooltip @text={{esignProvider.name}} @delay={{500}}>
+											{{add-default-dash esignProvider.name}}
+										</UiComponents::TippyTooltip>
+									</span>
+								{{/let}}
+							{{else}}
+								-
+							{{/if}}
+						</div>
+						<span class="floating-action-btns">
+							<LinkTo @route="admin.document-templates.edit"
+								@model={{template.id}}
+								class="btn btn-icon"
+								data-test-id="template-edit-button">
+								{{svg-jar "edit" }}
+							</LinkTo>
+							<button
+								type="button"
+								data-test-id="template-delete-button"
+								class="btn btn-icon"
+								{{on "click" (fn this.showDeleteRoleConfirmModal template)}}>
+								{{svg-jar "delete" }}
+							</button>
+						</span>
+					</UiComponents::ToggleCheckboxCard>
+				{{/each}}
+			{{else}}
+				<div class="empty-state" data-test-id="no-template-section">
+					<div class="placeholder-img empty-state-for-solutions" data-test-id="no-template-img">
+						<img src="/a/assets/images/empty-states/no-document-templates.svg" alt={{t "fs.module_admin.document_templates.no_templates_text"}}>
+					</div>
+					<p data-test-id="no-template-info">{{t "fs.module_admin.document_templates.no_templates_text"}}</p>
+					<LinkTo @route="admin.document-templates.new" class="btn-link" data-test-id="add-new-link">
+						{{t "fs.module_admin.document_templates.add_new"}}
+					</LinkTo>
+				</div>
+			{{/if}}
+		</div>
+
+		{{!-- templateList - infinity loader --}}
+		{{#if this.documentTemplates.length}}
+			<InfinityLoader
+				@infinityModel={{this.documentTemplates}}
+				@infinityLoad={{this.loadMoreTemplates}}
+				@hideOnInfinity={{true}}>
+				<AppComponents::LoadingSpinner/>
+			</InfinityLoader>
+		{{/if}}
+	</section.content>
+
+	<section.sidebar class="templates-helptext right-section" data-test-id="page-helptext">
+		<Admin::DocumentTemplates::List::UseCaseLibrary />
+	</section.sidebar>
+
+	<InteractivityBeacon />
+</AppLayout::PageWrapper>
+
+{{#if this.showDeleteTemplateModal}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick       = {{false}}
+		@closeOnEscape             = {{true}}
+		@toggleModal               = {{this.showDeleteTemplateModal}}
+		@modalClassBindings        = "template-unlink-impact"
+		@modalTitle                = {{t "fs.module_admin.document_templates.delete_title"}}
+		@cancelText                = {{t "fs.common.cancel"}}
+		@submitButtonClassBindings = "btn-danger m0"
+		@submitText                = {{t "fs.common.delete"}}
+		@submitAction              = {{this.deleteTemplate}}
+		@confirmModal              = {{true}}
+		@defaultModal              = {{false}} as |modal| >
+		<modal.header/>
+		<modal.body>
+			<p class="mb24" data-test-id="template-delete-impact">{{html-safe (t "fs.module_admin.document_templates.template_delete_impact" template_name=this.templateToDelete.name)}}</p>
+			<p class="m0">{{t "fs.module_admin.document_templates.go_ahead_and_delete"}}</p>
+		</modal.body>
+		<modal.footer/>
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.showStatusChangeConfirmation}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick       = {{false}}
+		@closeOnEscape             = {{true}}
+		@toggleModal               = {{this.showStatusChangeConfirmation}}
+		@modalClassBindings        = "template-unlink-impact"
+		@modalTitle                = {{t "fs.module_admin.document_templates.disable_title"}}
+		@cancelText                = {{t "fs.common.cancel"}}
+		@submitButtonClassBindings = 'btn-danger m0'
+		@showCancel                = {{true}}
+		@closeAction               = {{this.cancelStatusChange}}
+		@submitText                = {{t "fs.common.disable"}}
+		@submitAction              = {{this.toggleTemplateState}}
+		@confirmModal              = {{true}}
+		@defaultModal              = {{false}} as |modal| >
+		<modal.header/>
+		<modal.body>
+			<p class="mb24" data-test-id="template-disable-impact">{{html-safe (t "fs.module_admin.document_templates.template_disable_impact" template_name=this.selectedTemplate.name)}}</p>
+			<p class="m0">{{t "fs.module_admin.document_templates.go_ahead_and_disable"}}</p>
+		</modal.body>
+		<modal.footer/>
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.showLinkedServiceItemsModal}}
+	<Admin::DocumentTemplates::List::LinkedServiceItemsModal
+		@showLinkedServiceItemsModal = {{this.showLinkedServiceItemsModal}}
+		@documentTemplate            = {{this.selectedTemplate}}
+		@modalTriggerId              = {{this.linkedServiceItemsModalTriggerId}}
+		@closeAction                 = {{this.onCloseLinkedServiceItemsModal}}
+	/>
+{{/if}}

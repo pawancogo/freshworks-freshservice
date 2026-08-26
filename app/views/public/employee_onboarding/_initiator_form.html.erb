@@ -1,0 +1,712 @@
+<%= javascript_include_tag :'cdn/parent_child_generic_autofill_helper' %>
+<script>
+    window.APP_ENV = "<%= Rails.env %>";
+    var attachmentField = true;
+    var attachmentsMeta = {};
+</script>
+<%= javascript_include_tag :'cdn/attachment-field' %>
+
+<%# Common Onboarding Form : Fields + Items (HR, Reporting Manager, Employee) %>
+
+<%= form_tag('', id: "hrDataForm", class: "generic_custom_fields_form") do |f| %>
+  <div class="catalog-request clearfix">
+
+    <div class="main initiator-form">
+      <%# Fields section %>
+      <div class="row-fluid fields-wrapper initiator-form-step-1" id="custom_field_dropbox">
+        <div class="control-group">
+          <input type="hidden" name="jsonData" id="field_values" value=""/>
+          <div class="ui-custom-form">
+            <ul id="hr-custom-item-field-form" class="ui-form">
+              <ul class='accordion ui-form custom-fields new-onb-form-fields' id='hr-form' role='group'>
+              </ul>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="initiator-form-step-2 hide">
+        <%# employee details section %>
+        <div class="employee-details">
+        </div>
+        <%# Items section %>
+        <div class="item-section">
+            <div class="section-title"><%= I18n.t("support.employee_onboarding.choose_items") %></div>
+            <div class="item-wrapper">
+                <p class="empty-items-list-msg hide"><%= I18n.t("support.employee_onboarding.no_items_to_choose") %></p>
+                <ul class="itemslist" id="eob-sr-item-list">
+                <%# Items list appears here %>
+                </ul>
+                <div class="item-price-container">
+                    <div class="item-desc" id="items-requested">
+                        <div class="default-msg"><%= I18n.t("support.employee_onboarding.choose_items") %></div>
+                        <div class="price-calc-wrapper hide">
+                            <div class="section-title">
+                                <div class="name"><%= I18n.t("catalog.item.items_selected") %></div>
+                                <div class="name"><%= I18n.t("catalog.item.quantity_full") %></div>
+                                <div class="name"><%= I18n.t("support.employee_onboarding.index.price") %></div>
+                            </div>
+                            <div class="price-calc"><%# Selected items list appears here %></div>
+                            <div class="total">
+                                <div class="total-title"><%= I18n.t("support.employee_onboarding.total") %></div>
+                                <div class="total-amount" id="total-cost"><%= @currency_symbol %> 0.00</div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Placeholder for creating new quantity selectors --->
+                    <div id="quantity-selector" class="quantity-selector" style="display:none;">
+                        <button type="button" class="slider-decrement btn" data-btn="minus">-</button>
+                        <input class="quantity-value" type="number" inputmode="numeric" pattern="[0-9]*" max-length="9" />
+                        <button type="button" class="slider-increment btn" data-btn="add">+</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+      </div>
+    
+    </div>
+
+  </div>
+
+<% end %>
+
+<%# Mobile only - Submit + Cancel button footer %>
+<%= form_tag(support_employee_onboarding_index_path, :id => "hrUpdateForm", method: "post", :class => 'show-in-mobile hr-update-form mobile-submit-cancel') do %>
+  <%= link_to t("cancel"), support_employee_onboarding_index_path, :class => "onb-cancel btn" %>
+  <input type="hidden" name="actor_id" value="<%= @actor_id %>"/>
+  <input type="hidden" name="actor_data_attributes"/>
+  <%= submit_tag I18n.t('support.employee_onboarding.continue_step'), class: "btn btn-primary onb-submit" %>
+<% end %>
+
+
+<script type="text/javascript">
+    var beforeunloadHandler = function(event) {
+        event.returnValue = "Changes that you made may not be saved.";
+    };
+    (function ($) {
+        var empFetchItemFieldsPath = "<%= fetch_catalog_item_fields_public_onboarding_index_path %>";
+        var hrFetchItemFieldsPath = "<%= fetch_catalog_item_fields_support_employee_onboarding_index_path %>";
+        var catalog_field_type_map = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>;
+        var itemFields = <%= @items.to_json.html_safe %>;
+        var customFields = <%= @fields.html_safe %>;
+        var currencySymbol = <%= @currency_symbol.to_json.html_safe %>;
+        var currentActorId = "1";//$("#employee-onboarding-new, #public-onboarding-wrapper").find("#hrUpdateForm input[name='actor_id']").val();
+        var hide_for_actor = "3";
+        var employeeMode = false;
+        var itemsCounter = 0;
+        var activeStep = "step1";
+        // Location Options for Location Lookup Fields
+        var locationLfOptions = <%= location_tree(current_account&.cmdb_locations.arrange(:order => :name)).to_json.html_safe %>;
+
+        // Group all mandatory items (in turn sorted by name asc) on top of the list
+        function sortItemFields(itemFields) {
+            itemFields = _.sortBy(itemFields, function (item) {
+                return [!item.required, item.name];
+            });
+            return itemFields;
+        }
+        
+        $(document).on('state:visible', function (e) {
+            if (e.value == false) {
+                jQuery('[required]', e.target).removeAttr('required');
+            }
+            if (e.value == true) {
+                jQuery('.required', e.target).attr('required', true);
+            }
+        });
+
+        function getFetchItemFieldsURL(itemid) {
+            if (+currentActorId === 1) {
+                return hrFetchItemFieldsPath + "?item_id=" + itemid
+            } else {
+                return empFetchItemFieldsPath + "?item_id=" + itemid + "&token=" + $("[name='token']").val()
+            }
+        }
+        // Toggles given item card with given direction - expand/collapse
+        function toggleCard($itemRow, dir) {
+            var $accordionIcon = $itemRow.find('.acc-icon');
+            var $fieldsWrapper = $itemRow.find('> .wrapper');
+            if (dir === 'open') {
+                $itemRow.addClass('expand-mode');
+                $fieldsWrapper.slideDown();
+                jQuery('#employee-onboarding-new select:not(.select2-offscreen)').select2();
+            } else if (dir === 'close') {
+                $itemRow.removeClass('expand-mode');
+                $fieldsWrapper.slideUp();
+            } else {
+                $itemRow.toggleClass('expand-mode');
+                $fieldsWrapper.slideToggle();
+                jQuery('#employee-onboarding-new select:not(.select2-offscreen)').select2();
+            }
+
+            if($itemRow.length && !_.isEmpty(window.serviceRequestBRFormValidator) && window.serviceRequestBRFormValidator.isInitComplete) {
+                var itemId = $itemRow.attr("id").split("itemid").slice(-1)[0];
+                if (Number(itemId)) window.serviceRequestBRFormValidator.executeBusinessRules(itemId);
+            }
+
+        }
+
+        jQuery(function ($) {
+
+            var jsnStringifyFn = (typeof ItilUtil !== 'undefined') ? ItilUtil.protoJSONStringify : JSON.stringify;
+            var $pageContainer = $('#employee-onboarding-new, #public-onboarding-wrapper');
+            var $formFieldsContainer = $pageContainer.find(".new-onb-form-fields");
+            var $temPriceContainer = $pageContainer.find(".item-price-container");
+            var $emptyItemsListMsg = $pageContainer.find(".empty-items-list-msg");
+            var $itemsListContainer = $pageContainer.find(".itemslist");
+            var MAX_QUANTITY = 999999999;
+
+            
+            function renderItemSelection(items) {
+                // Render items section
+                $itemsListContainer.html('');
+                OnboardingPublicFormUtils.addEventForDynamicField();
+                $.each(items, function (index, item) {
+                    item.cost = item.cost ? item.cost : "";
+                    item.currency = item.cost ? currencySymbol : "";
+                    var required = item.required;
+                    var inputgroup = "<div class='inputgroup visible'>" +
+                        "<input id=item-" + item.id +
+                        " data-item-id=" + item.id +
+                        " data-item-index=" + index +
+                        " class='itemcheck visible"  + (required ? " disabled" : "") + "'" +
+                        (required ? " checked" : "") +
+                        " type='checkbox'/>" +
+                        "</div>";
+                    var itemImg = item['icon_url']
+                        ? "<img src=" + item['icon_url'] + " />"
+                        : "<span class='" + (item['icon_name'] || "default_services") + "' title='" + item['name'] + "'></span>";
+                    var imgWrap = "<div class='preview_pic imgwrap'>" + itemImg + "</div>";
+                    var itemName = "<span class='name'>" + item.name + ("<span class='required'>" + (required ? "*" : "") + "</span>") + "</span>";
+                    var currency = "<span class='currencytype'>" + item.currency + "</span>";
+                    var price = "<span class='price'>" + item.cost + "</span>";
+                    var priceSection = item.cost ? ("<div>" + currency + price + "</div>") : "";
+                    var details = "<div class='details'>"
+                        + itemName
+                        + (!employeeMode ? priceSection : '') +
+                        "</div>";
+
+                    var itemRowHtml = "<li id='itemid" + item.id + "'" +
+                        " class='custom-fields single-items subitem" + index + "'" +
+                        " data-required=" + !!required + ">";
+
+                    itemRowHtml += "<div class='toggle " + (!!required ? " required " : "") + (employeeMode ? " no-checkbox" : "") + "'>";
+                    itemRowHtml += inputgroup;
+                    itemRowHtml += imgWrap;
+                    itemRowHtml += details;
+                    itemRowHtml += "</div>";
+                    itemRowHtml += "</li>";
+
+                    // Append parent item
+                    $itemsListContainer.append(itemRowHtml);
+                    // Since we escape characters like &,<, > we need to unescape them to map the prefill data
+                    if (item.prefillData && item.prefillData.length > 0) {
+                        item.prefillData.forEach(function(item) {
+                            if (item.value && typeof(item.value) === 'string') {
+                                item.value = unescapeHtml(item.value);
+                            }
+                        });
+                    }
+                    $itemsListContainer.find("#itemid" + item.id).data({'prefillData': item.prefillData, 'itemFields': item.item_fields, 'itemId': item.id, 'showQuantity': item.quantity});
+
+
+                    // Render fields for the current item and hide
+                    if (typeof(item.fields) !== 'undefined' && item.fields.length > 0) {
+                        var $wrapper = $('<ul/>').attr({
+                            'id': 'item-' + item.id + '-fields-wrapper',
+                            'class': 'wrapper'
+                        });
+                        $itemsListContainer.find("#itemid" + item.id).append($wrapper);
+                        // Location Options for Location Lookup Fields
+                        OnboardingPublicFormUtils.renderform('#item-' + item.id + '-fields-wrapper', item.fields, {"location_lf_options": locationLfOptions, "brItemId": item.id, "customPrefix": item.id+"~"}, catalog_field_type_map);    // customPrefix is used to make the field element names unique. Currently used in autocomplete fields.
+                        OnboardingPublicFormUtils.prefillServiceItemFields(item.id);
+
+                        eobAutoFillHelper.copyValueFromAllParents({childEl: $itemsListContainer.find("#itemid" + item.id).find( "[id$='-fields-wrapper'] > li" )});
+                        $itemsListContainer.find('#item-' + item.id + '-fields-wrapper').hide();                  // item fields hidden until checked
+                    }
+
+                    if (!!required) {
+                        var $checkbox = jQuery(itemRowHtml).find('input[type="checkbox"].itemcheck');
+                        updateSidebarPriceList($checkbox, true);
+                    }
+
+                    // $(".custom-form-class").show();
+                });
+            }
+
+            // Render form fields section
+            OnboardingPublicFormUtils.renderform('.new-onb-form-fields', customFields, {"location_lf_options": locationLfOptions, module: 'employee_onboarding', actorId: currentActorId}, catalog_field_type_map);
+            OnboardingPublicFormUtils.initInputTypes();
+
+            // Init helper to autofill values from form fields section into items fields section
+            var eobAutoFillHelper = new AutofillFields.ParentChildGenericAutofillHelper({
+                parentContainerEl: $formFieldsContainer,
+                childContainerEl: $itemsListContainer,
+                autoFillTriggerParent: $formFieldsContainer.find('li .control-element'), // trigger event to autofill all matching child fields if any parent field value is changed
+                preventAutoFillTriggerChild: $itemsListContainer.find('li.single-items'), // trigger event to prevent autofill if manual change in child field is made
+            });
+
+            // Remote fetch fields for the given itemrow
+            function getFieldsById(index, id) {
+                jQuery.ajax({
+                    method: "GET",
+                    url: getFetchItemFieldsURL(id)
+                }).done(function (data) {
+                    var $itemRow = jQuery("#itemid" + id);
+                    if (data.fields.length > 0) {
+                        $itemRow.removeClass('no-fields');
+                        itemFields = itemFields.each(function (element, index) {
+                            if (element.id == id) {
+                                element.fields = data.fields
+                            }
+                        });
+
+                        // Item fields wrapper
+                        var wrapperId = 'item-' + id + '-fields-wrapper';
+                        $itemRow.append(jQuery('<ul/>').attr({
+                            id: wrapperId,
+                            class: 'wrapper',
+                            style: 'display: none'
+                        }));
+
+                        // Render item forms
+                        // Location Options for Location Lookup Fields
+                        OnboardingPublicFormUtils.renderform('#' + wrapperId, data.fields, {"location_lf_options": locationLfOptions, "brItemId": id}, catalog_field_type_map);
+                        OnboardingPublicFormUtils.initInputTypes();
+                        OnboardingPublicFormUtils.prefillServiceItemFields(id);
+                        // Item checked - Autofill field values from parent form into this new expanding child form
+                        eobAutoFillHelper.copyValueFromAllParents({childEl: $itemRow.find( "[id$='-fields-wrapper'] > li" )});//[ autofill direction :: all parents fields --> this child form ]
+
+                        toggleCard($itemRow, 'open');
+                    } else {
+                        $itemRow.addClass('no-fields');
+                        $itemRow.find('.acc-icon').removeClass('arrow-down arrow-up');
+                    }
+                });
+            }
+
+            // Calculates & returns the total price of all the selected items
+            function calculateSelectedItemsTotalPrice($requestedItemsContainer) {
+                var $requestedItems = $requestedItemsContainer.find('.requested-item');
+                var totalCost = 0;
+                if ($requestedItems && $requestedItems.length > 0) {
+                    $.each($requestedItems, function (index, rowEl) {
+                        var price = $(rowEl).find('.price').text();
+                        price = price.replace(currencySymbol, "");
+                        var quantity = $(rowEl).find('.quantity-selector .quantity-value').val() || 1;
+                        totalCost += (price === "-") ? 0 : parseFloat(price) * quantity;
+                    });
+                }
+                return totalCost.toFixed(2);
+            }
+            
+            /*  function to update sidebar price and header counter on selection of items
+                And to reset the sidebar price and header counter on switching back to edit-info page. */
+            function updateSidebarPric($listEl) {
+                $listEl.find('.default-msg').toggle(!itemsCounter);
+                $listEl.find('.price-calc-wrapper').toggle(!!itemsCounter);
+                // update header counter
+                $listEl.find('.items-count').text(itemsCounter);
+
+                // update total cost
+                var totalCost = calculateSelectedItemsTotalPrice($listEl);
+                totalCost = currencySymbol + totalCost;
+                $listEl.find('#total-cost').text(totalCost);
+                $pageContainer.find('.title-wrapper #total-cost').text(totalCost);
+            }
+
+            function ellipsize( str, len ){
+                if(typeof str != "string" || str.length < len) return str;
+                return str.slice(0,len-3)+"...";
+            }
+
+            // Display or remove items from the price list to view the total cost, whenever checked or unchecked.
+            function updateSidebarPriceList($el, isChecked) {
+                var id = $el.closest('.custom-fields').attr('id').replace("itemid", "");
+                var $container = $pageContainer.find('#hrDataForm');
+                var $listEl = $container.find('#items-requested');
+                var $itemDetails = $el.closest('.toggle').find('.details');
+
+                // remove unselected items / add selected items to the price list
+                if (!isChecked) {
+                    itemsCounter--;
+                    $listEl.find('#item_' + id).remove();
+                } else {
+                    itemsCounter++;
+                    var name = $itemDetails.find('.name').text();
+                    name = name.replace(/\*/, '');                                                                      // strip mandate indicator
+                    var price = $itemDetails.find('.price').text() || "-";
+                    var $itemRow = $('<div/>', {'id': 'item_' + id, 'class': 'requested-item'}).appendTo('.price-calc');
+                    var $nameCol = $('<div/>', {'class': 'name','title':name, 'text': name });
+                    
+                    var $quantityCol = $('#quantity-selector').clone();
+                    var $bkItemSelector = $('.itemslist #itemid' + id);
+                    if (!$bkItemSelector.data('showQuantity')) {
+                        $quantityCol.text('-');
+                    }
+                    $quantityCol.removeAttr('style');
+                    $quantityCol.attr({
+                        id: 'quantity-selector-' + id
+                    });
+                    $quantityCol.on('change', '.quantity-value', function (event) {
+                        event.stopPropagation();
+                        var value = event.target.value;
+                        if (!value || parseInt(value) < 1) {
+                            value = 1;
+                        }
+                        if (value && parseInt(value) > MAX_QUANTITY) {
+                            value = MAX_QUANTITY;
+                        }
+                        event.target.value = value;
+                        var totalCost = calculateSelectedItemsTotalPrice($listEl);
+                        $listEl.find('#total-cost').text(currencySymbol + totalCost);
+                    });
+                    $quantityCol.find('.quantity-value').attr({
+                        id: 'quantity-value-' + id,
+                        name: 'quantity-value-' + id,
+                        value: 1
+                    });
+                    $quantityCol.on('click', '.btn', function () {
+                        var $quantityValue = $(this).siblings('.quantity-value');
+                        var quantity = parseInt($quantityValue.val());
+                        if (this.dataset.btn === 'add') {
+                            quantity += 1;
+                            if (quantity > MAX_QUANTITY) {
+                                quantity = MAX_QUANTITY;
+                            } 
+                        } else if (quantity > 1) {
+                            quantity -= 1;
+                        }
+                        // update price
+                        $quantityValue.val(quantity);
+                        var price = $itemDetails.find('.price').text();
+                        var totalCost = calculateSelectedItemsTotalPrice($listEl);
+                        $listEl.find('#total-cost').text(currencySymbol + totalCost);
+                    });
+                    var $priceCol = $('<div/>', {
+                        'class': 'price',
+                        'text': (price === '-') ? price : (currencySymbol + price)
+                    });
+
+                    $itemRow.append($nameCol);
+                    $itemRow.append($quantityCol);
+                    $itemRow.append($priceCol);
+                }
+                updateSidebarPric($listEl);
+            }
+            
+            //Render the employee information details filled on step-1 into employee-details container
+            function renderEmployeeDetails(fieldsData) {
+                var $basicInfo, $detailsInfo, $visibleInfo, $hiddenInfo;
+                var $employeeDetails = $('.employee-details').html('');
+                var largerFields = [], smallerFields = [];
+
+                //Filter largerFields and smallerFields based on length of field value
+                fieldsData.forEach(function(field) {
+                    getAllFields(field);
+                    if(field.options_meta && field.options == 'dynamic') {
+                        field.options_meta.forEach(function(dynamicField){
+                            getAllFields(dynamicField);
+                        });
+                    }
+                });
+
+                function getAllFields(field) {
+                    if(catalog_field_type_map[field.type] !== 'custom_static_rich_text'){
+                        if(typeof field.value === 'string' && field.value.length > 100) {
+                            largerFields.push(field);
+                        } else {
+                            smallerFields.push(field);
+                        }
+                    }
+                }
+
+                //Get correct field value corresponding to different input type
+                function getFieldValue(field) {
+                    switch (catalog_field_type_map[field.type]) {
+                        case "custom_date_time":
+                            return field['value_date'] === "" ? '-' : field['value_date'];
+                        case "custom_auto_complete":
+                        case "custom_lookup_bigint":
+                        case "custom_multi_lookup":
+                        case "custom_multi_select_dropdown":
+                            return field['text'] === "" ? '-' : field['text'];
+                        default:
+                            return field['value'] === "" ? '-' : field['value'];
+                    }
+                }
+
+                function populateHtmlContent(fields, isLargerField) {
+                    var template = '';
+                    fields.forEach(function(field) {
+                        if(catalog_field_type_map[field.type] === 'custom_attachment'){
+                            template += '<li><label>' + field.label +' </label>';
+                            if (field.value.length) {
+                                template += '<div class="attachment-field-list">';
+                                field.value.forEach(function(fileId) {
+                                    template += '<div class="attachment-item">' +
+                                    '<img src="<%= asset_path("itil/eob/file-gray.svg") %>" class="attachment-icon" aria-hidden="true" alt="' + attachmentsMeta[fileId].name + '">' +
+                                    '<div class="attachment-name ellipsis ml8" title="' + attachmentsMeta[fileId].name + '">' + attachmentsMeta[fileId].name + '</div>' +
+                                    '<a class="attachment-download" target="_blank" href="' + attachmentsMeta[fileId].attachment_url + '" download>' +
+                                    '<img class="attachment-download" src="<%= asset_path("portal_v2/download-hover.svg") %>">' +
+                                    '</a>' +
+                                    '</div>';
+                                });
+                                template += '</div>';
+                            } else {
+                                template += '-';
+                            }
+                            template += '</li>';
+                        } else if(catalog_field_type_map[field.type] !== 'custom_static_rich_text'){
+                            var fieldValue = getFieldValue(field);
+                            template+= isLargerField
+                                        ? '<div><label>'+field.label+'</label><span>'+ escapeHtml(fieldValue) +'</span></div>'
+                                        : '<li><label>'+field.label+'</label><span title="'+ (typeof fieldValue == 'string' ? PortalUtil.escapeQuotes(fieldValue) : fieldValue) +'">'+ escapeHtml(ellipsize(fieldValue,25)) +'</span></li>';
+                        }
+                                        
+                        //Check if field is dependent field then populate html for nested field
+                        if(catalog_field_type_map[field.type] === 'custom_dropdown' && field.options === "dependent") {
+                            field.options_meta.forEach(function(subField) {
+                                template+= '<li><label>'+subField.label+'</label><span>'+ escapeHtml(getFieldValue(subField)) +'</span></li>';
+                            });
+                        }
+                    });
+                    return template;
+                }
+
+                var $basicInfo = '<div class="basic-info">'+
+                                    '<div>'+
+                                        '<label>'+ smallerFields[0].label +'</label>'+
+                                        '<span>'+ escapeHtml(getFieldValue(smallerFields[0])) +'</span>'+
+                                    '</div>'+
+                                    '<div class="edit-info"><a href="#"><%= I18n.t("support.employee_onboarding.edit_info")%></a></div>'+
+                                  '</div>';
+
+                $visibleInfo = '<div class="visible-info"><ul>'+populateHtmlContent(smallerFields.slice(1,4), false)+'</ul></div>';
+
+                $hiddenInfo = '<div class="hidden-info hide">'+
+                                    '<ul>' + populateHtmlContent(smallerFields.slice(4), false) + '</ul>'+
+                                    '<div class="long-field">' + populateHtmlContent(largerFields, true) + '</div>'+
+                                '</div>';
+
+                $detailsInfo = '<div class="details-info">' + $visibleInfo + $hiddenInfo + '</div>';
+                $employeeDetails.append($basicInfo);
+                $employeeDetails.append($detailsInfo);
+                $('<div class="view-more-link"><a href="#"><%= I18n.t("support.employee_onboarding.view_more")%></a></div>').appendTo($employeeDetails );
+            }
+
+            //Attach event for "edit-info" and "show-more" link
+            function attachLinkEvent() {
+                var $employeeDetails = $('.employee-details');
+                $employeeDetails.off().on('click', '.view-more-link', function(e) {
+                    e.preventDefault();
+                    var linkText = $employeeDetails.find('.hidden-info').hasClass('hide') ? '<%=I18n.t("support.employee_onboarding.view_less")%>' : '<%=I18n.t("support.employee_onboarding.view_more")%>';
+                    $employeeDetails.find('.hidden-info').toggleClass('hide');
+                    $(e.target).text(linkText);
+                })
+                .on('click', '.edit-info', function(e) {
+                    e.preventDefault();
+                    activeStep = "step1";
+                    $pageContainer.find('input.btn-primary').val('<%= I18n.t("support.employee_onboarding.continue_step") %>');
+                    $pageContainer.find('.initiator-form-step-2').hide();
+                    $pageContainer.find('.initiator-form-step-1').show();
+                    $temPriceContainer.find('.price-calc').html('');
+                    $employeeDetails.html('');
+                    $itemsListContainer.html('');
+                    itemsCounter = 0;
+                    updateSidebarPric($pageContainer.find('#hrDataForm #items-requested'));
+                });
+            }
+
+            function makeItemFieldsUniq(addItemId) {
+                activeStep === "step2" && OnboardingPublicFormUtils.makeItemFieldsNameUniq(addItemId);
+            }
+
+            // Items tile click - collapse/expand
+            $itemsListContainer.on('click', '> .custom-fields .toggle', function (e) {
+                var $this = $(this);
+                var $itemRow = $this.closest('.custom-fields');
+                var $fieldsWrapper = $itemRow.find('> .wrapper');
+                var required = !!$itemRow.data('required');
+                var $checkBox = $itemRow.find('input.itemcheck');
+
+
+                var getItemFormFieldsAndToggle = function (dir) {
+                    var hasFields = $fieldsWrapper.find("li").length > 0;
+                    hasFields
+                        ? toggleCard($this.closest('.custom-fields'), dir)
+                        : (!$itemRow.hasClass('no-fields') && getFieldsById($checkBox.data('itemIndex'), $checkBox.data('itemId')));
+                };
+
+                // Toggle checkbox, even when the click is on the parent card
+                if ($(e.target).attr('type') !== 'checkbox') {
+                    if($checkBox.prop('checked')) {
+                        getItemFormFieldsAndToggle();
+                        return; // Decouples toggling from priceList and unchecking
+                    }
+                    $checkBox.prop('checked', !$checkBox.prop('checked'));
+                }
+
+                // Restrict uncheck of 'required' items
+                required && $checkBox.prop('checked', true);
+
+                var isChecked = $checkBox.prop('checked');
+
+                if (required) {
+                    getItemFormFieldsAndToggle();
+                } else {
+                    if (isChecked) {
+                        updateSidebarPriceList($checkBox, true);  // update sidebar - price list section
+                        getItemFormFieldsAndToggle('open');
+                        $itemRow.addClass('selected');
+                    }
+                    else {
+                        updateSidebarPriceList($checkBox, false);
+                        getItemFormFieldsAndToggle('close');
+                        $itemRow.removeClass('selected');
+                    }
+                }
+
+                // Remove accordion icon when item fields are not present
+                ($fieldsWrapper.length === 0) && $itemRow.find('.arrow-down').removeClass('arrow-down');
+            });
+
+            // Form fields
+            $pageContainer.find("#hrDataForm")
+                .validate({
+                    errorPlacement: function (error, element) {
+                        if (element.hasClass("datepair") || element.prop("type") === "checkbox") {
+                            if (element.parent().parent().find(".error").not("input").length > 0) {
+                                element.parent().parent().find(".error").not("input").remove();
+                            }
+                            if (element.hasClass("datepair")) {
+                                error.insertAfter(element.parent());
+                            }
+
+                            if (element.prop("type") === "checkbox") {
+                                error.insertAfter(element.parent().parent().find('.control-label'));
+                            }
+                        }
+                        else {
+                            error.insertAfter(element);
+                        }
+                    },
+                    onfocusout: function (element) {
+                        if (element.classList.contains("datepair") && $(element).parent().parent().find(".error").not("input").length > 0) {
+                            $(element).valid();
+                        }
+                    }
+                });
+
+            // Submit button in the page
+            $pageContainer.find(".hr-update-form").submit(function (event) {
+                event.preventDefault();
+                var form = $pageContainer.find("#hrDataForm");
+                var final_obj = {};
+                restrictCharLimitTextBox(form);
+                var $submitBtn = $(this).find('input[type="submit"]');
+
+                $submitBtn.attr('disabled', 'disabled');
+
+                // Expand all fields sections of all items, so that they will included for form validation - ONLY FOR EMPLOYEE
+
+                // Force open all 'required' items, so that the associated fields become visible & can be included in the form validation
+                toggleCard($itemsListContainer.find('.toggle .itemcheck:checked').parents('li.single-items'), 'open');
+                
+                var areFormAttachmentFieldsValid = true;
+                if (typeof areAttachmentFieldsValid !== 'undefined') {
+                    areFormAttachmentFieldsValid = areAttachmentFieldsValid(form, '<%= I18n.t("portal.validator.required") %>');
+                }
+                // Calling this method while submit, to disable empty option of a multi-select-field for both onb form and items list.
+                OnboardingPublicFormUtils.addDisabledAttributeForMS($itemsListContainer);
+                OnboardingPublicFormUtils.addDisabledAttributeForMS($formFieldsContainer);
+                // Add item Id to name of the fields to make them unique between items
+                makeItemFieldsUniq();
+                if (form.valid()) {
+                    // Remove item Id after the form is valid
+                    makeItemFieldsUniq(false);
+                    if (!areFormAttachmentFieldsValid) {
+                        $submitBtn.removeAttr('disabled');
+                        return;
+                    }
+                    // 1. Collect fields data
+                    final_obj.field_data = OnboardingPublicFormUtils.getFieldData(form, false, customFields, catalog_field_type_map, activeStep=='step1');
+                    // 2. Collect items data
+                    var $checkedItems = $itemsListContainer.find(".toggle .itemcheck:checked");
+                    var itemData = {};
+                    if ($checkedItems.length) {
+                        var currentChecked = [];
+                        $checkedItems.each(function () {
+                            currentChecked.push($(this).attr('data-item-id'));
+                        });
+                        var itemFieldsData = OnboardingPublicFormUtils.getFieldData(form, true, itemFields, catalog_field_type_map, false);
+                        var finalItemData = _.groupBy(itemFieldsData, function (itemField) {
+                            return itemField.parentid;
+                        });
+                        finalItemData['additional_data'] = {}
+                        var $priceCalcContainer = $('#items-requested .price-calc-wrapper');
+                        currentChecked.each(function (elem, k) {
+                            if (typeof(finalItemData[elem]) === 'undefined') {
+                                finalItemData[elem] = [];
+                            }
+                            var quantity = $priceCalcContainer.find('#quantity-selector-' + elem + ' .quantity-value').val();
+                            if (quantity) {
+                                finalItemData['additional_data'][elem] = { 'quantity': +quantity };
+                            }
+                        });
+                        itemData = finalItemData;
+                    }
+                    final_obj.item_data = itemData;
+                    $pageContainer.find("input[name='actor_data_attributes']").val(jsnStringifyFn(final_obj));
+
+                    if (activeStep == "step1") {
+                        jQuery.ajax({
+                            type: "POST",
+                            dataType: 'json',
+                            contentType: 'application/json',
+                            url: '/support/employee_onboarding/fetch_items',
+                            data: jsnStringifyFn({actor_data_attributes: jsnStringifyFn(final_obj)}),
+                        }).done(function(response) {
+                            itemFields = sortItemFields(response.items || []);
+                            renderEmployeeDetails(final_obj.field_data);
+                            renderItemSelection(itemFields);
+                            attachLinkEvent();
+                            $emptyItemsListMsg.toggle(!itemFields.length);
+                            $temPriceContainer.toggle(!!itemFields.length);
+                            $itemsListContainer.toggle(!!itemFields.length);
+                            $pageContainer.find('input.btn-primary').val('<%= I18n.t("ticket.submit_ticket") %>');
+                            $pageContainer.find('.initiator-form-step-1').hide();
+                            $pageContainer.find('.initiator-form-step-2').show();
+                            $itemsListContainer.find('.toggle.required').trigger('click'); // expand all mandatory items
+                            activeStep = "step2";
+
+                            if(!_.isEmpty(window.serviceRequestBRFormValidator)) {
+                                window.serviceRequestBRFormValidator.init();
+                            }
+                            $submitBtn.removeAttr('disabled');
+                        });
+                    } else if(activeStep == "step2") {
+                        window.removeEventListener('beforeunload', beforeunloadHandler);
+                        $(this)[0].submit();            //  NOT $(this).submit() !! This will cause infinite event handler loop.
+                    }
+                    return false;
+                } else {
+                    // Show required fields alert only for mobile devices
+                    if (isMobile.any()) {
+                        setTimeout(function () {
+                            alert('<%= I18n.t("support.employee_onboarding.fill_all_required_fields") %>');
+                        }, 150);
+                    }
+                    // Auto scroll to the first field in the form with error
+                    setTimeout(function () {
+                        $('html, body').animate({scrollTop: $('.error:visible').first().offset().top - 50}, 300);
+                    }, 100);
+                    // Remove item Id if the form is invalid
+                    makeItemFieldsUniq(false);
+                    $submitBtn.removeAttr('disabled');
+                }
+            });
+        });
+        PortalUtil.SR_dynamicSectionChangeHandler();
+    })(jQuery);
+</script>

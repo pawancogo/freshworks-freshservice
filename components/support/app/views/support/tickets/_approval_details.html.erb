@@ -1,0 +1,131 @@
+<% @requested_items ||= @ticket.requested_catalog_items.exists? if current_account.features_included?(:service_catalog)%>
+<% if @requested_items.present? %>
+    <% first_requested_item =  requested_item_details.first[:requested_item] %>
+    <div id="sr-item-approval-details"></div>
+
+    <script type="text/javascript">
+        jQuery(document).ready(function(ev){
+            var serviceRequestId = '<%= first_requested_item['service_request_id'] unless first_requested_item.nil? %>',
+                firstRequestedItemName = '<%= requested_item_details.first[:name] %>',
+                $srItemApprovalDetailsElm = jQuery('#sr-item-approval-details'), ticketDisplayId = '<%= @ticket.display_id %>';
+
+            function imageLazyLoad() {
+                $srItemApprovalDetailsElm.find('.image-lazy-load img').unveil(200, function() {
+                    jQuery(this).load(function() {
+                        this.style.opacity = 1;
+                    });
+                });
+            }
+
+            function fetchApproverDetails(serviceRequestId, $this) {
+                return jQuery.ajax({
+                    url: '/support/tickets/'+ticketDisplayId+'/get_approver_details/'+serviceRequestId,
+                    dataType: 'html',
+                    success: function (htmlData) {
+                        $srItemApprovalDetailsElm.html(htmlData);
+                    },
+                    error: function() {
+                            $srItemApprovalDetailsElm.html('');
+                    }
+                }).then(function(htmlData) {
+                    var status = '';
+                    imageLazyLoad();
+                    <%= unresolved_tickets = @ticket.minor_tickets.unresolved.pluck(:id)
+                        unresolved_tickets << @ticket.id unless @ticket.completed?
+                     %>
+                    if($srItemApprovalDetailsElm.find('.heading .status').data('srStatus') === 'rejected') {
+                        if(<%= unresolved_tickets %>.include($this.attr('data-service-request-id'))) {
+                            $this.find('.edit-sr-item-btn').removeClass('display-none');
+                        }
+                        status = 'rejected';
+                    }
+                    return status;
+                });
+            }
+
+            function fetchServiceRequestForm($formContainerElm, requestedItemId, serviceRequestId) {
+                jQuery.ajax({
+                    url: '/support/catalog/requested_items/'+ticketDisplayId+'/edit?requested_item_id='+requestedItemId+'&service_request_id='+serviceRequestId,
+                    dataType: 'html',
+                    success: function (htmlData) {
+                        $formContainerElm.addClass('form-loaded');
+                        $formContainerElm.html(htmlData);
+                    },
+                    complete: function() {
+                        $formContainerElm.removeClass('loading-box');
+                    }
+                });
+            }
+
+            function showServiceItemName() {
+                /**
+                 * Show requested item name if SR is a bundle item and create child ticket was checked for it.
+                 * If there is only one item no need to show requested item name
+                */
+                var $allSrItemsHead = jQuery('#req-summary-accordion').find('.item-head');
+                if($allSrItemsHead.length > 1) {
+                    var isCreateChildSr = false;
+                    $allSrItemsHead.each(function(index) {
+                        if(index > 0 && String(jQuery(this).data('serviceRequestId')) !== serviceRequestId) {
+                            isCreateChildSr = true;
+                        }
+                    });
+                    
+                    if(!isCreateChildSr) {
+                        jQuery('.primary-sr')
+                            .removeClass('hide')
+                            .find('.name')
+                            .text(firstRequestedItemName);
+                    }
+                }
+            }
+
+            jQuery('#sr-item-approval-details')
+                .on('click', '.show-all-approver-link', function(e) {
+                    e.preventDefault();
+                    var $this = jQuery(this), hasHideClass = jQuery('.more-approver-details').hasClass('hide');
+                    jQuery('.more-approver-details').toggleClass('hide');
+                    $this.find('i').toggleClass('ficon-chevron-down ficon-chevron-up');
+                    $this.find('span').text(!hasHideClass ? '<%= t('js_translations.agent_dashboard.sidebar.edit.charts.show_all') %>' : '<%= t('project.show_less') %>');
+                    imageLazyLoad();
+                })
+                .on('click', '.remark .read-more', function(e) {
+                    e.preventDefault();
+                    jQuery(this).siblings('.dot, .long').toggleClass('hide');
+                    jQuery(this).text(jQuery(this).siblings('.long').hasClass('hide') ? '<%= t('portal.read_more') %>' : '<%= t('portal.read_less') %>');
+                })
+
+            jQuery('#req-summary-accordion').on('click', '.item-head', function() {
+                jQuery('.edit-sr-item-btn').addClass('display-none');
+
+                if(String(jQuery(this).data('serviceRequestId')) !== serviceRequestId) {
+                    var $this = jQuery(this);
+                    serviceRequestId = $this.data('serviceRequestId');
+                    fetchApproverDetails(serviceRequestId, $this);
+                } else if(jQuery('#req-summary-accordion').find('.edit-sr-item-btn:first').hasClass('main-sr')) {
+                    jQuery(this).find('.edit-sr-item-btn').removeClass('display-none');
+                }
+            })
+
+            jQuery('#req-summary-accordion').on('click', '.edit-sr-item-btn', function(event) {
+                event.stopPropagation();
+                var $itemHead = jQuery(this).closest('.item-head'),
+                    requestedItemId = $itemHead.data('requestedItemId'),
+                    $formContainerElm = jQuery('#req_item_edit_form_' + requestedItemId),
+                    itemContentId = jQuery('#req_item_values_'+requestedItemId);
+                
+                if ($formContainerElm.hasClass('form-loaded')) return;
+                $formContainerElm.addClass('loading-box');
+                itemContentId.addClass('display-none');
+                fetchServiceRequestForm($formContainerElm, requestedItemId, serviceRequestId);
+            })
+
+            if(serviceRequestId) {
+                fetchApproverDetails(serviceRequestId, jQuery('#req-summary-accordion').find('.item-head:first')).then(function(status) {
+                    if(status) jQuery('#req-summary-accordion').find('.item-head:first .edit-sr-item-btn').addClass('main-sr');
+                    showServiceItemName();
+                })
+            }
+        })
+    </script>
+<% end %>

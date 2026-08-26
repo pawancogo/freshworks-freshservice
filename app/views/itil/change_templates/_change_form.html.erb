@@ -1,0 +1,77 @@
+<% 
+  @change = current_account.itil_changes.new
+  @change.workspace_id = Workspace.current.display_id
+%>
+<% @item.workspace.change_fields_from_cache(true).each do |field|
+    next if ["email"].include?(field.field_name)
+    if is_edit
+      field_value = Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type) ? nested_ticket_field_value(@tkt_template, field) : @tkt_template.field_value(field.field_name)
+      field_value = Time.zone.parse(field_value) if field.dom_type.eql?("date") && field_value.present?
+    elsif field.is_default_field? 
+      field_value = @change[field.field_name]
+    end
+    @change.public_send("change_type=", field_value) if field.field_type.eql?("default_change_type")
+    field_label = field.get_label_name(field,:change)
+  %>
+  <%= construct_itil_field_element change_form, :template_data, field, field_label, field.dom_type, field.required, field_value , "" , false, false, @change %>  
+<% end %>
+
+<%if privilege?(:view_ci)%>
+  <li class="add_ci">
+      <input id='itil_form_template_cmdb_requests_attributes_item_ids' name='itil_form_template[cmdb_requests_attributes][item_ids]' type='hidden'>
+      <% if itam_powered_from_d42? %>
+        <%= render partial: 'itil/shared/list_cmdb_items_d42', locals: {
+          entity: @change,
+          entity_type: 'change',
+          selector_id: 'd42-association-modal-container-change-template'
+        } %>
+      <% else %>
+        <%= render :partial => "list_cmdb_items"%>
+      <% end %>
+  </li>
+<%end%>
+
+<%= javascript_tag do %> 
+  jQuery(document).ready(function(ev) {
+  invokeRedactor('template_data_change_body_attributes_description_html', 'template');
+  jQuery('#change_template select').select2({
+    minimumResultsForSearch: 10
+  }); 
+
+  load_agent_for_group_template = function(element){
+    var g_spinner = '<div id="g_spinner" class="loading-small loading-right"></div>';
+    var prev_val = jQuery("#template_data_owner_id").val();
+    var blank = "<%= @item.workspace.change_fields_from_cache.detect { |f| f.field_type.eql?('default_agent') }.placeholder %>";
+    var url = '/helpdesk/commons/group_agents/'+element.value+"?blank_value="+blank;
+    if(prev_val !== "") {
+        url = url + "&agent="+prev_val;
+    }
+    jQuery('#change_template .default_agent').append(g_spinner);
+      jQuery.ajax({
+        type:        'GET',
+        url:         url,
+        data:        {workspace_id: '<%= @item.workspace_id %>' },
+        contentType: 'application/text',
+        success:     function(data){
+                        jQuery("#template_data_owner_id").html(data).trigger('change');
+                        jQuery('#change_template .default_agent').find('#g_spinner').remove();
+                     }
+      });
+  }
+  jQuery('#template_data_group_id').on("change", function(e){
+    load_agent_for_group_template(this);
+  });
+
+  var itil_class_name = "<%= @item.class.name.split('::').join('_').downcase%>";
+  var submit_btn = jQuery('#itil_form_template_submit');
+  submit_btn.parents('form').submit(function(){ 
+    if(jQuery(this).valid()){ 
+        jQuery("input[type='file'][id*='_file']").prop("disabled", true);
+        submit_btn.attr('disabled', true);
+        jQuery("#itil_form_template_cancel").attr('disabled',true);
+    }
+  });
+  })
+<%end%>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+

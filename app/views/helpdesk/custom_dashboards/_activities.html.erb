@@ -1,0 +1,98 @@
+<script type="text/javascript">
+	jQuery(function(){
+    function initPageLess(){
+      // trigger first pageless call and render partial initpageless which sets proper pagination
+      jQuery('#activity_sidebar').pageless({
+        url: '<%= helpdesk_dashboard_custom_dashboard_activities_path %>',
+        loaderMsg: '<%= t("loading.activities") %>',
+        currentPage: 0,
+        container: "#activity_sidebar",
+        distance: 300,
+        params: {
+          init: true
+        },
+        complete: function(res){
+          // fix: image loading issue
+          setTimeout(function(){
+            jQuery('#Pages').resize();
+          });
+
+          // fix: remove page loader gif after all pages are loaded
+          if(res.trim().length == 0){
+            setTimeout(function(){
+              jQuery('#pageless-loader').remove();
+              jQuery('#activity_sidebar').off('.pageless');
+            }, 1000);
+          }
+        }
+      });
+
+      window.new_recent_activities = jQuery('#new_recent_activities');
+      var new_dashboard_timer = setInterval(function(){
+        jQuery('#agent_dashboard_activities').hasClass('in') && getNewActivities();
+      }, 180000);
+      
+      new_recent_activities.expire();
+      new_recent_activities.livequery(function(){}, function(){
+        clearInterval(new_dashboard_timer);
+      });
+      jQuery('#activity_sidebar li.activity > a.notelink').expire();
+      jQuery('#activity_sidebar li.activity > a.notelink').livequery(function() {
+        jQuery(this).attr('data-pjax', '#body-container');
+      });
+    }
+
+    //invoke function only once
+    var initActivitiesPageLess = _.once(initPageLess);
+    jQuery(document).on('shown','#agent_dashboard_activities', function(){
+      initActivitiesPageLess();
+      jQuery(document).on("keyup.activitiesClose",function(e){
+        if(e.which == 27){
+          jQuery("#agent_dashboard_activities").find("[data-dismiss='modal']").trigger("click");
+        }
+      });
+    });
+    jQuery(document).on('hidden','#agent_dashboard_activities', function(){
+      jQuery(document).off(".activitiesClose");
+    });
+    jQuery("#agent_dashboard_activities").off(".announcementLink");
+    jQuery("#agent_dashboard_activities").on("click.announcementLink", 'a[notable_type="Itil::Announcement"]', function(){
+      jQuery("#agent_dashboard_sidebar_activities").click();
+      announcements.onLoadAnnouncement = jQuery(this).attr("notable_id");
+      jQuery("#new_dashboard_announcements").click();
+      announcements.loadFromActivities = true;
+      return false;
+    });
+  });
+  jQuery("#agent_dashboard_sidebar_activities").off(".newActivities").on("click.newActivities",function(){
+    setTimeout(function(){
+        getNewActivities();  
+    },1000);
+  });
+</script>
+<script type="text/javascript">
+  //poll activities function - enabled by default for custom dashboards
+  function getNewActivities(){
+	  var previous_id = jQuery('#Pages li').first().prop('id');
+
+	  if(previous_id == undefined){
+	  	previous_id = 0;
+	  }
+
+	  jQuery.get("/helpdesk/dashboard/latest_activities", "previous_id="+previous_id, function(data) {
+      new_recent_activities.prepend(data);
+      if(new_recent_activities.find('li.activity').length > 0){   
+        previous_id = new_recent_activities.find('li.activity').first().attr('id');
+      	if(previous_id == undefined){
+      		previous_id = 0;
+      	}
+
+      	var new_activites = jQuery("<div />").addClass("borderbottom").hide().prepend(new_recent_activities.html()); 
+      	jQuery('#Pages').prepend(new_activites);  
+      	new_activites.slideDown();
+        new_recent_activities.empty(); 
+        jQuery('#Pages').resize();
+      }
+	  });
+  }
+</script>

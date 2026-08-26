@@ -1,0 +1,233 @@
+<div id="solutions_list" class="solutions-list-wrapper">
+	<div class="language-search-wrapper">
+		<% if current_account.kbase_multilingual_enabled? %>
+		<div class="language-select">
+			<%= select :article, :language, supported_languages,
+						{ :selected => selected_language },
+						{ :class => "select2 input-medium language-dropdown", :onchange => 'loadArticle()'} 
+			%>
+		</div>
+		<% end %>
+		<div class="searchmoreform">
+			<input class="text search_text_box" name="solution[search]" id="solution_search" placeholder="<%= t("search_solutions") %>">
+			<i class="ficon-search fsize-14"></i>
+		</div>
+	</div>
+
+	<div class="mt10 mb20">
+		<div id="default_solution_suggestions" class="article-list">
+		</div>
+		<div id="more_search_results" class="article-list">
+		</div>
+	</div>
+</div>
+<div id="solution_article" class="solution-article-details">
+</div>
+
+<script type="text/javascript">
+	var solutionArticlesTemplates = HBSUtils.getTemplates('solution-articles-modal');
+	jQuery(document).off(".related_solutions");
+
+	function loadArticle() {
+		var promiseArray = [];
+		var related_solutions_url = '/search/related_solutions/ticket/' + <%=params[:ticket]%>;
+		var selected_language = jQuery(".language-select select")[0] ? jQuery(".language-select select")[0].getValue() : undefined;
+		if(selected_language)
+			related_solutions_url = related_solutions_url + '?language=' + selected_language;
+		if(window.multiWorkspaceMode){
+			related_solutions_url += '&workspace_id=<%=params[:workspace_id]%>';
+		}
+	
+		var relatedSolAjax = jQuery.ajax({
+			type: 'GET',
+			url: related_solutions_url,
+			dataType: 'json'
+		});
+		promiseArray.push(relatedSolAjax);
+	
+		if (<%= current_account.features?(:predictive_intelligence) && !current_user.business_agent? %>) {
+			var url = API_V2_PATH + '/tickets/' + '<%=params[:tkt_display_id]%>' + '/freddy_suggestions?include=SA';
+			if(window.multiWorkspaceMode){
+				url += '&workspace_id=<%=params[:workspace_id]%>';
+			}
+			var freddySolSuggestionAjax = privateApiAjax({
+				url: url,
+				type: 'GET',
+				dataType: 'json',
+				error: function() {
+					// fail silently 
+				}
+			});
+			promiseArray.push(freddySolSuggestionAjax);
+		} else {
+			// adding dummy promise to maintain .when output structure
+			promiseArray.push(jQuery.Deferred().resolve().promise());
+		}
+
+		jQuery.when.apply(jQuery, promiseArray)
+			.then(function(relatedSolResponse, freddySolResponse) {
+				var freddySuggestedSolutions = [];
+				if (freddySolResponse && freddySolResponse[1] === 'success') {
+					freddySuggestedSolutions = freddySolResponse[0].solution_article_suggestion;
+				}
+				if (relatedSolResponse && relatedSolResponse[1] === 'success') {
+					var solutionArticlesHtml = solutionArticlesTemplates['solution-articles-list']({
+						articles: relatedSolResponse[0],
+						freddySuggestedSolutions: freddySuggestedSolutions,
+						freddyHeaderImagePath: "<%= asset_path('freddy-circle-new.png') %>",
+						hideSectionFeedback: (typeof TICKET_DETAILS_DATA !== 'undefined') ? TICKET_DETAILS_DATA['hide-solutionArticles-feedback-button'] : true
+					});
+
+					jQuery("#default_solution_suggestions").html(solutionArticlesHtml);
+				} else {
+					toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+				}
+			});
+		var query = jQuery('#related_solutions #solution_search')[0].value;
+		if(query.length > 0) {
+			searchSolutions(query);
+		}
+	}
+
+	function searchSolutions(query) {
+		jQuery('#default_solution_suggestions').hide();
+		jQuery("#more_search_results").show().html('<div class=\"loading-box\"> </div>');
+
+		var query_params = { "q": query };
+		if(window.multiWorkspaceMode){
+			query_params['workspace_id'] = '<%=params[:workspace_id]%>' || '<%=@ticket.workspace_id%>';
+		}
+		var selected_language = jQuery(".language-select select")[0] ? jQuery(".language-select select")[0].getValue() : undefined;
+		if(selected_language)
+			query_params['language'] = selected_language;
+
+		jQuery.ajax({
+			type: 'GET',
+			url: '/search/search_solutions/ticket/' + <%=params[:ticket]%> + '.json',
+			data: query_params,
+
+			success: function(searchResults){
+				jQuery("#more_search_results")
+					.html(solutionArticlesTemplates['solution-articles-list']({
+						articles: searchResults
+					}));
+			},
+			error: function() {
+				toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+
+				showDefaultSolSuggestions();
+			}
+		});
+	}
+
+	jQuery(document).ready(function() {
+		jQuery("#solution_search").focus();
+
+		jQuery("#default_solution_suggestions").html(HBSUtils.getTemplate('shimmers/card-list')({
+			count: 5
+		}))
+
+		loadArticle();
+	});
+
+	jQuery('#related_solutions #solution_search').on('keyup', debounce(function(event) {
+			var query = event.target.value;
+
+			if(query.length > 0) {
+				searchSolutions(query);
+			} else {
+				showDefaultSolSuggestions();
+			}
+		}, 200));
+
+	jQuery(document).on('click.related_solutions', '#related_solutions .article-list-card', function(event) {
+		var target = jQuery(event.currentTarget);
+		var isExternalArticle = target.attr('data-article-isExternal') === "true";
+		var articleUrl = target.attr('data-article-url');
+
+		if (isExternalArticle) {
+			window.open(articleUrl, '_blank').opener = null;
+		} else {
+			openArticle(
+				target.attr('data-article-id'),
+				articleUrl,
+				!isExternalArticle,
+				target.attr('data-article-showLinkBtn'),
+				target.attr('data-article-isMlSuggestedItem')
+			)
+		}
+
+		return false;
+	});
+
+	jQuery(document).on('click.related_solutions', '#article_details_modal .article-details-header a', function() {
+		showDefaultSolutionsListView();
+		jQuery("#solution_search").focus();
+	});
+
+	jQuery(document).on('click.related_solutions', '#related_solutions .article-action', insertSolArticle);
+	jQuery(document).on('click.related_solutions', '#article_details_modal .article-details-footer button', insertSolArticle);
+
+	jQuery(document).on('click.related_solutions', '#related_solutions .freddy-sol-suggestion--feedback-button button', function() {
+		giveNegativeFeedbackSolCanned("#related_solutions .freddy-sol-suggestion--feedback-button button", 'solutionArticles');
+	});
+
+	// fn to open article description modal on article card click
+	function openArticle(id, url, showContentBtn, showLinkBtn, isMlSuggestedItem) {
+		jQuery("#solutions_list").hide();
+		jQuery("#solution_article").show().html('<div class=\"loading-box mt20 pt20\"> </div>');
+
+		privateApiAjax({
+			url: API_V2_PATH + '/solutions/articles/'+id,
+			type: 'GET',
+			success: function(response){
+				jQuery("#solution_article")
+					.html(solutionArticlesTemplates['article-modal']({
+						id: response.article.id,
+						title: response.article.title,
+						url: url,
+						descHtml: response.article.description,
+						attachments: response.article.attachments || [],
+						cloudAttachments: response.article.cloud_files || [],
+						showLinkBtn: String(showLinkBtn) === "true",
+						showContentBtn: String(showContentBtn) === "true",
+						isMlSuggestedItem: String(isMlSuggestedItem) === "true"
+				}));
+
+				highlightCodeBlocks();
+			},
+			error: function() {
+				toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+
+				showDefaultSolutionsListView();
+			}
+		});
+	}
+
+	function showDefaultSolutionsListView() {
+		jQuery("#article_details_modal").hide();
+		jQuery("#solutions_list").show();
+	}
+
+	function showDefaultSolSuggestions() {
+		jQuery('#default_solution_suggestions').show();
+		jQuery('#more_search_results').hide();
+	}
+
+	function insertSolArticle(event) {
+		insertSolArticleToEditor(event, <%=params[:ticket]%>, {
+				editorId: jQuery('#suggested_solutions_show').data('editorId'),
+				hasPredictiveIntelOn: <%= current_account.features?(:predictive_intelligence) %>
+			});
+		
+		jQuery('#related_solutions').modal('hide');
+
+		return false;
+	}
+
+	function highlightCodeBlocks() {
+		$LAB.script("<%= asset_path('cdn/syntaxhighlighter.js') %>").wait(function(){
+			highlight_code();
+		});
+	}
+</script>

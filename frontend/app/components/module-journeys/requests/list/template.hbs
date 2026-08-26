@@ -1,0 +1,225 @@
+{{page-title this.tModulePluralCapitalized}}
+
+<AppLayout::PageWrapper class="module-{{this.modulePlural}}-list module-tcpr-list new-layout {{if this.hasAdvancedFilters "list-with-advanced-filters"}}"
+	{{did-update (fn this.onViewChange @modelParams.view) @modelParams.view}} 
+	{{did-update this.onRequestStatusUpdate this.requestStatusUpdates.length}} as |section|>
+
+	<section.content
+		class={{if (and this.showSidebar this.isFilterSupportedView) "page-content-with-sidebar"}}>
+
+		{{#if (and (not this.moduleService.isViewLoading) @modelView)}}
+			<UiComponents::CommonModule::ViewList
+				@config               = {{this.moduleConfig}}
+				@callback             = {{this.listPageCallback}}
+				@modelParams          = {{@modelParams}}
+				@selectedView         = {{@modelView}}
+				@dataLoaded           = {{not this.isDataLoading}}
+				@saveSkippedViews     = {{this.moduleConfig.restrictedFilterViews}}
+				@filtersListLoaded    = {{this.filtersListLoaded}}
+				@filtersListCallback  = {{this.filtersListCallback}}
+				@resetViewQueryParams = {{@resetViewQueryParams}} as |data|>
+				{{#if (and @modelView (not this.isAgentsGroupsFetchPending))}}
+					<UiComponents::CommonModule::ViewActions
+						@config                    = {{this.moduleConfig}}
+						@callback                  = {{this.listPageCallback}}
+						@modelParams               = {{@modelParams}}
+						@selectedView              = {{@modelView}}
+						@skipWorkspaceCheck        = {{this.moduleConfig.workspaceNotApplicable}}
+						@saveSkippedViews          = {{this.moduleConfig.restrictedFilterViews}}
+						@moduleViews               = {{data.moduleViews}}
+						@updateViews               = {{data.updateViews}}
+						@updateEditableViews       = {{data.updateEditableViews}}
+						@resetViewQueryParams      = {{@resetViewQueryParams}}
+						@workspaceId               = {{this.workspaceId}}
+						@hasAdvancedFiltersFeature = {{this.hasAdvancedFilters}}
+					/>
+				{{/if}}
+			</UiComponents::CommonModule::ViewList>
+		{{/if}}
+
+		{{#if (eq this.isInitDataLoading false)}}
+			{{!-- MODULE TABLE --}}
+			<div class="{{this.modulePlural}}-table-wrapper entity-table-wrapper {{if this.enableBanner "has-info-banner"}} {{if this.isTablePaddingRequired  "padding-right"}}">
+				<UiComponents::EmberTableWrapper @addLoadingClassWhen = {{this.isDataLoading}} as |tableWrapper|>
+
+					<tableWrapper.bulkActionsToolbar @enable={{this.canPerformBulkActions}}
+						as |selectedRows|>
+
+						{{#if (gt selectedRows.length 0) }}
+
+							{{#if this.hasCancelPrivilege}}
+								<button data-test-id="cancel-btn" type="button" class="btn bulk-action-btn {{if this.isbulkActionRunning 'disabled'}}"
+									{{on "click" (fn this.confirmBulkAction selectedRows "cancel")}}>
+									{{ t "fs.common.cancel" }}
+								</button>
+							{{/if}}
+
+							{{#if this.hasDeletePrivilege}}
+								<button data-test-id="delete-btn" type="button" class="btn bulk-action-btn {{if this.isbulkActionRunning 'disabled'}}"
+									{{on "click" (fn this.confirmBulkAction selectedRows "delete")}}>
+									{{ t "fs.common.delete" }}
+								</button>
+							{{/if}}
+
+
+							<div class="{{if this.isbulkActionRunning 'disabled'}}">
+								<UiComponents::AssignTo
+									@assignToButton						 		= {{true}}
+									@selectedRows 						 		= {{selectedRows}}
+									@highlightedRow 					 		= {{this.highlightedRow}}
+									@options                   		= {{hash canEdit=true module=this.module}}
+									@externalAssignmentTask				= {{this.bulkAssignJourneyRequests}}
+									@workspaceId									= {{this.workspaceId}}
+									@actionsHandledInBG						= {{true}}
+								/>
+							</div>
+						{{/if}}
+
+					</tableWrapper.bulkActionsToolbar>
+
+					{{!-- Auto refresh toolbar --}}
+					<ModuleJourneys::Requests::List::AutoRefresh
+						@onAutoRefreshReload = {{this.onAutoRefreshReload}}
+					/>
+
+					<h1 class="screen-reader-only"> {{t (concat "fs." this.modulePlural ".table_title")}} </h1>
+					<tableWrapper.table
+						@class												= "{{this.modulePlural}}-list-table"
+						@headers											= {{this.headers}}
+						@columnCustomizerCallback 		= {{this.columnCustomizerCallback}}
+						@columnCustomizerClass 				= "{{this.modulePlural}}-column-customizer"
+						@showBanner										= {{this.enableBanner}}
+						@config												= {{this.moduleConfig}}
+						@module												= {{this.module}}
+						@columns											= {{this.columns}}
+						@rows													= {{this.model}}
+						@meta													= {{this.meta}}
+						@sortBy							  				= {{this.sortBy}}
+						@sortColumns									= {{this.sortParams}}
+						@sortDirection								= {{this.dir}}
+						@skipBottomPagination					= {{false}}
+						@customRowSelectionCheckbox 	= {{true}}
+						@setPageNav										= {{this.setPageNav}}
+						@setPerPageNav								= {{this.setPerPageNav}}
+						@sortPaginate									= {{this.sortPaginate}}
+						@renderSelectAllCheckBox  		= {{this.canPerformBulkActions}}
+						@disableSelectAllCheckbox 		= {{false}}
+						@perPageRecords								= {{this.perPage}}
+						@page													=	{{this.page}}
+						@canUpdatePerPage							= {{this.model.length}}
+						@tableSortType								= {{this.tableSortType}}
+						@sortableColumns							= {{this.sortableColumns}}
+						@isRowEditable								= {{this.permissions.canEdit}} {{!-- acl checks --}}
+						@noRowSelectable							= {{this.canViewOnly}}
+						@enableResize									= {{true}}
+						@enableDragDropFreezeColumns	= {{this.enableDragDropFreezeColumns}}
+						@isDataLoading								= {{this.isInitDataLoading}}
+						@isComponentDataLoading				= {{this.isModuleFieldsFetchPending}} {{!-- for priority & status comp usage --}}
+						@onHeaderColumnResize 				= {{this.onHeaderColumnsResize}}
+						@shortcutsHandler 						= {{this.keyboardShortcutHandler}}
+						@rowClickCallback     				= {{this.rowClickCallback}}
+						@showExportButton 						= {{this.showExportButton}}
+						@exportText										= {{t "fs.tcpr_common.export_fields.export_module" moduleName=this.translatedModuleNamePlural }}
+						@exportButtonAction 					= {{this.openExportModal}}
+						@tableLoadingTitle						= {{t (concat "fs." this.modulePlural ".loading_title")}}
+						@tableTitle										= {{t (concat "fs." this.modulePlural ".table_title")}}
+						@rowGreyOutConditions 				= {{this.rowGreyOutConditions}}
+						@workspaceId				  				= {{this.workspaceId}}
+						@includeExportLabel						= {{this.hasEntityExportEnhancements}}
+					/>
+
+					{{! TABLE DEFAULT/EMPTY STATE SECTION }}
+					<tableWrapper.defaultState @enable={{and (not this.isInitDataLoading) (not this.isDataLoading) (eq this.model.length 0)}}>
+
+						<ModuleJourneys::Requests::List::EmptyState
+							@moduleConfig	=	{{this.moduleConfig}}
+							@isFilterApplied	=	{{this.isFilterApplied}}
+							@isAllView		= {{this.isAllView}}
+							@goToView			= {{this.goToView}}
+						/>
+
+					</tableWrapper.defaultState>
+
+				</UiComponents::EmberTableWrapper>
+
+				{{!-- Placing the beacon after main content load --}}
+				<InteractivityBeacon />
+			</div>
+		{{else}}
+			<UiComponents::Shimmer @type="table" @isLoading={{this.isInitDataLoading}} />
+		{{/if}}
+
+		{{!--
+			Filter toggle button is placed here, after the table, as per tab order,
+			though this is visually placed inside the table options toolbar (via css)
+		--}}
+		{{#if (and (not this.isInitDataLoading) this.isFilterSupportedView)}}
+			<EmberWormhole
+				@to="right-section-client-actions"
+			>
+				<UiComponents::TippyTooltip @text={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}>
+					<button
+						id="view-query-form-trigger"
+						type="button"
+						aria-label={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}
+						class="btn btn-icon flex f-align-center {{if this.showSidebar "active" }}"
+						{{on "click" this.toggleSidebar}}
+						{{did-insert this.onFilterToggleInsert}}>
+						{{svg-jar "filter-icon" class="ember-svg size-16"}}
+						{{!-- TODO [CLEANUP_CLASSIC_UI]: Remove the if check once classic ui is sunset --}}
+						{{#unless this.isModernUI}}<span>{{t "fs.common.filter"}}</span>{{/unless}}
+
+					</button>
+				</UiComponents::TippyTooltip>
+			</EmberWormhole>
+		{{/if}}
+	</section.content>
+
+	{{!-- VIEW QUERY FORM --}}
+	{{#if (and this.showSidebar this.isFilterSupportedView)}}
+		<section.sidebar>
+			{{#if (and (not this.moduleService.isViewLoading) @modelView (not this.isAgentsGroupsFetchPending) (not this.isModuleFieldsFetchPending))}}
+
+				{{#if this.hasAdvancedFilters}}
+					<div {{did-update this.handleFilterChange @modelParams.query_hash @modelParams.advanced_query_hash this.moduleService.isViewLoading}}>
+						{{#if this.isReactViewQueryFormLoading}}
+							<UiComponents::Shimmer @count={{8}} />
+						{{/if}}
+						<RenderReactComponent
+							@moduleName             = {{this.reactViewQueryFormComponentMap.moduleName}}
+							@domElementSelectorId   = {{this.reactViewQueryFormComponentMap.selectorId}}
+							@componentName          = {{this.reactViewQueryFormComponentMap.componentName}}
+							@eventLifecycleCallback = {{this.eventLifecycleCallback}}
+							@messageCallback        = {{this.messageCallback}}
+							@props                  = {{hash
+								viewInfo      = this.selectedViewInfo
+								onSubmit      = this.onFilterSubmit
+								isViewLoading = this.moduleService.isViewLoading
+							}}
+						/>
+					</div>					
+				{{else}}
+					<UiComponents::CommonModule::ViewQueryForm 
+						@formType             = "journeysFilter"
+						@config               = {{this.moduleConfig}}
+						@callback             = {{this.viewQueryFormCallback}}
+						@changeFormAttributes = {{this.changeFormAttributes}}
+						@modelParam           = {{@modelParams}}
+						@selectedView         = {{@modelView}}
+						@addLoadingClassWhen  = {{this.isDataLoading}}
+					/>
+				{{/if}}
+			{{else}}
+				<UiComponents::Shimmer @count={{8}} />
+			{{/if}}
+		</section.sidebar>
+	{{/if}}
+
+	{{#if this.showBulkFailureModel}}
+		<ModuleJourneys::Requests::List::BulkActionsFailedItems
+			@toggleModal={{this.showBulkFailureModel}}
+			@module={{this.moduleConfig.module}}
+			@errorObj={{this.errorObj}} />
+	{{/if}}
+
+</AppLayout::PageWrapper>

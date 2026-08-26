@@ -1,0 +1,76 @@
+<%= ticket_form.error_messages unless @closure_rules_error_msg.present? %>
+<%= render partial: 'itil/shared/workspace_field', locals: { form: ticket_form, field_cls: 'Helpdesk::TicketField', mod: :helpdesk_ticket } %>
+<%= render :partial => "/helpdesk/tickets/show_requested_for_field" if params['format'] != 'widget' %>
+<%= hidden_field_tag  :topic_id,  params[:topic_id] %> 
+<% ticket_fields_with_picklists(workspace: @item.workspace).each do |field|
+    next if (field.section_field? || (field.source_field? && !field.visible_to_agents?))
+     unless field.field_type.eql?("custom_content") 
+      if is_edit or params[:template_form] or @item.errors.present? or @closure_rules_error_msg.present?
+        field_value = field.is_default_field? ? @item.safe_send(field.field_name) : @item.custom_field_value(field.field_name)
+        field_value = nested_ticket_field_value(@item, field) if Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type)
+      elsif field.is_default_field? or !params[:topic_id].blank?
+        field_value = @item[field.field_name]
+      end
+    end
+    field_label = ticket_field_label(field)
+  %>
+  <% field.field_options.stringify_keys! if field.field_options %>
+  <% if field.field_type.eql?("custom_content") && field.field_options["visible_to_agents"] || !(field.field_type.eql?("custom_content"))   %>
+      <%= construct_ticket_element f, :helpdesk_ticket, field, field_label, field.dom_type, field.required, field_value, "", false, is_edit  %>
+  <%end%>
+  <% if field.has_section?
+    section_container = construct_section_fields(f, field, is_edit, @item, false, :helpdesk_ticket, true) %>
+    <%=content_tag(:li, section_container.html_safe)%>
+  <% end %>
+<% end %>
+
+<% if params[:template_form]
+   values = @template.template_data[:tags]
+   tag_item_value = values
+   templates_value = true
+ else
+   values = @item.tags.collect{|tag| tag.name}.join(',')
+   tag_item_value = @item
+   templates_value = false
+ end %>
+
+<li class = "text default_tags field" data-field-section="tags">
+    <%= fields_for :helpdesk  do |ticket| %>
+      <%= ticket.label(:tags, t('ticket_fields.fields.tags'), 'data-field-label' => 'tags') %>
+      <%= ticket.text_field :tags , :value => values, :class => "input-xxlarge", 'data-field-name' => 'tags'%>
+      <%= render :partial => "/helpdesk/tickets/tag_scripts", :locals => {:tag_item => tag_item_value , :templates => templates_value, item: @ticket } unless params['format'].eql?('widget') %>
+    <%end%>
+</li>
+
+<%unless @ticket.loaner_service_request? %>
+  <%= ci_fields(ticket_form) unless request.url.include? "new.widget" %>
+<%end%>
+<%= javascript_tag do %>
+  <% if Workspace.multi_workspace_mode? && @action.eql?(:apply_workspace) %>
+  console.log("New Page Asset Handling!!")
+    var cis_container = jQuery('.item-list').find('div.associate_ci_list'),
+        cmdb_ids = [];
+
+    <% @item.cmdb_requests.each do |cmdb_request|%>
+      cis_container.prepend("<div class='associate_ci_item' id='<%="row_#{cmdb_request.item.id}"%>' data-asset-id='<%=cmdb_request.item.id%>' data-display-id='<%=cmdb_request.item.display_id%>'><span>"+unescapeHtml('<%=cmdb_request.item.name%>')+"</span><span class='icon-minus delete-row delete_btn'></span>");
+      cmdb_ids.push("<%=cmdb_request.item.id%>");
+    <%end%>
+
+    if (cmdb_ids.length > 0){
+      jQuery('button.second_add_link').show();
+      jQuery('.item-list').find('span.no-data').hide();
+      jQuery(".add_ci .title.main-title").show();
+      jQuery("#helpdesk_ticket_cmdb_requests_attributes_item_ids").val(cmdb_ids.uniq().join(','));
+    }
+  <% end %>
+
+  <!-- Remove alerts from Source Dropdown  -->
+  jQuery("#helpdesk_ticket_source option[value='<%=TicketConstants::SOURCE_KEYS_BY_TOKEN[:alerts]%>']").remove();
+  <!-- Open dropdown on click of label -->
+  jQuery('#NewTicket').find('.field.nested_field, .field.dropdown_blank, .field.dropdown').find('label').on('click', function(e) {
+    e.preventDefault();
+    jQuery(this).parent().children('.select2').select2('open');
+  });
+  <% end %>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+<%= render partial: 'itil/shared/apply_workspace', locals: { mod: :ticket, name_space: 'helpdesk_ticket' } %>

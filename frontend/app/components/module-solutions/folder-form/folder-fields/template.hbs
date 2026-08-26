@@ -1,0 +1,312 @@
+<div class="ember-form">
+	<FormFor
+		data-test-id="folder-form"
+		@object={{this.model}}
+		@submit={{perform this.dispatchAction this.model}}
+		@update={{this.update}} as |f|>
+
+		<div class="form-fields">
+			{{#if this.hasDefaultLanguage}}
+				{{f.text-field "name"
+					required=true
+					label=(t "fs.common.name")
+					placeholder=(t "fs.solutions.folder.form.name_placeholder")
+					autocomplete="off"
+				}}
+				{{f.textarea-field "description"
+					label=(t "fs.common.description")
+					placeholder=(t "fs.common.placeholders.description")
+				}}
+			{{else}}
+				{{f.text-field (concat "translations." this.solutions.currentLang ".name")
+					required=true
+					label=(t "fs.common.name")
+					placeholder=(t "fs.solutions.folder.form.name_placeholder")
+					autocomplete="off"
+				}}
+
+				{{#if (not (get this.translation "name"))}}
+					<p class="form-field--errors">
+						{{t "fs.solutions.translations.not_empty" module=(lowercase (t "fs.common.folder"))}}
+					</p>
+				{{/if}}
+				<p class="form-field--hint">
+					{{t "fs.solutions.translations.primary_name" module=(lowercase (t "fs.common.folder")) name=this.model.name}}
+				</p>
+
+				{{f.textarea-field (concat "translations." this.solutions.currentLang ".description")
+					label=(t "fs.common.description")
+					placeholder=(t "fs.common.placeholders.description")
+				}}
+			{{/if}}
+
+			{{#if this.currentAccount.isSolutionFolderHierarchyAllowed}}
+				<div class="form-field folder-location" data-test-id="folder-loaction-field">
+					<label class="form-field--label">
+						{{t "fs.solutions.folder.form.folder_location" }}
+						<span class="star">*</span>
+					</label>
+					<ModuleSolutions::FolderForm::FolderFields::LocationValue
+						@folderValue           = {{this.folderValue}}
+						@disabledField         = {{this.hasMultiLingual}}
+						@showHideHierarchyForm = {{@showHideHierarchyForm}} />
+					{{#if this.hasFolderLocationError}}
+						<p class="form-field--errors">{{this.model.validations.attrs.categoryId.messages}}</p>
+					{{/if}}
+				</div>
+			{{else}}
+				{{f.power-select-field "categoryId"
+					schema=this.folderProperties.schema
+					optionTargetPath="categories"
+					fieldOptions=this.folderProperties.fieldOptions
+					optionLabelPath="name"
+					optionValuePath="id"
+					renderInPlace=true
+					disabled=this.hasMultiLingual
+					fieldClasses=(if this.hasMultiLingual "disabled")
+					required=true
+					label=(t "fs.common.category")
+					placeholder=(t "fs.form.dropdown.select")
+					optionsComponent = (if (is-multi-workspace-mode) "ui-components/dropdown/workspace/group-option")
+					selectedItemComponent=(if (is-multi-workspace-mode) "ui-components/dropdown/with-workspace/selected-option")
+				}}
+			{{/if}}
+
+			{{#if this.shouldShowACLFields}}
+				{{#if this.hasMultiLingual}}
+					<div class="ember-alert ember-alert-warning secondary-language-warning">
+						<span>{{html-safe (t "fs.solutions.translations.edit_warning")}}</span>
+					</div>
+				{{/if}}
+
+				{{f.auto-complete "manageByGroupIds"
+					allowClear=true
+					url=(concat this.folderProperties.hostURL this.groupsAutocompleteUrl)
+					searchPlaceholder=(t "fs.applications.select2.input_too_short" minCharacter="1")
+					minSearchCharLength=1
+					optionLabelPath="value"
+					multiple=true
+					creatable=false
+					disabled=this.hasMultiLingual
+					fieldClasses=(if this.hasMultiLingual "disabled")
+					searchMessage=(t "fs.common.type_search")
+					loadingMessage=(t "fs.common.loading_options")
+					noMatchesMessage=(t "fs.common.no_results_found")
+					optionTargetPath="groups"
+					renderInPlace=true
+					label=(t "fs.common.managed_by")
+					placeholder=(t "fs.common.all_groups")
+				}}
+
+				{{#if this.canShowApplicableToField}}
+					{{f.radio-field "applicableTo"
+						label=(t "fs.solutions.folder.form.applicable_to")
+						optionValuePath="id"
+						optionLabelPath="value"
+						required=true
+						options=this.applicableToOptions
+					}}
+
+					{{#if this.isSpecificClientSelected}}
+						{{f.render-component "applicableToWorkspaces"
+							schema=this.clientAutocompleteSchema
+							fieldOptions=this.clientAutocompleteSchema.fieldOptions
+						}}
+					{{/if}}
+				{{/if}}
+
+				{{f.power-select-field "visibility"
+					options=this.visibilityOptions
+					onFieldChange=this.onFieldChange
+					searchEnabled=false
+					disabled=this.hasMultiLingual
+					fieldClasses=(if this.hasMultiLingual "disabled")
+					optionValuePath="id"
+					optionLabelPath="label"
+					renderInPlace=true
+					label=(t "fs.solutions.folder.form.visibility_label")
+					placeholder=(t "fs.form.dropdown.select")
+				}}
+				{{#if this.isDraftWsChoosen}}
+					<div class="draft-ws-info ws-preview">
+						{{svg-jar "info-circle" class="ember-svg size-20"}}
+						<span class="info">{{t "fs.solutions.folder.draft_ws_info" workspace=this.selectedWs}}</span>
+					</div>
+				{{/if}}
+				{{#if this.canShowDepartmentField}}
+					{{f.auto-complete "departmentIds"
+						searchEnabled=true
+						allowClear=true
+						url=(concat this.folderProperties.hostURL "/search/autocomplete/departments")
+						searchPlaceholder=(t "fs.applications.select2.input_too_short" minCharacter="1")
+						optionLabelPath="value"
+						multiple=true
+						disabled=this.hasMultiLingual
+						fieldClasses=(if this.hasMultiLingual "disabled")
+						creatable=false
+						optionTargetPath="results"
+						required=true
+						renderInPlace=true
+						label=(t (if this.folderProperties.isMSP "fs.common.department_msp" "fs.common.department"))
+						placeholder=(t (if this.folderProperties.isMSP "fs.common.departments_search_msp" "fs.common.departments_search"))
+					}}
+				{{/if}}
+
+				{{#if (eq this.model.visibility this.visibilityOptionFieldMap.groupIds)}}
+					{{f.auto-complete "groupIds"
+						searchEnabled=true
+						allowClear=true
+						url=(concat this.folderProperties.hostURL this.groupsAutocompleteUrl)
+						searchPlaceholder=(t "fs.applications.select2.input_too_short" minCharacter="1")
+						optionLabelPath="value"
+						multiple=true
+						disabled=this.hasMultiLingual
+						fieldClasses=(if this.hasMultiLingual "disabled")
+						creatable=false
+						optionTargetPath ="groups"
+						required=true
+						renderInPlace=true
+						label=(t "fs.common.agent_group")
+						placeholder=(t "fs.form.dropdown.select")
+					}}
+				{{/if}}
+
+				{{#if (eq this.model.visibility this.visibilityOptionFieldMap.requesterGroupIds)}}
+					{{f.auto-complete "requesterGroupIds"
+						searchEnabled=true
+						allowClear=true
+						url=this.requesterGroupsAutocompleteUrl
+						searchPlaceholder=(t "fs.applications.select2.input_too_short" minCharacter="1")
+						optionLabelPath="value"
+						multiple=true
+						disabled=this.canDisableRequesterGroupsField
+						creatable=false
+						optionTargetPath ="requester_groups"
+						required=true
+						optionsComponent=(if this.canShowContactGroups "ui-components/dropdown/contact-group-autocomplete")
+						selectedItemComponent=(if this.canShowContactGroups "ui-components/dropdown/contact-group-autocomplete/selected-option")
+						renderInPlace=true
+						fieldOptions=this.requesterGroupFieldOptions
+						label=(t (if this.folderProperties.isMSP "fs.common.requester_group_msp" "fs.common.requester_group"))
+						placeholder=(t "fs.form.dropdown.select")
+					}}
+				{{/if}}
+
+				{{#if this.canShowWorkspaceField}}
+					{{f.multi-select-dropdown-field "workspaceIds"
+						options         = this.workspaces
+						required        = true
+						searchEnabled   = true
+						optionValuePath = "id"
+						disabled=this.hasMultiLingual
+						fieldClasses=(if this.hasMultiLingual "disabled")
+						allowClear       = true
+						optionLabelPath = "name"
+						renderInPlace   = true
+						label           = (t "fs.common.workspaces")
+						placeholder     = (t "fs.common.placeholders.workspace")
+						optionsComponent = "ui-components/dropdown/workspace/select-option"
+						selectedItemComponent = "ui-components/dropdown/workspace/selected-option"
+						hidden			= this.currentAccount.isSingleWsMode
+					}}
+				{{/if}}
+
+				{{#if (hasfeature "solution_approvals")}}
+
+					{{f.checkbox-field
+						"hasApproval"
+						disabled=this.hasMultiLingual
+						label=(t "fs.common.approval.config.assign_approvers")
+						fieldClasses=(if this.hasMultiLingual "disabled")
+						}}
+
+					{{#if this.model.hasApproval}}
+						{{f.auto-complete "approvalSettings.approverIds"
+							searchEnabled=true
+							allowClear=true
+							url=(concat this.folderProperties.hostURL "/search/autocomplete/agents")
+							searchPlaceholder=(t "fs.applications.select2.input_too_short" minCharacter="1")
+							optionLabelPath="value"
+							multiple=true
+							creatable=false
+							optionTargetPath="results"
+							renderInPlace=true
+							classNames="add-approvers"
+							fieldClasses=(concat 'folder-approver-ids ' (if this.hasMultiLingual 'disabled'))
+							disabled=this.hasMultiLingual
+							placeholder=(t "fs.form.dropdown.select")
+						}}
+
+						{{#if (and this.model.hasApproval this.hasModelError this.model.approvalSettings.validations.attrs.approverIds.isInvalid)}}
+							<p class="form-field--errors">
+								{{this.model.approvalSettings.validations.attrs.approverIds.messages}}
+							</p>
+						{{/if}}
+
+						{{f.radio-field "approvalSettings.approvalType"
+							label=(t "fs.common.approval.config.approved_by")
+							optionValuePath="id"
+							optionLabelPath="value"
+							options=this.approverTypes
+							fieldClasses=(concat 'folder-approval-type ' (if this.hasMultiLingual 'disabled'))
+							disabled=this.hasMultiLingual
+						}}
+
+						{{#if (and this.model.hasApproval this.hasModelError this.model.approvalSettings.validations.attrs.approvalType.isInvalid)}}
+							<p class="form-field--errors">
+								{{this.model.approvalSettings.validations.attrs.approvalType.messages}}
+							</p>
+						{{/if}}
+					{{/if}}
+				{{/if}}
+				{{#if this.showPortalFields}}
+					{{f.power-select-field "portalAccessMode"
+						options=this.portalVisibilityOption
+						optionValuePath="id"
+						optionLabelPath="label"
+						renderInPlace=true
+						label=(t "fs.solutions.folder.portal.portal_visibility")
+					}}
+
+					{{#if this.showPortalOptions}}
+						{{f.multi-select-dropdown-field "portalIds"
+							options=this.filteredPortalOptions
+							required=true
+							optionValuePath="id"
+							optionLabelPath="label"
+							renderInPlace=true
+							label=(t "fs.solutions.folder.portal.portals")
+							placeholder=(t "fs.common.select")
+						}}
+					{{else}}
+						<ModuleSolutions::ViewPortals @portalOptions={{this.filteredPortalOptions}} @label={{t "fs.solutions.folder.portal.view_portals"}} />
+					{{/if}}
+				{{/if}}
+			{{else}}
+				<div class="folder-warning-msg">
+					<div class="warning-icon">
+						{{svg-jar "circle-warning" class="ember-svg size-16 info-icon"}}
+					</div>
+					<div class="warning-msg">{{html-safe (t 'fs.solutions.folder.settings_warning_msg' rootFolderName=(get this.folderValue '1'))}}</div>
+				</div>
+				{{#if this.hasMultiLingual}}
+					<div class="ember-alert ember-alert-warning secondary-language-warning">
+						<span>{{html-safe (t "fs.solutions.translations.edit_warning")}}</span>
+					</div>
+				{{/if}}
+			{{/if}}
+		</div>
+
+		<EmberWormhole @to="folder-form-footer">
+			{{#if this.hasMultiLingual}}
+				<f.submit class={{concat "btn btn-primary" (unless (get this.translation "name") " disabled")}} data-test-id="folder-form-submit">
+					{{t "fs.common.save"}}
+				</f.submit>
+			{{else}}
+				<f.submit class="btn btn-primary" data-test-id="folder-form-submit">
+					{{t "fs.common.save"}}
+				</f.submit>
+			{{/if}}
+		</EmberWormhole>
+	</FormFor>
+</div>

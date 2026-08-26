@@ -1,0 +1,47 @@
+<script type="text/javascript">
+    jQuery(".account-settings,.user").on('click', 'a', function(e) {
+        var isActiveUser  = <%= User.current.active? && User.current.primary_email.verified? %>;
+        var ubxSubscriptionId = <%= current_account.subscription_from_cache.ubx_subscription_id.present? %>
+        var ubxSubscriptionCreationFailedFlag = <%= current_account.subscription_creation_failed? || false %>
+        var linRef = jQuery(this);
+        var href = linRef.attr('href');
+
+        function sendActivationLink() {
+            var $activationLinkElm = jQuery(this);
+            var activationUrl = $activationLinkElm.data('activationUrl');
+            jQuery.ajax({
+                url: activationUrl,
+                type: 'PUT',
+                dataType: "JSON",
+                success: function (data) {
+                    $activationLinkElm.addClass('sent').text(I18n.t('js_translations.dynamic_banner.activation_email_sent'));
+                }
+            });
+        }
+
+        function isAccessError() {
+            if (!isActiveUser) {
+                jQuery('#body-container').on('click', '.activation-link:not(.sent)', sendActivationLink);
+                toastr.error("<div class='toast-user-activation activation-message'</div>" + '<%= t("subscription.error.user_inactive") %>' +
+                    " <br/><%= t('admin_onboarding.account_verification_message.activation_mail_message', user_email: User.current.email).html_safe %> <div class='activation-link' data-activation-url='<%= send_invite_activation_path(User.current) %>' role='button'><%= t('admin_onboarding.account_verification_message.resend_activation_mail') %></div>", '',
+                    {
+                        onHidden: function() {
+                            jQuery('#body-container').off('click', sendActivationLink);
+                        }});
+            }
+            else if(!ubxSubscriptionId) toastr.error('<%= t("subscription.error.subscription_not_available") %>');
+            return !isActiveUser || !ubxSubscriptionId;
+        }
+
+        if(linRef.find('.billing').length) {
+            e.preventDefault();
+            if(ubxSubscriptionCreationFailedFlag) window.location.href = '/account'
+            else if(!isAccessError()) window.open(href, '_blank');
+        } else if(linRef.find('.day_pass').length) {
+            if(!ubxSubscriptionId) {
+                toastr.error('<%= t("subscription.error.subscription_not_available") %>');
+                e.preventDefault();
+            }
+        }
+    })
+</script>

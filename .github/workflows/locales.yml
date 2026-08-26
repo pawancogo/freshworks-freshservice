@@ -1,0 +1,256 @@
+name: Locales validator
+# Author: "Satya Alasakani <satya.alasakani@freshworks.com>"
+# Description: "Validation to ensure that the overrides structure aligns with the base locale."
+# Confluence link: https://confluence.freshworks.com/display/FRES/Tech+Spec+for+Locale+Overrides
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'config/locales/**'
+      - 'frontend/translations/**'
+concurrency:
+  group: locale-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  Locale-Override-tests:
+    runs-on: [fs-frontend]
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3.5.0
+      with: 
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Setup node
+      uses: actions/setup-node@v3
+      with:
+        node-version: '16.20.2'
+
+    - name: Install dependencies
+      run: |
+        npm install yaml
+        npm install acorn
+        npm install acorn-walk
+        npm install js-yaml
+
+    - name: Get changes locales files
+      id: get_changes
+      run: |
+        git fetch --no-tags --prune --depth=1 origin prestaging
+        locale_files=$(git diff origin/prestaging --name-only --diff-filter='ACM' | grep -E 'config/locales/|frontend/translations/')
+        locale_files=($locale_files)
+        echo "Validating for overrides in locale files: ${locale_files[*]}"
+        echo "locale_files=${locale_files[*]}" >> $GITHUB_OUTPUT
+
+    # Check for duplicate keys in locale files. Since there are significant duplicates already, we are not failing the build for this check
+    - name: Check duplicate keys
+      run: |
+        node <<EOF
+          const fs = require('fs');
+          const yaml = require('yaml');
+          const acorn = require('acorn');
+          const acornWalk = require("acorn-walk")
+          let hasDuplicateKeys = false;
+
+          const locale_files = process.env.LOCALE_FILES?.split(' ') || [];
+
+          const yml_files = locale_files.filter(file => file.endsWith('.yml'));
+          yml_files.forEach(file => {
+              const rawYamlContent = fs.readFileSync(file, 'utf8');
+              let parsedYamlContent = yaml.parseDocument(rawYamlContent, {indentSeq: false});
+              let duplicateKeys = parsedYamlContent.errors.filter(error => error.toString().indexOf('Map keys must be unique') !== -1);
+              if (duplicateKeys.length) {
+                  console.log(duplicateKeys.join('\n'));
+                  hasDuplicateKeys = true;
+                }
+          });
+
+          const json_files = locale_files.filter(file => file.endsWith('.json'));
+          json_files.forEach(file => {
+            const rawJsonContent = fs.readFileSync(file, 'utf8');
+            const jsScript = 'const obj = ' + rawJsonContent;
+            let duplicateKeys = [];
+            acornWalk.simple(acorn.parse(jsScript), {
+              ObjectExpression: node => {
+                const keys = node.properties.map(property => property.key.value);
+                duplicateKeys = duplicateKeys.concat(
+                  keys.filter((key, i) => keys.indexOf(key) !== i)
+                );
+              },
+            });
+            
+            if (duplicateKeys.length) {
+              console.log('Duplicate keys found in ' + file + ': ' + duplicateKeys.join(', '));
+              hasDuplicateKeys = true;
+            }
+          });
+
+          if (hasDuplicateKeys) {
+            console.log('Duplicate keys found in locale files');
+          } else {
+            console.log('No duplicate keys found in locale files');
+          }
+        EOF
+      env:
+        LOCALE_FILES: ${{ steps.get_changes.outputs.locale_files }}
+
+    # for each changes locale file, check if each key inside override object of a feature present in the root object of the same locale file
+    - name: Check overrides in locale files
+      run: |
+        node <<EOF
+
+          const fs = require('fs');
+          const yaml = require('js-yaml');
+
+          const locale_files = process.env.LOCALE_FILES?.split(' ') || [];
+
+          const yml_files = locale_files.filter(file => file.endsWith('.yml'));
+          const json_files = locale_files.filter(file => file.endsWith('.json'));
+        
+          const cloudOverridesMandatedLanguages = ['en'];
+
+          const flattenJSON = (json, parentKey = '') => {
+            let result = {};
+
+            for (let key in json) {
+                let newKey = parentKey ? parentKey+'.'+key : key;
+                if (typeof json[key] === 'object') {
+                  result = { ...result, ...flattenJSON(json[key], newKey) };
+                } else {
+                  result[newKey] = json[key];
+                }
+            }
+
+            return result;
+          }
+          
+          const digKeysAndDeleteInSource = (source, keyPath) => {
+              const [key1, key2] = keyPath.split('.');
+              const diggedData = source[key1]?.[key2] || {};
+              delete source[key1]?.[key2];
+              let diggedDataKeys = Object.keys(flattenJSON(diggedData));
+              return diggedDataKeys;
+          }
+        
+          const validateInvalidKeyDefinitions = (overridesData, localeFile, invalidOverridesPaths) => {
+            let isValid = true;
+            let invalidDefinitions = [];
+            invalidOverridesPaths.forEach(cloudKeysPath => {
+              if (!cloudKeysPath.includes('.')) {
+                if (overridesData[cloudKeysPath] && Object.keys(overridesData[cloudKeysPath]).length > 0 ) {
+                  Object.keys(overridesData[cloudKeysPath]).forEach(key => invalidDefinitions.push(cloudKeysPath + "." + key));
+                  isValid = false;
+                }
+              } else {
+                const [key1, key2] = cloudKeysPath.split('.');
+                if (overridesData[key1] && Object.keys(overridesData[key1][key2]).length > 0 ) {
+                  isValid = false;
+                  Object.keys(overridesData[key1][key2]).forEach(key => invalidDefinitions.push(cloudKeysPath + "." + key));
+                  invalidDefinitions.concat(Object.keys(overridesData[cloudKeysPath]));
+                } 
+              }
+            }); 
+            if(!isValid) {
+              console.error('Invalid overrides definitions found. locale file: ' + localeFile + ', invalid definitions: ' + JSON.stringify(invalidDefinitions));
+            }
+            return isValid;
+          }
+
+          // Validates for overrides defined for cloud-based keys:
+          // - should have a base definition(ITSM cloud value), not to be defined under overrides.
+          // - should not have value under ITSM for overrides.
+          const validateCloudOverrides = (overridesData, flattenJSONData, localeFile) => {
+            const overriddenCloudsByMode = { "itsm": ["esm"], "msp": ["msp"] };
+            const invalidOverridesPaths = ["itsm"]
+            const validOverridesPaths = Object.entries(overriddenCloudsByMode)
+                                              .map(([key, values]) => values.map(value => key + "." + value))
+                                              .flat();
+            // validOverridesPaths sample structure: ['itsm.esm', 'msp.msp']
+        
+            let isValidCloudOverride = true;
+            validOverridesPaths.forEach(overridePath => {
+              const cloudOverridesKeys = digKeysAndDeleteInSource(overridesData, overridePath);
+              const isValidOverride = validateMissingDefinitions({
+                flattenedLocalesData: flattenJSONData,
+                cloudOverridesKeys,
+                localeFile,
+                overridePath,
+                invalidOverridesPaths
+              });
+              isValidCloudOverride = isValidCloudOverride && isValidOverride; 
+            });
+        
+            const isKeyDefinitionsValid = validateInvalidKeyDefinitions(
+              overridesData,
+              localeFile,
+              invalidOverridesPaths
+            );
+            const isMandatedLanguage = cloudOverridesMandatedLanguages.includes(parseLanguage(localeFile));
+            if (!isMandatedLanguage) {
+              return isKeyDefinitionsValid;
+            }
+            return isValidCloudOverride && isKeyDefinitionsValid;
+          }
+    
+          const validateOverrides = (localeData, localeFile) => {
+            let overridesData = localeData['overrides'] || {};
+        
+            let flattenJSONData = flattenJSON(localeData); 
+            let isValid = validateCloudOverrides(overridesData, flattenJSONData, localeFile); 
+            delete localeData['overrides'];
+        
+            Object.keys(overridesData).forEach(feature => {
+                let featureData = overridesData[feature] || {};
+                let flattenFeatureData = flattenJSON(featureData);
+                let missingKeys = Object.keys(flattenFeatureData).filter(key => !flattenJSONData[key]);
+
+                if (missingKeys.length) {
+                  console.error('Missing keys under "'+ feature +'", in the locale file: ' + localeFile);
+                  console.error('Missing keys: '+ missingKeys.join(', '));
+
+                  isValid = false;
+                }
+
+            })          
+            return isValid;
+          }
+        
+          const parseLanguage = (filePath) => {
+            const filename = filePath.substring(filePath.lastIndexOf("/") + 1);
+            return filename.split(".")[0];
+          }
+        
+          const validateMissingDefinitions = ({ flattenedLocalesData, cloudOverridesKeys, localeFile, overridePath, invalidOverridesPaths }) => {
+            let isValid = true;
+            let missingKeys = cloudOverridesKeys.filter(key => !flattenedLocalesData[key]);
+            if (missingKeys.length > 0) {
+              console.error('Missing default definitions for cloud-based keys in the locale file: ' + localeFile);
+              missingKeys = missingKeys.map(key => (overridePath + "." + key));
+              console.error('Missing default definitions for cloud-based keys: '+ JSON.stringify(missingKeys));
+              isValid = false;
+            }
+            return isValid;
+          }
+
+          const invalid_yml_files = yml_files.filter(localeFile => {
+              const rawYamlContent = fs.readFileSync(localeFile, 'utf8');
+              const localeData = yaml.load(rawYamlContent, {json: true});
+              const locale = Object.keys(localeData)[0];
+              return !validateOverrides(localeData[locale], localeFile);
+          });
+
+          const invalid_json_files = json_files.filter(localeFile => {
+              const rawJsonContent = fs.readFileSync(localeFile, 'utf8');
+              const localeData = JSON.parse(rawJsonContent);
+              return !validateOverrides(localeData, localeFile);
+          });
+
+          if (invalid_yml_files.length || invalid_json_files.length) {
+            process.exit(1);
+          } else {
+            console.log('All locale files are valid');
+          }
+        EOF
+      env:
+        LOCALE_FILES: ${{ steps.get_changes.outputs.locale_files }}

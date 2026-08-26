@@ -1,0 +1,182 @@
+<div id="chevron-container">
+	<span class="chevron-controls" id="chevron_control_left"><i class="ficon-circle_arrow_right"></i></span>
+	<div class="chevron-scroll-wrapper">
+		<ul class="chevron-list clearfix">
+			<% status_list = Itil::Status.status_id_by_key(Account.current,"change") %>
+			<% state_traversal = @item.state_traversal - [@item.status] %>
+			<% @item.life_cycle.state_list.each do |flow_path| %>
+				<% active_class = flow_path == @item.status ? "active": "" %>
+				<% done_class = state_traversal.include?(flow_path) ? "muted" : "" %>
+				<li class="<%=active_class%>">
+					<div class="<%=done_class%>" data-ellipsis="true"><%= status_list[flow_path].html_safe %></div>
+					<%= done_class != "" ? '<span class="ficon-checkmark-round fsize-24"></span>'.html_safe : '' %>
+				</li>
+			<% end %>
+		</ul>
+	</div>
+	<span class="chevron-controls" id="chevron_control_right"><i class="ficon-circle_arrow_right"></i></span>
+</div>
+<script>
+if(<%= isUpdate %>){
+	initChevron();
+}
+var rtl_ms_edge = (ItilUtil.isRTL && jQuery.browser.msedge) ? -1 : 1;
+function initChevron(){
+	var container = jQuery('#chevron-container'), chevron_width = 0, 
+		list = container.find('.chevron-list'),
+		leftpanel_width = container.closest('#Pagearea').find('.leftcontent').width(),
+		ticket_sidebar = jQuery('#ticket_details_sidebar'),
+		wrapper = container.find('.chevron-scroll-wrapper');
+
+	list.find('li').each(function(){ // Get all statuses width
+		chevron_width = chevron_width + jQuery(this).width();
+	}).end().width(chevron_width);
+
+	// Reset
+	container.removeClass('inline-block');
+	ticket_sidebar.removeClass('slide-top');
+	wrapper.removeAttr('style');
+
+	// Show / Hide slide control
+	if(chevron_width > leftpanel_width){ // Long chevron
+		if(chevron_width > container.width() + 30)
+			toggleChevronControls(true);
+		else
+			toggleChevronControls(false);
+
+		if(chevron_width < container.width() - 60){
+			container.addClass('inline-block');
+			ticket_sidebar.addClass('slide-top');
+			if(chevron_width < leftpanel_width + 40)
+				toggleChevronControls(false);
+			else{
+				wrapper.width(leftpanel_width - 20);
+				toggleChevronControls(true);
+			}
+		}
+	}
+	else
+		toggleChevronControls(false);
+
+	// Adjust sidebar position
+	if((chevron_width) < leftpanel_width){
+		ticket_sidebar.addClass('slide-top');
+	}
+
+	setTimeout(function(){
+		// Scroll to active status
+		var pos_active = list.find('li.active').position().left + 20;
+
+		if(ItilUtil.isRTL){
+			if(pos_active < 300){ // Active status is after container
+				if(jQuery.browser.msie)
+					wrapper.scrollLeft(-pos_active + 120)
+				else if(jQuery.browser.chrome){
+					wrapper.scrollLeft(chevron_width + pos_active - wrapper.width() - 120);
+					if(wrapper.scrollLeft() < 100){
+						jQuery('#chevron_control_left').trigger('click');
+					}
+				}
+				else{
+					wrapper.scrollLeft(-wrapper.width() + pos_active + 150);
+					if(wrapper.width() + wrapper.scrollLeft() < 100){
+						jQuery('#chevron_control_left').trigger('click');
+					}
+				}
+			}		
+		}
+		else{
+			if(pos_active + 300 > wrapper.width()) // Active status is after container
+				wrapper.scrollLeft(pos_active - 100)
+		}
+
+		chevronControlState();
+	}, 50);
+}
+
+function toggleChevronControls(show){
+	if(show){
+		jQuery('#chevron-container').addClass('has-controls');
+		jQuery('.chevron-controls').show();
+	}
+	else{
+		jQuery('#chevron-container').removeClass('has-controls');
+		jQuery('.chevron-controls').hide();
+	}
+}
+
+function chevronControlState(){
+	var wrapper = jQuery('.chevron-scroll-wrapper'),
+		wrapper_scroll = wrapper.scrollLeft(),
+		wrapper_width = wrapper.width(),
+		list_width = wrapper.find('.chevron-list').width() + 25,
+		left_control = jQuery('#chevron_control_left'),
+		right_control = jQuery('#chevron_control_right');
+
+	jQuery('.chevron-controls').removeClass('active disabled');
+
+	if(ItilUtil.isRTL){
+
+		if(wrapper_scroll == 0){ // Start
+			right_control.removeClass('active');
+		}
+		else{
+			if(jQuery.browser.chrome || jQuery.browser.msie){
+				left_control.addClass('active');
+			}
+			else{
+				right_control.addClass('active');
+			}
+		}
+
+		if(list_width == wrapper_scroll + wrapper_width){ // End
+			if(jQuery.browser.chrome || jQuery.browser.msie){
+				left_control.addClass('active');
+			}
+			else{
+				left_control.removeClass('active');
+			}
+		}
+		else{
+			if(jQuery.browser.chrome || jQuery.browser.msie){
+				right_control.addClass('active');
+			}
+			else{
+				left_control.addClass('active');
+			}
+		}
+
+		// Firefox and Safari
+		if(wrapper_scroll == wrapper_width - list_width){
+			left_control.removeClass('active');
+		}
+	}
+	else{
+		if(wrapper_scroll == 0){ // Start
+			left_control.removeClass('active');
+		}
+		else{
+			left_control.addClass('active');
+		}
+		
+		if(list_width == wrapper_scroll + wrapper_width){ // End
+			right_control.removeClass('active');
+		}
+		else{
+			right_control.addClass('active');
+		}
+	}
+}
+
+jQuery('.chevron-controls').click(function(){
+	var wrapper = jQuery('.chevron-scroll-wrapper'), _this = jQuery(this);
+
+	_this.addClass('disabled'); // Prevent multiple clicks
+
+	jQuery('.chevron-scroll-wrapper, .chevron-list').animate({
+		scrollLeft : wrapper.scrollLeft() + ((-wrapper.width() + 300) * ((_this.attr('id') == 'chevron_control_left') ? 1 : -1)) * rtl_ms_edge
+	}, 500, function(){ chevronControlState(); });
+});
+
+ItilUtil.handleEllipsis('#chevron-container');
+</script>

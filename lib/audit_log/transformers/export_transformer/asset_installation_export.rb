@@ -1,0 +1,53 @@
+# frozen_string_literal: true
+module AuditLog
+  module Transformers
+    module ExportTransformer
+      class AssetInstallationExport < AuditLog::Transformers::ExportTransformer::BaseExport
+        include ExportCsvUtil
+
+        def name_to_translations_map(headers)
+          map = {}
+
+          headers.each do |header|
+            map[header[:value]] = header[:label]
+          end
+
+          map
+        end
+
+        def source
+          'asset_installation'
+        end
+
+        def object_name(properties)
+          I18n.t('cmdb.items.asset_installation_export')
+        end
+
+        def translated_column_labels
+          headers = Software::SoftwareExportUtils.asset_installation_csv_headers
+          name_map = name_to_translations_map(headers)
+          translated_column_labels = []
+
+          changes[:columns].each do |column|
+            column_name = column[:name]
+            translated_column_labels << (name_map[column_name] || column_name)
+          end
+
+          translated_column_labels
+        end
+
+        def humanized_asset_name
+          Array.wrap("<strong>#{I18n.t('cmdb.contract.asset_name')}:</strong> #{changes[:asset][:name]}")
+        end
+
+        def humanize_data_export_create_changes
+          humanized_changes = super
+
+          humanized_changes.insert(2, humanized_asset_name)
+
+          humanized_changes
+        end
+      end
+    end
+  end
+end

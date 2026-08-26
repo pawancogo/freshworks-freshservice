@@ -1,0 +1,249 @@
+<div class="sideModal-wrapper hide fulfill-software-form" id="sideModal-wrapper">
+    <a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+    <div class="sideModal">
+      <%-# header -%>
+    	<div class="header-sideModal">
+			  <h2 class="fulfill-heading"><%= t('catalog.item.confirm_fulfillment') %></h2>
+        <span class="helptext"><%= t('catalog.item.fulfil_details_head_software')%></span>
+		  </div>
+
+      <%-# content -%>
+		  <div class="sideModal-content" id="fulfill-software-modal" data-flow="fulfil">
+        <form class="form-vertical ui-form" rel="validate">
+          <%-# sw dropdown -%>
+          <div class="control-group row-fluid">
+            <label class="control-label"> <%= t('user.software')%><span class="required_star">*</span></label>
+            <div class="controls">
+              <input name="application_id" class="software-search required" id="application-list"/>
+            </div>
+          </div>
+          <%-# license dropdown -%>
+          <% if current_account.features_included?(:contract) && @current_user.privilege?(:view_contracts)%>
+            <div class="control-group row-fluid">
+              <label class="control-label">
+                <%= I18n.t('admin.placeholders.contracts')%>
+              </label>
+              <div class="controls">
+                <input name="license_id" class="select2" id="license-list"/>
+              </div>
+            </div>
+          <% end %>
+          <div class="control-group row-fluid fulfill-stage">
+            <label class="control-label"><%= t('catalog.item.stage') %></label>
+            <div class="controls">
+              <div class="fulfil-stage-select">
+                <%=
+                select("requested_item", "stage",
+                  options_for_select(Catalog::RequestedItem.requested_item_stage_options.reject{|stage_option| stage_option[1] == Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:cancelled]}),
+                  {},
+                  {
+                    :class => "select2 field"
+                  }
+                )
+                %>
+              </div>
+            </div>
+          </div>
+          <%-# requested item id field -%>
+          <input type="hidden" id="requested-item" name="requested_item_id"/>
+
+        </form>
+		  </div>
+      <%-# footer -%>
+      <div class="footer-sideModal">
+        <button type="reset" class="btn close-sideModal-btn"><%= t('cancel') %></button>
+        <button type="submit" class="btn btn-primary" id="fulfill-software-assign"><%= t('assign') %></button>
+      </div>
+    </div>
+</div>
+
+<script type="text/javascript">
+	
+	jQuery(document).ready(function() {
+
+    var softwareModal = new sideModal();
+
+    jQuery(document).off('.fulfillSoftwareEvents');
+
+    /* General methods start */
+
+    function softwareSearchOption(entity) {
+      return '<div>'+ entity.name + '</div>';
+    };
+
+    function licenseSearchOption(entity) {
+      return '<div>'+ entity.name + '</div>';
+    };
+
+    function licenseSearchResult(entity) {
+      var licenseCount = entity.available_license_count ? entity.available_license_count : I18n.t('js_translations.cmdb.unlimited');
+      
+      return '<div class="software-fulfil-license-wrap">' +
+        entity.name +
+        '<div class="available-license-text">' +
+        I18n.t('js_translations.cmdb.available_license') + ' : ' + licenseCount +
+        '</div></div>';
+    };
+
+    // sw dd to be set with a initial value every time model opens 
+    function initSoftwareDropdown(softwareSearchOption, softwareId, softwareName) {
+      var swSelect = jQuery('input.software-search');
+
+      swSelect.select2('destroy');
+      swSelect.select2({
+        minimumInputLength: 2,
+        ajax: {
+          url: API_V2_PATH + '/applications?filter=managed',
+          data: function (params) {
+            return {
+              search_term: params
+            };
+          },
+          results: function (data, params) {
+            return {
+              results: data.applications
+            };
+          }
+        },
+        initSelection: function(element, callback) {
+          callback({
+            id: softwareId,
+            name: softwareName
+          });
+        },
+        placeholder: I18n.t('js_translations.software_request.choose_software'),
+        allowClear: true,
+        formatSelection: softwareSearchOption,
+        formatResult: softwareSearchOption
+      }).select2('val', softwareId).trigger('change');
+    };
+
+    // sw dd to be set with a initial value every time model opens 
+    function initLicenseDropdown(licenses) {
+      jQuery('#license-list').select2({
+        data: licenses,
+        placeholder: I18n.t('js_translations.software_request.select_contract'),
+        allowClear: true,
+        formatSelection: licenseSearchOption,
+        formatResult: licenseSearchResult
+      });
+    };
+
+    // dd values to be rest on model open
+    function resetDropdowns(requestedItemId, softwareId) {
+      var licenseSelect = jQuery('#license-list');
+
+      licenseSelect.select2('enable', softwareId);
+      licenseSelect.toggleClass('disabled', !softwareId);
+
+      jQuery('#requested-item').val(requestedItemId);
+      jQuery('#fulfill-software-modal label.error').remove();
+      jQuery('.fulfil-stage-select select').select2('val', '<%= Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:fulfilled] %>');
+    };
+
+    // License dd to be cleaned every time sw is changed
+    function disableLicense() {
+      var licenseSelect = jQuery('#license-list');
+
+      licenseSelect.select2('data', null);
+      licenseSelect.select2("enable", false);
+      licenseSelect.addClass('disabled');
+    };
+
+    /* General methods end */
+
+    /* API calls start */
+
+    function fulfilSoftwareAPI(requestData) {
+      var self = this;
+      var errorMsg, dupMsg;
+
+      privateApiAjax({
+        url: API_V2_PATH + '/fulfill_service_request',
+        type: 'POST',
+        data: ItilUtil.protoJSONStringify(requestData),
+        success: function(data) {
+          if(data.success){
+
+            toastr.success(I18n.t('js_translations.catalog.items.fulfilled_sw_success_msg'))
+            softwareModal.destroy('fulfill-software-form');
+
+            refreshRequestedItem(); // from ticket_details.js
+            refreshCI(); // from ticket_details.js
+
+          } else {
+
+            dupMsg = requestData.license_id
+              ? I18n.t('js_translations.catalog.items.user_exist_with_license_error_msg')
+              : I18n.t('js_translations.catalog.items.user_exist_error_msg')
+
+            errorMsg = data.user_exist 
+              ? dupMsg
+              : I18n.t('js_translations.catalog.items.fulfilled_sw_error_msg')
+
+            toastr.error(errorMsg);
+          }
+        },
+        error: function() {
+          toastr.error(I18n.t('js_translations.catalog.items.fulfilled_sw_error_msg'));
+        }
+      });
+
+    };
+
+    function fetchLicensesAPI(applicationId) {
+      var licenseSelect = jQuery('#license-list');
+
+      privateApiAjax({
+          url: API_V2_PATH + '/applications/' + applicationId + '/licenses?only_available=true&per_page=100',
+          type: 'get',
+          success: function (data) {
+
+            initLicenseDropdown(data.licenses);
+            licenseSelect.select2('enable', true);
+            licenseSelect.removeClass('disabled');
+          }
+        });
+    };
+
+    /* API calls end */
+
+    /* event listners start */
+
+    jQuery(document).on('click.fulfillSoftwareEvents', '.fulfill-software-form #fulfill-software-assign', function() {
+      
+      if (jQuery("#fulfill-software-modal form").valid()) {
+        fulfilSoftwareAPI(jQuery("#fulfill-software-modal form").serializeJSON());
+      }
+
+    });
+
+    jQuery(document).on('click.fulfillSoftwareEvents', '.fulfil-software', function() {
+      var $elem = jQuery(this);
+      
+      resetDropdowns($elem.data('requested-item-id'), $elem.data('software-id'));
+      initSoftwareDropdown(softwareSearchOption, $elem.data('software-id'), $elem.data('software-name'));
+
+      softwareModal.initialize('fulfill-software-form');
+    });
+    
+    jQuery(document).on('change.fulfillSoftwareEvents', '#application-list', function () {
+      var applicationId = jQuery(this).val();
+      
+      disableLicense();
+
+      if (applicationId) {
+        fetchLicensesAPI(applicationId)
+      };
+
+    });
+
+    jQuery(document).on("pjax:start.fulfillSoftwareEvents", function() {
+      softwareModal.destroy('fulfill-software-form');
+    });
+
+    /* event listners end */
+
+	});
+	
+</script>

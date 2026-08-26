@@ -1,0 +1,283 @@
+
+<%# CSV import section %>
+<div id="import-csv-status-section">
+  <%= form_tag({:action => nil}, {:multipart => true, :id => "import-emp-form"}) do %>
+    <ul class="ui-form">
+      <input id="mod_type" type="hidden" name="type" value="employee_onboarding" />
+      <%# Import CSV %>
+      <li>
+        <label class="import-items-step">
+          <%=t('step1')%>: <%= t("support.employee_onboarding.index.import_step1") %>
+        </label>
+        <div class="csv-import-help">
+          <span><%= t('support.employee_onboarding.index.import_step1_note1')%></span>
+          <ul class="import-items-note">
+            <li><%= t('support.employee_onboarding.index.import_step1_note2')%></li>
+            <li><%= t('support.employee_onboarding.index.import_step1_note3')%></li>
+          </ul>
+          <span class="learn-import">
+            <a target="_blank" href="https://support.freshservice.com/support/solutions/articles/239640-bulk-onboarding">
+              <%= t('support.employee_onboarding.index.learn_to_bulk_import') %>
+            </a>
+          </span>
+          <span class="csv-download">
+            <a id="csv-link" href="/support/employee_onboarding/download_csv" target="_blank">
+              <%= t('support.employee_onboarding.index.download_sample_csv') %>
+            </a>
+          </span>
+        </div>
+        <div class="drag_drop drop-files-container" id="drop-area">
+          <div class="upload-container attach_file">
+            <div class='upload-icon'>
+              <i class='ficon-upload'></i>
+              <a href="javascript:void(0)" class="upload-file-text"><%= t('support.employee_onboarding.index.upload_csv') %></a>
+            </div>
+            <div class='upload-alt-text'><%= t('support.employee_onboarding.index.drag_and_drop') %></div>
+            <div class="csv-file-error hide"><%=t('support.employee_onboarding.index.file_error')%></div>
+          </div>
+          <div class="uploaded-files-list hide">
+             <span class="file-name">
+                <i class="ficon-csv"></i>
+                <span class="file-name-text ellipsis"></span>
+                <i class="ficon-close"></i>
+             </span>
+            <div id="error-from-server-csv" class="hide eob-bulk-import-err"></div>
+          </div>
+          <input name="file" type="file" accept=".csv" class="input-file" id="importcsvfile"/>
+        </div>
+      </li>
+    </ul>
+  <% end %>
+</div>
+
+<%#  Field mapping section %>
+<div class='hide' id="field-mapping">
+  <div class="map-fields"></div>
+</div>
+
+<script>
+
+    jQuery(function($){
+
+        var $bulkImportSideModal= $('.sideModal-wrapper.eob-bulk-import-form');
+        var $fileDropArea       = $bulkImportSideModal.find("#drop-area");
+        var $fileInput          = $bulkImportSideModal.find("#importcsvfile");
+        var $fileClose          = $fileDropArea.find('.uploaded-files-list .ficon-close');
+
+        var URLS = EOBBulkImportUtils.URLS;
+        var STRINGS = EOBBulkImportUtils.STRINGS;
+        var uploadedCSV = null;
+        var canPollForCsvStatus = true;  // to control auto-polling from outside the retry loop
+
+        // Init states
+        EOBBulkImportUtils.initSpinner();
+        $bulkImportSideModal
+            .find('#submit_csv, .close-sideModal-btn, .footer-sideModal')
+            .show()
+            .removeClass('disabled');
+        $bulkImportSideModal
+            .find('#submit_map_fields')
+            .hide()
+            .text('<%= t('support.employee_onboarding.index.import') %>');
+
+        // File upload related handling follows :
+
+        function showUploadSection(){
+            $('#importcsvfile').val('');
+            $('.upload-container').show();
+            var $fileNameText = $('.uploaded-files-list').addClass('hide').find('.file-name-text');
+            $fileNameText.text('').attr('title', '');
+        }
+
+        function previewFile(file) {
+            $('.upload-container').hide();
+            var $fileNameText = $('.uploaded-files-list').removeClass('hide').find('.file-name-text');
+            $fileNameText.text(file.name).attr('title', file.name);
+        }
+
+        function handleFileSelect(file) {
+            uploadedCSV = file;
+            previewFile(file);
+        }
+
+        function getFileFromEvent(ev) {
+            var files = ev.dataTransfer ? ev.dataTransfer.files : [];
+            if(files.length > 0){                // case 1: file drag and drop upload case
+                return files[0];
+            } else {                             // case 2: file input click and upload case
+                files = ev.target.files || [];
+                if(files.length > 0) {
+                    return files[0];
+                }
+            }
+        }
+
+        function checkCsvAndHandle(e) {
+            $(".csv-file-error, #error-from-server-csv").hide();
+            var file = getFileFromEvent(e);
+            if(file) {
+                var fileExt = file.name.split('.').pop();  // Get file extension
+                if(fileExt === 'csv') {                    // CSV file type check
+                    $('.csv-file-error').hide();
+                    handleFileSelect(file);
+                } else {
+                    uploadedCSV = null;
+                    $('.csv-file-error').show();
+                    showUploadSection();
+                }
+            }
+            else {
+                uploadedCSV = null;
+                showUploadSection();
+                $('.csv-file-error').show();
+            }
+        }
+
+        // Case 1 : File input - click and upload
+        $fileInput.off('change').on('change', checkCsvAndHandle);
+
+        // Case 2 : File drag-drop upload
+        $fileInput.on({
+            "dragenter": onDragEnter,
+            "dragover" : ignoreDrag,
+            "drop"     : onDrop
+        });
+
+        function ignoreDrag(e) { e.preventDefault(); }  // mandatory to prevent IE11 from opening up the file content directly !!
+
+        function onDragEnter(e) {
+            ignoreDrag(e);
+            $fileDropArea.removeClass('drop').addClass('drag-enter');
+        }
+
+        function onDrop(e) {
+            ignoreDrag(e); // This prevents the default 'change' event trigger on the file input, so process the file manually.
+            $fileDropArea.removeClass('drag-enter').addClass('drop');
+            e.dataTransfer && checkCsvAndHandle(e);
+        }
+
+        // On selected file close
+        $fileClose.off('click').on('click',function(e){
+            e.stopPropagation();
+            uploadedCSV = null;
+            showUploadSection();
+        });
+
+        // Form submit related handling follows :
+
+        var onError = function() {
+            $('#import-load').hide();
+            $bulkImportSideModal.find('.sideModal-content, .footer-sideModal').hide();
+            $('#ajax-error-list').show();
+        };
+
+        var nextStep = function(result, next) {
+            if(result.success){
+                next(result.content);
+            } else {
+                window.location.href = URLS.selfUrl;
+                onError();
+            }
+        };
+
+        var slideIn = function(el) {
+            var dir = PortalUtil.isRTL ? "left" : "right";
+            $(el).show("slide", { direction: dir }, 300);
+        };
+
+        var onGetMapFieldsContentSuccess = function(result) {
+            nextStep(result, function(content) {
+                var $mapFieldsSection = $('.map-fields');
+                $mapFieldsSection.html(content).hide();
+                $('.close-sideModal-btn').removeClass('disabled');
+                $('#import-load, #import-csv-status-section, #submit_csv').hide();
+                $('#field-mapping, #submit_map_fields').show();
+                slideIn($mapFieldsSection);
+            });
+        };
+
+        var onGetStatusContentSuccess = function(result) {
+            nextStep(result, function(content) {
+                var $importCsvSection = $('#import-csv-status-section');
+                $('#import-load, #field-mapping, .eob-import-wrapper .footer-sideModal').hide();
+                $importCsvSection.html(content).hide();
+                slideIn($importCsvSection);
+            });
+        };
+
+        // Step 1 submit - upload done, go far fields mapping
+        $bulkImportSideModal
+            .off('click', '#submit_csv')
+            .on('click', '#submit_csv', function(e) {
+                e.preventDefault();
+                canPollForCsvStatus = false;
+                var hasFile = (uploadedCSV !== null);
+                if(hasFile) {
+                    $('#import-load').show();
+                    $('#submit_csv').text(STRINGS.uploading);
+                    $("#submit_csv, .close-sideModal-btn, " + $fileClose.selector + ", #importcsvfile, #csv-link")
+                        .addClass('disabled');
+
+                    // Prepare data
+                    var data = new FormData();
+                    data.append('type', 'employee_onboarding');
+                    data.append('authenticity_token', $('input[name="authenticity_token"]').val());
+                    data.append('file', uploadedCSV);
+
+                    EOBBulkImportUtils.jsonAjax({
+                        url: URLS.mapFieldsUrl,
+                        type: 'POST',
+                        data: data,
+                        cache: false,       // always load response content from server, regardless of whether that content is cached or not.
+                        contentType: false, // forces jQuery not to add a 'Content-Type' header, not even the default one.
+                        processData: false, // forces jQuery not to try to convert the FormData into a string.
+                        success: onGetMapFieldsContentSuccess,
+                        error: function(err){
+                            if(err.status === 400) {
+                                $('#error-from-server-csv').text(err.responseText).show();
+                                $('#import-load').hide();
+                                $('#submit_csv').text(STRINGS.next);
+                                $('#submit_csv, .close-sideModal-btn, .uploaded-files-list .ficon-close, #importcsvfile, #csv-link').removeClass('disabled');
+                            } else {
+                                EOBBulkImportUtils.showError();
+                            }
+                        }
+                        });
+                } else {
+                    $('.csv-file-error').show();
+                }
+            });
+
+        // Step 2 submit - fields mapping done, go for import
+        $bulkImportSideModal
+            .off("click", "#submit_map_fields")
+            .on("click", "#submit_map_fields", function(e) {
+                e.preventDefault();
+                var $mapFieldsForm = $('#map-fields-form');
+                if($mapFieldsForm.valid()){
+                    $('#import-load').show();
+                    $('#submit_map_fields').text(STRINGS.importing);
+                    $mapFieldsForm.filter(":input").attr("readonly", "readonly");
+                    $('#submit_map_fields, .close-sideModal-btn').addClass('disabled');
+                    EOBBulkImportUtils.jsonAjax({
+                        url: URLS.importUrl,
+                        type: 'PUT',
+                        data: $mapFieldsForm.serialize(),
+                        success: onGetStatusContentSuccess,
+                        error: EOBBulkImportUtils.showError
+                    });
+                }
+                else{
+                    scrollToFirstError('#field-mapping');
+                }
+            });
+
+        function scrollToFirstError(parentElement){
+            var $container = $bulkImportSideModal.find(".sideModal");
+            var errorElem = $(parentElement + " label[class='error'][style!='display: none;']").parent().first();
+            $container.scrollTop($container.scrollTop() + (errorElem.offset().top) - 70);
+        }
+
+    });
+
+</script>

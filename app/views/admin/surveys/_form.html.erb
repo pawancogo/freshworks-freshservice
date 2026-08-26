@@ -1,0 +1,1093 @@
+<%= javascript_include_tag :'cdn/esm-utils' %>
+<% if (current_user.privilege?(:admin_tasks) || current_user.privilege?(:manage_customer_satisfaction_surveys))%>
+    <div class="list-page admin-wrapper csat-main pjax-leave-page" id="csat-main">
+        <div class="tkt-details-sticky collapsed csat-top-bs" id="sticky_header">
+            <%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t("js_translations.survey.#{pagetype}_survey"), :show_button => false, :back_text => t('js_translations.survey.nav_title_text'), :back_url => "/admin/surveys", :no_sticky_header => true) %>
+            <div class="pull-right mt3">
+                <div id="toggle_active_div" class="div-inline">
+                    <input class="activate_survey" type="checkbox" id="toggle_active" name="active">
+                    <span id="survey_on"> <%=I18n.t("general.on_text") %> </span>
+                    <span id="survey_off" class="muted"> <%=I18n.t("general.off_text") %> </span>
+                </div>
+                <div id="buttons_div" class="div-inline">
+                    <button id="csat-preview" type="button" class="btn"><%=I18n.t("preview") %></button>
+                    <button id="csat-cancel" type="button" class="btn"><%=I18n.t("cancel") %></button>
+                    <%if params[:action_name].eql?("edit")%>
+                        <button id="csat-save" type="button" class="btn btn-primary ml5"><%=I18n.t("save") %></button>
+                    <%else%>
+                        <span class="btn-group dropdown">
+                            <button class="btn btn-primary dropdown-toggle" data-toggle="dropdown" href="javascript:void(0)" id="save_btn">
+                            <%=I18n.t("save") %></button>
+                            <button class="btn btn-primary dropdown-toggle" data-toggle="dropdown" href="javascript:void(0)">
+                                <span class="caret"></span>
+                            </button>
+                            <ul class="dropdown-menu" id="save_options" style="display: none;">
+                                <li>
+                                    <a name="action_save" id="save_only" href="javascript:void(0)"><%=I18n.t("save") %></a>
+                                </li>
+                                <li>
+                                    <a name="action_save" id="save_and_activate" href="javascript:void(0)" ><%=I18n.t("general.save_and_activate") %></a>
+                                </li>
+                            </ul>
+                        </span>
+                    <%end%>
+                </div>
+            </div>
+            <div class="clear"></div>
+        </div> 
+        <div class="fs-animation csat-loader"></div>
+        <div class="csat-center-grid"></div>
+    </div>
+    <div class="surveyActionSection"></div>
+    <a class="hide" id="show_modal" href="#survey_activate_modal" data-toggle="modal"></a>
+<%else%>
+    <div id="access-denied-error-list" >
+        <div class="access-denied"></div>
+        <div id="something-went-wrong"><%=t('cmdb.applications.access_denied')%></div>
+        <%= link_to t('cmdb.applications.go_home'), dashboard_path , :class => "btn btn-primary", :id => "go_home_btn"%>
+    </div>
+<% end %>
+<script>
+jQuery(document).ready(function() {
+    var csatTemplates = HBSUtils.getTemplates('csat/');
+    var csat_create_edit_template = csatTemplates['csat_create_edit'];
+    var csat_survey_action = csatTemplates['csat_survey_action'];
+    var activate_survey_template = csatTemplates['csat_survey_activate'];
+    var editid = '<%= params[:id] %>' ;
+    var pagetype = '<%= pagetype || 'null' %>';
+    var isNewOrClone = (typeof (editid) == 'undefined' || editid == 'new') || (pagetype == 'clone') ? true : false;
+    var clearFlag = true;
+    var survey_q_data = {};
+    var cancel_data = {};
+    var questions_modal_title = I18n.t('js_translations.survey.questions_and_choices.modal_title');
+    var reorder_modal_title = I18n.t('js_translations.survey.questions_and_choices.reorder_title');
+    var csat_create_title = I18n.t('js_translations.survey.questions_and_choices.create_title');
+    var csat_edit_title = I18n.t('js_translations.survey.questions_and_choices.edit_title');
+    var survey_modal_template = HBSUtils.getTemplate('components/hbs_modal');
+    var survey_modal_template_options = {
+        modal_id: "survey_activate_modal",
+        modal_title: I18n.t("js_translations.survey.modal_title"),
+        cancel_button_class: "btn",
+        submit_button_class: "btn btn-primary",
+        cancel_button_id: "survey_act_cancel",
+        submit_button_id: "survey_act_submit",
+        cancel_text: "<%= I18n.t('general.cancel')%>",
+        submit_text: I18n.t("js_translations.survey.yes_activate"),
+        submit_url: "javascript:void(0)",
+        modal_body_content: "<div class=\"loading-box\"></div>",
+        data_options: {
+        }
+    };
+
+    function csatIndex(options) {
+        HBSComponent.apply(this, arguments);
+    }
+    new csatIndex({
+        el: ".csat-center-grid",
+        compiledTemplateFn: csat_create_edit_template
+    })
+
+    function csatActionSection(options) {
+        HBSComponent.apply(this, arguments);
+    }
+    new csatActionSection({
+        el: ".surveyActionSection",
+        compiledTemplateFn: csat_survey_action,
+    });
+    var API_V2_PATH = "<%= API_V2_PATH %>";
+
+    var csatUtils = {
+        preparehSurveypoints: 0,
+        currentEditOptions: {},
+        redirect_link:'/admin/surveys',
+        shouldPrepopulate: !isNewOrClone,
+        urls : {
+            activateSurvey : API_V2_PATH + "/surveys/" + editid +"/activate",
+            deactivateSurvey : API_V2_PATH + "/surveys/" + editid +"/deactivate",
+            email_disabled_request : API_V2_PATH+"/surveys/notification?send_while={0}",
+            getActiveSurvey : API_V2_PATH+"/surveys/active_survey",
+            getSurveypath:'/surveys/default_survey?survey_type={0}',
+            getSurvey : API_V2_PATH+'/surveys/'
+        },
+        dyamicStrs: {
+            add_follow_txt: I18n.t('js_translations.survey.add_follow_txt'),
+            edit_follow_txt: I18n.t('js_translations.survey.edit_follow_txt'),
+            remove_follow_txt: I18n.t('js_translations.survey.remove_follow_txt'),
+            has_response_msg: I18n.t('js_translations.survey.has_response_msg'),
+            copy_of_survey:I18n.t('js_translations.survey.copy_of_survey')
+        },
+        arrowClassMap: {
+            2: ['arleft', 'arleft invert'],
+            3: ['arleft', 'ficon-csat-down', 'arleft invert'],
+            4: ['arleft4', 'ficon-csat-down nav1', 'ficon-csat-down nav2', 'arleft4 invert'],
+            5: ['arleft-big', 'arleft', 'ficon-csat-down', 'arleft invert', 'arleft-big invert']
+        },
+        iconsMap: {
+            101: "csat_101",
+            102: "csat_102",
+            201: "csat_201",
+            301: "csat_301",
+            302: "csat_302"
+        },
+           iconsMapException: {
+            101: "csat_101",
+            201: "csat_201",
+            301: "csat_302"
+        },
+        currentCsatData: {},
+        SURVEY_QUESTION_TYPE: 1,
+        QUESTION_MAX_COUNT: 10,
+        REORDER_MIN_COUNT: 2,
+        CHOICE_MAX_COUNT: 5,
+        CHOICE_MIN_COUNT: 2
+    };
+
+    jQuery("body").append(survey_modal_template(survey_modal_template_options));
+
+    jQuery("#toggle_active").itoggle().change(function(event,reset_check){
+        if(reset_check == undefined){
+            var status = jQuery(this).prop("checked");
+            if(jQuery("#csat-form").valid()){
+                jQuery("#survey_on").toggle(status);
+                jQuery("#survey_off").toggle(!status);
+                if(status && !isNewOrClone){ //Activate for Edit case
+                    csatUtils.getActiveSurvey();
+                }
+                else{ // Deactivate for Edit, not Saving the form - Just Deactivating
+                    csatUtils.onlyDeactivateSurvey();
+                }
+            }
+            else{
+                jQuery("#toggle_active").prop("checked", !status).trigger("change",true);
+            }
+        }
+    });
+
+    jQuery("#survey_act_cancel").on("click",function(){
+        if(!jQuery("#toggle_active").prop("disabled")){ // Do not change for New case
+            var status = jQuery("#toggle_active").prop("checked");
+            jQuery("#toggle_active").prop("checked", !status).trigger("change",true);
+            jQuery("#survey_on").toggle(!status);
+            jQuery("#survey_off").toggle(status);
+        }
+    });
+
+    csatUtils.editRenderSurveyQuestions = function(questions_data) {
+        jQuery('.questions_list').empty();
+        var indexCount = 1;
+        questions_data.each(function(question){
+            if(!question.deleted) {
+                csatUtils.addQuestion();
+                var q_block = jQuery('.questions_list').find('.csat-question-wrap:last');
+                question.survey_question_choices.each(function(choice){
+                    if(!choice.deleted) {
+                        csatUtils.addChoice(q_block);
+                        csatUtils.addChoiceData(q_block, choice);
+                    }
+                });
+                q_block.find('.question-row input').val(question.question).attr('position', question.position)
+                if(pagetype != 'clone') {
+                    q_block.find('.question-row input').attr('data-id',question.id);
+                }
+                
+            }
+        });
+        csatUtils.sortChoices();
+    }
+
+    csatUtils.addChoiceData = function(question, choice) {
+        question.find('.choice-row:last input').val(choice.option);
+        if(pagetype != 'clone') {
+            question.find('.choice-row:last input').attr('data-id',choice.id);
+        }
+    }
+
+    csatUtils.sortChoices = function() {
+         jQuery('.csat-question-box').sortable({
+            containment: 'parent',
+            handle: '.ficon-reorder1',
+            items: '.choice-row',
+            revert: true
+        });
+    }
+
+    jQuery(".csat-edit-qn").on("click",function(){
+       jQuery('#trigger-csat-questions').trigger('click');
+       if(pagetype != "new") {
+            survey_q_data = _.sortBy(survey_q_data,"position");
+            csatUtils.editRenderSurveyQuestions(survey_q_data);
+       }
+       jQuery("#csat-questions").show();
+       jQuery("#csat-questions").removeClass('question-reorder');
+       csatUtils.validateQuestionCoicesCount();
+       csatUtils.questionsBoxChanges(survey_q_data);
+    });
+
+    jQuery("#survey_act_submit").on("click",function(){
+        if(!jQuery(".pjax-leave-page").data("leavePage") && (pagetype !='clone')){
+            csatUtils.onlyActivateSurvey();
+        }
+        else{
+            csatUtils.createSubmitOptions(false,true);            
+        }
+        jQuery("#survey_activate_modal").modal("hide");
+    })
+
+    if(isNewOrClone){
+        jQuery("#toggle_active").prop("disabled",true);
+        jQuery("#csat-preview").addClass("disabled").prop("disabled", true);
+    
+        jQuery("#save_and_activate").on("click",function(){
+            var form = jQuery('#csat-form');
+            if(form.valid()){
+                csatUtils.getActiveSurvey();
+            }
+        });
+
+        jQuery("#save_only").on("click",function(){
+            csatUtils.createSubmitOptions(false,false);
+        });
+    }
+
+    jQuery("input[name=send_while]").on("change",function(){
+        var selected_val = jQuery(this).val();
+        if(selected_val == "Ticket Resolution" || selected_val == "Ticket Closure" ){
+            jQuery(".regulate_section").show();
+            privateApiAjax({
+                type: "GET",
+                contentType: "application/json",
+                url: ItilUtil.format(csatUtils.urls.email_disabled_request,selected_val),
+                success: function (data, status, xhr) {
+                    if(Object.values(data.notification || {})[0]){
+                        jQuery(".surveyActionSection .highlight_message").hide();
+                    }
+                    else{
+                        jQuery(".surveyActionSection .highlight_message").html(I18n.t("js_translations.survey."+Object.keys(data.notification || {})[0])).show();
+                    }
+                },
+                error: function (err) {
+                    csatUtils.handleErrorMessages(err);
+                }
+            });
+        }
+        else{
+            jQuery(".surveyActionSection .highlight_message").hide();
+            jQuery("#regulate_checkbox").prop('checked', false);
+            jQuery(".regulate_section").hide();
+        }
+    });
+
+    jQuery(".surveyActionSection .highlight_message").on("click","a",function(ev){
+        ItilUtil.sessionStorage.set("csat-highlight",jQuery(this).data("reason"));
+    });
+
+    csatUtils.getActiveSurvey = function(){
+        privateApiAjax({
+            type: "GET",
+            contentType: "application/json",
+            url: csatUtils.urls.getActiveSurvey,
+            success: function (data, status, xhr) {
+                var text;
+                var $surveySubmitButton = jQuery("#survey_act_submit");
+                if(data.active_survey != null){
+                    if(isNewOrClone){
+                        //New Page - Save and Activate
+                        text = I18n.t("js_translations.survey.save_activate");
+                    }
+                    else if(!jQuery(".pjax-leave-page").data("leavePage")){
+                        //Change button to Yes, activate
+                        text = I18n.t("js_translations.survey.yes_activate");
+                    }
+                    else{
+                        //Change button to Update and Activate
+                        text = I18n.t("js_translations.survey.update_activate");
+                    }
+                    $surveySubmitButton.text(text);
+                    jQuery("#show_modal").click();
+                    jQuery("#survey_activate_modal .modal-body").html(activate_survey_template(data));
+                }
+                else{
+                    if(!jQuery(".pjax-leave-page").data("leavePage") && pagetype != "clone"){
+                        jQuery(".pjax-leave-page").data("leave-page",false);
+                        csatUtils.onlyActivateSurvey();
+                    }
+                    else{
+                        //Change button to Update and Activate
+                        if(isNewOrClone){
+                            csatUtils.createSubmitOptions(false,true);
+                        }
+                        else{
+                            text = I18n.t("js_translations.survey.update_activate");
+                            $surveySubmitButton.text(text);
+                            jQuery("#show_modal").click();
+                            jQuery("#survey_activate_modal .modal-body").html(activate_survey_template(data));
+                        }
+                    }
+                }
+            },
+            error: function (err) {
+                csatUtils.handleErrorMessages(err);
+            }
+        });
+    }
+
+    csatUtils.onlyActivateSurvey = function(){
+        privateApiAjax({
+            type: "PUT",
+            contentType: "application/json",
+            url: csatUtils.urls.activateSurvey,
+            success: function (data, status, xhr) {
+                ItilUtil.sessionStorage.set('csat-toast-succmsg', "activate");
+                jQuery(".pjax-leave-page").data("leave-page",false);
+                window.location.href = "/admin/surveys";
+            },
+            error: function (err) {
+                csatUtils.handleErrorMessages(err);
+            }
+        });
+    }
+
+    csatUtils.onlyDeactivateSurvey = function(){
+        privateApiAjax({
+            type: "PUT",
+            contentType: "application/json",
+            url: csatUtils.urls.deactivateSurvey,
+            success: function (data, status, xhr) {
+                ItilUtil.showToastr(I18n.t("js_translations.survey.survey_deactivate_success"),"success");
+            },
+            error: function (err) {
+                csatUtils.handleErrorMessages(err);
+            }
+        });
+    }
+
+    csatUtils.completeLoading = function () {
+        jQuery(".csat-loader").hide();
+        jQuery(".csat-center-grid,.surveyActionSection,.csat-top-bs").show();
+        jQuery("#sticky_header").stick_in_parent({offset_top: 64});
+    }
+
+    csatUtils.renderMidSection = function (optionData) {
+        var llayer1 = ''
+        var llayer2 = ''
+        jQuery('.emotilayer').remove('');
+        var classSets = csatUtils.arrowClassMap[optionData.options.length]
+        jQuery.each(optionData.options, function (i, feedbackdata) {
+            llayer2 = '<div class="question-wrap">'+
+                        '<span class="ficon-minus-o tooltip csat-tooltip remove-icon" title="' + csatUtils.dyamicStrs.remove_follow_txt + '" > </span>' +
+                        '<div data-followup="' + feedbackdata.question + '" class="question-block question-block' + feedbackdata.code + '"></div>'+
+                        '<span class="' + classSets[i] + ' csat-arrows"></span>'+
+                    '</div>'+
+                    '<div class="edit-qn-spacer"></div>';
+            
+            llayer1 += '<div class="emoji-column emotilayer' + i +'">'+
+                        '<div class="emotilayer ' + i + ' emotilayer' + feedbackdata.code + '">'+
+                            '<span data-emotioncode="' + feedbackdata.code + '" class="sentiment csat_101"></span>'+
+                            '<span class="ficon-edit"></span>'+
+                            '<input placeholder="' + feedbackdata.text + '"  title="' + feedbackdata.text + '" type="text" maxlength="255" readonly class="tooltip ellipsis csat-editable csat-editable' + feedbackdata.code + '" value="' + feedbackdata.text + '" />'+
+                        '</div>'+
+                        '<span class="l1arrow ficon-csat-down c-ques"></span>'+
+                        '<div class="edit-qn-spacer c-ques"></div>'+
+                        '<span class="l1arrow ficon-csat-down"></span>' + llayer2 +
+                        '</div>';
+        });
+        jQuery(".icons-layer").html(llayer1).attr('id', "csat-layer" + optionData.options.length);
+        jQuery(".csat-thanks-msg").attr('data-name', optionData.thanks_msg)
+        csatUtils.initDomEvents();
+        csatUtils.setFollowupClasses();
+        csatUtils.setIcons();
+        csatUtils.completeLoading();
+        if (isNewOrClone && pagetype !== "clone" && clearFlag){ // New case remove last question
+            jQuery(".emotilayer2").find('.remove-icon')[0].click();
+        }
+
+        if (jQuery(".csat-order :selected").val() == 'Good to Bad') {
+            jQuery(".csat-arrows").toggleClass('invert');
+        }
+    };
+
+    csatUtils.setIcons = function () {
+        jQuery(".sentiment").each(function (i, elem) {
+                /*generic icon for vqa*/
+                jQuery(this).removeClass (function (index, className) {
+                    return (className.match (/(^|\s)csat_\S+/g) || []).join(' ');
+                });
+                if(jQuery(".sentiment").length==2 ||jQuery(".sentiment").length==3)
+                {
+                    jQuery(this).addClass(csatUtils.iconsMapException[jQuery(this).attr('data-emotioncode')]);
+
+                }else{
+                    jQuery(this).addClass(csatUtils.iconsMap[jQuery(this).attr('data-emotioncode')]);
+
+                }
+                
+        })
+    }
+
+    csatUtils.setCounter = function () {
+        jQuery(".input_counter").text(255 - jQuery('.has-counter').val().length);
+    }
+    csatUtils.preparedPostOptions = function () {
+        var optionstoPost = {};
+        var domsTofetchValue = jQuery(".emotilayer").get();
+        if (jQuery(".revertLayer").length > 0) {
+            domsTofetchValue.reverse();
+        };
+        jQuery(domsTofetchValue).each(function (index, k) {
+            optionstoPost["option_" + (index + 1)] = {
+                'text': jQuery(this).find(".csat-editable").val().length>0?jQuery(this).find(".csat-editable").val():jQuery(this).find(".csat-editable").attr('placeholder'),
+                "follow_up_question": jQuery(this).parent().find('.question-block').attr('data-followup')
+            }
+        });
+        return optionstoPost;
+
+    }
+
+    csatUtils.setFollowupClasses = function () {
+        jQuery(".question-block").each(function (i, elem) {
+            var followUpElement = jQuery(this);
+            if (followUpElement.attr('data-followup').length > 0) {
+                followUpElement.text(csatUtils.dyamicStrs.edit_follow_txt).removeClass('noQtn');
+                followUpElement.parent().parent().removeClass('noQtn')
+            } else {
+                followUpElement.text(csatUtils.dyamicStrs.add_follow_txt).addClass('noQtn');
+                followUpElement.parent().parent().addClass('noQtn')
+            }
+        })
+    }
+
+
+    csatUtils.createEditPreviewSurvey = function (createSurveyObj, isNew, isPreview, save_activate) {
+          /*handling submit for cloned object*/
+        if (pagetype=='clone') {
+            isNew=true;
+        }
+        var subContextUrl;
+        if(isPreview){
+            subContextUrl = "/surveys/"+editid+"/preview";
+        }
+        else{
+            jQuery(".pjax-leave-page").data("leave-page",false);
+            subContextUrl = isNew ? '/surveys' : '/surveys/' + editid
+        }
+
+        function showUpdateMessages(){
+            if(isPreview){
+                ItilUtil.showToastr(I18n.t("js_translations.survey.survey_preview_success"),"success");
+            }
+            else{
+                jQuery(".pjax-leave-page").data("leave-page",false);
+                ItilUtil.sessionStorage.set('csat-toast-succmsg', !isNew ? (save_activate ? 'edit_active' : 'edit') : (save_activate ? 'saved_active' : 'create'));
+                window.location.href = csatUtils.redirect_link;
+            }
+        }
+
+        privateApiAjax({
+            type: (isPreview || !isNew) ? 'PUT' : 'POST',
+            contentType: "application/json",
+            data: createSurveyObj,
+            url: API_V2_PATH+subContextUrl,
+            success: function (data, status, xhr) {
+                showUpdateMessages();
+            },
+            error: function (err) {
+                csatUtils.handleErrorMessages(err);
+            }
+        });
+    };
+
+    csatUtils.createSurveyObject = function(save_activate){
+        return {
+                "name": jQuery("[name=name]").val(),
+                "question": jQuery("[name=question]").val(),
+                "survey_questions": csatUtils.getSurveyQuestion(),
+                "survey_trigger_event": jQuery('input[name=send_while]:checked').val(),
+                "thank_you_message": jQuery(".csat-thanks-msg").attr("data-name"),
+                "order_of_options": jQuery(".csat-order :selected").val(),
+                "options": csatUtils.preparedPostOptions(),
+                "regulate_count": jQuery("#regulate_checkbox").is(':checked') ? jQuery('input[name=regulate_count]').val() : null,
+                "regulate_expiry": jQuery("#regulate_checkbox").is(':checked') ? jQuery('input[name=regulate_expiry]').val() : null,
+                "active": save_activate ? true : false
+            };
+    };
+
+    csatUtils.getSurveyQuestion = function(){
+        var survey_questions = [];
+        jQuery('.questions_list .csat-question-wrap').each(function(index){
+            var qstn_hash = {};
+            var self = jQuery(this);
+            qstn_hash["id"] = self.find(".mcq-question").data('id');
+            qstn_hash["question"] = self.find('.mcq-question').val();
+            qstn_hash["question_type"] = csatUtils.SURVEY_QUESTION_TYPE;
+            qstn_hash["deleted"] = JSON.parse(self.attr('deleted')) || false ;
+            qstn_hash["position"] = index + 1;
+            qstn_hash["survey_question_choices"] = csatUtils.getSurveyQuestionChoices(this);
+            survey_questions.push(qstn_hash);
+        });
+       return survey_questions;
+    };
+    csatUtils.getSurveyQuestionChoices = function(question){
+        var survey_question_choices = [];
+        jQuery(question).find('.choice-row input').each(function(index){
+            var choice = {};
+            var choiceBlock = jQuery(this);
+            choice["id"] = choiceBlock.data('id');
+            choice["option"] = choiceBlock.val();
+            choice["position"] = index +1;
+            choice["deleted"] = JSON.parse(choiceBlock.parent().attr('deleted')) || false ;
+            survey_question_choices.push(choice);
+        });
+        return survey_question_choices;
+    };
+
+    csatUtils.validateForNegative = function(element, minNumber, maxNumber, decimalAllowed){
+      var value =  element.val();
+      var isDecimalValue = (value % 1 != 0);
+
+      if (value == "" || value == null || value < minNumber || value > maxNumber || (isDecimalValue && !decimalAllowed)){
+        element.addClass("error");
+        return false;
+      } else if (element.hasClass("error")) {
+        element.removeClass("error");
+      }
+      return true;
+    };
+
+    csatUtils.validateRegulateSurvey = function(){
+      if (jQuery("#regulate_checkbox").is(':checked')){
+        var validCount = csatUtils.validateForNegative(jQuery('input[name=regulate_count]'), 1, 100, false);
+        var validExpiry = csatUtils.validateForNegative(jQuery('input[name=regulate_expiry]'), 0.5, 366, true);
+        return validCount && validExpiry;
+      }
+      return true;
+    };
+
+    csatUtils.createSubmitOptions = function(preview,save_activate){
+        var form = jQuery('#csat-form');
+        if (form.valid() && csatUtils.validateRegulateSurvey()) {
+            var createSurveyObj = ItilUtil.jsonStringifyWrapper(csatUtils.createSurveyObject(save_activate));
+            csatUtils.createEditPreviewSurvey(createSurveyObj, isNewOrClone, preview, save_activate);
+        }
+    }
+
+    csatUtils.initDomEvents = function (createSurveyObj, isEdit) {
+        jQuery(".remove-icon").off('click').on('click', function () {
+            jQuery(this).siblings('.question-block').attr('data-followup', '');
+            csatUtils.setFollowupClasses();
+        })
+
+        jQuery(".ficon-edit").off('click').on('click', function () {
+            var clickedEditicon = jQuery(this);
+            clickedEditicon.addClass('invisible');
+            clickedEditicon.siblings('input').attr('readonly', false).focus();
+            clickedEditicon.parent().addClass('editing');
+        })
+
+
+        jQuery(".has-counter").off('keydown').on('keydown', function (e) {
+            csatUtils.setCounter()
+        })
+
+
+        jQuery(".csat-editable").off('blur').on('blur', function () {
+            jQuery(this).attr('title', jQuery(this).val());
+        }).off('focus').on('focus', function () {
+            var prevValue = jQuery(this).val();
+            jQuery(this).val('');
+            jQuery(this).val(prevValue);
+        }).off('focusout').on('focusout', function () {
+            jQuery(this).attr('readonly', true);
+            jQuery(this).siblings('.ficon-edit').removeClass('invisible');
+            jQuery(this).parent().removeClass('editing');
+        }).off('keypress').on('keypress', function (e) {
+            if (e.which == 13) {
+                jQuery(this).blur();
+            }
+        })
+
+
+        jQuery(".question-block").off('click').on('click', function () {
+            var selectedOpt = jQuery(this).parent().parent().find('input').val();
+            jQuery(".fq-title").text(jQuery(".fq-title").attr('data-realtitle') + " \"" + selectedOpt + "\"");
+            jQuery(".fq-hint").text(jQuery(".fq-hint").attr('data-realtitle') + " " + selectedOpt);
+            jQuery(".txt-area").val(jQuery(this).attr('data-followup'));
+            var selectedQtn = jQuery(this);
+            jQuery(".csat-qtn-trigger").trigger('click');
+            jQuery("#csat-qtn-submit").off('click').on('click', function () {
+                jQuery(selectedQtn).attr('data-followup', jQuery(".txt-area").val());
+                csatUtils.setFollowupClasses();
+            })
+        });
+
+        jQuery(".csat-thanks-msg").off('click').on('click', function () {
+            jQuery(".csat-thanks-trigger").trigger('click');
+            var currentMsg = jQuery(".csat-thanks-msg").attr('data-name');
+            jQuery(".thankstext").val(currentMsg);
+            jQuery("#csat-thanks-popup-submit").off('click').on('click', function (event) {
+                event.stopImmediatePropagation();
+                if (jQuery('#thanks-form').valid()) {
+                    jQuery(".csat-thanks-msg").attr('data-name', jQuery(".thankstext").val());
+                    jQuery("#csat-thanks-popup-cancel")[0].click();
+                }
+
+            })
+
+        });
+
+
+        jQuery("#csat-save").off('click').on('click', function (event) {
+            event.preventDefault();
+            jQuery("#csat-form").submit();
+        });
+
+        jQuery("#csat-cancel").off('off').on('click', function () {
+            window.location.href = csatUtils.redirect_link;
+        });
+
+        jQuery("#csat-preview").off('click').on('click', function (event) {
+            csatUtils.createSubmitOptions(true);
+        });
+
+
+        jQuery("#csat-form").off('submit').on('submit', function (event) {
+            event.preventDefault();
+            csatUtils.createSubmitOptions(false);
+        }).validate({
+            onkeyup: false,
+            focusCleanup: false,
+            focusInvalid: true,
+            errorPlacement: function (error, element) {
+                if(element.hasClass("has-counter")){
+                    error.insertAfter(element.parent());
+                }
+                else{
+                    error.insertAfter(element);
+                }
+            }
+
+        });;
+    };
+
+
+    jQuery(".csat-order").off('change').on('change', function () {
+        jQuery(".icons-layer").toggleClass('revertLayer');
+        jQuery(".csat-arrows").toggleClass('invert');
+    })
+
+    jQuery(".optionchange").off('change').on('change', function () {
+        var selectedPoints = jQuery(this).val();
+
+        csatUtils.generateSurveyByPoints(selectedPoints);
+
+    })
+    csatUtils.generateSurveyByPoints = function (surveyPoints, isedit) {
+         privateApiAjax({
+            type: "GET",
+            contentType: "application/json",
+            url: API_V2_PATH+ItilUtil.format(csatUtils.urls.getSurveypath,surveyPoints),
+            success: function (data, status, xhr) {
+                csatUtils.renderMidSection(data);
+                if (typeof (csatUtils) != 'undefined' && csatUtils.shouldPrepopulate) {
+                    csatUtils.prepopulateSentimentText();
+                    csatUtils.shouldPrepopulate = false;
+                }
+                clearFlag = false;
+            },
+            error: function (err) {
+                csatUtils.handleErrorMessages(err);
+            }
+        });
+
+    }
+
+    csatUtils.prepareCreate = function () {
+        jQuery(".optionchange").val(3).trigger('change');
+        csatUtils.initDomEvents();
+        jQuery('input[name=send_while]').eq(0).attr("checked", "checked").change();
+        jQuery("#survey_on").hide();
+    };
+
+    csatUtils.getReverseOptions = function () {
+        var reversedOptions = {};
+        var reveredlength = Object.keys(csatUtils.currentEditOptions.options || {}).length
+        jQuery.each(csatUtils.currentEditOptions.options, function (i, k) {
+            reversedOptions["option_" + (reveredlength)] = k;
+            reveredlength--;
+        });
+        return reversedOptions;
+
+    }
+
+
+    csatUtils.prepopulateSentimentText = function () {
+        var prepopluateindex = 0;
+        jQuery(".csat-thanks-msg").attr('data-name', csatUtils.currentEditOptions.thank_you_message);
+        var optionsByOrder = csatUtils.currentEditOptions.options;
+
+        if (csatUtils.currentEditOptions.order_of_options == "Good to Bad") {
+            jQuery(".csat-order").val(csatUtils.currentEditOptions.order_of_options).trigger('change');
+            optionsByOrder = csatUtils.getReverseOptions();
+
+        }
+        jQuery.each(optionsByOrder, function (i, editOption) {
+            var cindex = i.split('_')[1]
+            var currentNode = jQuery(".emotilayer" + (cindex - 1));
+            currentNode.find(".csat-editable").val(editOption.text);
+            currentNode.find(".csat-editable").attr('title',editOption.text);
+            currentNode.find(".question-block").attr('data-followup', editOption.follow_up_question);
+            prepopluateindex++;
+        });
+        csatUtils.setFollowupClasses();
+
+    }
+
+    csatUtils.prepopulateFields = function (editObj) {
+        var preparedtitle=editObj.name
+        if(pagetype =='clone'){
+            preparedtitle=csatUtils.dyamicStrs.copy_of_survey+' '+preparedtitle;
+            preparedtitle=preparedtitle.substring(0,255);
+        }
+        else{
+            jQuery("#csat-save").text("<%= I18n.t('js_translations.survey.update')%>");
+            jQuery("#survey_off").removeClass("muted");
+        }
+
+        jQuery("[name=name]").val(preparedtitle);
+        jQuery("[name=question]").val(editObj.question)
+        jQuery('input[name=send_while]').each(function (index, element) {
+            if (jQuery(element).val() == editObj.survey_trigger_event) {
+                jQuery(element).attr("checked", "checked").change();
+            }
+        });
+        var regulateCount = editObj.regulate_count;
+        var regulateExpiry = editObj.regulate_expiry;
+
+        jQuery("input[name=regulate_count]").val(regulateCount);
+        jQuery("input[name=regulate_expiry]").val(regulateExpiry);
+        var isEmpty = function(obj){
+          return (typeof (obj) == "undefined" || obj == null || obj == "");
+        };
+        if(!isEmpty(regulateCount) && !isEmpty(regulateExpiry)){
+          jQuery("#regulate_checkbox").prop('checked', true);
+          jQuery('.csat_regulate_config').show();
+        }
+        csatUtils.setCounter();
+        csatUtils.preparehSurveypoints = Object.keys(editObj.options || {}).length;
+        jQuery(".optionchange").val(csatUtils.preparehSurveypoints).trigger('change');
+        csatUtils.currentEditOptions = editObj;
+        csatUtils.shouldPrepopulate = true;
+        if (editObj.has_response && pagetype=='edit') {
+            jQuery(".optionchange").prop("disabled", true);
+            jQuery('.csat-caution-msg').text(csatUtils.dyamicStrs.has_response_msg).show();
+
+        }
+        if(editObj.active && pagetype != "clone"){
+            jQuery("#toggle_active").prop("checked", true).trigger("change",true);
+            jQuery("#survey_off").hide();
+        }
+        else{
+            jQuery("#survey_on").hide();
+        }
+    };
+
+    csatUtils.renderEditById = function (surveyId) {
+        privateApiAjax({
+            type: 'GET',
+            contentType: "application/json",
+            url: csatUtils.urls.getSurvey + surveyId,
+            success: function (data, status, xhr) {
+                survey_q_data = data.survey.survey_questions;
+                csatUtils.questionsBoxChanges(survey_q_data);
+                csatUtils.prepopulateFields(data.survey);
+                //can be removed after soft launch
+                if (data.survey.migrated_survey) {
+                    jQuery('.csat-delta-warning').show();
+                    jQuery("#csat-save").addClass('disabled'); //update button is disabled during delta bw migration and enabling flag
+                    jQuery('.csat-caution-msg').hide();
+                }
+            },
+            error: function (err) {
+                csatUtils.handleErrorMessages(err);
+            }
+        })
+
+    };
+
+    csatUtils.handleErrorMessages = function(err){
+        if(err.status=='404'){
+           ItilUtil.handleCommonAjaxErrorsHbs(err.status);
+        }
+        var restext = {}
+        try {
+            restext = jQuery.parseJSON(err.responseText);
+        } catch (error) {
+            restext.message = "unknown error"
+        }
+        if (typeof (restext.message) == 'undefined') {
+            ItilUtil.showToastr(restext.errors[0].message,"error");
+        } else {
+            ItilUtil.showToastr(restext.message,"error");
+        }
+    }
+
+    /* initial preparation for create else edit initiater will be called*/
+    if (pagetype != "clone" && isNewOrClone) {
+        csatUtils.prepareCreate();
+    } else {
+        csatUtils.renderEditById(editid);
+    }
+    
+    csatUtils.addQuestion = function(){
+         question = jQuery('.questions_list').append('<div class="csat-question-wrap" deleted="false"><div class="csat-question-box"><div class="question-row"><span class="rounded-minus-icon remove-question-row pull-left"></span><input required type= "text" class = "mcq-question" maxlength="1024" placeholder= \'<%= I18n.t('js_translations.survey.questions_and_choices.question_pl') %> \' ></input></div></div><a id="csat-add-choice" href="javascript:void(0)"><i class="rounded-add-icon mr10"></i> <%= I18n.t('js_translations.survey.questions_and_choices.add_choice') %>  </a></div>');
+    }
+
+    csatUtils.addChoice = function(q){
+        jQuery(q).find('.csat-question-box').append('<div class="choice-row" deleted="false"><i class="ficon-reorder1"></i><span class="rounded-minus-icon remove-choice-row pull-left"></span><input required type= "text" maxlength="255" placeholder=\'<%= I18n.t('js_translations.survey.questions_and_choices.choice_pl') %> \'/></div>');
+    }
+
+    csatUtils.removeQuestionOrChoice = function(id, block) {
+        if(id) {
+            block.attr('deleted', true).addClass('hide');
+        } else {
+            block.remove();
+        }
+    }
+
+    csatUtils.validateQuestionsAndChoices = function() {
+        var hasError = false;
+        var uniqError = false;
+        jQuery('.csat-question-wrap').find('.uniq-error').remove();
+        jQuery('.choice-row input').removeClass('error');
+        jQuery('.csat-question-wrap').not('.hide').each(function(question) {
+            var q_block = jQuery(this);
+            var q_input = q_block.find('.question-row input');
+            q_input.removeClass('error');
+            q_block.find('.question-row .error').remove();
+            if(q_block.find('.mcq-question').val() == ''){
+                hasError = true;
+                q_input.addClass('error');
+                q_block.find('.question-row').append('<label class="error">'+ I18n.t('js_translations.survey.questions_and_choices.question_error') +'</label>');
+            }
+            q_block.find('.choice-row').not('.hide').find('input').each(function(){
+                var c_block = jQuery(this);
+                c_block.removeClass('error');
+                if(c_block.val() == '') {
+                    c_block.addClass('error');
+                    hasError = true;
+                } else {
+                    q_block.find('.choice-row').not('.hide').find('input').not(c_block).each(function(){
+                        var self = jQuery(this);
+                        if(c_block.val() == self.val()){
+                            self.addClass('error');
+                            c_block.addClass('error');
+                            self.closest('.csat-question-wrap').find('.uniq-error').remove();
+                            self.closest('.csat-question-wrap').append('<label class="uniq-error">'+ I18n.t('js_translations.survey.questions_and_choices.choice_uniq') +'</label>');
+                            hasError = true;
+                            UniqError = true;
+                        }
+                    });
+                }
+             });
+        });
+
+
+        return hasError;
+    }
+
+    csatUtils.validateQuestionCoicesCount = function() {
+        var self = jQuery(this);
+        var add_q = jQuery('#csat-add-question');
+        var question_wrap = jQuery('.csat-question-wrap').not(".hide");
+        if(question_wrap.length == 0) {
+            add_q.trigger('click',true);
+        }
+        else if(question_wrap.length == csatUtils.QUESTION_MAX_COUNT) {
+            add_q.removeClass('disabled').find('i').removeClass('disabled');
+        } else if(question_wrap.length >= csatUtils.REORDER_MIN_COUNT){
+            jQuery('#survey_questions_reorder').removeClass('disabled');
+        } 
+       question_wrap.each(function(question){
+         var c_block = jQuery(this);
+         var choice_count = c_block.find('.choice-row').not('.hide').length;
+         if(choice_count == csatUtils.CHOICE_MAX_COUNT) {
+            c_block.find('#csat-add-choice').hide();
+          } else if(choice_count == csatUtils.CHOICE_MIN_COUNT) {
+            c_block.closest('.csat-question-wrap').find('.remove-choice-row').addClass('disabled');
+          }
+       });
+    }
+
+    csatUtils.questionsBoxChanges = function(questions) {
+        var qstn_box = jQuery('.csat-edit-qn');
+        if(questions.length > 0) {
+            qstn_box.text(csat_edit_title).addClass('qtn-border');
+        } else {
+            qstn_box.text(csat_create_title).removeClass('qtn-border');
+        }
+    }
+
+    jQuery(document).on('click','#survey_questions_reorder', function() { 
+        if(csatUtils.validateQuestionsAndChoices()) {
+            return ;
+        }
+        cancel_data = csatUtils.getSurveyQuestion();
+        var csat_questions = jQuery('#csat-questions');
+        csat_questions.find('.modal-title').text(reorder_modal_title);
+        jQuery('.question-row input').attr('readonly',true);
+        csat_questions.addClass('question-reorder').find('.question-row').prepend('<i class="ficon-reorder1"></i>');
+        jQuery('.questions_list').sortable({
+            containment: 'parent',
+            handle: '.ficon-reorder1',
+            items: '.csat-question-wrap',
+            revert: true
+        });
+    });
+
+    jQuery(document).on('click','#reorder_statuses-save',function() { 
+        jQuery('#csat-questions').find('.modal-title').text(questions_modal_title);
+        jQuery('.csat-question-wrap .question-row input').each(function(index){ 
+            jQuery(this).attr('position', index+1);
+        });
+        jQuery('.question-row input').attr('readonly',false);
+        jQuery('#csat-questions .question-row').find('.ficon-reorder1').remove();
+        jQuery('#csat-questions').removeClass('question-reorder');
+    });
+
+    jQuery(document).on('click','#reorder_statuses-cancel',function() { 
+        var csat_questions = jQuery('#csat-questions');
+        csat_questions.find('.modal-title').text(questions_modal_title);
+        jQuery('.question-row input').attr('readonly',false);
+        jQuery('#csat-questions .question-row').find('.ficon-reorder1').remove();
+        jQuery('#csat-questions').removeClass('question-reorder');
+        csatUtils.editRenderSurveyQuestions(cancel_data);
+        csatUtils.validateQuestionCoicesCount();
+    });
+
+    jQuery(document).on('click','#csat-add-question', function() {
+       var self = jQuery(this);
+       var q_list = self.parent().siblings('.questions_list');
+       var prev_pos = q_list.find('.csat-question-wrap .question-row input:last').attr('position') || 1;
+       csatUtils.addQuestion();
+       var q_block = q_list.find('.csat-question-wrap:last');
+       q_block.find('.question-row input').attr('position', JSON.parse(prev_pos) + 1);
+       csatUtils.addChoice(q_block);
+       csatUtils.addChoice(q_block);
+       q_block.find('.remove-choice-row').addClass('disabled');
+       q_block.find('.question-row input').focus();
+       var qstn_count = jQuery('.csat-question-wrap').not('.hide').length;
+       if(qstn_count == csatUtils.QUESTION_MAX_COUNT) {
+            self.addClass('disabled').find('i').addClass('disabled');
+       } else if(qstn_count == csatUtils.REORDER_MIN_COUNT) {
+            jQuery('#survey_questions_reorder').removeClass('disabled');
+       }
+       csatUtils.sortChoices();
+    });
+
+    jQuery(document).on('click','#csat-add-choice', function() {
+        var self = jQuery(this);
+        var q_block = self.parent();
+        csatUtils.addChoice(q_block);
+        q_block.find('.choice-row:last input').focus();
+        var choiceCount = q_block.find('.choice-row').not('.hide').length;
+        if(choiceCount == csatUtils.CHOICE_MAX_COUNT) {
+            self.hide();
+        } else if(choiceCount == (csatUtils.CHOICE_MIN_COUNT + 1)){
+            self.closest('.csat-question-wrap').find('.remove-choice-row').removeClass('disabled');
+        }
+    });
+
+    jQuery(document).on('click', '.remove-choice-row', function(e){
+        var self = jQuery(this);
+        var q_box = self.closest('.csat-question-box');
+        var choiceCount = q_box.find('.choice-row').not('.hide').length;
+        if(choiceCount == csatUtils.CHOICE_MAX_COUNT) {
+            self.closest('.csat-question-wrap').find('#csat-add-choice').show();
+        } else if (choiceCount == (csatUtils.CHOICE_MIN_COUNT + 1)) {
+            q_box.find('.remove-choice-row').addClass('disabled');
+        }
+        var id = self.siblings('input').data('id');
+        var ch_block = self.closest('.choice-row');
+        csatUtils.removeQuestionOrChoice(id, ch_block);
+    });
+
+    jQuery(document).on('click', '#regulate_checkbox', function(e) {
+      var checked = jQuery(this).is(':checked');
+      if(checked){
+        jQuery('.csat_regulate_config').show();
+        jQuery('input[name=regulate_count]').val(jQuery('input[name=regulate_count]').val() || 5);
+        jQuery('input[name=regulate_expiry]').val(jQuery('input[name=regulate_expiry]').val() || 30);
+      }
+      else{
+        jQuery('.csat_regulate_config').hide();
+      }
+    });
+
+
+    jQuery(document).on('click', '.remove-question-row', function(e){
+       var self = jQuery(this);
+       var qstn_count = jQuery('.csat-question-wrap').not(".hide").length;
+       if(qstn_count == csatUtils.QUESTION_MAX_COUNT) {
+            jQuery('#csat-add-question').removeClass('disabled').find('i').removeClass('disabled');
+        } else if(qstn_count == csatUtils.REORDER_MIN_COUNT) {
+            jQuery('#survey_questions_reorder').addClass('disabled');
+        }
+       var id = self.siblings('input').data('id');
+       var q_block = self.closest('.csat-question-wrap');
+       csatUtils.removeQuestionOrChoice(id, q_block);
+    
+    });
+
+    jQuery(document).on('click', '#csat-questions-submit', function(e){
+        e.preventDefault();
+        if(!csatUtils.validateQuestionsAndChoices()) {
+            survey_q_data = csatUtils.getSurveyQuestion();
+            jQuery('#csat-questions').modal('hide');
+        }
+        csatUtils.questionsBoxChanges(survey_q_data);
+    });
+
+    jQuery(document).on('hide.bs.modal', '#csat-questions', function(e) {  
+        if(document.activeElement.id == "csat-questions-submit") {
+            if(!csatUtils.validateQuestionsAndChoices()) {
+                survey_q_data = csatUtils.getSurveyQuestion();
+            }
+            csatUtils.questionsBoxChanges(survey_q_data);
+        } else if(document.activeElement.id == "csat-questions-cancel"){
+            jQuery('#csat-questions').addClass('unsaved-changes');
+            return false;
+        }
+    });
+
+    jQuery(document).on('click', '#unsave-confirm-cancel', function(e) {
+        jQuery('#csat-questions').removeClass('unsaved-changes');
+    });
+
+    jQuery(document).on('click', '#unsave-confirm-done', function(e) {
+        jQuery('#csat-questions').removeClass('unsaved-changes');
+        jQuery(".modal .close").click();
+    });
+
+    var change_selectors = "#csat-form,#csat-qtn,#csat-thanks-popup,.surveyActionSection";
+    jQuery(change_selectors).on("change","input,select,textarea",function(){
+        if(!clearFlag){
+            jQuery(".pjax-leave-page").data("leave-page",true);
+        }
+    });
+
+    window.onbeforeunload = function (e) {
+        if(jQuery(".pjax-leave-page").data("leavePage")){
+                e = e || window.event;
+                if (e) {
+                    e.returnValue = '';
+                }
+
+                // for safari, firefox
+                return '';
+        }
+    };
+
+    jQuery(document).on("pjax:start", function() {
+        window.onbeforeunload = null;
+    });
+});
+</script>

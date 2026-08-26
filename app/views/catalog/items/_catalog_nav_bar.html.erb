@@ -1,0 +1,116 @@
+<%
+  can_show_client_specific_fields = WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields')
+  show_checklist_tab = Account.current.esm_agent_checklist? && current_user.privilege?(:view_checklist_template)
+%>
+<div id="catalog_sidebar">
+	<nav id="catalog_nav_bar">
+		<ul class="catalog_nav_list">
+			<li class="catalog_nav_item">
+				<a href="#serviceitem-container"><%= I18n.t("catalog.catalog_nav.general_details")%></a>
+			</li>
+			<% if WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields') %>
+				<li class="catalog_nav_item">
+					<a href="#item_applicability_section"><%= I18n.t("catalog.catalog_nav.item_applicability")%></a>
+				</li>
+			<% end %>
+			<li class="catalog_nav_item">
+				<a href="#srcustom_fields_container"><%= I18n.t("catalog.catalog_nav.custom_fields")%></a>
+			</li>
+			<li class="catalog_nav_item">
+				<a href="#additional_services_div"><%= I18n.t("catalog.catalog_nav.additional_items")%></a>
+			</li>
+			<% if show_checklist_tab %>
+				<li class="catalog_nav_item">
+					<a href="#catalog_checklist"><%= I18n.t("catalog.catalog_nav.checklist")%></a>
+				</li>
+			<% end %>
+			<li class="catalog_nav_item">
+				<a href="#catalog_settings"><%= I18n.t("catalog.catalog_nav.settings")%></a>
+			</li>
+		</ul>
+	</nav>
+</div>
+<script type="text/javascript">
+
+  // Loading scrollspy, for new, edit, clone pages
+  $LAB.script(LAB_URL_LIST["scrollspy"]);
+
+	jQuery(document).ready(function(){
+		var scroll_offset = 120,linkEle,scrollLen;
+		
+		<%# Function to update active class and prevent scrollspy interference %>
+		<%# This provides consistent active class management across all interactions %>
+		function setActiveNavItem(targetElement) {
+			jQuery("#catalog_nav_bar .catalog_nav_item").removeClass("active");
+			jQuery(targetElement).parent().addClass("active");
+		}
+		
+		jQuery("#catalog_nav_bar .catalog_nav_item a").on("click",function(event){
+		    event.preventDefault();
+	  		// scroll_offset = 54; // Sticky header height
+	  		linkEle = jQuery(this).attr("href");
+			var target = jQuery(linkEle);
+			if (!target.length) return;
+			
+			<%# Set global flag to prevent scrollspy interference %>
+			<%# This ensures the selected item stays active during the entire click process %>
+			window.catalogNavManualClick = true;
+			
+			<%# Update active class immediately on click %>
+			<%# This ensures the clicked item gets active class right away %>
+			setActiveNavItem(this);
+			
+			<%# Try to find scrollable container for modern UI, otherwise use window scroll %>
+			var container = null;
+			var containerSelectors = ["#inner", ".page-layout__page-wrapper", "#workspace-page-wrapper", "#Pagearea"];
+			var foundScrollableContainer = false;
+			
+			<%# First, try to find a scrollable container %>
+			if (window.mode === "modern-ui" || window.mode === undefined) {
+				for (var i = 0; i < containerSelectors.length; i++) {
+					var candidate = jQuery(containerSelectors[i]);
+					if (candidate.length && candidate[0].scrollHeight > candidate[0].clientHeight) {
+						container = candidate;
+						foundScrollableContainer = true;
+						break;
+					}
+				}
+			}
+			
+			if (foundScrollableContainer && container && container.length) {
+				<%# Use container scroll for modern UI %>
+				var containerRect = container[0].getBoundingClientRect();
+				var targetRect = target[0].getBoundingClientRect();
+				scrollLen = targetRect.top - containerRect.top + container[0].scrollTop - scroll_offset;
+				
+				container.animate({ scrollTop: scrollLen + "px" }, 400, function(){
+					<%# Ensure active class stays after animation %>
+					setActiveNavItem(jQuery("#catalog_nav_bar .catalog_nav_item a[href='" + linkEle + "']")[0]);
+					<%# Reset flag after animation completes %>
+					setTimeout(function() {
+						window.catalogNavManualClick = false;
+					}, 500);
+				});
+			} else {
+				<%# Default to window scroll (works for both modern and classic UI) %>
+				scrollLen = target.offset().top - scroll_offset;
+				jQuery("html, body").animate({ scrollTop: scrollLen + "px" }, 400, function(){
+					<%# Ensure active class stays after animation %>
+					<%# This prevents scrollspy from overriding during scroll animation %>
+					setActiveNavItem(jQuery("#catalog_nav_bar .catalog_nav_item a[href='" + linkEle + "']")[0]);
+					<%# Reset flag after animation completes %>
+					setTimeout(function() {
+						window.catalogNavManualClick = false;
+					}, 500);
+				});
+			}
+		});
+		
+		<%# Override any scrollspy events that might interfere %>
+		<%# This prevents scrollspy from changing our active class management during manual clicks %>
+		jQuery(document).on('activate.bs.scrollspy', function (e) {
+			<%# Don't let scrollspy change our active class during manual interactions %>
+			<%# The flag system in sticky header will handle this properly %>
+		});
+	});
+</script>

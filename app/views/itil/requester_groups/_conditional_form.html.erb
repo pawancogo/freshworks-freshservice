@@ -1,0 +1,88 @@
+<%= stylesheet_link_tag_with_rtl :'cdn/filter-component' %>
+<h3 class="s-title add-heading conditional-add-heading mb16 ml15 hide">
+    <%= msp_content_change('itil.requester_groups.add_condition_desc')%>
+</h3>
+<div class='conditional-group-form ml15 <% if !isEditpage %> hide <% end %>' id="enablecriteria">
+  <div class="rgcriteria" id='edit_filters'>
+    <div class="rule-actions">
+      <div class="match-group">
+        <span class="pr3"><%= t('admin.workflow.dialog.match').html_safe %></span>
+        <%= select_tag :match_type, options_for_select([[I18n.t('any_val.any'),'any'],[I18n.t('all'),'all']], @requester_group.filter_data ? @requester_group.filter_data[:match_type] : 'all'),{:class => "select2 match_type"}%>
+        <span class="pl3"><%= t('admin.workflow.dialog.match_end').html_safe %></span>
+      </div>
+    	<%= f.hidden_field :manual_addition, :value => false %>
+    </div>
+    <div id="requester_rule_condition"></div>
+    <input type='hidden' name='filter_data' id="filter_data" value="" />
+  </div>
+</div>
+
+<%= javascript_tag do %>
+  $LAB.script(LAB_URL_LIST.filter_component).wait(function(){ 
+    const workspaceParam = '<%= ((Account.current.msp? && Workspace.current.display_id != Workspace::GLOBAL_WORKSPACE_DISPLAY_ID) ? "workspace_id=#{Workspace.current.display_id}&" : "").html_safe %>';
+    var reqRulesfilterOpts = {
+        "fieldsJSON": $A(<%= @filter_defs.html_safe if @filter_defs %>),
+        "nestedLocations": ["location"],
+        "show_without_choices": true,
+        "searchable_fields": ["departments", "reporting_manager_id", "belongs_to_workspace_ids"],
+        "search_urls": {
+          "departments" : `/search/autocomplete/departments?${workspaceParam}q=`,
+          "reporting_manager_id": "/search/autocomplete/requesters?q=",
+          "belongs_to_workspace_ids": "/search/autocomplete/workspaces?q="
+        },
+        "ops_list": {
+          "multiselect_choicelist": ["includes_any"],
+          "custom_operator_list": ["includes_any", "does_not_include"],
+          "text_with_list": ["is", "is_not", "contains", "does_not_contain", "any_of", "none_of", "starts_with", "ends_with", "includes_any", "does_not_include"],
+          "multi_tags": ["includes_any", "does_not_include"],
+          "belongs_to": ["belongs_to"],
+          "choicelist": ["is", "is_not"],
+          "text": ["is"],
+          'checkbox': ['is']
+        }
+    }
+    <% if @filter_input %>
+      var init_data = $A(<%= @filter_input.html_safe  %>);
+      
+      /* Hack to convert single value to array(1). Possibilty of single string as value exists, since the old condition filter stores value as such. Migration of these values is not feasibile and hence this handling for old data.*/
+      jQuery.each(init_data,function(i,item){
+       if(!Array.isArray(item.value) && item.name != 'email_domains' && item.name != 'vip_user' && ((item.name == 'job_title' && (item.operator == 'includes_any' || item.operator == 'does_not_include')) || item.name != 'job_title')){
+          item.value = Array(item.value);
+        }
+      }); 
+
+      reqRulesfilterOpts["set_data"] = init_data;
+    <% end %>
+    <% if @saved_meta_data %>
+      reqRulesfilterOpts["meta_data"] = <%= @saved_meta_data.html_safe %>;
+    <% end %>
+
+    var $reqRuleCondition = jQuery('#requester_rule_condition');
+    var reqGrpFilterData;
+    $reqRuleCondition.conditionFilter(reqRulesfilterOpts);
+    $reqRuleCondition.on('keypress',function(e){
+      if(e.which === ItilUtil.KEYS.ENTER){
+        e.preventDefault();
+      }
+    });
+
+    jQuery('#itil_requester_group_submit').on('click', function(e){
+      reqRulesfilterOpts["get_data"] = true;
+      e.preventDefault();
+      if($reqRuleCondition.find('.filter-row').length != 0) {
+        jQuery('#filter_select_data_error').addClass('hide');
+        reqGrpFilterData = $reqRuleCondition.conditionFilter(reqRulesfilterOpts);
+        if(reqGrpFilterData.length >= 1){
+          jQuery('#filter_data').val(ItilUtil.jsonStringifyWrapper(reqGrpFilterData));
+        }
+        else{
+          return false;
+        }
+      } 
+      jQuery('#itil_requester_group_submit').submit();
+    });
+
+    //Wrapping link from filter-select plugin for styling purpose
+    jQuery('#requester_rule_condition_btn').wrap('<div id="add-rule-container"></div>');
+  });
+<%end%>

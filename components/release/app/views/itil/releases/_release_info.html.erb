@@ -1,0 +1,232 @@
+<div id = "release-info" class="ticket-subject">
+
+  <div class="ticket-actions <%= 'hide' if @item.deleted %>">
+
+    <ul class="pull-right">
+      <% if edit_privilege?(@item)%>
+        <li class="ticket-btns">
+          <div class="btn-group">
+            <a class="btn dropdown-toggle" data-toggle="dropdown">
+              <%= t('update') %>
+              <span class="caret"></span>
+            </a>
+            <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel">
+              <div id="analysis_menu_releases">
+                  <%= render :partial => "itil/shared/update_menu" , :locals => { :mod => "releases"} %>
+              </div>
+            </ul>
+          </div>
+        </li>
+      <%end%>
+
+      <% if edit_privilege?(@item) && privilege?(:view_changes) %>
+        <li class="ticket-btns itil-association-container" id="associate_container">
+          <div class="btn-group">
+            <a class="btn dropdown-toggle" data-toggle="dropdown">
+             <%= t('itil.ticket.associate') %>
+             <span class="caret"></span>
+            </a>
+            <%= render :partial => "release_associate_menu" %>
+          </div>
+        </li>
+      <% end %>
+
+      <% if edit_privilege?(@item) || privilege?(:delete_releases, @item)%>
+        <% workspace_options = Workspace.dropdown_choices_by_privilege(:create_releases) %>
+        <% if Workspace.multi_workspace_mode? && workspace_options.length > 1 %>
+          <%= render partial: "itil/shared/move_workspace", locals: {module_type: 'release', move_ws_path: move_workspace_itil_release_path({id: @item.display_id}), workspace_options: workspace_options } %>
+        <% end %>
+        <li class="ticket-btns">
+          <div class="btn-group">
+            <a class="btn dropdown-toggle" data-toggle="dropdown">
+              <%= t("itil.more") %>
+              <span class="caret"></span>
+            </a>
+            <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel">
+              <%= content_tag(:li, link_to(t('ticket.delete_btn'), itil_release_path({:id => @item.display_id, :page => params[:page]}), :method => :delete)) if privilege?(:delete_releases, @item)%>
+              <%= content_tag(:li, link_to(t('activities.releases.mark_as_completed'),
+                            show_close_form_itil_release_path(:id => params[:id]),
+                              "data-target" => "#close_form_dialog",
+                              "data-submit-label" => I18n.t('confirm'),
+                              "data-close-label" => I18n.t('cancel'),
+                              :id => "close_release_form",
+                              :rel => "freshdialog"), :class=>"completed-check") if edit_privilege?(@item) && @item.status != Itil::ReleaseConstants::COMPLETED %>
+              <% if Workspace.multi_workspace_mode? && edit_privilege?(@item) %>
+                <% workspace_edit_options = Workspace.dropdown_choices_by_privilege(:edit_releases) %>
+                <% check_edit_create_options = workspace_options.length >= 2 && workspace_edit_options.length >= 2 %>
+                <% move_ws_cls = check_edit_create_options ? '' : 'disabled' %>
+                <% move_ws_tooltip = check_edit_create_options ? '' : I18n.t('js_translations.workspace.move_disable_msg') %>
+                <%= content_tag(:li, link_to(I18n.t('js_translations.workspace.move'), "#", 
+                    id: "moveRelease", 
+                    "data-title": "#{I18n.t("js_translations.workspace.move_ws_mod", module: I18n.t("js_translations.workflow_apps.release"))}", 
+                    rel: "freshdialog", "data-target" => "#move_workspaces", 
+                    "data-submit-label" => "#{t('js_translations.workspace.move')}", 
+                    "data-close-label" => "#{t('general.cancel')}", 
+                    "data-classes" => "side-modal associate-modal", 
+                    "data-submit-class" => "btn btn-primary",
+                    :class => "#{move_ws_cls}"), 
+                  :class => "#{move_ws_cls} tooltip", :title => "#{move_ws_tooltip}") %>
+              <% end %>
+            </ul>
+          </div>
+        </li>
+      <%end%>
+    </ul>
+  </div>
+</div>
+
+<% content_for :onload_script do %>
+ 
+  jQuery('#release_ticket_submit').live('click', function(ev){
+    if(jQuery('#itil_release_status option[value=5]').prop('selected'))
+    {
+      var required_closure_elements = jQuery(".required_closure");
+      if(required_closure_elements.length != 0)
+      {
+        required_closure_elements.each(function(){
+            element = jQuery(this);
+            if(element.prop("type") == "checkbox")
+              element.prev().remove();
+            element.parents("li").find("label .required_star").remove();
+            element.parents("li").find("label").append('<span class="required_star">*</span>');
+            element.addClass('required');
+        });
+      }
+      if(jQuery('#custom_ticket_form').valid())
+      {
+        var action_attr = jQuery('#custom_ticket_form').attr("action");
+        jQuery('#custom_ticket_form').attr("action", action_attr +"?disable_notification=" + ev.shiftKey + "&redirect=true" );
+        jQuery('#custom_ticket_form').submit();
+      }
+      else
+      {
+        var errorLabel = jQuery("label[class='error'][style!='display: none;']");
+        var elem = errorLabel.parent().children().first();
+        setTimeout(function() { jQuery.scrollTo(elem); }, 100 );      
+        return false;
+      }
+    }
+  });
+
+  jQuery('body').on('submit.ticket_details', '#custom_ticket_form', function(ev) {
+    ev.preventDefault(); 
+    ev.stopPropagation();
+
+    if(jQuery('#itil_release_status option[value=5]').prop('selected'))
+    {
+      jQuery('.completed-check').hide();
+    }
+    else
+    {
+      jQuery('.completed-check').show();
+      jQuery('.completed-check').html("<%= escape_javascript(render :partial => '/itil/releases/release_close') %>");
+    }
+
+    var tkt_form = jQuery('#custom_ticket_form');
+    if (tkt_form.valid()) {
+      submitTicketProperties();
+    } else {
+      var errorLabel = jQuery("label[class='error'][style!='display: none;']");
+        var elem = errorLabel.parent().children().first();
+        setTimeout(function() { jQuery.scrollTo(elem); }, 100 );   
+    }
+      
+  });
+
+  var submitTicketProperties = function(callback) {
+    jQuery('#control').val(jQuery('#itil_release_status').val());
+    var tkt_form = jQuery('#custom_ticket_form');
+    var submit = jQuery('#custom_ticket_form .btn-primary');
+    submit.button('loading');
+    submit.attr('disabled','disabled');
+
+    callback = callback || function(){};
+
+    jQuery.ajax({
+      type: 'POST',
+      url: tkt_form.attr('action'),
+      data: tkt_form.serialize(),
+      dataType: 'json',
+      success: function(response) {
+        submit.val(submit.data('saved-text')).addClass('done');
+        setTimeout( function() {
+          submit.button('reset').removeClass('done');
+        }, 2000);
+
+        callback();
+
+        /* if release is reopened & it assigned to deactivated agent in that case we are nullifying owner id in 
+         the backend */
+        if(typeof response.item !== "undefined" && response.item.itil_release.owner_id === null){
+          tkt_form.find("#itil_release_owner_id").val(response.item.itil_release.owner_id).trigger('change');
+        }
+        if(typeof response.item !== "undefined" && response.item.itil_release.planned_effort !== null) {
+          tkt_form.find("#itil_release_planned_effort").val(response.item.itil_release.planned_effort);
+        }
+
+        if(response.redirect)
+        {
+          jQuery('[rel=link_release_list]').click();
+        } else if (!response.status)
+        {
+          errorArr = [];
+          for (error in response.errors){
+            errorArr.push(error.fs_gsub("_"," ").fs_capitalize() + " " + response.errors[error]);
+          }
+          submit.button('reset').removeClass('done');
+          var li = '';
+          errorArr.each(function(val){
+            li += '<li>'+val+'</li>'
+          });
+          toastr.error("<div id='ajaxErrors'><ul id='ajaxErrorList'>"+li+"</ul></div>", "", {extendedTimeOut : 0, timeOut : 0 });
+        } else {
+          afterTktPropertiesUpdate();
+        }
+      },
+      error: function(jqXHR, textStatus, errorThrown) {
+        submit.text(submit.data('default-text')).prop('disabled',false);
+      }
+    });
+  }
+
+  var afterTktPropertiesUpdate = function() {
+    var postProcess = false,
+      tkt_form = jQuery('#custom_ticket_form');
+    //Priority, Status, Group, Type, Product
+    var fields_to_check = ['priority', 'status'];
+    for(i in fields_to_check) {
+      if (typeof(fields_to_check[i]) == 'string') {
+        postProcess = true; 
+        break;
+      }
+    }
+    tkt_form.find('input, select, textarea').each(function() {
+      jQuery(this).data('updated', false);
+    });
+
+    if(postProcess) {
+      jQuery('.ticket_details .source-badge-wrap .source')
+          .attr('class','')
+          .addClass('source')
+          .addClass('priority_color_' + jQuery('.ticket_details #itil_release_priority').val());
+
+      refreshStatusBox();
+      afterTicketStatusUpdate(jQuery("#itil_release_status").val());
+    }
+  }
+
+  refreshStatusBox = function() {
+    jQuery.ajax({
+      url: "<%= release_summary_itil_release_path(@item) %>"
+    });
+  }
+
+  var releaseStatus = jQuery('#itil_release_status').val();
+  var closedStatus = '<%= Itil::ReleaseConstants::COMPLETED %>';
+  afterTicketStatusUpdate = function(statusVal) {
+    if (statusVal != releaseStatus && (statusVal == closedStatus || releaseStatus == closedStatus)) {
+      jQuery("#tasks").load('<%= @item.display_id %>' + '/view_tab?tab_type=tasks');
+    }
+    releaseStatus = statusVal;
+  }
+<% end %>

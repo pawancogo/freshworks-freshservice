@@ -1,0 +1,142 @@
+<%
+    apply_ws_br = params[:action].eql?('apply_workspace') && (params[:controller].eql?('support/changes') || !!defined?(support_ticket))
+    config_options = fetch_business_rules_options form_fields, rules_filters
+%>
+
+<% unless apply_ws_br %>
+    <script>
+        jQuery(document).ready(function () {
+            $LAB.script('<%= asset_path("cdn/dompurify.js") %>').wait()
+            .script('<%= asset_path("cdn/business_rules_executor.js") %>').wait(function(){
+                var options = <%= json_escape(config_options.to_json.html_safe) %>;
+                var businessRules = <%= @business_rules.to_json.html_safe %>;
+                var formOptions = <%= form_options.to_json.html_safe %>;
+                options = jQuery.extend(options, formOptions);
+                // Initializing the form validator with business rules and options
+                var businessRulesFormValidator = new BusinessRules(businessRules, options);
+                // TODO: may be we can execute this exactly after all select2, redactor are initialized
+                if(options.moduleName === "itil_change") {
+                    function isPlanningField(fieldType) {
+                        var CHANGE_PLANNING_FIELDS = <%= raw Itil::ChangeFieldsController::DEFAULT_CHANGE_FIELDS %>;
+                        return CHANGE_PLANNING_FIELDS.indexOf(fieldType) > -1;
+                    }
+                    
+                    if (options.form_type === "new_form") {
+                        businessRulesFormValidator.setPlanningFieldMandatoryStatus = function (fieldName, isMandatory, fieldType) {
+                            var node;
+                            if(isPlanningField(fieldType)) {
+                                node = this.$form.find('[data-field-section="' + fieldName + '"]');
+                                isMandatory
+                                    ? !node.children('label').find('.required_star').length && node.children('label').append('<span class="required_star ml7">*</span>')
+                                    : node.children('label').find('.required_star').remove();
+                            }
+                            return node;
+                        }
+                        businessRulesFormValidator.validatePlanningFields = function (params) {
+                            var hasExceptions = false;
+                            for (var fieldName in this.fieldStates) {
+                                var fieldState = this.fieldStates[fieldName];
+                                var fieldType = fieldState["field_type"];
+                                if(isPlanningField(fieldType)) {
+                                    var isVaild = true;
+                                    var nodeSection = this.$form.find('[data-field-section="' + fieldName + '"]');
+                                    var node = this.$form.find('[data-field-name="' + fieldName + '"]');
+                                    if(nodeSection.hasClass('required')) {
+                                        var value = nodeSection.find('.redactor_box textarea').getText().trim();
+                                        if(!value && nodeSection.find('.redactor_editor img:not(#cursor)').length < 1) hasExceptions = true, isVaild = false;
+                                    }
+                                    node[isVaild ? "removeClass" : "addClass"]("error");
+                                    isVaild ? node.next('div.error-msg').remove() : !node.next('div.error-msg').length && node.after("<div class='error-msg'><%=t("validation.required")%></label>");
+                                }
+                            }
+                            return hasExceptions;
+                        }
+                        businessRulesFormValidator.ShowOrHidePlanningSection = function () {
+                            this.$form.find(".new_planning_section").toggleClass('hide', this.$form.find(".analysis_row:not(.hide)").length < 1);
+                        }
+                    } else {
+                        businessRulesFormValidator.setNonFormFieldVisibleStatus = function (fieldName, isVisible, fieldType) {
+                            if(isPlanningField(fieldType)) {
+                                return jQuery('#planning-section').find('[data-field-section="' + fieldName + '"]');
+                            }
+                            return '';
+                        }
+                    }
+                }
+                setTimeout(function () {
+                    businessRulesFormValidator.init();
+                });
+
+                // TODO: remove this window value assignment after QA
+                window.businessRulesFormValidator = businessRulesFormValidator;
+            })
+        })
+    </script>
+<% else %>
+    <!-- on ws change - this'll be appended to body -->
+    <script data-script-name="apply-ws-br">
+        $LAB.script('<%= asset_path("cdn/dompurify.js") %>').wait()
+        .script('<%= asset_path("cdn/business_rules_executor.js") %>').wait(function(){
+            var options = <%= json_escape(config_options.to_json.html_safe) %>;
+            var businessRules = <%= @business_rules.to_json.html_safe %>;
+            var formOptions = <%= form_options.to_json.html_safe %>;
+            options = jQuery.extend(options, formOptions);
+            // Initializing the form validator with business rules and options
+            var businessRulesFormValidator = new BusinessRules(businessRules, options);
+            if(options.moduleName === "itil_change") {
+                function isPlanningField(fieldType) {
+                    var CHANGE_PLANNING_FIELDS = <%= raw Itil::ChangeFieldsController::DEFAULT_CHANGE_FIELDS %>;
+                    return CHANGE_PLANNING_FIELDS.indexOf(fieldType) > -1;
+                }
+                
+                if (options.form_type === "new_form") {
+                    businessRulesFormValidator.setPlanningFieldMandatoryStatus = function (fieldName, isMandatory, fieldType) {
+                        var node;
+                        if(isPlanningField(fieldType)) {
+                            node = this.$form.find('[data-field-section="' + fieldName + '"]');
+                            isMandatory
+                                ? !node.children('label').find('.required_star').length && node.children('label').append('<span class="required_star ml7">*</span>')
+                                : node.children('label').find('.required_star').remove();
+                        }
+                        return node;
+                    }
+                    businessRulesFormValidator.validatePlanningFields = function (params) {
+                        var hasExceptions = false;
+                        for (var fieldName in this.fieldStates) {
+                            var fieldState = this.fieldStates[fieldName];
+                            var fieldType = fieldState["field_type"];
+                            if(isPlanningField(fieldType)) {
+                                var isVaild = true;
+                                var nodeSection = this.$form.find('[data-field-section="' + fieldName + '"]');
+                                var node = this.$form.find('[data-field-name="' + fieldName + '"]');
+                                if(nodeSection.hasClass('required')) {
+                                    var value = nodeSection.find('.redactor_box textarea').getText().trim();
+                                    if(!value && nodeSection.find('.redactor_editor img:not(#cursor)').length < 1) hasExceptions = true, isVaild = false;
+                                }
+                                node[isVaild ? "removeClass" : "addClass"]("error");
+                                isVaild ? node.next('div.error-msg').remove() : !node.next('div.error-msg').length && node.after("<div class='error-msg'><%=t("validation.required")%></label>");
+                            }
+                        }
+                        return hasExceptions;
+                    }
+                    businessRulesFormValidator.ShowOrHidePlanningSection = function () {
+                        this.$form.find(".new_planning_section").toggleClass('hide', this.$form.find(".analysis_row:not(.hide)").length < 1);
+                    }
+                } else {
+                    businessRulesFormValidator.setNonFormFieldVisibleStatus = function (fieldName, isVisible, fieldType) {
+                        if(isPlanningField(fieldType)) {
+                            return jQuery('#planning-section').find('[data-field-section="' + fieldName + '"]');
+                        }
+                        return '';
+                    }
+                }
+            }
+            setTimeout(function () {
+                businessRulesFormValidator.init();
+            });
+
+            // TODO: remove this window value assignment after QA
+            window.businessRulesFormValidator = businessRulesFormValidator;
+        })
+    </script>
+<% end %>

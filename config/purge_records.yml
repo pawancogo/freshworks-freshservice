@@ -1,0 +1,132 @@
+# frozen_string_literal: true
+#
+# Purge Records Configuration - Config-driven record purge framework
+#
+# To add a new model for purging:
+# 1. Add an entry under 'models' section with required fields
+#    (Migration will be auto-generated to register the Kairos job during deployment)
+#
+# Required fields:
+#   - scope_method: The association name on Account (e.g., :itil_tasks for account.itil_tasks)
+#   - sidekiq_queue: The Sidekiq queue to use for this model (must be in sidekiq_classification.yml)
+#   - cron: Cron expression for scheduling (minute hour day month weekday)
+#
+# Optional fields:
+#   - enabled: true/false - enable/disable purge for the model
+#   - retention_months: number of months to retain before purging
+#   - retention_days: number of days to retain (takes precedence over retention_months)
+#   - batch_size: records per batch
+#   - delay_between_batches: seconds to delay between batches via Sidekiq enqueue_in (default: 0)
+#                            Uses SidekiqWorker.enqueue_in to avoid blocking thread
+#   - purge_scope: scope method name to apply for purging (e.g., :with_deleted to unscope only deleted)
+#                  If not specified, uses default scope from scope_method
+#   - retention_column: column name used for retention date comparison
+#   - purge_condition: SQL condition for purging
+#   - associations: array of associations to preload and delete before destroying record (default: [])
+#   - requires_acts_as_tenant: set to true if model needs ActsAsTenant (default: false)
+#   - filter_accounts_by_timezone: true/false - filter accounts by timezone to spread load (default: true)
+#                                 When false, current_hour is NOT sent to MigrationTemplates and
+#                                 all accounts are processed regardless of timezone
+#   - worker_class: custom worker class extending PurgeRecordsWorker
+#                   Use this when you need custom scoper or dynamic purge conditions
+#
+# Note: Records are read from replica with associations preloaded, then deleted on primary.
+#       Kairos job_id is auto-generated as FS_PURGE_<MODEL_KEY_UPPERCASE>.
+#       DB bottleneck detection pauses processing if replication lag is detected.
+#
+# Extensibility Example:
+#   If you need custom logic (e.g. custom scoper, dynamic conditions), create a worker
+#   that extends PurgeRecordsWorker and override the before_purge method:
+#
+#   # app/workers/my_custom_purge_worker.rb
+#   class MyCustomPurgeWorker < PurgeRecordsWorker
+#     class << self
+#       def before_purge(account, args, model_config)
+#         # Call super to get default context, then customize
+#         context = super
+#         # Modify scoper, purge_condition, or retention_date as needed
+#         context[:purge_condition] = "status = 'archived' AND deleted = true"
+#         context
+#       end
+#     end
+#   end
+#
+#   Then reference it in YAML:
+#   my_model:
+#     worker_class: MyCustomPurgeWorker
+#     # other config...
+
+defaults: &defaults
+  enabled: true
+  retention_months: 6
+  batch_size: 50
+  delay_between_batches: 3
+  purge_condition: "deleted = true"
+  retention_column: "updated_at"
+  filter_accounts_by_timezone: false
+
+models:
+  # ─────────────────────────────────────────────────────────────────────
+  # STANDALONE TASKS (Tasks not attached to Tickets/PCR)
+  # Note: Tasks attached to Tickets/PCR are already purged by their
+  # parent purge workers (PurgeSpamAndDeletedTickets, PurgeDeletedPcr)
+  # ─────────────────────────────────────────────────────────────────────
+  itil_tasks:
+    <<: *defaults
+    description: "Purge soft-deleted standalone tasks"
+    scope_method: itil_tasks
+    purge_scope: with_deleted
+    sidekiq_queue: purge_tasks
+    cron: "15 0 * * 0"
+    associations:
+      - task_state
+      - task_form
+      - itil_task_additional_data
+      - integrated_resources
+
+  # ─────────────────────────────────────────────────────────────────────
+  # SOLUTION ARTICLES, FOLDERS, CATEGORIES
+  # Purge order matters: articles (leaf) → folders → categories (root)
+  # Cron schedules are staggered to respect this dependency ordering.
+  # ─────────────────────────────────────────────────────────────────────
+  solution_articles:
+    <<: *defaults
+    description: "Purge soft-deleted solution articles"
+    scope_method: solution_articles
+    purge_scope: with_deleted
+    sidekiq_queue: purge_solution_articles
+    cron: "30 0 * * 0"
+    associations:
+      - versions
+      - attachments
+      - cloud_files
+      - activities
+      - tag_uses
+      - support_scores
+      - approvals
+      - article_ticket
+      - problem_articles
+
+  solution_folders:
+    <<: *defaults
+    description: "Purge soft-deleted solution folders"
+    scope_method: folders
+    purge_scope: with_deleted
+    purge_condition: "solution_folders.deleted = true"
+    retention_column: "solution_folders.updated_at"
+    sidekiq_queue: purge_solution_folders
+    cron: "45 0 * * 0"
+    associations:
+      - group_folder
+      - managing_group_folder
+      - folder_applicability
+
+  solution_categories:
+    <<: *defaults
+    description: "Purge soft-deleted solution categories"
+    scope_method: solution_categories
+    purge_scope: with_deleted
+    sidekiq_queue: purge_solution_categories
+    cron: "0 1 * * 0"
+    associations:
+      - portal_solution_categories

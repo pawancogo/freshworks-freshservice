@@ -1,0 +1,152 @@
+<% 
+  esm_enabled = Account.current.support_v2_enabled? && Workspace.multi_workspace_mode?
+  workspace_field = Account.current.change_fields.find_by(field_type: 'default_workspace')
+  show_ws_field = workspace_field && workspace_field.field_options && workspace_field.field_options[:meta] && workspace_field.field_options[:meta][:visible_in_portal]
+%>
+
+<%if @change_hash['change']["responder"] %>
+	<div class="widget agent-details clearfix">
+		<h3 class="lead"> <%=t('support.changes.agent_working_on_this_change')%> </h3>
+		<%= profile_image(get_user_profile(@change_hash['change']['responder']['id']), '', '40px', '40px') %>
+		<div class="agent-name">
+			<b> <%= @change_hash['change']["responder"].name.html_safe %> </b>
+		</div>
+		<div class="agent-job"> <%= @change_hash['change']["responder"].job_title %> </div>
+	</div>
+<% end %>
+
+<section>
+<% if current_account.itam_powered_from_device42? && @change.device42_cmdb_request_ids.present? %>
+	<div class="asset-details">
+    <h3> <%= t('itil.ticket.cmdb') %> </h3>
+    <div id="d42_asset_list"></div>
+  </div>
+<% elsif current_account.features_included?(:cmdb) && @change_assets.present? %>
+		<div class="asset-details">
+			<h3> <%=t('support.changes.asset_details')%> </h3>
+			<% @change_assets.each do |asset_name| %>
+				<div class="asset-name"><%= asset_name %></div>
+			<% end %>
+		</div>
+	<% end %>
+</section>
+
+<section class="approval-status-container">
+	<h3> <%=t('support.changes.approval_status')%> </h3>
+	<div class="approval-status"> 
+		<span class="status-value status_<%= get_approval_status(@change.approval_status) %>">
+			<%= approval_status_translation(@change.approval_status) %>
+		</span>
+		</div>
+</section>
+
+<% rfc_fields_data = rfc_enabled_fields(@change.workspace) %>
+<%= render partial: "/helpdesk/tickets/render_lookup" %>
+<% has_business_rules = @has_business_rules.present? %>
+<% if rfc_fields_data.present? %>
+    <% edit_field_present = false %>
+    <section class="widget" id="change-sidebar-details">
+      <h3 class="lead"><%= t('support.changes.change_properties') %></h3>
+      <%= form_for @change, :url => {:action => "update", :controller => "support/changes"},
+                     :html => {:id => 'edit_itil_change', :rel => "validate"}, method: :put do |f| %>
+      <% if show_ws_field %>
+        <%= change_field_container f, :itil_change, workspace_field, @change.workspace_id %>
+      <% end %>
+        <% rfc_fields_data.each do |field| %>
+              <% field_element_class = "" %>
+              <li id="change-field-<%= field.field_name  %>" class="<%= field_element_class %>" data-field-section="<%= field.field_name  %>">
+                <% if field.visible_in_view_form? %>
+                  <% if field.editable_in_portal?
+                       edit_field_present = true %>
+                    <%= change_field_container f, :itil_change, field, change_field_form_value(field, @change) %>
+                  <% elsif field.visible_in_portal? || "status".eql?(field.name) %>
+                    <% field_value = custom_value(change_field_display_value(field, @change)) %>
+                    <% if field_value.present? %>
+                      <% if field.field_type=="default_status" %>
+                        <% field_value=CGI.unescapeHTML(CGI.unescapeHTML(field_value)) %>
+                      <% end %>
+                      <% if has_business_rules
+                           edit_field_present = true %>
+                        <%= change_field_container f, :itil_change, field, change_field_form_value(field, @change) %>
+                      <% else %>
+                        <%= change_label :itil_change, field %>
+                        <div class="lead-small">
+                          <%= simple_format(field_value.to_s) %>
+                        </div>
+                        <% if Itil::CustomFormField::ALL_NESTED_FIELDS.include?(field.field_type) %>
+                          <div class="tabbed">
+                            <% field.nested_fields.each do |ff|
+                              _nest_field_value = field_display_value(ff, @change)
+                              if _nest_field_value.present?   %>
+                                <%= label_tag "itil_change_#{ff[:name]}", "#{ff.label}".html_safe,
+                                                  :class => "control-label #{ff.name}-label" %>
+                                <div class="lead-small"><%= _nest_field_value %></div>
+                              <% end %>
+                            <% end %>
+                          </div>
+                        <% end %>
+                      <% end %>
+                    <% end %>
+                  <% end %>
+                <% end %>
+              </li>
+        <% end %>
+        <% if edit_field_present %>
+          <div class="form-actions">
+            <%= f.submit t('update'), :class => "btn btn-small btn-primary" %>
+          </div>
+        <% end %>
+      <% end %>
+    </section>
+<% end %>
+
+<%= javascript_include_tag :'cdn/handlebars' if show_ws_field && !Account.current.support_v2_enabled? %>
+
+<%= javascript_tag do %>
+    jQuery(document).ready(function(){
+      $LAB.script("<%= asset_path('cdn/serialize_json.js') %>");
+      invokeRedactor('itil_change_change_body_attributes_description_html', 'portal-change');
+        var selectFields = jQuery('#edit_itil_change select').select2({
+        minimumResultsForSearch: 10
+        });
+        PortalUtil.addAriaDescribedByForSelect(selectFields);
+         <% if show_ws_field %>
+          setTimeout(function(){
+            PortalUtil.redefineWsSelect2("#itil_change_workspace_id");
+            jQuery("#itil_change_workspace_id").addClass('disabled').attr("disabled", true);
+          }, 200);
+        <% end %>
+
+        jQuery("#itil_change_submit").on('click', function (e) {
+            e.preventDefault();
+            var changeForm = jQuery("#edit_itil_change");
+            // to handle hidden checkbox input field.
+            var cbFields = changeForm.find("input.checkbox:disabled").removeAttr('disabled');
+            changeForm.submit();
+        });
+
+        <% if current_account.itam_powered_from_device42? %>
+          var associations = <%= @change.device42_cmdb_requests.map {|requestedItem| { id: requestedItem.item_id, item_type: requestedItem.item_type }} %>;
+          PortalUtil.loadDevice42Associations(associations, '#d42_asset_list', 'asset-name');
+        <% end %>
+    });
+  PortalUtil.datetime_pair_automation('#itil_change_planned_start_date_date','#itil_change_planned_start_date_time','#itil_change_planned_end_date_date','#itil_change_planned_end_date_time');
+
+  var options = {
+    error_msg: ['<%= I18n.t("itil.change.fields.start_if_end")%>' ],
+    button_id : '#itil_change_submit'
+  };
+  PortalUtil.datetime_pair_validation("#itil_change_planned_start_date_date","#itil_change_planned_start_date_time","#itil_change_planned_end_date_date","#itil_change_planned_end_date_time", options);
+<% end %>
+
+<% if has_business_rules %>
+  <%
+    rules_filters = {form_type: :edit_form, user_type: :requester}
+    form_options = {formSelector: '#edit_itil_change', submitSelector: '#itil_change_submit', moduleName: 'itil_change', form_type: 'edit_form'}
+    @current_entity = @change
+  %>
+  <%= render partial: "support/shared/business_rules_validator",
+             locals: {rules_filters: rules_filters, form_fields: rfc_fields_data + @change.workspace.change_planning_fields_from_cache, form_options: form_options} %>
+<% end %>
+<%= (render partial: "field_disable",
+            locals: {curr_freeze_prop: @change.instance_variable_get("@curr_state_freeze_fields"), sidebar_fields: Itil::StateTransitionUtils::SIDE_BAR_FIELDS, all_nested_fields: Itil::CustomFormField::ALL_NESTED_FIELDS}) if @change.freeze_enabled? %>

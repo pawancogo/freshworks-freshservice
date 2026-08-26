@@ -1,0 +1,117 @@
+name: Fetch Reviewers
+description: 'Extracts reviewers of the squad/theme'
+inputs:
+  reviewer_file_name: 
+    required: true
+    description: 'Name of reviewer file to be fetched'
+  base_branch:
+    required: true
+    description: 'Base branch of the PR'
+outputs:
+  squad_reviewers: 
+    value: ${{ steps.extract_reviewers_list.outputs.result }}
+    description: 'Fetch requested reviewers list'
+  backend_reviewers:
+    value: ${{ steps.extract_backend_lead_reviewers.outputs.result }}
+    description: 'Fetch requested backend lead reviewers list'
+  frontend_reviewers:
+    value: ${{ steps.extract_frontend_lead_reviewers.outputs.result }}
+    description: 'Fetch requested frontend lead reviewers list'
+  tech_archs:
+    value: ${{ steps.extract_tech_archs.outputs.result }}
+    description: 'Fetch requested tech archs list'
+runs:
+  using: composite
+  steps:
+    - name: Parse reviewers file
+      id: parse_reviewers
+      uses: actions/github-script@v7
+      with: 
+        script: |
+          const fs = require('fs');
+          const reviewers = JSON.parse(fs.readFileSync('${{ inputs.reviewer_file_name }}', 'utf8'));
+          return reviewers;
+
+    - name: Extract Squad Reviewers List
+      id: extract_reviewers_list
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const baseBranch = '${{ inputs.base_branch }}';
+          let squad;
+          
+          // Check if this is a Copilot-created PR (branch starts with "copilot/")
+          if (baseBranch.startsWith('copilot/')) {
+            console.log('Detected Copilot PR, extracting squad from labels...');
+            
+            const labels = context.payload.pull_request.labels.map(label => label.name);
+            console.log(`PR Labels: ${JSON.stringify(labels)}`);
+            
+            const squadLabel = labels.find(label => label.startsWith('squad:'));
+            
+            if (!squadLabel) {
+              throw new Error('Copilot PR requires a "squad:name" label (e.g., squad:platform). Please add the appropriate squad label to this PR.');
+            }
+            squad = squadLabel.split(':')[1];
+            console.log(`Extracted squad from label: ${squad}`);
+          } else {
+            squad = baseBranch.split('_')[0];
+            console.log(`Extracted squad from branch name: ${squad}`);
+          }
+          
+          const reviewers = ${{ steps.parse_reviewers.outputs.result }};
+
+          // Fetch Lead Reviewers
+          const leadReviewers = reviewers.squad_lead[squad] || [];
+          console.log(`Lead Reviewers for squad '${squad}': ${JSON.stringify(leadReviewers)}`);
+
+          return JSON.stringify(leadReviewers)
+    
+    - name: Extract all backend lead reviewers
+      id: extract_backend_lead_reviewers
+      uses: actions/github-script@v7
+      with:
+       script: |
+          const reviewers = ${{ steps.parse_reviewers.outputs.result }};
+
+          // Get all backend reviewers from the object
+          let backendReviewers = [];
+          for (const team in reviewers.squad_lead) {
+            if (reviewers.squad_lead[team].backend.length > 0) {
+              backendReviewers = backendReviewers.concat(reviewers.squad_lead[team].backend);
+            }
+          }
+          const uniqueBackendReviewers = [...new Set(backendReviewers)];
+          console.log(`Backend Lead Reviewers: ${JSON.stringify(uniqueBackendReviewers)}`);
+          return JSON.stringify(uniqueBackendReviewers)
+
+    - name: Extract all frontend lead reviewers
+      id: extract_frontend_lead_reviewers
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const reviewers = ${{ steps.parse_reviewers.outputs.result }};
+
+          // Get all frontend reviewers from the object
+          let frontendReviewers = [];
+          for (const team in reviewers.squad_lead) {
+            if (reviewers.squad_lead[team].frontend.length > 0) {
+              frontendReviewers = frontendReviewers.concat(reviewers.squad_lead[team].frontend);
+            }
+          }
+          const uniqueFrontendReviewers = [...new Set(frontendReviewers)];
+          console.log(`Frontend Lead Reviewers: ${JSON.stringify(uniqueFrontendReviewers)}`);
+          return JSON.stringify(uniqueFrontendReviewers)
+
+    - name: Extract Tech Archs
+      id: extract_tech_archs
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const reviewers = ${{ steps.parse_reviewers.outputs.result }};
+
+          // Fetch Tech Archs
+          const techArchs = reviewers.tech_arch || [];
+          console.log(`Tech Archs: ${JSON.stringify(techArchs)}`);
+
+          return JSON.stringify(techArchs)

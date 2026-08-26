@@ -1,0 +1,175 @@
+<% 
+	@ticket ||= @item
+	edit_ticket_privilege = privilege?(:edit_ticket_properties,@ticket)
+%>
+
+<%= javascript_tag do %>
+  var user_id = null;
+  <% if !(privilege?(:view_admin) && privilege?(:admin_tasks)) && current_account.block_self_approvals? %>
+    user_id = <%= current_user.id %>
+  <% end %>
+  function lookup(searchString, callback) {
+    if(user_id != null) {
+      searchString = searchString + '&user_id='+user_id
+    }
+    new Ajax.Request('/search/autocomplete/requesters?q='+searchString,
+                                              { method:'GET',
+                                              onSuccess: function(response) {
+                                                var choices = $A();
+                                                response.responseJSON.results.each(function(item){
+                  if(item.email == "") {
+                    choices.push([item.details, item.id]);
+                  } else {
+                  choices.push([item.details, item.id]);
+                  }
+                                                });
+                                                callback(choices);
+                                              } });
+                                            }
+  var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 10});
+  var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+  jQuery('#service_request_approval').die();
+  jQuery('#service_request_approval').live('submit', function(e){
+   	e.preventDefault();
+   	var _this = jQuery(this);
+  	if(_this.find('ul.multi_value_field li').length == 1){
+  		_this.find('ul.multi_value_field').after('<label class="error notified_to_error">This field is required.</label>');
+  		return false;
+  	}
+  	else{
+  		_this.find(':submit').attr('disabled', true);
+  		_this.ajaxSubmit({
+  			type: "post",
+  			url: _this.attr('action')
+  		})
+  	}
+  })
+
+  jQuery('#service_request_approval').find('ul.multi_value_field li input').live('focus', function(){
+  	jQuery('.notified_to_error').remove();
+  });
+
+
+  var hide_approval_link = jQuery('[data-approval-container="approval_request"]').hasClass('hide_approval_link');
+  if (hide_approval_link){
+    jQuery('[data-field-name="approval_request"]').addClass('hide');
+  } else {
+    jQuery('[data-field-name="approval_request"]').removeClass('hide');
+  }
+<% end %>
+
+<div id="ticket_approval">
+	<div rel="empty" class="content-status <%= 'hide' unless @ticket.approvals.blank? %> approval_pmy_link">
+		<span class='no_data'><%= t('itil.ticket.approvals.no_approvals') %></span>
+		<% unless @ticket.closed? || @ticket.resolved? || @ticket.deleted? || !edit_ticket_privilege%>
+			<%= link_to_function t('itil.approvals.request_approval'), "jQuery(this).closest('div').hide();jQuery('#ticket_approval_holder').removeClass('hide');jQuery.scrollTo('#ticket_approval_holder');", 'data-field-name': 'approval_request'%>
+		<%end%>
+	</div>
+<input id="approval_status" type="hidden" value= <%= @ticket.approval_status ? @ticket.approval_status : Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:not_requested] %> >
+	<%= build_approval_section(@ticket, false, '/itil/shared/member_approval').html_safe %>
+	<input id="triggerable_level" type="hidden" value= <%= triggerable_approval_level(@ticket) %> >
+	<input id="curr_approval_type" type="hidden" value= <%= @ticket.approval_type %> >
+	<div id="ticket_approval_holder" class="hide">
+		<%= form_for :approval, :url => service_request_approval_itil_approvals_path(:id => @ticket.display_id, :type => "ticket"), :html => {:class => "ui-form validate", :id => "service_request_approval"} do |f|%>
+			<ul>
+				<li class="inline-field field">
+					<%= f.label :to, required_star(I18n.t('itil.tabs.to'))%>
+					
+					<%= f.text_field :notified_to, :id => "approvals_notified_to", :class => "required"%>
+		              
+		              <%= javascript_tag do %>
+		              	var cancelled = "<%= Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:cancelled] %>";
+		              	var new_level_state = ["<%= Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:approved] %>", "<%= Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:not_requested] %>", "<%= Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:rejected] %>"]
+		              	
+		              	function selectApprovalType() {
+							state = jQuery("#approval_status").val();
+							if(new_level_state.indexOf(state) != -1) {
+								jQuery('#approval_approval_type').val('').trigger('change');
+							} else {
+								jQuery('#approval_approval_type').val(jQuery('#curr_approval_type').val()).trigger('change');
+							}
+						}
+
+		              	new Autocompleter.MultiValue("approvals_notified_to", cachedLookup, $A(<%= get_department_heads.to_json.html_safe%>), { frequency: 0.1, acceptNewValues: false,separatorRegEx:/;|,/, minChars: 1,
+		              	 AddEntryCallback:function(){
+		              	 	var ul_element = jQuery('#service_request_approval ul.multi_value_field');
+							triggerable_level = jQuery("#triggerable_level").val();
+							member_element = jQuery('.approval_level[data-level="'+triggerable_level+'"]').find('.member-details[data-status!='+cancelled+']')
+							selected_users = ul_element.find('li.choice');
+							if(selected_users.length == 1) {selectApprovalType();}
+							if ( ( selected_users.length > 1 ) || (member_element.length > 0) ) {
+								if (((selected_users.length == 1) && (member_element.length == 1 ) && ( member_element.data("id") == selected_users.attr("choice_id")) )){		
+									jQuery('.ticket-approval').addClass('hide');		
+								} else {		
+									jQuery('.ticket-approval').removeClass('hide');		
+								}		
+								}
+		              	 	
+		              	 },
+		              	 RemoveEntryCallback:function(element_removed){
+		              	 	var ul_element = jQuery('#service_request_approval ul.multi_value_field');
+							triggerable_level = jQuery("#triggerable_level").val();
+							member_element = jQuery('.approval_level[data-level="'+triggerable_level+'"]').find('.member-details[data-status!='+cancelled+']')
+							selected_users = ul_element.find('li.choice');
+	
+							if (  ( selected_users.length == 1 ) ||  ((selected_users.length <= 2 ) && ( member_element.length == 0 )) || 		
+						  	 	( selected_users.length == 2 && member_element.length == 1 && ul_element.find('li.choice[choice_id=' + member_element.attr("data-id") + ']').length > 0  && jQuery(element_removed).attr("choice_id") != member_element.attr("data-id")) ) {		
+						 			jQuery('.ticket-approval').addClass('hide');
+						 			selectApprovalType();
+						 		}
+
+		              	 }
+		              	 });
+		              <% end %>
+				</li>
+				<li class="inline-field field">
+					<div class = "approval-details">
+						<div class = "description-approval">
+							<%= f.label :description, required_star(t('description'))%>
+						</div>
+						<div class = "ticket-approval hide">
+							<%= f.label :to_be_approved_by, t('dispatch.approved_by'), { :class => "approval-label" } %>
+							<%= f.select('approval_type', approval_choices, { :selected => @ticket.approval_type }, {:class => "select2"}) %>
+						</div>
+					</div>
+          <% email_notification_value = current_account.email_notifications.find_by(notification_type: Itil::EmailNotification::SERVICE_REQUEST_APPROVAL, workspace_id: @ticket.workspace_id) %>
+					<%= f.text_area :email_content, :value => email_notification_value.agent_template.to_s,:class => "body_html required_redactor  redactor_text" %>
+		  	</li>
+				<li class="inline-field field">
+					<div class="pull-right">
+						<%= link_to_function t('itil.approvals.cancel'), "jQuery(this).closest('form')[0].reset();jQuery('#ticket_approval_holder').addClass('hide'); if(jQuery('div.member-approval').length == 0){jQuery('div.approval_pmy_link').show()}else{jQuery('div.approval_sec_link').show()}", :class => "btn"%>
+						<%= f.submit_tag t('itil.approvals.submit'), :class => "btn btn-primary"%>
+					</div>
+				</li>
+			</ul>
+		<%end%>
+		<div class="clear"></div>
+	</div>
+	<% unless @ticket.closed? || @ticket.resolved? || @ticket.deleted? || !edit_ticket_privilege%>
+		<div class="ficon-plus-0 lightgrey <%= 'hide' if @ticket.approvals.blank?%> approval_sec_link itil-add-link" data-field-name= <%= @ticket.approvals.present? ? "approval_request" : "" %> >
+			<%= link_to_function t('itil.approvals.request_approval'), "jQuery(this).closest('div').hide();jQuery('#ticket_approval_holder').removeClass('hide');jQuery.scrollTo('#ticket_approval_holder');"%>
+		</div>
+	<%end%>
+</div>
+
+
+<%= javascript_tag do%>
+jQuery(document).ready(function(){
+	jQuery("#approval_notified_to").select2({
+	 	placeholder: "--Choose--"
+	});	
+
+	invokeRedactor("approval_email_content");
+
+	select2_requester_format = function(result, container, query) {
+	    return result.name;
+	  }
+
+	  select2_requester_results = function(result, container, query) {
+	    email = result.email;
+	    name = result.name;
+	    display_result = "<b>"+ name + "</b><br><span class='select2_list_detail'>" + email + "</span>";
+	    return display_result;
+	  }
+})
+<%end%>

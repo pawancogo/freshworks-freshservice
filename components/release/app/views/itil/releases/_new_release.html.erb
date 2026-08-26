@@ -1,0 +1,67 @@
+<% show_header ||= false %>
+<%= form_for @item ,  :html => {:multipart => true, :id => "NewRelease" ,:method => :post } do |f| %>
+  <% if @action.eql?(:apply_workspace) && (defined?(association_page) && association_page) %>
+    <%= hidden_field_tag  :change_id,  change_id %>
+    <%= hidden_field_tag  :redirect_to,  redirect_url %>  
+  <% elsif !@action.eql?(:apply_workspace) %>
+    <%= hidden_field_tag  :change_id,  params[:id] %>
+    <%= hidden_field_tag  :redirect_to,  "#{redirect_to}" %>
+  <% end %>
+  <div id="release-fields-wrapper">
+  <ul class="ui-form">
+    <% if show_header %>
+      <li><%= content_tag :h3, t("itil.release.new.title"), :class => 'title' %></li>
+    <% end %>
+    <%= render :partial => "/itil/releases/release_form", :object => f, :locals => { association_page: (defined?(association_page) && association_page), :is_edit => @action.eql?(:apply_workspace) || false  , :f => f} %>
+    <% unless @action.eql?(:apply_workspace) %>
+      <li id="release-attachment-form">
+        <%= render(:partial => "/helpdesk/shared/attachment_form" ,:locals => {:nsc_param => "itil_release" , :attach_id => "release"}) %>
+      </li>
+    <% end %>
+  </ul>
+  <div>
+<% end %>
+
+<%= javascript_tag do %>
+  	jQuery(document).ready(function(){
+    <% if Workspace.multi_workspace_mode? && (defined?(association_page) && !association_page) %>
+      var total_size = <%= @all_attachments.size + @cloud_files.size %>,
+          cis_container = jQuery('.item-list').find('div.associate_ci_list'),
+          cmdb_ids = [];
+      <% @cmdb_requests.each do |cmdb_request|%>
+        cis_container.prepend("<div class='associate_ci_item' id='<%="row_#{cmdb_request.item.id}"%>' data-asset-id='<%=cmdb_request.item.id%>' data-display-id='<%=cmdb_request.item.display_id%>' ><span>"+unescapeHtml('<%=cmdb_request.item.name%>')+"</span><span class='icon-minus delete-row delete_btn'></span>");
+        cmdb_ids.push("<%=cmdb_request.item.id%>");
+      <%end%>
+
+      if (cmdb_ids.length > 0){
+        jQuery('button.second_add_link').show();
+        jQuery('.item-list').find('span.no-data').hide();
+        jQuery(".add_ci .title.main-title").show();
+        jQuery("#itil_release_cmdb_requests_attributes_item_ids").val(cmdb_ids.uniq().join(','));
+      }
+    <% end %>
+
+    <% unless @action.eql?(:apply_workspace) %>
+      <% if department_search_enabled? %>
+        populate_department_autocomplete("<%= current_user.id %>", "itil_release")
+      <% else %>
+        populate_department("<%= current_user.id %>", "itil_release")
+      <% end %>
+    <% end %>
+    
+    datetime_pair_automation('#itil_release_planned_start_date_date','#itil_release_planned_start_date_time','#itil_release_planned_end_date_date','#itil_release_planned_end_date_time');
+
+		modal_submit = "#" + jQuery("a[data-submit='modal']").attr("id");
+		options = {
+		    button_id: modal_submit,
+		    error_msg: [ '<%= I18n.t("itil.release.fields.start_if_end")%>' ]
+		};
+
+		datetime_pair_validation('#itil_release_planned_start_date_date','#itil_release_planned_start_date_time','#itil_release_planned_end_date_date','#itil_release_planned_end_date_time', options);
+	});
+  ItilUtil.handleRedactorUpload();
+  <% if Workspace.multi_workspace_mode? %>
+    ItilUtil.redefineWsSelect2("#itil_release_workspace_id");
+  <% end %>
+
+<% end %>

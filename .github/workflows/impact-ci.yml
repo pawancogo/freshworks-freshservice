@@ -1,0 +1,294 @@
+name: CI
+on: 
+    pull_request:
+      types: [opened, reopened, ready_for_review, unlocked, synchronize]
+env:
+    GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+    FR_TOKEN: ${{ secrets.FR_SECRET }}
+    CONTRIBUTE_GEM: ${{ secrets.CONTRIBUTE_GEM }}
+    TITLE: ${{ github.event.pull_request.title }}
+    TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+    BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+    OWNER: ${{ github.repository_owner }}
+    REPO: ${{ github.event.repository.name }}
+    PR_NO: ${{ github.event.pull_request.number }}
+    LATEST_COMMIT: ${{ github.event.pull_request.head.sha }}
+
+concurrency:
+  group: impact-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  modules_changed:
+    runs-on: [fs-backend]
+    env: 
+      ImageOS: ubuntu20
+    steps:      
+      - uses: actions/github-script@v7
+        id: set-result
+        with:
+          github-token: ${{ secrets.GIT_SECRET }}
+          script: |
+            const fs = require('fs');
+            let fileWithPatches = {}
+            let page_no = 1
+            let fileNames = ""
+            let noOfFiles = 0
+            do {
+              const result = await github.request('GET /repos/${{ github.repository }}/pulls/{pull_number}/files?page={page_no}&per_page=100', {
+                page_no: page_no,
+                pull_number: '${{ env.PR_NO }}',
+                headers: {
+                  'X-GitHub-Api-Version': '2022-11-28'
+                }
+              })
+              const data = result.data
+              noOfFiles = data.length
+              for (let i = 0; i < noOfFiles; i++) {
+                fileNames += data[i].filename + "\n";
+                fileWithPatches[data[i].filename] = data[i].patch;
+              }
+              page_no++
+            }
+            while (noOfFiles == 100)
+            const jsonString = JSON.stringify(fileWithPatches);
+            fs.writeFileSync('PRFiles.json', jsonString, 'utf-8', (err) => {
+              if (err) throw err;
+              console.log('Data added to file');
+            });
+            return fileNames
+          result-encoding: string
+         
+      - name: Upload diff patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: diffpatch
+          path: PRFiles.json
+          retention-days: 1
+
+      - name: Set Output
+        id: set_outputs
+        run: |
+          modules=()
+          if [[ "${{steps.set-result.outputs.result}}" =~ .*".rb" ]]; then
+            modules+=("rubocop" "rubocop_performance")
+          fi
+          if [[ "${{steps.set-result.outputs.result}}" =~ "config/locales/en.yml".* ]]; then
+            modules+=("custom_translations")
+          fi
+          if [[ "${{steps.set-result.outputs.result}}" =~ "config/locales/".*".yml" || "${{steps.set-result.outputs.result}}" =~ "frontend/translations/".*".json" ]]; then
+            modules+=("pirates_check")
+          fi
+          if [[ "${{steps.set-result.outputs.result}}" =~ "config/erm.yml" || "${{steps.set-result.outputs.result}}" =~ "config/erm/".* ]]; then
+            modules+=("check_feature_flag")
+          fi
+          if [[ "${{steps.set-result.outputs.result}}" =~ "public/javascripts/itil/itil_drag_drop_custom_fields.js" ]]; then
+            modules+=("itil_drag_drop_custom_fields")
+          fi
+          if [[ "${{steps.set-result.outputs.result}}" =~ "Gemfile".* ]]; then 
+            modules+=("gemfile" "gemfile_memory_leak")
+          fi
+          if  [[ "${{steps.set-result.outputs.result}}" =~ "app/views/layouts/shared/".* || "${{steps.set-result.outputs.result}}" =~ "app/views/layouts/maincontent.html.erb".* ]]; then
+            modules+=("layout")
+          fi
+          if [[ "${{steps.set-result.outputs.result}}" =~ "db/migrate/".* ]]; then
+            modules+=("db_migrate")
+          fi
+
+          modules_json=$(printf '%s\n' "${modules[@]}" | jq -R . | jq -cs)
+          echo "modules=$modules_json" >> $GITHUB_OUTPUT
+          echo $modules_json
+
+          if [[ "$modules_json" == '[""]' ]]; then
+            echo "No modules impacted."
+            exit 0
+          else
+            echo "Modules impacted."
+            echo "modules_present=true" >> $GITHUB_OUTPUT
+          fi
+
+    outputs:
+      diff_filenames: ${{steps.set-result.outputs.result}}
+      modules: ${{ steps.set_outputs.outputs.modules }}
+      modules_present: ${{ steps.set_outputs.outputs.modules_present }}
+
+  Impact-Check:
+    needs: modules_changed
+    if: ${{ needs.modules_changed.outputs.modules_present }}
+    runs-on: [fs-backend]
+    strategy:
+      matrix:
+        module: ${{ fromJson(needs.modules_changed.outputs.modules) }}
+      fail-fast: false
+    env:
+      ImageOS: ubuntu20
+      DIFF_FILENAMES: ${{needs.modules_changed.outputs.diff_filenames}}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with: 
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          
+      - name: Setup
+        uses: ./.github/actions/common-setup
+        with:
+          private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+          contribute_gem: ${{ secrets.CONTRIBUTE_GEM }}
+
+      - name: Download diff patch
+        uses: actions/download-artifact@v4
+        with:
+          name: diffpatch
+
+      - name: Run matrix checks
+        run: |
+          case "${{ matrix.module }}" in
+            layout) 
+                echo "Changes in Layout Files are found."
+                bundle exec rake impacted_files:layout_files FILE_NAMES="$DIFF_FILENAMES" GIT_TOKEN=$GITHUB_TOKEN FR_TOKEN=$FR_TOKEN REPO=$REPO PR_NO="$PR_NO" LATEST_COMMIT="$LATEST_COMMIT" TITLE="$TITLE"
+              ;;
+            gemfile)
+                echo "Changes in Gemfile are found."
+                bundle exec rake impacted_files:gemfile FILE_NAMES="${file_names[@]}" GIT_TOKEN=$GITHUB_TOKEN FR_TOKEN=$FR_TOKEN REPO=$REPO PR_NO="$PR_NO" LATEST_COMMIT="$LATEST_COMMIT" TITLE="$TITLE"
+          
+          #                 if [[ ! "$DIFF_FILENAMES" =~ "Gemfile_next.lock" ]]; then
+          #                   echo "Please make sure Gemfile_next.lock file is in sync with Gemfile"
+          #                   exit 1
+          #                 fi
+              ;;
+            gemfile_memory_leak)
+                echo "Changes in Gemfile are found."
+                bundle exec rake impacted_files:gemfile_memory_leak FILE_NAMES="${file_names[@]}" GIT_TOKEN=$GITHUB_TOKEN FR_TOKEN=$FR_TOKEN REPO=$REPO PR_NO="$PR_NO" LATEST_COMMIT="$LATEST_COMMIT" TITLE="$TITLE"
+                echo -e "\n\n****************************************************************\n\n"
+                if [ -f "gemfile_vulnerabilities.txt" ]; then
+                  echo "❌ New vulnerabilities introduced in PR! Please fix them before merging."
+                  cat "gemfile_vulnerabilities.txt"
+                  echo -e "\n\n****************************************************************\n\n"
+                  echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+                  echo -e "For exception in intake bot: Get PR Comment from Arumugaraja Thirumani or Sravan Kumar as\033[1;34m'ignore_Impact-Check (gemfile_memory_leak)'\033[0m.\n"
+                  echo -e "Rerun intake bot after getting exception by commenting: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+                  exit 1
+                else
+                  echo "✅ No new vulnerabilities introduced."
+                fi
+              ;;
+            itil_drag_drop_custom_fields)
+                echo "Changes in itil_drag_drop_custom_fields.js are found."
+                bundle exec rake impacted_files:itil_drag_drop_custom_fields FILE_NAMES="$DIFF_FILENAMES" GIT_TOKEN=$GITHUB_TOKEN FR_TOKEN=$FR_TOKEN REPO=$REPO PR_NO="$PR_NO" LATEST_COMMIT="$LATEST_COMMIT" TITLE="$TITLE"
+              ;;
+            rubocop)
+              aws s3 cp s3://fservice-test/itildesk_old_rb_files.txt itildesk_old_rb_files.txt
+              bundle exec rake rubocop:run FILE_NAMES="$DIFF_FILENAMES" TARGET_BRANCH=$TARGET_BRANCH
+              if [ -f "RubocopErrors.txt" ]; then
+                echo -e "\n\n****************************************************************\n\n"
+                cat "RubocopErrors.txt"
+                echo -e "\n\n****************************************************************\n\n"
+                echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+                echo -e "For exception in intake bot: Get \033[1;34m'ignore_Impact-Check (rubocop)'\033[0m from Tech Archs.\n"
+                echo -e "Rerun intake bot after getting exception by commenting: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+                exit 1
+              else
+                echo "No Offences Found."
+              fi
+              ;;
+            rubocop_performance)
+              aws s3 cp s3://fservice-test/itildesk_old_rb_files.txt itildesk_old_rb_files.txt
+              bundle exec rake rubocop:performance_cops
+              if [ -f "RubocopPerformanceErrors.txt" ]; then
+                echo -e "\n\n****************************************************************\n\n"
+                cat "RubocopPerformanceErrors.txt"
+                echo -e "\n\n****************************************************************\n\n"
+                echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+                echo -e "For exception in intake bot: Get PR Comment from Arumugaraja Thirumani or Sravan Kumar as \033[1;34m'ignore_Impact-Check (rubocop_performance)'\033[0m.\n"
+                echo -e "Rerun intake bot after getting exception by commenting: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+                echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/pages/viewpage.action?spaceKey=FRES&title=Rubocop+Performance\033[0m\n"
+                exit 1
+              else
+                echo "No Offences Found."
+              fi
+              ;;
+            custom_translations)
+              # Psych Validation
+              bundle exec ruby -rpsych -e "Psych.load_file('config/locales/en.yml')"
+              # Custom Translations
+              bundle exec rake custom_translations:run
+              if [ -f "Custom-Translations.txt" ]; then
+                echo -e "\n\n****************************************************************\n\n"
+                cat "Custom-Translations.txt"
+                echo -e "\n\n****************************************************************\n\n"
+                echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+                echo -e "For exception in intake bot: Get PR Comment from Seetharaman Chandramouli  as \033[1;34m'ignore_Impact-Check (custom_translations)'\033[0m.\n"
+                echo -e "Rerun intake bot after getting exception by commenting: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+                echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/Custom-Translations\033[0m\n"
+                exit 1
+              else
+                echo "No issues found"
+              fi
+              ;;
+            pirates_check)
+              git fetch --no-tags --prune --depth=1 origin $TARGET_BRANCH
+              file_names=$(git diff origin/$TARGET_BRANCH --name-only --diff-filter='ACMR')
+              file_names=(`echo $file_names | sed 's/\n/\n/g'`)
+              new_list=()
+              for item in ${file_names[@]}; do
+                if [[ ! "$item" =~ "config/locales/en.yml".* ]]; then
+                  new_list+=("$item")
+                fi
+              done
+              file_names=("${new_list[@]}")
+              unset new_list
+              touch git_diff.txt
+              git diff origin/$TARGET_BRANCH --diff-filter='ACMR' > git_diff.txt
+              if [[ "${file_names[@]}" =~ "config/locales/".*".yml" || "${file_names[@]}" =~ "frontend/translations/".*".json" ]]; then
+                bundle exec rake pirates_check:run FILE_NAMES="${file_names[*]}"
+                if [ -f "Pirates-Check.txt" ]; then
+                  echo -e "\n\n****************************************************************\n\n"
+                  cat "Pirates-Check.txt"
+                  echo -e "\n\n****************************************************************\n\n"
+                  echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+                  echo -e "For exception in intake bot: Get PR Comment from Seetharaman Chandramouli  as \033[1;34m'ignore_Impact-Check (pirates_check)'\033[0m.\n"
+                  echo -e "Rerun intake bot after getting exception by commenting: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+                  echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/Pirates-check\033[0m\n"
+                  exit 1
+                else
+                  echo "No issues found."
+                fi
+              fi
+              ;;
+            check_feature_flag)
+              git fetch origin prestaging
+              # Try to checkout files that exist in prestaging
+              for file in config/erm.yml config/erm/*.yml; do
+                if git ls-tree -r origin/prestaging --name-only | grep -q "^$file$"; then
+                  git checkout origin/prestaging -- "$file"
+                else
+                  echo "Skipping $file — Not present in prestaging branch."
+                fi
+              done
+              
+              # Find all ERM YAML files (including config/erm.yml if present)
+              erm_files=$(git diff --name-only origin/prestaging -- config/erm.yml config/erm/**.yml || true)
+
+              if [ -z "$erm_files" ]; then
+                echo "No ERM files changed."
+              else
+                for file in $erm_files; do
+                  echo "Processing $file"
+                  current_erm_content=$(git show HEAD:"$file")
+                  
+                  # Check if file exists in prestaging branch
+                  if git ls-tree -r origin/prestaging --name-only | grep -q "^$file$"; then
+                    prestaging_erm_content=$(git show origin/prestaging:"$file")
+                  else
+                    echo "$file is new — No version in prestaging branch."
+                    prestaging_erm_content=""
+                  fi
+                  ruby .github/scripts/check_feature_flag.rb "$current_erm_content" "$prestaging_erm_content"
+                done
+              fi
+              ;;
+            db_migrate)
+              echo "Changes in db/migrate are found."
+              bundle exec rake impacted_files:db_migrate FILE_NAMES="$DIFF_FILENAMES" FR_TOKEN=$FR_TOKEN PR_NUMBER="$PR_NO" TITLE="$TITLE"
+              ;;
+          esac

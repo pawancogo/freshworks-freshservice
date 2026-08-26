@@ -1,0 +1,168 @@
+<% item_mappings = @item.item_mappings.order(:position, :id).includes(:additional) if @item.package?%>
+<% class_name = 'hide' if @item.new_record? || item_mappings.blank?%>
+<div class="additional_services_div" id="additional_services_div">
+        <%= javascript_include_tag :'cdn/catalog_jst' %>
+        <h2 class="title"><%= t('catalog.category.item.additional_items') %></h2>
+        <% if WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields') %>
+          <div class="alert alert-info additional-items-applicability-banner">
+            <i class="ficon-info-small info-icon"></i>
+            <div class="banner-text">
+              <%= t('catalog.category.item.additional_items_applicability_info') %>
+            </div>
+          </div>
+        <% end %>
+        <p class="items_info"><%= t('catalog.category.item.additional_items_info')%></p>
+        <div class="add_service">
+            <%= text_field_tag I18n.t("catalog.category.item.search_items"), nil, :size => 75, :placeholder => t('catalog.category.item.search_items'), :id => "catalog_additional_items" %>
+            <div class="ui-front" id="search-result-container" ></div>
+        </div>
+        <div id="additional_items_list" class="<%= class_name%>">
+    			<%= f.fields_for :item_mappings, item_mappings do |ff|%>
+    				<% item_mapping = ff.object%>
+                        <% unless item_mapping.additional.deleted%>
+                            <div class='item_info clearfix' id="additional_item_<%= item_mapping.additional_item_id%>" data-id="<%= item_mapping.id%>">
+                                <div class="add_item_name">
+                                    <span class="ficon-rearrange"></span>
+                                    <%= ff.hidden_field(:_destroy, :value => false, :class => "item_destroy")%><%= link_to_function '<i class="rounded-minus-icon delete_icon"></i>'.html_safe, "jQuery(this).siblings('input[type=hidden].item_destroy').val(1);jQuery(this).parents('.item_info').hide()", :class => "destroy-link"%>
+                                    <%if params[:action].eql?('clone')%><%= ff.hidden_field(:id, :value => "")%><%end%> <!-- Overridding default id hidden field in case of clone-->
+                                    <%= ff.hidden_field :additional_item_id, :value => item_mapping.additional_item_id%>
+                                    <%= ff.hidden_field :position, :value => item_mapping.position, :class => 'item_position' %>
+                                    <%= item_mapping.additional.try(:name)%>
+                                </div>
+                                <div class="mark_mandatory">
+                                    <%= ff.check_box :mandatory, :class => "" %>
+                                    <%= ff.label :mandatory, t('catalog.category.item.mark_mandatory') %>
+                                </div>
+                            </div>
+                        <%end%>
+    			<%end%>
+        </div>
+        <div id="checkbox-div" class="<%= 'hide' if @item.new_record? || item_mappings.blank? %>">
+            <label class="checkbox" >
+                <% if @item.new_record? || item_mappings.blank? %>
+                    <%= f.check_box :create_child ,:disabled => "true" %>
+                    <div class="muted"><%=t('catalog.category.item.create_child')%></div>
+                <% else %>
+                    <%= f.check_box :create_child %>
+                    <div><%=t('catalog.category.item.create_child')%></div>
+                <% end %>
+            </label>
+            <div class="pl18 child_info"><%= t('catalog.category.item.child_info')%></div>
+        </div>
+</div>
+
+
+<% content_for :onload_script do %>
+	jQuery("#catalog_additional_items").autocomplete({
+    source: function (request, response) {
+        jQuery.ajax({
+            url: "<%= resource_locator(:catalog_items, :search_additionals) %>",
+            data: {
+                search_term: request.term,
+                item_id: "<%= @item.id%>"
+            },
+            success: function (data) {
+                if(data.results.length){
+                    response(jQuery.map(data.results,
+                        function (item) {
+                            return {
+                                name: item.name,
+                                id: item.id
+                            }
+                        }));
+                }
+                else{
+                    response([{
+                        name: "<%= I18n.t('js_translations.catalog.items.no_results_found')%>",
+                        id: -1
+                    }])
+                }
+            }
+        });
+    },
+    appendTo: jQuery("#search-result-container"),
+    select: function (event, ui) {
+        if(ui.item.id == -1){
+            return;
+        }
+        var additional_item_id = "additional_item_" + ui.item.id;
+        jQuery('#additional_items_list').show();
+        if (jQuery("#" + additional_item_id).length == 0) {
+            var count = jQuery('#additional_items_list .item_info').length + 1;
+            var display_count = jQuery('#additional_items_list .item_info:visible').length + 1;
+            jQuery(JST["app/catalog_items/add_item"]({"count" : count, "item": ui.item})).appendTo('#additional_items_list');
+            var settingsOffset = jQuery("#catalog_settings").offset().top;
+            var currScroll = jQuery(window).scrollTop();
+            if(!((settingsOffset - 100 > currScroll) && (settingsOffset < currScroll + window.innerHeight))) {
+                var offset = jQuery('#additional_items_list .item_info').last().offset();
+                offset.left += (jQuery('#additional_items_list .item_info').last().width());
+                offset.top -= 50;
+                var TOP_OFFSET_REDUCTION = 150;// Due to sticky header
+                jQuery("html, body").animate({
+                    scrollTop: (offset.top - TOP_OFFSET_REDUCTION) + "px"
+                });
+            }
+            var total_items = jQuery('#additional_items_list .item_info').length - jQuery('#additional_items_list .item_info .item_destroy[value="1"]').length;
+            if (total_items >= <%= Catalog::ItemConstants.max_bundle_size %>) {
+                jQuery('#catalog_additional_items').addClass('disabled').attr('placeholder', "<%= I18n.t('catalog.category.item.max_limit') %>")
+            }
+            if(display_count == 1){
+                jQuery("#checkbox-div").show();
+                jQuery("#checkbox-div input[type='checkbox']").removeAttr("disabled");
+                jQuery("#checkbox-div .checkbox .muted").removeClass("muted");
+            }
+        }
+        jQuery('[data-spy="scroll"]').scrollspy('refresh');
+        jQuery("#catalog_sidebar,.catalog_form_container").css("min-height","auto");
+        layoutResize(".catalog_form_container","#catalog_sidebar");
+        if(formEdited) formEdited();
+    },
+    open: function () {
+        jQuery(this).removeClass('ui-corner-all');
+    }
+	}).data("ui-autocomplete")
+	    ._renderItem = function (ul, item) {
+            if(jQuery("#additional_item_"+ item.id).length == 0)
+    	        return jQuery("<li></li>")
+    	            .data("ui-autocomplete-item", item)
+    	            .append("<a>" + escape_tags(item.name) + "</a>")
+    	            .appendTo(ul);
+}
+
+
+jQuery("#catalog_additional_items").bind("keydown", function (ev) {}).trigger("keydown");
+
+jQuery(document).ready(function(){
+
+    jQuery(document).on("click", ".destroy-link", function(){
+        var total_items = jQuery('#additional_items_list .item_info').length - jQuery('#additional_items_list .item_info .item_destroy[value="1"]').length;
+        if(jQuery('#additional_items_list .item_info:visible').length == 0){
+            jQuery("#additional_items_list, #checkbox-div").hide();
+            jQuery("#checkbox-div input[type='checkbox']").attr({"disabled" : true, "checked" : false});
+            jQuery("#checkbox-div .checkbox div").addClass("muted");
+        }
+        if (total_items < <%= Catalog::ItemConstants.max_bundle_size %>) {
+            jQuery('#catalog_additional_items').removeClass('disabled').attr('placeholder', "<%= I18n.t('catalog.category.item.search_items').html_safe %>");
+        }
+        jQuery('[data-spy="scroll"]').scrollspy('refresh');
+        jQuery("#catalog_sidebar,.catalog_form_container").css("min-height","auto");
+        layoutResize(".catalog_form_container","#catalog_sidebar");
+        if(formEdited) formEdited();
+    });
+
+    var reorder_form = jQuery("#additional_items_list");
+    reorder_form.sortable({
+        containment: "parent", 
+        tolerance: "pointer",
+        handle: "span.ficon-rearrange",
+        cursor: "move",
+        placeholder: "ui-state-highlight",
+        items: "div.item_info"
+    })
+
+    setTimeout(function(){
+        jQuery(".add_service").stick_in_parent({offset_top : 48});
+    },10);
+
+});
+<%end%>

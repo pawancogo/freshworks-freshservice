@@ -1,0 +1,126 @@
+<% 
+	var forms = WORKFLOW_CONSTANTS.TEMPLATE_FORMS;
+	var field = '';
+	// We check for Evaluat_on to filter out conditions and exclude Actions - eg: Ticket Fields.Subject
+	var label = data.parent_type == 'parser' ? obj.name : obj.value;
+	var value = (data.multilevel_key && data.evaluate_on) ? data.multilevel_key.split('-')[0].trim()+'.'+label : obj.value;
+	if(obj.domtype == 'nested_field'){
+		field = context.buildEditNestedField.call(context,obj,data,type);
+	}else if(jQuery.inArray(obj.domtype, forms) != -1){
+		var id = obj.name.concat('_').concat(Math.floor(Math.random()*10000));
+		obj._formid = id;
+		if(obj.domtype === 'webhook'){
+			obj.domtype = 'new_webhook';
+		}
+		field = JST[context.templatepath[obj.domtype]]({ context: context, obj: obj, data: data, id:id });
+	}
+%>
+
+<% if(type != 'subcondition'){ %>
+<div data-id="<%= obj._id %>" class="control-group filter-wrapper <%= type %>" > 
+<% } %>
+	<div class="controls">
+		<input type="hidden" name="<%= type %>" value="start">
+    <% if(type == 'condition'){ %>
+    	<input type="hidden" name="evaluate_on" value="<%= data.evaluate_on %>">
+    	<% if(_.include(['reader', 'subflow', 'input', 'loop_block'], data.parent_type)) { %>
+    		<% if (data.lookup_type) { %>
+				<input type="hidden" name="lookup_type" value="<%= data.lookup_type %>" />
+			<% } %>
+    		<% if (data.is_enhanced_reader_field) { %>
+				<input type="hidden" name="is_enhanced_reader_field" value="true" />
+			<% } %>
+    		<% if (data.bo_id) { %>
+				<input type="hidden" name="bo_id" value="<%= data.bo_id %>" />
+			<% } %>
+		<% } %>
+    <% } %>
+	<% if (type !== 'orchestration'){ %> <a class="icon-minus <%= (id == 0 && module === 'application_user' && context.is_scheduled_primary_condition) ? 'custom_disabled_icon': '' %>"></a> <% } %>
+		<div class="filter cond-rule-filter">
+			<div class="filter-selected <%= type == 'orchestration' ? 'wf-app-icon '+data.name : '' %><%= (id === 0 && module === 'application_user' && data.name === 'software_name' && context.is_scheduled_primary_condition) ? 'disabled': '' %>"
+				 data-type="name"
+				 value='<%- data.name %>'
+				 multilevel_key='<%- data.multilevel_key %>'
+				 data-field_type='<%- (data.parent_type || '') %>'
+				 parent_key='<%- (data.evaluate_on || '') %>'
+				 domtype='<%- (obj.domtype || '') %>'
+				 >
+				<%- unescapeHtml(DOMPurify.sanitize(value)) %>
+				<input type="hidden" name="name" value='<%- data.name %>' />
+				<% if (type == 'action' && data.date_field) { %>
+					<input type="hidden" name="date_field" value="true">
+				<% } %>
+				<% if (type == 'action' && data.date_only) { %>
+					<input type="hidden" name="date_only" value="<%= data.date_only %>">
+				<% } %>
+				<!-- Send extra params for condition node having multilevel key(Conditions in Asset doesn't have multilevel keys) -->
+				<% if(context.ruletype == 'condition' && data.multilevel_key){ %>
+					<input type="hidden" name="parent_value" value='<%- (data.parent_value || '') %>' />
+					<input type="hidden" name="multilevel_key" value='<%- data.multilevel_key %>' />
+					<% if(data.multilevel_label){ %>
+						<input type="hidden" name="multilevel_label" value='<%- data.multilevel_label %>' />
+					<% } %>
+				<% } %>
+				<% if(data.lhs_field_type){ %>
+					<input type="hidden" name="lhs_field_type" value='<%- data.lhs_field_type %>' />
+				<%}%>
+			</div>
+			<% if(type == 'action' || type === 'orchestration'){ %><%= JST['workflow/templates/edit_templates/action']({ context: context, obj: obj, data: data }) %><% } %>
+			<% if(type == 'condition' || type == 'subcondition'){ %>
+				<%= JST['workflow/templates/edit_templates/condition']({
+					context: context,
+					obj: obj,
+					data: data }) %>
+			<% } %>
+			<% if(type == 'event'){ %><%= JST['workflow/templates/edit_templates/event']({ context: context, obj: obj, data: data }) %><% } %>
+			<div class="filter-input prevent">
+				<input class="filter-autosuggest" tabindex="0" type="text" placeholder="<%= translate('enter_or_select_placeholder') %>">
+				<div class="filter-dropdown">
+						<ul data-type=""></ul>
+				</div>
+			</div>
+		</div>
+		<%= field.length != 0 ? field : '' %>
+		<% if (!(type == 'action' && obj.field_type == 'custom_date' && context.module != 'alert')) { %>
+			<input type="hidden" class="custom_field_type" name="<%= obj.field_type ? 'field_type' : '' %>" value="<%= obj.field_type || '' %>">
+		<% } %>
+		<input type="hidden" class="dom_type" value="<%= obj.domtype || '' %>">
+		<% if(type == 'subcondition') { %>
+			<% if(obj.getter != undefined){ %>
+				<input type="hidden" name="getter" value="<%= obj.getter %>">
+			<%	} %>
+			<% if(obj.data_source != undefined){ %>
+				<input type="hidden" name="data_source" value="<%= obj.data_source%>">
+			<%	} %>
+		<% } %>
+
+    <input class="end" type="hidden" name="<%= type %>" value="end">
+	</div>
+<% if(type != 'sub-condition'){ %>
+</div>
+<% } %>
+<%
+	if(obj._id != undefined && obj.domtype == 'nested_field'){ 
+		setTimeout(function(){
+			if(workflowPristineData.lookup_feature && context.module != 'asset' && context.ruletype == 'action'){
+				var tree = new MultilevelNestedField(obj && WF_UTILS.sanitizeNestedData(obj.choices));
+			}
+			else {
+				var tree = new NestedField(obj && WF_UTILS.sanitizeNestedData(obj.choices, context.module === 'alert'));
+			}
+			
+			var rule_wrapper = jQuery('.rules').find('.filter-wrapper[data-id="'+obj._id+'"]');
+			
+			if(obj.domtype == 'nested_field' && type == 'event'){
+			  	rule_wrapper.find('[data-type="value1"]').nestedselect(tree, obj._from, 'from', {minimumResultsForSearch: "10"});
+		    	rule_wrapper.find('[data-type="value2"]').nestedselect(tree, obj._to, 'to', {minimumResultsForSearch: "10"});
+			}
+			else if(workflowPristineData.lookup_feature && context.module != 'asset' && context.ruletype == 'action'){
+				rule_wrapper.find('[data-type="value"]').multilevel_nestedselect(tree, obj._opts, 'value', {minimumResultsForSearch: "10"});
+			}
+			else if(obj.domtype == 'nested_field' && type != 'event'){
+				rule_wrapper.find('[data-type="value"]').nestedselect(tree, obj._opts, 'value', {minimumResultsForSearch: "10"});
+			}
+		}, 100)
+	}
+%>

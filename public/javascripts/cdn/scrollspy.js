@@ -1,0 +1,1 @@
+//= require pattern/bootstrap-scrollspy.js

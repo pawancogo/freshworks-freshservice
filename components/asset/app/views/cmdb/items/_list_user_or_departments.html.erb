@@ -1,0 +1,182 @@
+<% selected = selected_param.singularize%>
+<div id="items_of_ci" class="items_of_ci req_agent_department filter-container">
+  <table id="ci_items_table">
+    <thead>
+      <tr>
+        <td></td>
+        <td><%= t('user.name') %></td>
+        <% if ["requester", "agent"].include?(selected) %>
+        <td><%= t('user.email') %></td>
+        <% end %>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<%= javascript_tag do %>
+  var table_body = jQuery('table#ci_items_table').find('tbody'), 
+  ci_items_table, entityType = '<%= selected_param %>';
+  $LAB.script(LAB_URL_LIST.data_table).wait()
+    .script(LAB_URL_LIST.data_table_plugins).wait(function(){
+
+    jQuery('#ci_items_table').dataTable( {
+      "bServerSide": true,
+      "bProcessing": true,
+      "fnServerData": function (sSource, data, fnCallback, oSettings) {
+        var searchTerm = data.find( function(property) { return property.name == "sSearch" }).value;
+        if(searchTerm.length == 1){ 
+          jQuery("#ci_items_table_processing").hide();
+          return;
+        }
+
+        var qParams = {
+          page: (data[3].value / data[4].value) + 1,
+          per_page: data[4].value
+        }
+        var [url, params] = constructURL(searchTerm, qParams)
+        oSettings.jqXHR = privateApiAjax({
+            url: url,
+            data: params,
+            success: function(res) {
+              fnCallback(processData(res, searchTerm, entityType));
+              jQuery('#ci_items_table_wrapper .dataTables_paginate.paging_ellipses').toggleClass('hide', res.iTotalRecords < qParams.per_page);
+              jQuery('.ci-loading').hide();
+            },
+            error: function (err) {
+              jQuery('.ci-loading').hide();
+              jQuery('#ci_items_table_wrapper .dataTables_paginate.paging_ellipses').hide();
+              toastr.error("<%= t('solution.general.something_wrong') %>");
+            }
+        });
+      },
+      "aoColumnDefs": [
+        {
+          aTargets: [0],
+          fnRender: function (metaData, id) {
+            return '<input type="checkbox" id="' + entityType + '_' + id + '" name="config_item_new" value="' + id + '" data-type="' + entityType +'">';
+          }  
+        },
+      ],
+      "bLengthChange": false,
+      "bFilter": true,
+      "bSort": false,
+      "bInfo": false,
+      "bAutoWidth": false,
+      "bPaginate": true,
+      'sPaginationType': 'ellipses',
+      'iShowPages': 12,
+      "iDisplayLength":30,
+      "oLanguage": {
+        "sSearch": "",
+        "oPaginate": {
+          "sPrevious": "",
+          "sNext": ""
+        }
+      }
+    });
+    var filter = jQuery("#ci_items_table_wrapper > #ci_items_table_filter").find("input");
+    if(!filter.attr("placeholder")){
+      searchPlaceholder = (entityType == "application") ? "<%= I18n.t('cmdb.applications.list.all_software') %>" : jQuery("#entity :selected").text();
+      filter.attr("placeholder", "<%= I18n.t("common_js_translations.search")%>" + " " + searchPlaceholder.trim().toLowerCase());
+      filter.after("<span class='ficon ficon-search'></span>");
+    }
+    
+    var closeIcon = jQuery("<span class='ficon ficon-close search-close-icon'></span>");
+    filter.parent().css('position', 'relative');
+    filter.after(closeIcon);
+
+    closeIcon.on('mousedown', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    function toggleCloseIcon() {
+      if (filter.val().trim() !== '') {
+        closeIcon.show();
+      } else {
+        closeIcon.hide();
+      }
+    }
+    
+    function resetSearch() {
+      filter.val('');
+      closeIcon.hide();
+      filter.trigger('keyup');
+    }
+    
+    filter.on('input keyup', function() {
+      toggleCloseIcon();
+    });
+    
+    closeIcon.on('click', function() {
+      resetSearch();
+    });
+    
+    toggleCloseIcon();
+    <% if classic_ui_enabled? %>
+        jQuery(".ficon-chevron-previous").removeClass("ficon-chevron-previous").addClass("arrow-left");
+        jQuery(".ficon-chevron-next").removeClass("ficon-chevron-next").addClass("arrow-right");
+    <% else %>
+        jQuery(".ficon-chevron-previous").removeClass("ficon-chevron-previous").addClass("ficon-arrow-left");
+        jQuery(".ficon-chevron-next").removeClass("ficon-chevron-next").addClass("ficon-arrow-right");
+    <% end %>
+    ci_items_table = jQuery("#ci_items_table tbody");
+    if(ci_items_table.find('tr:visible').length == 0){
+        ci_items_table.append("<tr class='no-ci'><td colspan=3 style='text-align:center'><div class='pagination-centered'><%= t('itil.shared.ci_nil') %></div></td></tr>");
+    }
+  });
+
+  function constructURL(term, params) {
+    var applicationStatus = jQuery("#software_types :selected")[0].value,
+    url = API_V2_PATH;
+    if(term) {
+      // search url
+      if (entityType === 'applications') {
+        url += '/applications';
+        params.search_term = term;
+        // filter condition
+        if (applicationStatus) {
+          params.filter = ItilUtil.protoJSONStringify([{
+            condition: 'status_id',
+            operator: 'is_in',
+            value: applicationStatus
+          }]);
+        }
+      } else {
+        url += '/search/autocomplete/' + (entityType === 'agents' ? 'itil_agents' : entityType);
+        params.q = term;
+      }
+    } else {
+      // list url
+      params.option = entityType;
+      url += "/nodes/assets/" + config_item_id;
+      if (entityType === 'applications' && applicationStatus) {
+        params.status = applicationStatus;
+      }
+    }
+    return [url, params];
+  }
+  function processData(data, searchTerm, entityType){
+    var res = {};
+    if(searchTerm){
+      switch(entityType){
+        case 'applications':
+          res.aaData = data.applications.map( function(entity) { return [entity.id, entity.name] } );
+          break;
+        case 'departments':
+          res.aaData = data.results.map( function(entity) { return [entity.id, entity.value] } );
+          break;
+        case 'agents':
+          res.aaData = data.results.map( function(entity) { return [entity.agent_id, entity.value, entity.email] } );
+          break;
+        default:
+          res.aaData = data.results.map( function(entity) { return [entity.id, entity.value, entity.email] } );
+      }
+    } else {
+      res.aaData = data.nodes.map( function(entity) { return Object.values(entity || {}) })
+    }
+    res.iTotalRecords = res.iTotalDisplayRecords = (searchTerm && entityType !== 'applications') ? data.results.length : data.meta.count;
+    return res;
+  }
+<%end%>

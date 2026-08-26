@@ -1,0 +1,1 @@
+//= require itil/ci_type_field_form_settings.js

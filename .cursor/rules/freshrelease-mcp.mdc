@@ -1,0 +1,63 @@
+---
+alwaysApply: false
+description: "When user asks to generate integration tests, request specs, or service-level tests and provides a FreshRelease test case ID (TC-XXXXX) or issue key (FS-XXXXX), use the FreshRelease MCP server to fetch details, then follow testcase_to_integration_prompt.mdc and generate_request_specs.mdc to produce specs in this repo."
+globs: ["spec/integration/**/*_spec.rb", "spec/**/integration*_spec.rb"]
+---
+
+# FreshRelease MCP — Integration / Request Spec Generation
+
+Use this flow when the user asks Cursor to **generate integration tests**, **request specs**, or **service-level tests** and provides a FreshRelease identifier.
+
+## MCP Server
+
+- **Name:** `freshrelease` (configured in `.cursor/mcp.json`)
+- **Implementation:** Python server run via `uv run main.py` with `cwd` pointing at the `freshrelease` MCP package (see `.cursor/mcp.json`). Not the legacy Ruby `server.rb`.
+- **Auth:** `FRESHRELEASE_AUTH_TOKEN` (e.g. in that package’s `.env` or `mcp.json` `env`).
+
+### Tools used for this workflow
+
+| Tool | Purpose |
+|------|---------|
+| `get_test_case_details_tool` | One test case by key |
+| `get_issue_tool` | One issue/work item by project + issue id |
+| `list_test_cases_tool` | Filter/list test cases (`query_hash`, pagination) |
+| `get_test_run_cases_tool` | All test cases in a test run (`run_id`) |
+
+Other tools (`create_work_item_tool`, `get_projects_tool`, etc.) exist on the same server but are outside this rule’s default flow.
+
+**Project key:** Almost every tool takes `project` (FreshRelease project key, e.g. `FS`). If the user only gives `FS-12345` or `TC-61757100`, derive the prefix before the first `-` as `project` unless they state otherwise.
+
+Ensure the FreshRelease MCP server is enabled in Cursor so these tools are available.
+
+## What to Read from the User Prompt
+
+| User provides | MCP tool to call | What you get |
+|---------------|------------------|--------------|
+| Test case key (e.g. `TC-61757100`) | `get_test_case_details_tool(project: "<KEY>", test_case_key: "TC-61757100")` | Test case payload (title, description, custom fields, etc.) → map to Title, Pre-requisite, Steps, Expected Results, Module |
+| Issue/workitem key (e.g. `FS-12345`) | `get_issue_tool(project: "FS", issue_id: "FS-12345")` | Issue JSON → title, description → parse into test case structure if the user wants a test from a story |
+| Multiple TC keys | Call `get_test_case_details_tool` once per key (same `project`) | One or more specs, each with correct `testID:` |
+| Test run id (numeric/string) | `get_test_run_cases_tool(project: "<KEY>", run_id: "...")` | Many test cases from that run |
+| Complex TC filters (severity, custom fields) | `list_test_cases_tool(project, query_hash: [...], max_pages?, per_page?)` | Filtered lists; each condition is `{ "condition", "operator", "value" }` (AND). Operators: `is`, `is_not`, `contains`, `is_after`. Use separate `is_not` rows to exclude multiple values. |
+
+If the user does **not** provide a TC- or FS- ID but pastes test case text (Title, Steps, Expected, Module), skip MCP and parse the pasted content directly.
+
+## How to Generate the Tests
+
+1. **Fetch details** (if TC- or FS- ID given): Call the appropriate MCP tool and normalize the response to: Title, Pre-requisite, Steps to Execute, Expected Results, Module.
+2. **Follow test case → spec mapping:** Apply `.cursor/rules/testcase_to_integration_prompt.mdc` (extract test case ID, map test case to spec content, generate `it` blocks with `testID:`).
+3. **Follow itildesk request spec rules:** Apply `.cursor/rules/generate_request_specs.mdc` for all output (this is the single source for how to write integration/request specs):
+   - `type: :request`
+   - Place under `spec/integration/` (or correct subfolder by module)
+   - Use `integration_spec_helper` (auto-loaded)
+   - Use existing helpers from `spec/support/integration/`; create a helper there if none exists
+   - Sinatra mocks for external services (no real HTTP)
+   - FactoryBot for data; auth via `generate_authorization_header(user)` or `generate_cookie(user)`
+   - Assert HTTP status and response body only (no direct DB assertions)
+   - One example per request unless user asks for more
+   - Tag examples with `testID: '<numeric_id>'` when a test case ID is known
+
+## Summary
+
+- **Read from prompt:** TC-XXXXX or FS-XXXXX (or pasted test case text).
+- **Use MCP:** `get_test_case_details_tool` for TC-*; `get_issue_tool` for FS-* (with `project` + `issue_id`); optional `list_test_cases_tool` / `get_test_run_cases_tool` when the user asks for bulk or filtered test cases.
+- **Generate tests:** testcase_to_integration_prompt.mdc (workflow + testID) + generate_request_specs.mdc (structure, placement, helpers, mocks, auth).

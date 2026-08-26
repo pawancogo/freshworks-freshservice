@@ -1,0 +1,1021 @@
+<% content_for :layoutType do %>global-calendar-page<% end %>
+<%
+  license_count_redis_key = Itil::RedisKeys::REQUESTER_FR_PM_LICENSE_USERS % { account_id: current_account.id }
+  requester_user_ids = BaseRedis.smembers(license_count_redis_key)
+  change_window_id = params[:change_window_id].present?
+%>
+<% content_for :header_title do %>
+  <h2 class="page-heading"><%= t('itil.calendar.title') %></h2>
+<% end %>
+
+<div class="title">
+    <div id="calendar_dropdown" class="btn-group pull-left mr20">
+
+      <% if current_user.requester_with_pm_access? %>
+        <button class="btn btn-text pl0"><span class="fsize-16"><%= t('itil.calendar.my_calendar') %></span></button>
+      <% else %>
+        <button class="btn btn-text dropdown-toggle pl0" data-toggle="dropdown"><span class="fsize-16"><%= t('itil.calendar.task_calendar') %></span> <i class="caret"></i></button>
+        <input type="hidden" id="selected_module" value="itil_tasks" data-seltype="currViewType" />
+        <ul class="dropdown-menu mt5" role="menu">
+          <li><a href="<%= Ember::Constants::MODULE_URL_MAP[:work_calendar] %>" data-pjax = "#ember-body-content" data-ember-transition="<%= Ember::Constants::ROUTES[:work_calendar].to_json %>"><%= t('itil.calendar.work_calendar') %></a></li>
+          <% if current_account.features_included?(:oncall_scheduling) %>
+            <li><a href="#" data-value="oncall_shift_events"><%= t('itil.calendar.oncall.title') %></a></li>
+          <% end %>
+        </ul>
+      <% end %>
+    </div>
+    <% unless current_user.requester_with_pm_access? %>
+      <div class="criteria-div pull-left mt2">
+          <div class="fc criteria-group pull-left mr10">
+            <div class="fc-button-group pull-left">
+              <button class="fc-button fc-state-default fc-state-active lft-crv" id="user-icon" data-user="user">
+                  <i class="icon-user2 mg-tp-4"></i>
+              </button>
+              <button class="fc-button fc-state-default rgt-crv" id="users-icon" data-user="group">
+                  <i class="ficon-group-2"></i>
+              </button>
+            </div>
+          </div>
+          <div class="criteria-group pull-left fsize-14" id="usersCont">
+              <%
+                agents = current_account.agents_from_cache.collect {|a| (a.user_id == current_user.id || (a.user.business_agent?)) ? nil : [a.user.name, a.user_id]}.compact
+                requesters_with_pm_access = current_account.users.where(id: requester_user_ids).collect {|r| [r.name, r.id]}
+                user_list = agents.concat(requesters_with_pm_access)
+              %>
+              <%= select_tag 'userSelectOption', options_for_select([[t('itil.calendar.me'),current_user.id]] + [[t('itil.calendar.unassigned'),0]] + user_list, :selected => current_user.id), :id => "userSelectOption", :class => "pull-left w250px user-group-element" ,:"data-seltype"=>"currAgent"%>
+              <input id="userSelectOptionOncall" class="pull-left w250px hide oncall-element" data-seltype="currAgent"/>
+          </div>
+          <div class="criteria-group pull-left hide fsize-14" id="groupsCont">
+              <%= select_tag 'groupSelectOption', options_for_select(current_account.groups_from_cache.collect{|u| [CGI.unescapeHTML(u.name), u.id, { 'data-schedule-id' => u.ocs_schedule_id}]}.unshift([I18n.t("forum.visibility.all"),CommonConstants::CALENDAR_ALL_GROUPS])),:id => "groupSelectOption", :class => "pull-left w250px user-group-element" ,:"data-seltype"=>"currGroup"%>
+              <input id="groupSelectOptionOncall" class="pull-left w250px hide oncall-element" data-seltype="currGroup"/>
+          </div>
+
+        <div id="oncall_schedule_dd" class="btn-group pull-left hide ml10 oncall-element">
+          <button id="oncall_shift_dd_trigger" class="btn btn-text dropdown-toggle" data-toggle="dropdown">
+            <span class="fsize-14"><%= t('itil.calendar.oncall.all_shifts') %></span>
+            <i class="caret pull-right"></i>
+          </button>
+          <ul id="oncall_schedule_dd_ul" class="dropdown-menu mt5" role="menu"></ul>
+          <input id="oncall_schedule_shift_val" type="hidden" value="all,all" data-schedule-id='all' data-shift-id='all'/>
+        </div>
+
+        <div class="criteria-group pull-left fsize-14" id="rostersCont">
+          <input id="rosterSelectOptionOncall" class="pull-left w250px hide" data-seltype="currRoster"/>
+        </div>
+      </div>
+    <% end %>
+        
+    <% if privilege?(:manage_change_lifecycle) %>
+    <div class="btn-group pull-right mt2">
+        <button id="schedule_btn" class="btn btn-primary pl15 pr15 dropdown-toggle hide" data-toggle="dropdown"><i class="ficon-plus fsize-18 pull-left mr5"></i> <%= I18n.t('js_translations.change_windows.schedule')%></button>
+        <ul class="dropdown-menu mt5" role="menu">
+          <li title="<%=Itil::ChangeField.change_fields_custom_labels[:change_window]%>"><a class="change-calendar-filter" href="/itil/maintenance_windows"><%= Itil::ChangeField.change_fields_custom_labels[:change_window] %></a></li>
+            <li><a href="/itil/blackout_windows"><%= I18n.t('js_translations.change_windows.blackout_windows')%></a></li>
+          <% if current_account.cab_meeting_enabled? and privilege?(:manage_change_lifecycle) %>
+            <li><a href="/itil/cab_meetings"><%= I18n.t('js_translations.change_windows.cab_meeting')%></a></li>
+          <%end%>
+        </ul>
+    </div>
+    <%end%>
+    <div id="oncall_whos_container" class="hide oncall-element">
+      <div class="btn-group pull-right mt2">
+          <button id="who-oncall-btn" class="btn btn-link"><%= t('itil.calendar.oncall.whos_oncall') %></button>
+          <div class="divider mr10"></div>
+          <button id="oncall-export-btn" class="btn btn-link">
+              <img class="export-svg mr5" src="<%= asset_path('itil/calendar/export.svg') %>"> 
+              <span><%= t('itil.calendar.oncall.export') %></span>
+          </button>
+      </div>
+      <div class="sideModal-wrapper oncall-modal hide" id="sideModal-wrapper">
+        <a class="ficon-close close-sideModal" id="sideModal-close"></a>
+        <div class="sideModal">
+        </div>
+      </div>
+    </div>
+		<div class="legacy-feedback-widget pull-right mt2">
+			<%= render 'shared/beta_feedback', 
+				header_key: 'js_translations.calendar.oncall.feedback_form.header',
+				body_key: 'js_translations.calendar.oncall.feedback_form.title',
+				placeholder_key: 'js_translations.calendar.oncall.feedback_form.subject',
+				max_length: 2000,
+				show_character_counter: true
+			%>
+		</div>
+    <div class="clear"></div>
+    <div class="oncall-popup-wrapper hide">
+      <span class="ficon-close"></span>
+      <div class="oncall-popup"></div>
+    </div>
+</div>
+
+<div id='calendarAlertContainer' class='hide'>
+  <div class='fs-banner error'>
+    <div class='banner-content'>
+      <span class='user-text content-text'><%= t('itil.calendar.oncall.no_shifts_agent') %></span>
+      <span class='group-text content-text hide'><%= t('itil.calendar.oncall.no_shifts_group') %></span>
+    </div>
+    <span class="fs-close"></span>
+  </div>
+</div>
+
+<div id="global-calendar" class="m10">
+</div>
+
+<%= javascript_include_tag :'cdn/itil_task_template' %>
+<%= javascript_include_tag :'cdn/itil_project_template' %>
+
+<a
+  href="#change-cal-export-sidepanel"
+  rel="freshdialog"
+  id="fc-export-btn"
+  class="hide <%= 'disabled' if change_window_id %>"
+  data-backdrop="static"
+  data-width="600"
+  data-submit-label="<%= t("itil.export")%>"
+  data-close-label="<%= t('cancel') %>"
+  data-show-close="true"
+  data-classes="side-modal change-cal-export-modal"
+  data-destroy-on-close="false">
+    <%= t('export') %>
+</a>
+
+<button id="fc-filter-btn" type="button" class="btn ficon-filter hide <%= 'disabled' if change_window_id %>"></button>
+<div id="calendar-filter">
+  <div class="cal-filter-header">
+    <h2>
+      <%= I18n.t('js_translations.change_windows.filter')%>
+        <a href="javascript:void(0)" id="reset-cal-filter"><%= t('reset') %></a>
+    </h2>
+    <% if Workspace.multi_workspace_mode? %>
+      <div class="workspace-field">
+        <label for= "workspace_id"><%= I18n.t('problem_fields.fields.workspace')%></label>
+        <select id='workspace_id' class='select2'>
+           <%=construct_all_ws_options_tag(User.current.user_workspaces_exclude_global(:view_changes)).html_safe%>
+        </select>
+      </div>
+    <% end %>
+    <div class="search-change-field">
+      <i class="ficon-search"></i>
+      <input id="change_filter_search" type="text" placeholder="<%= I18n.t("js_translations.ticket_table_ui.search_filters")%>"/>
+    </div>
+  </div>
+  <ul class="cal-filter-list <%= 'cab-meeting' if change_window_id %>">
+    <li class="mb10"><label><input type="checkbox" name="maintenance_window" checked><%= Itil::ChangeField.change_fields_custom_labels[:change_window]%></label></li>
+    <li class="mb10"><label><input type="checkbox" name="blackout_window" checked><%= I18n.t('js_translations.change_windows.blackout_windows')%></label></li>
+    <% if current_account.cab_meeting_enabled? %>
+        <li class="mb10"><label><input type="checkbox" name="cab_meeting" checked><%= I18n.t('js_translations.change_windows.cab_meeting')%></label></li>
+    <% end %>
+      <hr class="mb10 mt10"/>
+    <li><label><input type="checkbox" name="itil_changes" checked><%= I18n.t('js_translations.change_windows.changes')%></label></li>
+    <li><form id="change_form_properties" class="change-form-fields"></form></li>
+  </ul>
+  <div class="apply-filter-btn" id="apply-filter-btn"><button type="button" class="btn btn-primary"><%= I18n.t('admin.workflow.execution_log_list.filter.apply') %></button></div>
+</div>
+
+<!-- Export side modal -->
+<div id="change-cal-export-sidepanel" class="change-export hide">
+  <%= render "change_cal_export" %>
+</div>
+
+<!-- FR Task Modal -->
+<div id="frentity-details" class="hide"></div>
+
+<!-- Run meeting -->
+<% if change_window_id %>
+<%= render :partial => "run_meeting", :locals => {
+    :params => {
+      :meeting_id => params[:change_window_id],
+      :change_display_id => params[:change_display_id],
+      :change_id => params[:change_id]
+    },
+} %>
+<% end %>
+
+<script>
+  var global_workspace_id = <%=Workspace::GLOBAL_WORKSPACE_DISPLAY_ID%>;
+  var single_workspace_mode = <%= Account.current.workspaces.single_workspace_mode %>;
+  var primary_workspace_id = <%= Workspace::PRIMARY_WORKSPACE_DISPLAY_ID %>;
+  var multi_workspace_mode = !single_workspace_mode;
+  var scheduleText = '<%= t('itil.calendar.oncall.schedules') %>';
+  var all_shifts = '<%= t('itil.calendar.oncall.all_shifts') %>';
+  var workspaceDetailsString = ItilUtil.unEscapeSpecialChars('<%= JSON.generate(Account.current.ws_logo_from_cache) %>');
+  var cab_meeting = '<%= current_account.cab_meeting_enabled? ? ",cab_meeting" : "" %>';
+  var taskCalendar, calendar_options = {}, fr_options = {}, task_users = {},
+  changewindow_filters = 'itil_changes,maintenance_window,blackout_window'+cab_meeting;
+  var changeFilterValueKey = '<%= current_account.id %>_change_filter_value_' + current_user_id;
+  //List of schedule IDs which the logged in user has access to
+  var loggedInUserScheduleIds = <%= (Ocs::Services::CalendarAuthorizationService.new.call).to_json.html_safe %>;
+
+  // not present in fields json
+  var DEFAULT_FIELDS = {
+    change_fields: [
+      {
+        name: 'created_at',
+        label: '<%= t('filter_options.created_at') %>',
+        field_type: "default_created_at",
+        choices: []
+      }, {
+        name: 'approval_status',
+        label: '<%= t('filter_options.approval_status') %>',
+        field_type: "default_approval_status",
+        choices: []
+      }
+    ]
+  }
+  var AUTOCOMPLETE_FIELD_PLACEHOLDER = {
+    requester_placeholder: '<%= t('tickets_filter.requester_placeholder') %>',
+    user_placeholder: '<%= t('tickets_filter.user_placeholder') %>'
+  }
+
+  function oncallLoadShifts(groupIdsArr) {
+    if(!groupIdsArr.length) {
+      jQuery('#oncall_schedule_dd, #rosterSelectOptionOncall').addClass('hide');
+      return;
+    }
+    var dataParams = {};
+    if(Array.isArray(groupIdsArr) && groupIdsArr.length) {
+      groupIdsArr = groupIdsArr.join(',').trim();
+      dataParams = {group_ids: groupIdsArr};
+    }
+    privateApiAjax({
+      url: API_V2_PATH+'/oncall/schedules/meta',
+      data: dataParams,
+      success: function (response) {
+        var groupVal = jQuery('#groupSelectOptionOncall').val();
+        var isGroupSelected = jQuery('#users-icon').hasClass('fc-state-active');
+        if(isGroupSelected){
+          response = response.schedules[0] || {};
+        }
+        response.text = {all_shifts: all_shifts, schedules: scheduleText};
+        response.is_workspace_integration_required = multi_workspace_mode;
+        if(multi_workspace_mode) {
+          var schedules = response.schedules;
+          var mappedWorkspaceScheduleDetails = {};
+          if(schedules && schedules.length) {
+            schedules.forEach(function(schedule, index) {
+              let id = schedule.workspace_id;
+              if(mappedWorkspaceScheduleDetails[id]) {
+                mappedWorkspaceScheduleDetails[id].schedules.push(schedule);
+              }
+              else {
+                mappedWorkspaceScheduleDetails[id] = {
+                  schedules: [schedule],
+                  workspace: mapWorkspaceObject(id)
+                };
+              }
+            });
+          }
+          response.workspaceScheduleDetails = mappedWorkspaceScheduleDetails;
+        }
+        jQuery('#oncall_schedule_dd_ul').html(
+          HBSUtils.getTemplate('oncall-calendar/shift-dropdown')(response)
+        );
+        var selectShiftName = jQuery('#all-schedule-shift a').text();
+        jQuery('#all-schedule-shift a').addClass('ficon-checkmark');
+        jQuery('#oncall_shift_dd_trigger').find('.ws-logo-name-wrapper').remove();
+        jQuery('#oncall_shift_dd_trigger .fsize-14').text(selectShiftName).attr('title', selectShiftName);
+      },
+      error: function (error) {
+        var err_msg = JSON.parse(error.responseText).error[0].message;
+        err_msg && toastr.error(err_msg);
+      }
+    });
+    jQuery('#oncall_schedule_dd, #rosterSelectOptionOncall').removeClass('hide');
+  }
+
+  // returns workspace object given workspace id
+  function mapWorkspaceObject(id, isScheduleTextRequired = true) {
+    var workspaceObject = {preferences: {}};
+    try {
+      var workspaceDetailsArr = JSON.parse(workspaceDetailsString);
+      var workspaceDetails = workspaceDetailsArr[id];
+      if(workspaceDetails) {
+        workspaceObject.name = isScheduleTextRequired ? workspaceDetails.name + ' ' + scheduleText : workspaceDetails.name;
+        workspaceObject.workspace_logo = workspaceDetails.workspace_logo;
+        workspaceObject.preferences['logo_id'] = workspaceDetails.logo_id;
+        workspaceObject.logo_cls = 'small-drop';
+      }
+      return workspaceObject;
+    } catch(err){
+      return workspaceObject;
+    }
+  }
+
+  function closeCalenderDD() {
+    jQuery("#calendar_dropdown.open").trigger('click');
+    jQuery("#oncall_schedule_dd.open").trigger('click');
+  }
+
+  function rosterSelectOptionOncallInit() {
+    var $rosterSelectOptionOncall = jQuery('#rosterSelectOptionOncall');
+    $rosterSelectOptionOncall.removeClass('hide');
+    
+    var rosters = [{
+      id: 'ALL',
+      name: 'All Roster Type'
+    },{
+      id: 'PRIMARY',
+      name: 'Primary'
+    },{
+      id: 'SECONDARY',
+      name: 'Secondary'
+    },{
+      id: 'TERTIARY',
+      name: 'Tertiary'
+    }]
+
+    $rosterSelectOptionOncall.data('default-roster-id', 'ALL');
+
+    $rosterSelectOptionOncall.select2({
+      minimumResultsForSearch: 10,
+      dropdownCssClass: 'oncallSelectOptionS2DD',
+      data: rosters,
+      formatResult: function (roster, $this, term, safeHtml) {
+        return '<div class="s2-opt-text" title="'+roster.name+'">'+roster.name+'</div>';
+      },
+      formatSelection: function(roster, $this, safeHtml) {
+          return roster.name;
+      }
+    });
+    
+    $rosterSelectOptionOncall.select2('val', 'ALL');
+
+    $rosterSelectOptionOncall.on('select2-open', closeCalenderDD);
+  }
+
+  function oncallLoadAgentsGroups() {
+    privateApiAjax({
+      url: API_V2_PATH+'/bootstrap/agents_groups',
+      success: function (response) {
+        window['agents-groups'] = response;
+        jQuery('#userSelectOptionOncall').removeClass('hide');
+        jQuery('#groupSelectOptionOncall').removeClass('hide');
+        jQuery('#oncall_whos_container').removeClass('hide');
+        
+        rosterSelectOptionOncallInit();
+
+        //Filter the groups based on logged in user schedule list
+        var filterGroups = filterOncallGroups();
+
+        userSelectOptionOncallInit(filterGroups);
+        groupSelectOptionOncallInit(filterGroups);
+      },
+      error: function (error) {
+          var err_msg = JSON.parse(error.responseText).error[0].message;
+          toastr.error(err_msg);
+      }
+    });
+  }
+
+  function userSelectOptionOncallInit(oncallGroups) {
+    var $userSelectOptionOncall = jQuery('#userSelectOptionOncall');
+    var agents = window['agents-groups'].agents;
+    agents = agents.filter(function(agent){ return !agent.business_agent; });
+    
+    var filteredAgents = [];
+    oncallGroups.forEach(function(group) {
+      agents.forEach(function(agent) {
+        if(agent.member_of.includes(group.id) && !filteredAgents.some(function(filAgent) { return filAgent.id === agent.id })) {
+          filteredAgents.push(agent);
+        }
+      });
+    });
+    
+    $userSelectOptionOncall.select2({
+      minimumResultsForSearch: 10,
+      placeholder: '<%= t('itil.calendar.oncall.search_agent') %>',
+      dropdownCssClass: 'oncallSelectOptionS2DD',
+      data: filteredAgents,
+      formatResult: function (agent, $this, term, safeHtml) {
+        var meSuffix = '';
+        if(agent.id === window.current_user_id){
+          meSuffix = ' (<%= t('itil.calendar.me')%>)';
+        }
+        return '<div class="s2-opt-text" title="'+agent.name+meSuffix+'">'+agent.name+meSuffix+'</div>'
+                +'<div class="s2-opt-email" title="'+agent.email+'">'+agent.email+'</div>';
+      },
+      formatSelection: function(agent, $this, safeHtml) {
+          return agent.name;
+      },
+      matcher: function(term, undef, data){
+        if (jQuery.trim(term) === '') {
+          return data;
+        }
+        if (typeof data === 'undefined' || data === 'undefined') { return null; }
+        var q = term.toLowerCase();
+        if (data.name.toLowerCase().indexOf(q) > -1 || data.email.toLowerCase().indexOf(q) > -1) {
+            return jQuery.extend({}, data, true);
+        }
+        return null;
+      }
+    });
+
+    if(filteredAgents.length) {
+      var defaultUserId = filteredAgents[0].id;
+      $userSelectOptionOncall.data('default-user-id', defaultUserId);
+      $userSelectOptionOncall.select2('val', defaultUserId);
+    }
+
+    $userSelectOptionOncall.on('change', function(e) {
+      jQuery('#calendarAlertContainer').addClass('hide');
+      var groupIds = [];
+      var filteredGroups = [];
+      var userSelect = jQuery(this).select2('data');
+      if(userSelect) {
+        groupIds = userSelect.member_of;
+        oncallGroups.forEach(function(group) {
+          if(groupIds.includes(group.id)) {
+            filteredGroups.push(group.id);
+          }
+        });
+      }
+      if(filteredGroups.length) {
+        oncallLoadShifts(filteredGroups);
+        jQuery("#oncall_schedule_shift_val").data('schedule-id', 'all').data('shift-id', 'all').trigger('change');
+      } else {
+        //This is to clear the shift events from the calendar and then hide the shift and roster dropdowns
+        jQuery("#oncall_schedule_shift_val").data('schedule-id', -1).data('shift-id', 'all').trigger('change');
+        jQuery('#oncall_schedule_dd, #rosterSelectOptionOncall').addClass('hide');
+      }
+    });
+    var groupId = getParamValue('group');
+    if(!groupId) $userSelectOptionOncall.trigger('change').on('select2-open', closeCalenderDD);
+  }
+
+  function groupSelectOptionOncallInit(oncallGroups) {
+    var $groupSelectOptionOncall = jQuery('#groupSelectOptionOncall');
+
+    var groupId = getParamValue('group');
+    groupId && jQuery('#users-icon').trigger('click');
+    var firstGroupId = groupId || (oncallGroups[0] && oncallGroups[0].id);
+
+    $groupSelectOptionOncall.data('default-group-id', firstGroupId);
+
+    $groupSelectOptionOncall.select2({
+      minimumResultsForSearch: 10,
+      placeholder: '<%= t('itil.calendar.oncall.search_group') %>',
+      dropdownCssClass: 'oncallSelectOptionS2DD',
+      data: oncallGroups,
+      formatResult: function (group, $this, term, safeHtml) {
+        return '<div class="s2-opt-text" title="'+group.name+'">'+group.name+'</div>';
+      },
+      formatSelection: function(group, $this, safeHtml) {
+          return group.name;
+      },
+      matcher: function(term, undef, data){
+        if (jQuery.trim(term) === '') {
+          return data;
+        }
+        if (typeof data === 'undefined' || data === 'undefined') { return null; }
+        var q = term.toLowerCase();
+        if (data.name.toLowerCase().indexOf(q) > -1) {
+            return jQuery.extend({}, data, true);
+        }
+        return null;
+      }
+    });
+    
+    $groupSelectOptionOncall.select2('val', firstGroupId);
+
+    $groupSelectOptionOncall.on('change', function() {
+      jQuery('#calendarAlertContainer').addClass('hide');
+      var selectedModule = jQuery('#selected_module').val();
+      if(selectedModule !== 'oncall_shift_events') return;
+      var groupSelected = jQuery(this).select2('data');
+      var scheduleId = (groupSelected && groupSelected.ocs_schedule_id) || -1;
+      if(groupSelected) oncallLoadShifts([groupSelected.id]);
+      jQuery("#oncall_schedule_shift_val").data('schedule-id', scheduleId).data('shift-id', 'all').trigger('change');
+    });
+
+    $groupSelectOptionOncall.on('select2-open', closeCalenderDD);
+    groupId && $groupSelectOptionOncall.trigger('change');
+  }
+  function getParamValue(name){
+    var paramVal = ItilUtil.getURLParamsObject(window.location.href)[name];
+    paramVal = paramVal && paramVal.split('#')[0];
+    return paramVal || '';
+  }
+
+  function defaultImg(element) {
+    element.src = '<%= "#{asset_host_url}/assets/misc/profile_blank_thumb.gif" %>';
+    element.onerror = function() {};
+  }
+
+  function imgErrorHandling(element) {
+    var id = jQuery(element).data('id');
+    privateApiAjax({
+      url: ItilUtil.profileImageUrl(id),
+      success: function(res) {
+        element.src = res.image_url;
+        element.onerror = function() {
+          defaultImg(element);
+        };
+      },
+      error: function(err) {
+        defaultImg(element);
+      }
+    });
+  }
+
+  function getTimeFormat() {
+    var timeFormat = window.current_user_time_format && window.current_user_time_format.fs_time_format;
+    return timeFormat == '12h' ? 'h:mm A' : 'H:mm';
+  }
+
+  function getTimeRange(startDate, endDate) {
+    var formatRange = 'ddd, Do MMM ' + getTimeFormat();
+    return moment(new Date(startDate)).format(formatRange) + ' - ' + moment(new Date(endDate)).format(formatRange);
+  }
+
+  function oncallFormat(rosters, item, userMap) {
+    var startDateTime = window.convertToLocalTime(item.event_start_date_time, item.shift.timezone_offset / 60, item.shift.shift_timezone);
+    var endDateTime = window.convertToLocalTime(item.event_end_date_time, item.shift.timezone_offset / 60, item.shift.shift_timezone);
+    var rosterObj = {
+      id: item.user.product_user_id,
+      link: '/users/' + item.user.product_user_id,
+      agentName: item.user.name,
+      agentMobile: item.user.mobile,
+      agentEmail: item.user.email,
+      timings: [{
+        shiftName: item.shift.name,
+        range: getTimeRange(startDateTime, endDateTime)
+      }]
+    };
+    if(userMap[item.user.product_user_id]) {
+      var presentRoster = rosters.filter(function(roster) {
+        return roster.id == item.user.product_user_id;
+      })[0];
+      presentRoster.timings.push({
+        shiftName: item.shift.name,
+        range: getTimeRange(startDateTime, endDateTime)
+      });
+    }
+    else {
+      rosters.push(rosterObj);
+      userMap[item.user.product_user_id] = true;
+    }
+  }
+
+  function setOncallDetails(container, rostersPromise, type) {
+    Promise.all(rostersPromise).then(function(rosters) {
+      var rosterInfo;
+      if(rosters.length) {
+        rosters.forEach(function(roster) {
+          roster.agentMobile = roster.agentMobile || '-';
+          roster.agentEmail = roster.agentEmail || '-';
+        });
+        rosterInfo = {
+          isRosters: true,
+          agents: rosters,
+          phone: "<%= t('phone') %>",
+          email: "<%= t('user.email') %>",
+          agent: "<%= t('Agent') %>",
+          shift: I18n.t('js_translations.calendar.oncall.shift'),
+          timing: I18n.t('js_translations.calendar.oncall.timing')
+        };
+      }
+      else {
+        rosterInfo = {
+          isRosters: false,
+          noAgentsImage: "<%= asset_path('itil/calendar/no-oncall-agents.svg') %>",
+          noAgentsText: I18n.t('js_translations.calendar.oncall.no_agents_oncall', {roster_type: type})
+        };
+      }
+      container.html(HBSUtils.getTemplate('oncall-calendar/shift-information')(rosterInfo));
+    }).catch(function(err) {
+      throw err;
+    });
+  }
+
+  function insertIcon(imageUrl, roster) {
+    var isIcon = imageUrl && imageUrl.length;
+    roster['isIcon'] = isIcon ? true : false;
+    if(!isIcon) {
+      roster['uniqueCode'] = getShiftTileColor(roster.agentName);
+      roster['name'] = roster.agentName[0].toUpperCase();
+    }
+    else {
+      roster['agentIcon'] = imageUrl;
+    }
+    return roster;
+  }
+
+  function fetchIcons(rosters) {
+    var promises = [];
+    rosters.forEach(function(roster) {
+      promises.push(new Promise(function(resolve, reject) {
+        var agents = window['agents-groups'] && window['agents-groups'].agents, selectedAgent = {};
+        if(agents) {
+          for(var agent of agents) {
+            if(agent.id == roster.id) {
+              selectedAgent = agent;
+              break;
+            }
+          }
+        }
+        if(selectedAgent.avatar_url !== undefined) {
+          resolve(insertIcon(selectedAgent.avatar_url, roster));
+        }
+        else {
+          privateApiAjax({
+            url: ItilUtil.profileImageUrl(roster.id),
+            success: function(res) {
+              selectedAgent.avatar_url = res.image_url;
+              resolve(insertIcon(res.image_url, roster));
+            },
+            error: function(err) {
+              reject(err);
+            }
+          })
+        }
+      }));
+    });
+    return promises;
+  }
+
+  function processCurrentOncall(data) {
+    var primary = [], secondary=[], tertiary = [], primaryUserMap = {}, secondaryUserMap = {}, tertiaryUserMap = {};
+    data.forEach(function(item) {
+      if(item.roster_type == "PRIMARY") {
+        oncallFormat(primary, item, primaryUserMap);
+      }
+      if(item.roster_type == "SECONDARY") {
+        oncallFormat(secondary, item, secondaryUserMap);
+      }
+      if(item.roster_type == "TERTIARY") {
+        oncallFormat(tertiary, item, tertiaryUserMap);
+      }
+    });
+    setOncallDetails(jQuery('.primary.shift .shift-info-container'), fetchIcons(primary), 'primary');
+    setOncallDetails(jQuery('.secondary.shift .shift-info-container'), fetchIcons(secondary), 'secondary');
+    setOncallDetails(jQuery('.tertiary.shift .shift-info-container'), fetchIcons(tertiary), 'tertiary');
+  }
+
+  // Oncall calender event color based on Agent name
+  function getShiftTileColor(str){
+    var hash = 0;
+    if (str.length === 0) {
+      return hash;
+    }
+    for (var i = 0; i < str.length; i++) {
+      var character = str.charCodeAt(i);
+      // Left Shift Operation
+      hash = ((hash << 5) - hash) + character;
+      // Bitwise AND Operation
+      hash = hash & hash;
+    }
+    hash = (hash < 0) ? (-1 * hash) : hash;
+    return Math.abs(hash % 25);
+  }
+
+  function renderOncallSidemodal(isShift) {
+    jQuery('#agents-oncall-shift').html(
+      HBSUtils.getTemplate('oncall-calendar/oncall-shift')({
+        noShiftImage: "<%= asset_path('itil/calendar/no_shift.svg') %>",
+        noShiftText: I18n.t('js_translations.calendar.oncall.no_shift_oncall_group'),
+        primaryLabel: I18n.t('js_translations.calendar.oncall.rosters.primary.label'),
+        secondaryLabel: I18n.t('js_translations.calendar.oncall.rosters.secondary.label'),
+        tertiaryLabel: I18n.t('js_translations.calendar.oncall.rosters.tertiary.label'),
+        primaryHeader: I18n.t('js_translations.calendar.oncall.rosters.primary.header'),
+        secondaryHeader: I18n.t('js_translations.calendar.oncall.rosters.secondary.header'),
+        tertiaryHeader: I18n.t('js_translations.calendar.oncall.rosters.tertiary.header'),
+        isShift: isShift
+      })
+    );
+  }
+
+  function oncallAgentsList(scheduleId) {
+    loading_box('.primary.shift .shift-info-container');
+    privateApiAjax({
+       url: API_V2_PATH + '/oncall/shift-events/current?schedule_id=' + scheduleId,
+       success: function(response) {
+        processCurrentOncall(response.shift_events);
+       },
+       error: function(e) {
+        renderOncallSidemodal(false);
+       }
+    });
+  }
+
+  function filterOncallGroups() {
+    return window['agents-groups'].groups.filter(function(group) {
+      return loggedInUserScheduleIds.includes(group.ocs_schedule_id);
+    });  
+  }
+
+  //end here
+  jQuery(document).ready(function() {
+    var PARAM_VALUE_MAP = {'oncall': 'oncall_shift_events', 'change': 'itil_changes', 'tasks': 'itil_tasks'};
+    var PARAM_TYPE_MAP = {"oncall_shift_events": "oncall", "itil_changes": "change", "itil_tasks":"tasks"}; 
+
+    // popstate event to capture the <-- back and forward --> button click of browser.
+    window.addEventListener('popstate', (event) => {
+      var paramVal = getParamValue('type');
+      jQuery('#calendar_dropdown a[data-value="'+ PARAM_VALUE_MAP[paramVal || 'tasks'] +'"]').trigger('click');
+    });
+    jQuery("#oncall_schedule_shift_val").on('change', function() {
+      var currentViewType = getParamValue('type');
+      if (history.pushState) {
+        var newurl = window.location.origin + window.location.pathname + '?type='+currentViewType;
+        window.history.pushState({path:newurl},'',newurl);
+      }
+    });
+    $LAB.script(LAB_URL_LIST.full_calendar).wait(function(){
+        changeCalendarData.get_change_calendar_label = <%= Itil::ChangeField.change_fields_custom_labels.to_json.html_safe %>;
+        changeCalendarData.getPriorityChoices = <%= Itil::ChangeConstants.priorities_list.to_json.html_safe %>;
+        var typeParamVal = getParamValue('type');
+        currViewType = PARAM_VALUE_MAP[typeParamVal || 'tasks'];
+        if(currViewType !== 'itil_changes'){
+            localStorage.removeItem(changeFilterValueKey); //Clear localStorage key if user has navigated to calendar page from top nav calendar icon
+        }
+        var change_window_id = ItilUtil.getURLParamsObject(window.location.href).change_window_id;
+        var currAgent = '<%= current_user.id %>',
+        currAgentZone =  "<%= Time.zone.now.utc_offset %>",
+        initData = currViewType == "itil_tasks" ? <%= @final_data.to_json.html_safe %> : [],
+        change_count = '<%= t('itil.calendar.change_count') %>',
+        changes_count = '<%= t('itil.calendar.changes_count') %>',
+        from_date = '<%= t("profile.delegated_from") %>';
+        calendar_options = {
+            currViewType: currViewType,
+            currAgent: currAgent,
+            currTimeZone: currAgentZone,
+            initData: initData,
+            chng_cnt: change_count,
+            chngs_cnt: changes_count,
+            from_date:from_date,
+            change_window_id: change_window_id,
+            loggedInUserScheduleIds: <%= (Ocs::Services::CalendarAuthorizationService.new(context: 'delegate_shifts').call).to_json.html_safe %>
+        };
+
+        // FR Tasks related params
+        <% if is_freshrelease_enabled %>
+				  fr_options = {
+				      frAccountDomain: "<%= fr_domain %>",
+				      timezone: '<%= Time.zone.now.to_s %>',
+				      users: {},
+              has_v3_pm: <%= current_account.fr_pm_enabled? %>,
+              fr_entity_base_url: '<%= fr_entity_base_url %>',
+              task_updated_msg: '<%= t("project_tasks.sidepane_success.tasks.updated") %>'
+				  };
+
+				  calendar_options.is_FR_linked = true;
+				  calendar_options.fr_options = fr_options;
+
+          <%
+            requesters_with_pm_access = {}.tap{ |requesters| current_account.users.where(id: requester_user_ids).select{|r| requesters[r.id] = r.email} }
+            agents = {}.tap{ |h| current_account.agents_from_cache.select{|a| h[a.user_id] = a.email} }
+            user_list = agents.merge(requesters_with_pm_access)
+          %>
+				  task_users = <%= user_list.to_json.html_safe %>;
+			  <% end %>
+
+        taskCalendar = new fullCal(calendar_options);
+        taskCalendar.init();
+        if(currViewType !== "itil_tasks"){
+          jQuery('#calendar_dropdown a[data-value="'+currViewType+'"]').trigger('click');
+        }
+        <% if Workspace.multi_workspace_mode? %>
+          ItilUtil.redefineWsSelect2("#workspace_id");
+        <% end %>
+    });
+    
+    jQuery(document).off('.change_calender');
+    jQuery(document).off('.oncall_calendar');
+
+    jQuery(document).on('click', '#calendarAlertContainer .close', function(){
+      jQuery('#calendarAlertContainer').addClass('hide');
+    })
+
+    jQuery(document).on('click', '.fc-prev-button,.fc-next-button,.fc-agendaWeek-button,.fc-month-button,.fc-agendaDay-button,.fc-day-grid .fc-day-number,.fc-agendaWeek-view th.fc-day-header.fc-widget-header', function(event) {
+      jQuery('.oncall-popup-wrapper').addClass('hide').removeAttr('data-click');
+    });
+    
+    // Dropdown menu
+    jQuery(document).on('click.change_calender', '#calendar_dropdown li a', function(event){
+        event.preventDefault();
+        var elm = jQuery(this),
+        value = elm.attr('data-value'),
+        filter_btn = jQuery('#fc-filter-btn'),
+        criteriaElm = jQuery('.criteria-div'),
+        export_btn = jQuery("#fc-export-btn");
+        elm.closest('#calendar_dropdown').find(' > .btn-text span').text(elm.text());
+        jQuery('#selected_module').val(value).trigger('change');
+        filter_btn.toggle(value == 'itil_changes');
+        criteriaElm.toggle(value != 'itil_changes');
+        export_btn.toggle(value == 'itil_changes');
+        jQuery('#schedule_btn').toggleClass('hide', value != 'itil_changes');
+        jQuery('.oncall-popup-wrapper').addClass('hide').removeAttr('data-click');
+        jQuery('.oncall-element').addClass('hide');
+        jQuery('.user-group-element').removeClass('hide');
+        jQuery('#global-calendar').removeClass('oncall_shift_calender');
+        if(value === 'oncall_shift_events') {
+          jQuery('#global-calendar').removeClass('has-filter').addClass('oncall_shift_calender');
+          jQuery('.user-group-element').addClass('hide');
+          if(!jQuery('#userSelectOptionOncall').hasClass('select2-offscreen')) {
+            oncallLoadAgentsGroups();
+          } else {
+            if(jQuery('#user-icon').hasClass('fc-state-active')) {
+              var defaultUserId = jQuery('#userSelectOptionOncall').data('default-user-id');
+              jQuery("#userSelectOptionOncall").removeClass('hide').val(defaultUserId).trigger('change');
+            } else {
+              var defaultGroupId = jQuery('#groupSelectOptionOncall').data('default-group-id');
+              jQuery("#groupSelectOptionOncall").removeClass('hide').val(defaultGroupId).trigger('change');
+            }
+            jQuery('#oncall_whos_container').removeClass('hide');
+          }
+        } else if(value == 'itil_changes') {
+          if (filter_btn.hasClass('btn-primary')) jQuery('#global-calendar').addClass('has-filter');
+          else filter_btn.trigger('click.change_calender');
+        } else {
+          jQuery('#global-calendar').removeClass('has-filter');
+        }
+        var currentViewType = getParamValue('type');
+        if (history.pushState && PARAM_TYPE_MAP[value] != currentViewType) {
+          var newurl = window.location.origin + window.location.pathname + '?type='+PARAM_TYPE_MAP[value];
+          window.history.pushState({path:newurl},'',newurl);
+        }
+            
+    });
+    
+    // Change window filter
+    jQuery(document).on('click.change_calender', '#fc-filter-btn', function(){
+        jQuery(this).toggleClass('btn-primary');
+        jQuery('#global-calendar').toggleClass('has-filter');
+        taskCalendar.setTimeline();
+    });
+
+    jQuery(document).on('click.oncall_calendar', '.oncall-modal .cancel', function() {
+      jQuery('.oncall-modal .ficon-close').click();
+    });
+
+    jQuery(document).on('click.oncall_calendar', '#who-oncall-btn', function() {
+      var sidepane = new sideModal();
+      sidepane.initialize('sideModal-wrapper');
+      var onCallGroups = filterOncallGroups().map(function(group) {
+        return {
+          value: unescapeHtml(group.name),
+          id: group.id,
+          oncall: group.ocs_schedule_id
+        }
+      });
+
+      jQuery('#sideModal-wrapper .sideModal').html(
+        HBSUtils.getTemplate('oncall-calendar/whos-oncall')({
+          groups: onCallGroups,
+          header: I18n.t('js_translations.calendar.oncall.whos_oncall'),
+          groupsHeader: I18n.t('js_translations.calendar.oncall.search_oncall'),
+          agentGroup: I18n.t('js_translations.calendar.oncall.agent_group'),
+          close: I18n.t('js_translations.close')
+        })
+      );
+      jQuery('#agent-group-list').select2({
+        placeholder: I18n.t('js_translations.calendar.oncall.type_search')
+      });
+    });
+
+    jQuery(document).on('change.oncall-calendar', '#agent-group-list', function() {
+      var scheduleId = jQuery(this).find('option:selected').data('ocs-id');
+      renderOncallSidemodal(!!scheduleId);
+      oncallAgentsList(scheduleId);
+    });
+
+    jQuery(document).on('click.oncall-calendar', '.oncall-roster-radio', function() {
+        var $this = jQuery(this);
+        var $groups = jQuery('.radio-group');
+        var $content = jQuery('.' + $this[0].id + '.shift');
+        $groups.removeClass('visited');
+        var parentRadioGroup = $this.closest(".radio-group");
+        parentRadioGroup.addClass('visited');
+        jQuery('.shift-content .shift').addClass('hide');
+        $content.removeClass('hide');
+    });
+
+    jQuery(document).on('click.oncall_calendar', '#oncall-export-btn', function() {
+      var sidepane = new sideModal();
+      sidepane.initialize('sideModal-wrapper');
+      $LAB.script(LAB_URL_LIST.export_calendar).wait(function () {
+        jQuery(document).trigger('exportCalendarTemplateEvent');
+      });
+    });
+
+    jQuery(document).on('click.oncall_calendar', '#oncall_schedule_dd_ul li[data-shift-id]', function() {
+    var $this = jQuery(this);  
+    var scheduleId = $this.data('schedule-id');
+      var shiftId = $this.data('shift-id');
+      var isShiftOnly = $this.data('shift');
+      jQuery("#oncall_schedule_shift_val").data('schedule-id', scheduleId).data('shift-id', shiftId).trigger('change');
+      var selectShiftName = $this.text();
+      if(scheduleId != 'all' && shiftId != 'all' && !isShiftOnly){
+        var scheduleName = $this.closest('.dropdown-submenu').children('a').text();
+        selectShiftName = selectShiftName +' ('+scheduleName+')';
+      }
+      if(multi_workspace_mode) {
+        var workspaceElement = $this.closest('.workspace-data').find('.ws-logo-name-wrapper').clone();
+        workspaceElement.find('ws-name').remove();
+        workspaceElement.addClass('divider-right');
+        var trigger = jQuery('#oncall_shift_dd_trigger');
+        trigger.find('.ws-logo-name-wrapper').remove();
+        trigger.prepend(workspaceElement);
+      }
+      // removing ficon-checkmark icon from the previous selected element if exists
+      var existingSelector = jQuery('#oncall_schedule_dd_ul');
+      while(existingSelector.find('.ficon-checkmark').length){
+        existingSelector.find('.ficon-checkmark').removeClass('ficon-checkmark')
+      }
+      var shiftElement = $this.find('a');
+      shiftElement.addClass('ficon-checkmark');
+      jQuery('#oncall_shift_dd_trigger .fsize-14').text(selectShiftName).attr('title', selectShiftName).attr('data-shift-id', $this.data('shift-id')).attr('data-schedule-id', scheduleId);
+    });
+
+    jQuery(document).on('change.change_calender', '#calendar-filter #select_all input', function(){
+        var list = jQuery('#calendar-filter');
+        list.find('input').prop('checked', jQuery(this).is(':checked'));
+    });
+
+    jQuery(document).on('change.change_calender', '#calendar-filter input:checkbox', function(){
+        var list = jQuery('#calendar-filter'),
+            cb_select_all = list.find('#select_all input'),
+            cb_filters = list.find('input:not([name="select_all"])'),
+            cb_filters_count = cb_filters.length,
+            cb_checked_count = cb_filters.filter(':checked').length;
+
+        if(cb_filters_count != cb_checked_count)
+            cb_select_all.prop({ 'indeterminate': (cb_checked_count != 0), 'checked': (cb_checked_count != 0) });
+        else
+            cb_select_all.prop('indeterminate', false);
+        
+        changewindow_filters = '';
+        cb_filters.filter(':checked').each(function(index){
+            changewindow_filters += jQuery(this).attr('name') + (index+1 != cb_checked_count ? ',' : '');
+        });
+    });
+
+    // feedback button handlers
+    var $betaFBBox = jQuery('.legacy-feedback-widget #beta-feedback-box');
+    var $betaFBMsg = jQuery('.legacy-feedback-widget #beta-feedback-msg');
+    var $betaFBSubmitBtn = jQuery('.legacy-feedback-widget #beta-feedback-submit-btn');
+    var $betaFBSentBox = jQuery('.legacy-feedback-widget #beta-feedback-sent-box');
+    var $betaFBCharacterCounter = jQuery('.legacy-feedback-widget #beta-feedback-character-counter');
+    var $betaFBCurrentLength = jQuery('.legacy-feedback-widget #beta-feedback-current-length');
+
+    jQuery(document).on('click.oncall_calendar', '#beta-feedback-btn', function(e) {
+      e.stopPropagation();
+      $betaFBBox.hasClass('hide') ? showBetaFeedback() : hideBetaFeedback();
+    });
+
+    jQuery(document).on('click.oncall_calendar', '.legacy-feedback-widget #beta-feedback-cancel-btn', function() {
+      hideBetaFeedback();
+    });
+
+    jQuery(document).on('click.oncall_calendar', '.legacy-feedback-widget #beta-feedback-submit-btn', function() {
+      sendBetaFeedback();
+    });
+
+    jQuery(document).on('input.oncall_calendar propertychange.oncall_calendar', '.legacy-feedback-widget #beta-feedback-msg', function() {
+      updateFeedbackFormState();
+    });
+
+    function showBetaFeedback() {
+      $betaFBMsg.val('').trigger('input');
+      $betaFBBox.removeClass('hide');
+      $betaFBMsg.focus();
+    }
+
+    function hideBetaFeedback() {
+      $betaFBBox.addClass('hide');
+    }
+
+    function updateFeedbackFormState() {
+      var disableSubmit = $betaFBMsg.val().trim() === '';
+      $betaFBSubmitBtn.toggleClass('disabled', disableSubmit).attr('disabled', disableSubmit);
+
+      if ($betaFBCurrentLength.length) {
+        $betaFBCurrentLength.text($betaFBMsg.val().length);
+      }
+    }
+
+    function sendBetaFeedback() {
+      $betaFBSubmitBtn.addClass('disabled').attr('disabled', true);
+
+      jQuery.ajax({
+        type: 'POST',
+        url: '/feedback',
+        data: {
+          'feedback_msg': $betaFBMsg.val().trim(),
+          'feedback_subject': '[OnCall Management]: ',
+          'feedback_mail_type': 'OnCall Management Feedback'
+        },
+        success: function (response) {
+          hideBetaFeedback();
+          $betaFBSentBox.removeClass('hide');
+          setTimeout(function () { $betaFBSentBox.addClass('hide') }, 2000);
+        },
+        error: function (response) {
+          $betaFBSubmitBtn.removeClass('disabled').attr('disabled', false);
+          hideBetaFeedback();
+          ItilUtil.showToastr(I18n.t('js_translations.common.something_went_wrong'), 'error');
+        }
+      });
+    }
+  });
+</script>

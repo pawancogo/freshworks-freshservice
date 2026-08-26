@@ -1,0 +1,214 @@
+<script>
+  var user_email = '<%=current_user.email%>'
+  var user_name = '<%= current_user.name %>'
+  var first_name = '<%= current_user.first_name %>'
+  var last_name = '<%= current_user.last_name %>' || ""
+  var external_id = '<%=current_user.email%>:<%=current_account.full_domain%>'
+  var restoreId = '<%=current_user.agent.freshchat_restore_id%>'
+  var itsm_mode = "<%=
+  case
+  when current_account.msp? then "Freshservice for MSPs"
+  when current_account.msp_enabled? then "Single Account MSP (legacy)"
+  when current_account.multi_account_msp_enabled? then "Multi Account MSP (legacy)"
+  else
+    "Service Desk"
+  end
+    %> ";
+
+  jQuery.getScript("<%=AppConfig['freshchat']['js_link']%>").done(function() {
+    window.channels = getTags();
+    
+    window.fcWidget.init({
+      token: "<%=AppConfig['freshchat']['token']%>",
+      host: "<%=AppConfig['freshchat']['host']%>",
+      externalId: external_id,
+      restoreId: restoreId ? restoreId : null,
+      siteId: 'fswebapp',
+      firstName: first_name,
+      lastName: last_name,
+      email: user_email,
+      <% if freshchat_widget_uuid().present? %> 
+        widgetUuid: "<%= freshchat_widget_uuid() %>",
+      <% end %>
+      tags: channels,
+      config: {
+        hideFAQ: <%= current_account.msp? %>,
+        disableEvents: "<%= !current_account.is_analytics_enabled? %>",
+        headerProperty: {
+          backgroundColor: '#206dd1'
+        },
+        cssNames: {
+          widget: 'freshchat_user_widget'
+        },
+        content: {
+          actions: {
+            csat_no: "<%= I18n.t('freshchat.csat_no') %>",
+            csat_yes: "<%= I18n.t('freshchat.csat_yes') %>"
+          },
+          headers: {
+            csat_question: "<%= I18n.t('freshchat.csat_question') %>"
+          }
+        }
+      },
+      locale: "<%= I18n.locale %>"
+    });
+
+    window.fcWidget.on('widget:loaded', function() {
+      loadUser();
+    });
+
+    window.fcWidget.on("widget:opened", function(resp) {
+      freshChatUserUpdate();
+      jQuery(".freshchat_user_widget").addClass("open");
+    });
+
+    window.fcWidget.on("widget:closed", function(resp) {
+      jQuery(".freshchat_user_widget").removeClass("open");
+    });
+
+    window.fcWidget.on("dialog:opened", function(resp) {
+      jQuery(".freshchat_user_widget").addClass("open");
+    });
+
+    window.fcWidget.on("dialog:closed", function(resp) {
+      jQuery(".freshchat_user_widget").removeClass("open");
+    });
+
+    jQuery('#request-demo-button').on('click', function() {
+      requestDemo();
+    });
+
+    function getTags() {
+      var tags = jQuery(".freshchat_tags").data('tags');
+      if (!tags) {
+        tags = <%= freshchat_tags().to_json.html_safe %>
+      }
+
+      if ((typeof account_attributes !== 'undefined' && account_attributes.account_type !== 'trial') && Array.isArray(tags)) {
+        // add MRR tag to freshchat
+        var currentMRR = +("<%=current_account.subscription_from_cache.cmrr %>");
+        var currentPlan = +("<%= current_account.subscription_from_cache.subscription_plan_id %>");
+        // chat is currently enabled for the following plans: blossom, garden, estate, forest, blossomfeb2018, garden2018, estate2018, forest2018, starter, growth, pro, enterprise
+        var chatEnabledPlans = [2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17]; // todo: @narendran - check if freshchat is allowed for essentials.
+
+        var mrrConfig = [{
+            min: -1,
+            max: 700,
+            tag: 'digital-all-admins',
+            planSpecific: true
+          },
+          {
+            min: 700,
+            max: 3300,
+            tag: 'mid-tier-all-admins',
+            planSpecific: true
+          },
+          {
+            min: 3300,
+            max: Infinity,
+            tag: 'top-tier-all-admins',
+            planSpecific: true
+          }
+        ];
+
+        mrrConfig.forEach(function(config) {
+          var inRange = currentMRR > config.min && currentMRR <= config.max;
+          var tagNotPresent = jQuery.inArray(config.tag, tags) === -1;
+          var inChatEnabledPlan = jQuery.inArray(currentPlan, chatEnabledPlans) !== -1;
+
+          if (inRange && tagNotPresent && (!config.planSpecific || (inChatEnabledPlan && config.planSpecific))) {
+            tags.push(config.tag + '-' + account_attributes.mode);
+          }
+        });
+      }
+      return tags
+    }
+
+    function loadUser() {
+      window.fcWidget.user.get(function(resp) {
+        var status = resp && resp.status;
+        if (status === 200) {
+          if (!restoreId) {
+            updateUser(resp);
+          }
+          setTagsForPjaxPage();
+        } else if ([401, 403, 404].includes(status) && !restoreId) {
+          /*
+           * User doesn't exist
+           * Use this block only if you want to create the user on load
+           */
+          window.fcWidget.user.create(function(response) {
+            updateUser(response);
+          });
+        } else if ([401, 404, 409].includes(status) && restoreId) {
+          /*
+           * Data Mismatch : Can't load the user for the given config
+           * Reset restoreId if exist so a new user will be created when there is mismatch
+           */
+          window.fcWidget.user.create(function(response) {
+            updateUser(response);
+          });
+        }
+      });
+    }
+
+    function requestDemo() {
+      var name = 'Product Demo';
+      var replyText = I18n.t('js_translations.user_onboarding.demo_reply_text', {
+        product_name: '<%= Freshservice::Support.support_name %>'
+      });
+      var send = true;
+      // TODO: Once Translation for replyText is Done, We need to set the locale to send the request in respective lang.
+      // var currentUserLang = "<%= current_user.language %>"
+      // window.fcWidget.user.setLocale(currentUserLang);
+
+      if (!window.fcWidget.isOpen()) {
+        window.fcWidget.open({
+          name,
+          replyText,
+          send
+        });
+      }
+    }
+
+    function updateUser(resp) {
+      setFcToken(resp.data);
+      freshChatUserUpdate();
+      window.fcWidget.setTags(channels);
+    }
+
+    function freshChatUserUpdate() {
+      window.fcWidget.user.setProperties({
+        firstName: first_name,
+        lastName: last_name,
+        email: user_email,
+        "Id": "<%=current_account.id %>",
+        "Plan": "<%=current_account.subscription_from_cache.subscription_plan.name%>",
+        "Account URL": "<%=current_account.full_domain %>",
+        "Account State": "<%=current_account.subscription_from_cache.state %>",
+        "MRR": "<%=current_account.subscription_from_cache.cmrr %>",
+        "Admin": "<%=(current_user.is_account_admin? || current_user.is_admin?)%>",
+        "Reseller": "<%=current_account.reseller_paid_account? %>",
+        "Account Mode": itsm_mode,
+        "Auto Collection": "<%= current_account.account_additional_settings_from_cache.additional_settings[:auto_collection] %>"
+      });
+    }
+
+    function setFcToken(data) {
+      var response = jQuery.ajax({
+        type: "POST",
+        url: "/agents/save_freshchat_restore_id/",
+        data: {
+          "restore_id": data.restoreId
+        }
+      });
+    }
+
+    function setTagsForPjaxPage() {
+      jQuery(document).on("pjax:success", function() {
+        channels = getTags();
+        window.fcWidget.setTags(channels);
+      });
+    }
+  });
+</script>

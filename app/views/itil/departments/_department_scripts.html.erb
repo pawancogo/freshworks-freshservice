@@ -1,0 +1,109 @@
+<%= javascript_tag do %>
+    jQuery(document).ready(function () {
+        id = "<%= id %>";
+        var user_id = <%= (local_assigns.has_key?(:user_id) && user_id) ? user_id : 0 %>;
+        var workspace_id = <%= ((local_assigns.has_key?(:workspace_id) && workspace_id) ? workspace_id : nil).to_json %>;
+        var isScopedToWorkspace = <%= (local_assigns.has_key?(:is_scoped_to_workspace) && is_scoped_to_workspace).to_json %>;
+        var url = "<%= local_assigns.has_key?(:for_requester) ?  "/support/tickets/autocomplete_for_requesters" : "/search/autocomplete/departments"%>";
+        var allowclear = <%= (defined?(allowclear) && allowclear == false) ? false : true %>;
+        var $el = jQuery("#" + id);
+
+        if(typeof BRPopulateUtil == "undefined")
+        {
+          function BRPopulateUtil(brExecutor, fieldName){
+            this.isEnabled = !_.isEmpty(brExecutor) && !_.isEmpty(brExecutor.fieldStates) && !_.isEmpty(brExecutor.fieldStates[fieldName]) && (!_.isEmpty(brExecutor.fieldStates[fieldName]["populate"]) || !_.isEmpty(brExecutor.fieldStates[fieldName]["remove"]));
+            this.brExecutor = brExecutor;
+            this.init = function(){
+            if(this.isEnabled){
+              this.populateOptionsList = this.brExecutor.fieldStates[fieldName]["populate"] || [];
+              this.removeOptionsList = this.brExecutor.fieldStates[fieldName]["remove"] || [];
+              }
+            }
+            this.init();
+            this.isValidChoice = function(item, id){
+            if (id != ""){
+              var dispId = item.display_id || item.id;
+                if (!_.isEmpty(this.populateOptionsList) && !_.include(this.populateOptionsList, dispId)){
+                  return false;
+                } else if (!_.isEmpty(this.removeOptionsList) && _.include(this.removeOptionsList, dispId)){
+                  return false;
+                }
+              }
+              return true;
+            }
+          }
+        }
+        function initSelect2() {
+            var options = {
+                placeholder: " ",
+                minimumInputLength: 2,
+                multiple: false,
+                allowClear: allowclear,
+                maximumSelectionSize: 1,
+                data: [],
+                ajax: {
+                    url: url,
+                    dataType: 'json',
+                    data: function (term) {
+                        var autoCompleteQueryParamsByWorkspaceStrategy = {};
+                        if (window.WorkspaceStrategiesUtils && window.WorkspaceStrategiesUtils.getAutoCompleteQueryParams && isScopedToWorkspace) {
+                            autoCompleteQueryParamsByWorkspaceStrategy = window.WorkspaceStrategiesUtils.getAutoCompleteQueryParams({
+                                strategy: (window.account_attributes && window.account_attributes.mode) || null,
+                                entity: 'departments',
+                                workspaceId: workspace_id
+                            });
+                        }
+
+                        return Object.assign({
+                            v: term,
+                            user_id: user_id,
+                            email_id: ((document.getElementsByName('helpdesk_ticket[email]') != undefined) &&
+                                (document.getElementsByName('helpdesk_ticket[email]').length > 0)) ?
+                                document.getElementsByName('helpdesk_ticket[email]')[0].value : ''
+                        }, autoCompleteQueryParamsByWorkspaceStrategy);
+                    },
+                    results: function (data) {
+                        var results = [];
+                        var brUtilObj = new BRPopulateUtil(window.businessRulesFormValidator, "department_id");
+                        jQuery.each(data.results, function (i, item) {
+                            if(brUtilObj.isEnabled && !brUtilObj.isValidChoice(item, id)){
+                              return null;
+                            }
+                            results.push({id: item.id, name: item.value});
+                        });
+                        return {results: results}
+
+                    }
+                },
+                initSelection: function (element, callback) {
+                    dep = <%=raw department.to_json %>;
+                    if (dep != null) {
+                        var data = {id: dep.itil_department.id, name: dep.itil_department.name};
+                        callback(data);
+                    }
+                },
+                specialFormatting: true,
+                formatResult: function (result, container, query) {
+                    name = result.name;
+                    display_result = "<b>" + name + "</b><br><span class='select2_list_detail'></span>";
+                    return display_result;
+                },
+                formatSelection: function (result, container, query) {
+                    return result.name;
+                },
+                formatNoMatches: function () {
+                    return "<%= msp_content_change('user.no_department')%>";
+                },
+                formatInputTooShort: function (input, min) {
+                    return I18n.t("js_translations.enter_characters", {char_count: (min - input.length)});
+                },
+                formatSelectionTooBig: function (limit) {
+                    return "You can only select " + limit + " <%= msp_content_change('user.department')%>" + (limit == 1 ? "" : "s");
+                }
+            };
+            $el.select2(options).select2('val', []);
+        };
+        $el.select2("destroy");
+        setTimeout(initSelect2, 250);
+    });
+<% end %>

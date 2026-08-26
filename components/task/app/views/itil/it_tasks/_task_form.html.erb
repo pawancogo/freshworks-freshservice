@@ -1,0 +1,148 @@
+<%= f.error_messages %>
+<h3><%= (item.id.nil?)? t("itil.task.add_task") : t("itil.task.edit_task") %></h3>
+<ul class="mt15">
+  <% parent_item = item || @item %>
+
+  <li class="row-fluid">
+    <div><%= f.label :title, required_star(t("itil.task.title")) %></div>
+    <div class="field_input"><%= f.text_field :title,:class => "required text", :value => (item.title.html_safe unless item.title.nil?) %></div>
+    <%= f.hidden_field :user_id, :value => current_user.id %>
+  </li>
+  <li class="row-fluid">
+    <div class="mt5"><%= f.label :description, t("itil.task.note") %></div>
+    <div class="field_input"><%= f.text_area :description, :value => (item.description unless item.description.nil?), :rows => "5" %></div>
+  </li>
+  <% if Workspace.multi_workspace_mode? %>
+    <li class="row-fluid">
+      <div class="mt5 span6">
+        <%= f.label :workspace_id, required_star(I18n.t('problem_fields.fields.workspace')) %>
+        <%= f.select :workspace_id, Workspace.dropdown_choices_by_privilege, { selected: parent_item.workspace_id }, { class: 'select2 w100', id: 'workspace_id', :onchange =>  "changeGroupListInTask(this);changeAgentListInTask(this);" } %>
+      </div>
+    </li>
+  <% end %>
+  <li class="row-fluid">
+    <div class="span6">
+            <%= f.label :group_id, t('ticket.group') %>
+            <div>
+              <% current_context = (Workspace.multi_workspace_mode? && parent_item.present?) ? parent_item.workspace : current_account %>
+              <%= f.select :group_id, options_for_select(current_context.groups_from_cache.collect{ |group| [CGI.unescapeHTML(group['name']), group['id']] }, :selected => item.group_id),{:include_blank => '...'}, { :onchange => "changeAgentListInTask(this)" ,:class => "select2 group_id w100", id: 'task_group_id'} %>
+            </div>
+    </div>
+    <div class="span6">
+            <%= f.label :owner_id, t("itil.task.assign_to"), :class => "field_label" %>
+            <div>
+              <%
+                options = {selected: item.owner_id}
+                options[:disabled] = item.owner_id if item.owner&.deactivated_agent?
+              %>
+              <%= f.select :owner_id, "<option value="">...</option>".html_safe<<options_for_select(item.group_agents, options), {}, {:class => "select2 owner_id w100", :id=>"task_owner_id"} %>
+            </div>
+    </div> 
+  </li>
+  <li class="row-fluid">
+    <div class="span3">
+      <%= f.label :status, t("itil.task.status"), :class=>"field_label" %>
+      <div>
+        <%= f.select(:status, Itil::ItTask.status_options, {}, {:class=>"w100 select2"}) %>
+      </div>
+    </div>
+    <div class="span3">
+      <%= f.label :notify_before, t("itil.task.notify_before"), :class=> "field_label" %>
+      <div>
+        <%= f.select(:notify_before, Itil::ItTask.notify_time_options, {:selected => item.notify_before.to_i}, {:class =>"w100 select2"}) %>
+      </div>
+    </div>
+    <% unless !is_edit && Account.current.ola_policy_enabled?(type.singularize) %>
+      <div class="span6">
+        <%= f.label :due_date, t("itil.task.due_date"), :class=> "field_label" %>
+        <div class="date_time_box">
+          <%= f.text_field :due_date_date, :id=>"itil_it_task_due_by_date#{item.id}",:class => "datepair required span3  date itil_default_date", :value => account_date_format((item.due_date.nil? ? Time.roll_forward(1.day.from_now).to_date : item.due_date),"date")  %>
+          <%= f.text_field :due_date_time, :class => "span3 time_input ui-timepicker-input datepair", :value => account_date_format((item.due_date.nil? ? Time.end_of_workday(Time.roll_forward(1.day.from_now)) : item.due_date), "time")  %>
+        </div>
+      </div>
+    <% end %>
+  </li>
+  <% if current_account.workload_management_enabled? %>
+    <li class="row-fluid">
+      <div class="span3 itil_it_task_planned_start_date_old_form">
+        <%= f.label :planned_start_date, t("itil.task.planned_start_date"), :class=> "field_label" %>
+        <div class="date_time_box">
+          <%= f.text_field :planned_start_date_date, :id=>"itil_it_task_planned_start_date_date#{item.id}", :class => "datepair span3 date itil_default_date", :value => account_date_format((item.planned_start_date.nil? ? Time.zone.now : item.planned_start_date), "date") %>
+          <%= f.text_field :planned_start_date_time, :id=>"itil_it_task_planned_start_date_time#{item.id}", :class => "span3 time_input ui-timepicker-input datepair", :value => account_date_format((item.planned_start_date.nil? ? Time.zone.now : item.planned_start_date), "time") %>
+        </div>
+      </div>
+      <div class="span3 itil_it_task_planned_end_date_old_form">
+        <%= f.label :planned_end_date, t("itil.task.planned_end_date"), :class=> "field_label" %>
+        <div class="date_time_box">
+          <%= f.text_field :planned_end_date_date, :id=>"itil_it_task_planned_end_date_date#{item.id}", :class => "datepair span3 date itil_default_date", :value => account_date_format((item.planned_end_date.nil? ? Time.roll_forward(1.day.from_now).to_date : item.planned_end_date), "date") %>
+          <%= f.text_field :planned_end_date_time, :id=>"itil_it_task_planned_end_date_time#{item.id}", :class => "span3 time_input ui-timepicker-input datepair", :value => account_date_format((item.planned_end_date.nil? ? Time.end_of_workday(Time.roll_forward(1.day.from_now)) : item.planned_end_date), "time") %>
+        </div>
+      </div>
+      <div class="span2">
+        <%= f.label :planned_effort, t("itil.task.planned_effort"), :class=> "field_label" %>
+        <div class="field_input">
+          <%= f.text_field :planned_effort, :id=>"itil_it_task_planned_effort", :class => "effort_format w100", :placeholder => t('workload-management.effort_placeholder'), :value => (item.planned_effort unless item.planned_effort.nil?) %>
+        </div>
+      </div>
+    </li>
+  <% end %>
+  <li class="row-fluid">
+    <div class="button-container">
+      <div class="pull-left">
+        <div id="googlecheck">
+          <%= check_for_google_calendar(f, item) %>
+        </div>
+    </div>
+      <% if item.id.nil? %>
+      <%= f.submit t("add"), :class => "btn btn-primary pull-right", :"data-disable-with" => t('itil.task.loading') %>
+        <%= link_to_function "#{I18n.t('cancel')}", "cancel_new_task()", :class => "btn pull-right task-cancel" %>
+      <% else %>
+        <% if (type == "tickets" ? privilege?(:manage_ticket_tasks) : edit_privilege?(@item)) %>
+          <%= link_to_remote t("delete"), :url => itil_it_task_path(:task_id => item.id, :module => @item.class.name.split("::").second.downcase.pluralize, :id => @item.display_id), :method => :delete, :html => { :class => "btn pull-right"} %>
+        <% end %>
+        <%= f.submit t("update"), :class => "btn btn-primary pull-right" %>
+        <%= link_to_function "#{I18n.t('cancel')}", "jQuery('#edit_it_task_#{item.id}').validate().resetForm();jQuery('#add_new_task').show();jQuery('#edit_form_container_#{item.id}').prev('.task-details').show();jQuery('#edit_form_container_#{item.id}').hide();", :class => "btn pull-right task-cancel" %>
+      <% end %>
+    </div>
+    <div class="clear"></div>
+  </li>
+</ul>
+<%= javascript_tag do %>
+    var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+    jQuery('document').ready(function() {
+      if(isWLMEnabled) {
+        if(jQuery('#itil_it_task_planned_start_date_date<%= item.id %>').length && jQuery('#itil_it_task_planned_end_date_date<%= item.id %>').length){
+          datetime_pair_automation('#itil_it_task_planned_start_date_date<%= item.id %>', '#itil_it_task_planned_start_date_time<%= item.id %>', '#itil_it_task_planned_end_date_date<%= item.id %>', '#itil_it_task_planned_end_date_time<%= item.id %>');
+        }
+      } 
+      <% if Workspace.multi_workspace_mode? %>
+        ItilUtil.redefineWsSelect2("#new_itil_task_form #workspace_id");
+      <% end %>
+    });
+
+    
+    jQuery('.owner_id').on('change',function(e){
+     if (this.value == "")
+       jQuery(this).parents('form').find('#googlecheck').hide();
+     else
+       jQuery(this).parents('form').find('#googlecheck').show();
+    });
+
+    function cancel_new_task(){
+      jQuery('#add_task_form').hide();
+      jQuery("#add_task_form form")[0].reset();
+      jQuery('#add_task_form .select2').trigger('change.select2');
+      jQuery('#add_task_form .ui-timepicker-input').trigger('change.timepicker');
+      jQuery("#new_itil_task_form").validate().resetForm();
+      if(jQuery('#tasks_tabs').hasClass('hide'))
+      {
+        jQuery('#empty_tasks').show();
+      }
+      else
+      {
+        jQuery('#add_new_task').show();
+      }
+    }
+
+    
+<% end %>

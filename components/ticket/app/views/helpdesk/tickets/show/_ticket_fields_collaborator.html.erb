@@ -1,0 +1,82 @@
+<div class="mt10">
+	<% collab_fields = @ticket.account.ticket_fields.where(default: 1) + @ticket.account.ticket_fields.custom_fields %>
+	<% collab_fields.each do |field|%>
+		<% next if field.section_field? || ["default_description","default_subject","default_requester"].include?(field.field_type)# check if child and return %> 
+		<% placeholder="---"
+		if field.has_sections?
+			picklist = field.picklist_values.detect {|p| p.value == @ticket.send(field.name)}%>
+			<p>
+				<span class="muted"><%= field.label %> :</span>
+				<span><%= picklist.value || placeholder %></span>
+			</p>
+			<% if picklist
+				picklist.section_ticket_fields.each do |section_tkt_field|
+					section_field_value = @ticket.send(section_tkt_field.field_name)
+			        
+					if section_tkt_field.field_type == "nested_field"
+			        	section_field_value = nested_ticket_field_value(@ticket, 
+			                                  section_tkt_field) %>
+			            <p>
+							<span class="muted"><%= section_tkt_field.label %> :</span>
+							<span><%= section_field_value[:category_val] || placeholder %></span>
+						</p>                       
+						
+						<% section_tkt_field.nested_ticket_fields.each do |nested_field|
+							if @ticket.send(nested_field.name) %>
+								<p class="nested_field_align">
+									<span class="muted"><%= nested_field.label %> :</span>
+									<span><%= @ticket.send(nested_field.name)%></span>
+								</p>
+							<%end
+						end
+			        else
+			        	if section_tkt_field.field_type=="custom_checkbox"
+			        		placeholder="No"
+			        		section_field_value="Yes" if section_field_value
+			        	elsif section_tkt_field.field_type=="custom_date"
+			        		section_field_value= formated_date(section_field_value) if section_field_value
+			        	end%>
+				       	<p>
+							<span class="muted"><%= section_tkt_field.label %> :</span>
+							<span><%= section_field_value || placeholder %></span>
+						</p> 
+					<% end
+				end  # picklist iteration ends here
+			end
+		else
+			if field.field_type=="default_agent"
+				field_value= @ticket.responder_name
+			elsif ["default_source","default_status","default_urgency","default_impact","default_priority","default_group"].include?(field.field_type)
+				field_value= @ticket.send("#{field.name}_name")
+			else
+				field_value= @ticket.send(field.name)
+				if field.field_type=="custom_checkbox"
+	        		placeholder="No"
+	        		field_value="Yes" if field_value
+	        	elsif field.field_type=="custom_date"
+	        		field_value= formated_date(field_value) if field_value
+	        	end
+			end %>
+			<p>
+				<span class="muted"><%= field.label %> :</span>
+				<span><%= field_value || placeholder %></span>
+			</p>
+			<% if field.field_type == "nested_field" || "default_category"
+				field.nested_ticket_fields.each do |nested_field|
+					if @ticket.send(nested_field.name) %>
+						<p class="nested_field_align">
+							<span class="muted"><%= nested_field.label %> :</span>
+							<span><%= @ticket.send(nested_field.name)%></span>
+						</p>
+					<% end
+				end
+			end
+		end %>
+	<%end%>
+	<% if @ticket.tags.any? %>
+		<p>
+			<span class="muted"><%= I18n.t("ticket_fields.fields.tags") %> :</span>
+			<span><%= @ticket.tags.collect{|tag| tag.name}.join(', ') %></span>
+		</p>	
+	<% end %>
+</div>

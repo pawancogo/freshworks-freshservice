@@ -1,0 +1,92 @@
+<% if !item.closed? && @approval && ![:approved, :rejected, :cancelled, :peer_responded].include?(Itil::Approval::APPROVAL_TOKEN_BY_KEY[@approval.approval_status]) %>
+	 <div class="pull-right">
+     <% force_authenticated = current_account.force_authn_for_public_url? &&
+         !check_force_authenticated_redis_key?(@item)%>
+     <% if force_authenticated %>
+       <% request_details = @item.is_a?(Helpdesk::Ticket) ? helpdesk_ticket_path(@item.display_id) : itil_change_path(@item.display_id) %>
+       <%= link_to  t('itil.approvals.approve'), support_login_path(:request_details => request_details) %> / <%= link_to t('itil.approvals.reject'), support_login_path(:request_details => request_details) %>
+     <% else %>
+        <%= link_to t('itil.approvals.approve'), "javascript:void(0)", class: "sidebar_remark_toggle", :id => "approve_approval", :before => "var _this = jQuery(this);_this.html(\"<div class='loading-small sloading'></div>\")", "data-status"=> Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:approved] %>
+        / <%= link_to t('itil.approvals.reject'), "javascript:void(0)", class: "sidebar_remark_toggle", :id => "reject_approval", :before => "var _this = jQuery(this);_this.html(\"<div class='loading-small sloading'></div>\")", "data-status"=> Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:rejected] %>
+     <% end %>
+        <div class="posrel">
+          <div id="approval_form_container" class="sidebar_container hide">
+            <!-- dropdown menu -->
+            <%= form_tag(:multipart => true, :before => "if(!jQuery(this).valid()){return false}", :html => { :id => "approval_form", :class => "navbar-form"} ) do %>
+              <div class="remark_form">
+                <%= label_tag :remarks, required_star(t('itil.approvals.remarks.remark')) %>
+                <%= text_area_tag :sidebar_remark, "", :placeholder => I18n.t('itil.approvals.remarks.placeholder'), 
+                :class => "required" %>
+                <%= hidden_field_tag :sidebar_approve_status %>
+                <div class="clearfix form_button">
+                	<%= submit_tag I18n.t('itil.approvals.send'), :id =>"submit_approval", :class => "btn pull-right btn-primary" %>
+                	<%= link_to I18n.t('itil.approvals.cancel'), "javascript:void(0)", :id =>"cancel_approval", :class => "btn pull-right" %>
+                </div>
+              </div> 
+            <% end %>
+          </div>
+        </div>
+    </div> 
+<%end%>
+
+<%= javascript_tag do %>
+
+	<% if @approval %>
+  
+	  jQuery(function($){
+		$('#cancel_approval').on('click', function(e){
+	    	$(".sidebar_container").hide();
+	    });
+
+	    $('#submit_approval').on('click', function(e){
+	      e.preventDefault();
+        <% token = @approval.generate_jwt_token %>
+        if($('#sidebar_remark').valid())
+        {
+          $(e.target).attr("disabled", "true");
+          $.ajax({
+            url: "<%= "#{public_approval_path(:id => 'token')}?value=#{token}" %>",
+            type: "PUT",
+            data: {
+              "itil_approval[approval_status]": $('#sidebar_approve_status').val(),
+              "itil_approval[remark]": $('#sidebar_remark').val()
+            },
+            success: function (data) {
+              <% if current_account.force_authn_for_public_url? %>
+                if(data.expired_key){
+                  window.location.href= "<%= support_login_path %>"
+                }
+              <% end %>
+            },
+            error: function() {
+              $(e.target).removeAttr("disabled");
+            }
+          });
+        }
+	    });
+
+	    $('.sidebar_remark_toggle').on('click', function(e){
+	      $(".sidebar_container").hide();
+	      if($(this).data("status") == 1)
+	      {
+	        $(this).closest("#approval_container").find(".remark_form .required_star").hide();
+	        $("#sidebar_remark-error").hide();
+	        $("#sidebar_remark").removeClass("required");
+        	$(this).closest("#approval_container").find("#approval_form_container").addClass("approval_posrel");
+        	button_text = "<%= t('itil.approvals.approve') %>";
+	      }
+	      else
+	      {
+	        $(this).closest("#approval_container").find(".remark_form .required_star").show();
+	        $("#sidebar_remark").addClass("required");
+        	$(this).closest("#approval_container").find("#approval_form_container").removeClass("approval_posrel");
+        	button_text = "<%= t('itil.approvals.reject') %>";
+	      }
+	      $(this).closest("#approval_container").find(".remark_form input[type='submit']").val(button_text);
+	      $('#sidebar_approve_status').val($(this).data("status"));
+	      $(".sidebar_container").show();
+	    });
+	  });
+	<% end %>
+
+<% end %>

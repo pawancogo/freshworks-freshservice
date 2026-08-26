@@ -1,0 +1,110 @@
+<% content_for :layoutType do -%>announcements_list <%- end %>
+<% content_for :sidebar do %> &nbsp; <% end %>
+<%= error_messages_for :announcement, id: 'errorExplanation', class: 'errorExplanation' %>
+<%= form_for @announcement,
+    :url  => itil_announcement_path(@announcement),
+    :html => { :multipart => true } do |f| -%>
+	<% extra = ''; %>
+  	<% if privilege?(:delete_announcements, @announcement, true) %>
+  		<% extra = "#{link_to t('delete'), "", :class => 'btn left_margin', "data-target" => "#announcement-delete-box", "rel" => "freshdialog", "title" => t('announcement.delete'), "data-submit-label" => t('delete'), "data-width" => "500px", "data-close-label" => t('cancel')}" %>
+  	<% end %>
+  	<%= generate_breadcrumbs(params, f, :extra_buttons_html => extra.html_safe) %>
+	<%= render :partial => "form", :locals => {:f => f} %>
+<% end -%>
+<%#= dummy links for freshdialog %>
+<%= link_to(t('delete'), itil_announcement_path(@announcement), :method => 'delete', :class => "hide", :id => "delete_announcement_link") %>
+<button class='btn left_margin hide' id="confirm_box_button" rel="freshdialog" data-target="#announcement-confirm-box" title="<%= t('general.confirm') %>" data-submit-label="<%= t('plain_yes') %>" data-width="500px" data-close-label="<%= t('plain_no') %>"></button>
+
+<div class="hide" id="announcement-delete-box">
+	<p class="margin-bottom"> <%= t('announcement.delete_announcement_confirm') %> </p>
+</div>
+<div class="hide" id="announcement-confirm-box">
+	<p class="margin-bottom"> <%= t('announcement.resend_email') %> </p>
+</div>
+<%= javascript_tag do %>
+	//freshdialog related code
+	jQuery(document).on('click', '#announcement-delete-box-submit', function(e){
+		e.preventDefault();
+		jQuery('#announcement-delete-box').modal("hide");
+		jQuery('#delete_announcement_link').trigger('click');
+	});
+
+	jQuery(document).on('click', '#announcement-confirm-box-submit', function(e){
+		e.preventDefault();
+		jQuery('#announcement-confirm-box').modal("hide");
+		var input_element = jQuery("<input>").attr({type: "hidden",name: "resend_email", value: "true"});
+		jQuery("form.edit_itil_announcement").append(input_element).submit();
+	});
+
+	jQuery(document).on('click', '#announcement-confirm-box-cancel', function(){
+		jQuery("form.edit_itil_announcement").submit();
+	});
+
+	//edit - resend announcement mail related code
+	<% if @announcement.active? %>
+		var init_values = {};
+		
+		var keys = {"title": "#itil_announcement_title", "description": "#add_announcement_text", "visibility": "form.edit_itil_announcement input[type=radio]:checked", "grouped_select" : "#add_groups", "send_email": "#itil_announcement_send_email:checked", "cc_list": "#itil_announcement_cc_list" }
+		
+		function compareValues(k, v) {
+			if(init_values[k].constructor === Array) {
+				return init_values[k].join("") != jQuery(v).val().join("");
+			}
+			return init_values[k] != (jQuery(v).val() || "")
+		}
+
+		// bind - to run before validator
+		jQuery("form.edit_itil_announcement #itil_announcement_submit").bind("click", function(event){
+			//return if invalid
+			if(!jQuery(this).closest("form").valid()) return false;
+
+			prompt_condition = false;
+
+			//if send_email is checked
+			send_mail_check = jQuery(keys["send_email"]).val();
+			
+			try {
+				//check if any data has changed
+				jQuery.each(keys, function(k, v) {
+			    	// ignore change in send_email key
+		    		if(k != "send_email") {
+			    		if(compareValues(k, v)) {
+			    			prompt_condition = true;
+			    			return false; //quick exit
+		    			}
+			    	}
+			  	});
+			  	if(prompt_condition && send_mail_check) {
+			  		if(!init_values["send_email"]) {
+			  			var input_element = jQuery("<input>").attr({type: "hidden",name: "resend_email", value: "true"});
+			  			jQuery(this).closest("form").append(input_element);
+			  		}
+			  		else
+			  		{
+			  			event.preventDefault();
+			  			//trigger confirm box
+			  			jQuery("#confirm_box_button").click();
+			  			return false;
+
+			  		}
+			  	}
+		  	}
+		  	catch(ex) { return true; }
+		});
+
+		// called from announcements/_form.html.erb as well.
+		function init_values_on_load() {
+			jQuery.each(keys, function(k, v) {
+		    	init_values[k] = jQuery(v).val() || "";
+		  	});
+		}
+
+		jQuery(document).ready(function(){
+			//if grouped visibility, initializing init_values is done from form after ajax load
+			if(jQuery(keys["visibility"]).val() != "3") {
+				init_values_on_load();
+			}
+	  		jQuery("#itil_announcement_planned_start_date_date, #itil_announcement_planned_start_date_time").attr("disabled", true);
+		});
+	<% end -%>
+<% end -%>

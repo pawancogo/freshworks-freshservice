@@ -1,0 +1,170 @@
+<% content_for :layoutType do -%>tree_struct<%- end %>
+<% content_for :sidebar do -%>&nbsp;<%- end %>
+<%
+    not_old_sandbox = !Account.current.old_sandbox?
+    has_restricted_placeholder = @has_restricted_placeholder
+    has_restricted_placeholder_access = User.current.privilege?(:manage_restricted_field_group_placeholders)
+    disable_input = not_old_sandbox && has_restricted_placeholder && !has_restricted_placeholder_access
+    banner_content = ''
+    if not_old_sandbox && has_restricted_placeholder
+       banner_content = has_restricted_placeholder_access ? I18n.t('js_translations.user_field_groups.banner.private_fields_used_warning') : I18n.t('js_translations.user_field_groups.banner.private_fields_access_warning')
+    end
+%>
+<%= render :partial => "admin/shared/filter_jsinit", :locals => { :filter_type => "va_rule", :placeholders => ticket_placeholders.merge(event_placeholders) } %>
+<%= f.error_messages :object_name => 'rule' %>
+<div class="form-horizontal">
+	<% if banner_content.present? %>
+		<div class="fs-banner warning banner-spacing"><div class="banner-content"><%= banner_content %></div></div>
+	<% end %>
+	<input type="hidden" name="id"   value="" />
+	<input type="hidden" name="type" value="virtual_agents" />
+	<div class="control-group">
+		<%= f.label :name, (t('dispatch.rule_name')+"<span class='required_star'>*</span>").html_safe, :class => "control-label" %>
+		<div class="controls">
+			<label class="overlabel" for="va_rule_name"><%= t("example") %>: <em>"<%=t('dispatch.info1')%>"</em> </label>
+			<%= f.text_field :name, :class => "required text input-xxlarge" %>
+		</div>
+	</div>
+	<div class="control-group">
+		<%= f.label :description, t('dispatch.description'), :class => "control-label" %>
+		<div class="controls">
+			<label class="overlabel" for="va_rule_description">
+				<%= t("example") %>: <em>"<%=t('dispatch.info2')%>"</em>
+			</label>
+			<%= f.text_area :description, :class => "smallpara input-xxlarge", :value => (sanitize @va_rule.description || '') %>
+		</div>
+	</div>
+	<ul class="ui-form observer no-background">
+		<li class="conditions-section">
+			<h3 class="lead">
+				<%=t('dispatch.conditions')%>
+				<label class="muted"><%=t('dispatch.info3')%></label>
+			</h3>
+
+			<div class="choicelist condition-filter">
+				<% if classic_ui_enabled? %>
+					<div class = "match-type">
+						<%= f.radio_button  :match_type, 'any', :class => "radio" %> <%= f.label :match_type_any, t('dispatch.match_any').html_safe, :class => "radiolabel" %>
+						<%= f.radio_button  :match_type, 'all', :class => "radio" %> <%= f.label :match_type_all, t('dispatch.match_all').html_safe, :class => "radiolabel" %>
+					</div>
+				<% end %>
+				<div class="based-on">
+					<%= f.label I18n.t('admin.supervisor_rule.based_on'), :class => "control-label" %>
+					<% value = @obj&.based_on_bhrs ? VaRule::SUP_EXEC_BASED_ON[:business_hrs] : VaRule::SUP_EXEC_BASED_ON[:calendar_hrs] %>
+					<div class="based-on-select">
+						<%= f.select_tag("va_rule[based_on]", options_for_select(VaRule.based_on, value), class: "select2 rule_drop" )%>
+						<i class="ficon-info_icon tooltip pr5 based_on-info hide" title="<%= I18n.t('admin.supervisor_rules.based_on_info') %>"></i>
+					</div>
+				</div>
+			</div>			
+			<div class="condition-set-container">
+				<% unless classic_ui_enabled? %>
+					<div class = "match-type">
+						<span>
+							<%= f.radio_button  :match_type, 'any', :class => "radio" %> <%= f.label :match_type_any, t('dispatch.match_any').html_safe, :class => "radiolabel" %>
+						</span>
+						<span>
+							<%= f.radio_button  :match_type, 'all', :class => "radio" %> <%= f.label :match_type_all, t('dispatch.match_all').html_safe, :class => "radiolabel" %>
+						</span>
+					</div>
+				<% end %>
+				<div class="conditionset" id="filterDOM">
+					<div id="RuleList" class="rule_list"></div>
+					<fieldset class="addchoice">
+						<i class="rounded-add-icon pull-left"></i>	
+								<p><%=t('dispatch.add_condition')%></p>
+						</fieldset>			
+				</div>
+			</div>
+		</li>
+
+		<li class="actions-section">
+			<h3 class="lead">
+				<%=t('dispatch.actions')%>
+				<label class="muted"><%=t('dispatch.act_to_perform')%></label>
+			</h3>
+			<div class="condition-set-container">
+				<div class="conditionset" id="actionDOM">
+					<div id="ActionList" class="rule_list"></div>
+					<fieldset class="addchoice">
+						<i class="rounded-add-icon pull-left"></i>
+								<p><%=t('dispatch.add_new_action')%></p>
+						</fieldset>		
+				</div>
+			</div>
+		</li>
+	</ul>
+
+
+	<div id="webhook_usecase" class="hide">
+		<%= render :partial=> 'admin/shared/advanced_webhook_usecase' %>
+	</div>
+	<div class="button-container itil-hide">
+		<input type="hidden" name="save_json" id="savejson" value="" />
+		<%= link_to t('cancel'), {:action => 'index'}, :class => "btn" %>
+		<input type="submit" class="btn btn-primary" id="dispatchr_submit" value="<%=t('save')%>" />
+	</div>
+</div>
+<% content_for :pagefixed do %>
+	<%= render :partial => "/shared/placeholder_help", :locals => { :placeholders => ticket_placeholders(false, !Account.current.old_sandbox?, restricted_placeholder_supportable_module = true).merge(event_placeholders) }  %>
+<% end %>
+<script type="text/javascript">
+  jQuery(document).ready(function($){
+    var based_on_option = $('.rule_drop');
+
+    function cond_match_any(){
+      if ($('.rule_drop option:selected').val() === "2"){
+      	based_on_option.select2('val', 1).trigger('change');
+      }
+      based_on_option.addClass('disabled');
+      $('.based_on-info').show();
+    }
+
+    if ($('.match-type input:checked').val() === 'any'){
+      cond_match_any();
+    }
+
+    $('.match-type').off('change').on('change', function(){
+      if ($('.match-type input:checked').val() === 'any'){
+        cond_match_any();
+      }
+      else if ($('.match-type input:checked').val() === 'all'){
+       based_on_option.removeClass('disabled');
+        $('.based_on-info').hide();
+      }
+    });
+    // on change based_on empty timefilters
+    based_on_option.off('change').on('change', function(){
+      var time_filters = $("#filterDOM .ruCls_filter.time-filter");
+      if (time_filters && time_filters.length > 0){
+        ItilUtil.createConfirmModal({
+          title: "<%= I18n.t('js_translations.warning.message') %>",
+          content: "<p><%= I18n.t('admin.supervisor_rules.supervisor_alert') %></p>",
+          submit_label: "<%= t('proceed')%>",
+          confirmCallback: function(){
+            time_filters.change();
+          },
+          cancelCallback: function(){
+            if ($('.rule_drop option:selected').val() == 2){
+              based_on_option.select2('val', 1);
+            }
+            else if( ( $('.match-type input:checked').val() === 'any') && $('.rule_drop option:selected').val() == 1 ){
+              $('.match-type').find('input[value="any"]').attr('checked', false);
+              $('.match-type').find('input[value="all"]').attr("checked", true);
+              based_on_option.removeClass('disabled');
+              $('.based_on-info').hide();
+              based_on_option.select2('val', 2);
+            }
+            else{
+              based_on_option.select2('val', 2);
+            }
+          }
+        });
+      }
+    });
+<% if disable_input.present? %>
+     jQuery('.supervisor-form .form-horizontal').addClass('inaccessble-pf-used');
+     jQuery('#va_rule_submit').addClass('disabled');
+<% end %>
+  }(window.jQuery))
+</script>

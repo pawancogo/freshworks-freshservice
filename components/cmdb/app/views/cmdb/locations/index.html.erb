@@ -1,0 +1,186 @@
+<% content_for :sidebar do %>
+  <%= render :partial => "helpnote" %>
+<% end %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :show_button => false, :no_sticky_header => true, :page_title => I18n.t('cmdb.location.index'), :module_name => "admin", :new_url => "/cmdb/locations/new", :title => t("cmdb.location.new")) %>
+<% end %>
+
+<div class="vendor_body pb10 locations-home">
+  <% extra_buttons = link_to(t('cmdb.items.import'), 'javascript:void(0)', id: "location_import_btn", class: "p6 pull-left mr20") if current_user.manage_locations_privilege? %>
+  <%= generate_breadcrumbs(params, nil, ignore_path: true, page_title: t('cmdb.location.index'), module_name: "admin", new_url: "/cmdb/locations/new", title: t("cmdb.location.new"), extra_buttons_html: extra_buttons, show_button: current_user.manage_locations_privilege?) %>
+  <% if !@items.eql?("[]") %>
+  <div class="citypes">
+    <div id="citype-tree"></div>
+    </div>
+  <% end %>
+  <div class="list-noinfo hide">
+    <%= I18n.t("cmdb.location.none") %><a id="bottom_link" href="/cmdb/locations/new"><%=t("cmdb.location.create_new")%></a>
+  </div>
+  <div id="popup" class="hide"><p class="pl25 pr25"><%= I18n.t("cmdb.location.delete_confirm_msg")%></p></div>
+</div>
+
+<% if current_user.manage_locations_privilege? %>
+  <div class="sideModal-wrapper hide import-items-form import-locations-modal" id="sideModal-wrapper">
+    <a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+    <div class="sideModal">
+      <div class="import-items">
+          <div class="header-sideModal">
+            <h2 class="import-heading"><%= t('cmdb.import.location_import')%></h2>
+          </div>
+          <div class="sideModal-content">
+          </div>
+        <div class="footer-sideModal">
+          <div id="import-load" class="hide">
+            <div class="sloading loading-small hide"></div>
+          </div>
+            <button type="reset" class="btn close-sideModal-btn"><%= t('cmdb.ci_type.cancel') %></button>
+            <button type="submit" class="btn btn-primary" id="locations_submit_csv"><%= t('cmdb.ci_type.next') %></button>
+            <button type="submit" class="btn btn-primary hide" id="locations_submit_map_fields"><%= t('cmdb.items.import') %></button>
+        </div>
+        <div id="ajax-error-list" class="hide">
+            <div class="server-error"></div>
+            <div id="something-went-wrong"><%=t('cmdb.applications.list.SAM_list_ajax_error')%></div>
+            <div class="please-try-later"><%=t('cmdb.applications.list.please_try_later')%></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <%= javascript_include_tag :'cdn/jstree'  %>
+  <%= stylesheet_link_tag_with_rtl :'cdn/jstree'  %>
+
+  <script type="text/javascript">
+    jQuery('document').ready(function() {
+      var sidepanel = new sideModal();
+      
+      jQuery('#location_import_btn').off('click').on('click',function(){
+        var $this = jQuery(this);
+
+        $this.addClass('disabled');
+        
+        jQuery.ajax({
+          url: '/cmdb/locations_import/show_import',
+          type: 'GET',
+          dataType: 'json',
+          success: function(data) {
+            if(data.success){
+              sidepanel.initialize('import-locations-modal');
+              jQuery('.import-locations-modal .sideModal-content').html(data.content);
+              jQuery('#ajax-error-list').hide();
+              jQuery('.import-locations-modal .sideModal-content, .import-locations-modal .footer-sideModal').show();
+            }
+            else{
+              window.location.href = "/cmdb/locations";
+            }
+          },
+          error: function(err){
+            sidepanel.initialize('import-locations-modal'); 
+            jQuery('.import-locations-modal .sideModal-content, .import-locations-modal .footer-sideModal').hide();
+            jQuery('#ajax-error-list').show();
+          },
+          complete: function(){
+            $this.removeClass('disabled');
+          }
+        });
+      });
+
+      Fjax.afterNextPage = function() {
+        sidepanel.destroy('import-locations-modal');
+      };
+    });
+  </script>
+<% end %>
+
+<%= javascript_tag do %>
+
+var ci_types = <%= @items %>
+  function fnAddlink(event, obj,parent_id){
+    window.location.href = ("<%= new_cmdb_location_path %>?parent_id=" + parent_id);
+  }
+
+  function fnDeletelink(event, obj,location_id){
+    jQuery(function() {
+
+      function onConfirmCallback() {
+        jQuery.ajax({
+          url: "/cmdb/locations/"+location_id,
+          data: {'_method': 'delete'},
+          type: "POST",  
+          datatype: "JSON",
+          success: function(result){
+            if(result.status) {
+              if(jQuery(obj).closest('li').parent().children('li').length == 1) {
+                jQuery(obj).closest('li').parent().closest('li').addClass('jstree-leaf');
+              }
+              jQuery(obj).closest('li').remove();
+              jQuery( "#popup" ).dialog( "close" );
+              if(jQuery("#citype-tree li").length < 1){
+                jQuery(".list-noinfo").show();
+              }
+              toastr.success(result.message)
+            } else {
+              jQuery(obj).children("#loader").remove();
+              jQuery(obj).css("text-indent","0");
+              <%# TODO [CLEANUP_CLASSIC_UI]: Remove width from the modal config below %>
+              ItilUtil.createConfirmModal({
+                height: 140,
+                width: 424,
+                content: Array.isArray(result.errors) ? result.errors.join() : result.errors,
+                submit_label: "<%= t('ok') %>",
+                classes: 'location-delete-confirm-modal no-cancel-btn modal-small'
+              });
+            }
+          }
+        });
+      }
+
+      <%# TODO [CLEANUP_CLASSIC_UI]: Remove width from the modal config below %>
+      ItilUtil.createConfirmModal({
+        content: "<%= t('cmdb.location.delete_confirm_msg')%>",
+        submit_label: "<%= t('cmdb.location.delete')%>",
+        confirmCallback: onConfirmCallback,
+        width: 424,
+        height: 140,
+        classes: 'location-delete-confirm-modal modal-small'
+      });
+    });
+  }
+
+  function fnRemove(event, obj){
+    event.stopPropagation();
+    jQuery('.add-link, .edit-link, .delete-link').show();
+    jQuery("#citype-tree").jstree("delete_node",jQuery(obj).parentsUntil('li'));
+  }
+
+  function editLink(event, id){
+    window.location.href = '/cmdb/locations/'+id+'/edit';
+  }
+
+  function fnSubmit() {
+    var _this = jQuery('#newNodeForm');
+    jQuery('#newNodeForm').children('#parent_id').val(jQuery('#newNodeForm').closest('li .jstree-leaf').attr('id'));
+    if (_this.valid()){
+      _this.submit();
+    } else {
+      jQuery(".btn-primary").button("reset");
+    }
+  }
+
+  jQuery(function () {
+    if(ci_types.length == 0){
+      jQuery(".list-noinfo").show();
+    }
+
+    jQuery("#citype-tree").jstree({
+      "json_data" : {
+        "data" : [ci_types]
+      },
+      "plugins" : [ "themes", "json_data", "ui" ],
+      "core" : {"rtl" :  jQuery("html").attr("dir") == "rtl"}
+    }).bind("select_node.jstree", function (e, data) {
+      jQuery("#citype-tree").jstree("toggle_node",data.rslt.obj);
+    });
+  });
+
+
+<% end %>

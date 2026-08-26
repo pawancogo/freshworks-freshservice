@@ -1,0 +1,107 @@
+// Autosaving drafts
+var saving = 0;
+var first = 0;
+var savetime;
+var dontSave;
+var draftClearedFlag = <%= @draft.blank? %>;
+var replyEditor;
+ 
+function autosave(){
+  if(dontSave==0){
+  if(isDirty){
+    saving = 1;
+    var setval = replyEditor.getCode();
+    if(jQuery.trim(setval)!="")
+    {
+      jQuery("#reply-draft").show().addClass('saving');
+      jQuery("#draft-save").text("<%= "#{t('draft')} #{t('saving_draft')}" %>");
+      jQuery("#clear-draft").hide();
+      jQuery.ajax({
+        url: '<%=save_draft_helpdesk_ticket_path%>',
+        type: 'POST',
+        data: {draft_data: setval},
+        success: function(response) {
+          jQuery("#draft-save").text("<%= "#{t('draft')} #{t('saved_draft')}" %>");
+          jQuery("#clear-draft").show();
+          jQuery("#reply-draft").removeClass('saving');
+          savetime = new Date();
+        }
+      })
+      <%# remote_function :url => save_draft_helpdesk_ticket_path, :method => :post, :with => "'draft_data=' + encodeURIComponent(setval)" %>
+      isDirty = false;
+    }
+  }
+}
+}
+ 
+function saveout(){
+  var setval=replyEditor.getCode();
+    if(setval!=""|| setval!=" ")
+    {
+      <%= (remote_function :url => save_draft_helpdesk_ticket_path, :method => :post, :type => :synchronous, :with => "'draft_data=' + encodeURIComponent(setval)").html_safe %>
+    }
+}
+ 
+jQuery("#ReplyButton").bind('click', function(){
+  replyEditor = jQuery('#cnt-reply-body');
+  dontSave=0;
+  if(saving==0 && first!=1){
+    isDirty = false;
+    setInterval( function(){autosave();}, 30000);
+    if(!draftClearedFlag){
+      jQuery("#draft-save").text("<%= "#{t('draft')} #{t('saved_draft')}" %>");
+      jQuery("#clear-draft").show();
+      jQuery("#reply-draft").show();
+    }else{
+      jQuery("#reply-draft").hide();
+    }
+  }
+  first = 1;
+});
+ 
+jQuery("#AddNoteButton").bind('click',function(){
+replyEditor = jQuery('#cnt-reply-body');
+autosave();dontSave=1;});
+ 
+jQuery("#FwdButton").bind('click',function(){
+  replyEditor = jQuery('#cnt-reply-body');autosave();dontSave=1;
+});
+ 
+jQuery(window).bind('beforeunload', function(){
+        if(dontSave==0){
+          if(isDirty)
+          {
+            saveout();
+          }
+        }
+    });
+ 
+jQuery("#draft-save").bind('mouseover',function timePop(){
+if(saving != 0){
+  jQuery("#draft-save").attr('title',humaneDate(savetime,new Date()));
+}
+});
+ 
+jQuery("#draft-save").bind('mouseout',function popOut(){
+  jQuery("#draft-save").attr('title','');
+}
+);
+
+// This has been moved as a on click event directly to the cancel button 
+// jQuery('input[type="button"][value="Cancel"]').bind('click', function(){cleardraft();});
+
+jQuery("#clear-draft").bind('click', function(){
+  var clear_conf=confirm("<%= t('clear_draft_text') %>");
+  if(clear_conf==true){
+    cleardraft();
+  }
+});
+
+
+function cleardraft(){
+  <%= (remote_function :url => clear_draft_helpdesk_ticket_path, :method => :delete).html_safe %>
+  jQuery('#cnt-reply-body').setCode(jQuery('#default_reply_text').val());
+  isDirty = false;
+  jQuery("#reply-draft").hide();
+  draftClearedFlag = true;
+}

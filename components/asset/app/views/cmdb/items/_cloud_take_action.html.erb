@@ -1,0 +1,88 @@
+<button id="take_action" class="btn tooltip" data-original-title="<%= t('itil.task.loading') %>"><%= t('cmdb.items.take_action.name') %></button>
+
+<script>
+	(function($) {
+		
+		function onValidationFail(errorType, triggerBtn) {
+			triggerBtn.toggleClass('action_disabled', true);
+			if(errorType === 'installRequired') triggerBtn.attr('data-original-title', "<%= t('cmdb.items.take_action.install_required') %>");
+			else if(errorType === 'updateRequired') triggerBtn.attr('data-original-title', "<%= t('cmdb.items.take_action.update_required') %>");
+			else if(errorType === 'notSupported') triggerBtn.attr('data-original-title', "<%= t('cmdb.items.take_action.not_supported') %>");
+			triggerBtn.off('click');
+		}
+
+		// Validation1: if config_item is of type cloud and v2 enabled account
+		$(document).ready(function() {
+			// take action button is disabled on load
+			$('#take_action').toggleClass('action_disabled', true);
+			if(<%= cloud_take_action_supported(@config_item) && current_account.freshid_org_v2_enabled? %>) {
+				$LAB.script(LAB_URL_LIST.iframe_manager).wait(function(){
+					var takeActionUrl = window.location.origin + '/a/cloud-assets/take-action?',
+						iframeEvents = {
+							OPEN: 'open',
+							CLOSE: 'close'
+						},
+						qParams = {
+							assetId: <%= @config_item.id %>,
+							assetDisplayId: <%= @config_item.display_id %>,
+							assetName: '<%= @config_item.name %>'
+						},
+						opts = {
+							iframeId: 'asset_cloud_take_action',
+							eventChannel: 'cloudTakeAction',
+							appendToCont: $('body'),
+							triggerBtn: $('#take_action'),
+							url: getIframeUrl(),
+							eventActions: {
+								[iframeEvents.CLOSE]: onModalClose
+							},
+							eagerLoad: true
+						}, iframeManager;
+
+					function getIframeUrl() {
+						return takeActionUrl + Object.keys(qParams).map(function(q) {
+							return `${q}=${qParams[q]}`;
+						}).join('&');
+					}
+
+					function onModalClose() {
+						iframeManager.toggleIframe(false);
+					}
+
+					function initTakeCloudAction() {
+						try {
+							// Validation2: If aws_cloud_discovery is installed and updated with latest version
+							ItilUtil.initMarketpalceV2Manager('cmdb_cloud_discovery');
+							if(marketplaceV2.marketplaceManager) {
+								marketplaceV2.marketplaceManager.getCollections({name: 'cloud_discovery', include: 'installed'}).then(function(resp) {
+									var cloudDiscoveryApp = resp.apps.find(function(app) { return app.name === 'aws_cloud_discovery' });
+									if(cloudDiscoveryApp && cloudDiscoveryApp.installed && cloudDiscoveryApp.installedVersionId === cloudDiscoveryApp.latestVersionId) {
+										qParams.appId = cloudDiscoveryApp.id;
+										iframeManager = new IframeManager(opts);
+										opts.triggerBtn.attr('data-original-title', '');
+										opts.triggerBtn.off('click').on('click', function() {
+											iframeManager.toggleIframe(true);
+											iframeManager.triggerIframeEvent(iframeEvents.OPEN, qParams);
+										});
+									} else {
+										var errorType = (cloudDiscoveryApp && !cloudDiscoveryApp.installed) ? 'installRequired' : 'updateRequired';
+										onValidationFail(errorType, opts.triggerBtn);
+									}
+								});
+							} else {
+								onValidationFail('updateRequired', opts.triggerBtn);
+							}
+						} catch {
+							onValidationFail('updateRequired', opts.triggerBtn);
+						}
+					}
+
+					initTakeCloudAction();
+				});
+			} else {
+				onValidationFail('notSupported', $('#take_action'));
+			}
+		});
+	})(jQuery);
+</script>
+

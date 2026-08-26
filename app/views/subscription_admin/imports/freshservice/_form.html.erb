@@ -1,0 +1,206 @@
+<%= form_for :freshservice, 
+			:url=>{:controller=>"subscription_admin/imports", :action=>"import_data", :source => "freshservice"}, 
+			:html => { :multipart => true, :class =>"form-horizontal", :rel => 'validate' } do |f| -%>
+<!-- <div class="row-fluid cnt left-aligned">
+	<h5 class="lead">Freshservice Account Details (Source Pod)</h6>
+	<div class="control-group">
+		<label class="control-label">Freshservice URL</label>
+		<div class="controls">
+			<%= f.text_field :url, :required => true, :class => "text url required" %>
+			<label class="muted">https://example.freshservice.com</label>
+		</div>
+	</div>
+	<div class="control-group">
+		<label class="control-label"><%= t('username') %></label>
+		<div class="controls">
+			<%= f.text_field :user_name, :required => true, :class => "text email required" %>
+		</div>
+	</div>
+	<div class="control-group">
+		<label class="control-label"><%= t('password') %></label>
+		<div class="controls">
+			<%= f.password_field :password, :required => true, :class => "text required" %>
+		</div>
+	</div> -->
+	<div class="row-fluid cnt left-aligned" style="width: 50%;float: left;">
+
+	<div id="errordisplay" class="alert alert-block alert-warning hide"></div>
+	<h5 class="lead"><strong>Source Account Details</strong></h5>
+	<div class="control-group">
+		<label class="control-label"><strong>Source Account URL (with https-protocol)</strong></label>
+		<div class="controls">
+			<%= f.text_field :url, :class => "text url required", id: 'source_url', placeholder: 'https://example.freshservice.com' %>
+		</div>
+	</div><br>
+
+	<div>
+		<label class="control-label"><strong><%= t('fd_zen_api_key') %></strong></label>
+		<div class="controls">
+			<%= f.text_field :api_key, class: "text required", id: 'api_key' %>
+			<label class="muted">Fetch your API Key from the Source account's Profile</label>
+		</div>
+	</div>
+	<br><br>
+
+	<h5 class="lead"><strong>Destination Account Details</strong></h6><br>
+
+	<div class="control-group">
+		<label class="control-label"><strong>Account URL without https:// and trailing slash. Eg: example.freshservice.com</strong></label>
+		<div class="controls">
+			<%= f.text_field :fs_domain, :required => true ,:class => "text email required", id: 'fs_domain' %>
+		</div>
+	</div><br><br>
+	
+	<div class="control-group">
+		<label class="control-label"><h3><strong>Import file</strong></h3></label>
+		<div class="controls">
+			<% max_file_size = Import::Constants::MAX_IMPORT_FILE_SIZE %>
+ 			<%= f.file_field :file, :onchange => "validate_file_size(this, #{max_file_size})", :required => true, :accept => '.zip', :class =>"required zip-file zendesk_size_validity"%>
+ 			<label class="muted"><%= t('backup_file_info', source: "Freshservice", :attachment_limit => max_file_size) %></label>
+ 			<div class="hide error" id="file_size_limit" ><%= t('backup_error_msg').html_safe %></div>
+		</div>
+	</div><br><br>
+
+	<%= render partial: 'subscription_admin/imports/alternate_email', locals: {f: f} %>
+
+	<h5 class="lead"><strong>Additional options<strong></h5>
+
+    <div class="control-group">
+			<label class="control-label"><strong>Approximate Number of Items</strong></label>
+			<div class="controls">
+				<%= f.text_field :no_of_items, :required => true, :class => "text number required"  %>
+			</div>
+		</div><br>
+		
+		<%= render partial: 'subscription_admin/imports/delta_migration_conditions', locals: {src: 'fs'} %>
+
+		<%= render partial: 'subscription_admin/imports/limit_group_status', locals: {f: f, src: "fs"} %>
+
+
+
+		<br><h5 class="lead"><strong>Opt for Ticket-fields mapping</strong></h5>
+		<div class="control-group">
+			<%= check_box(:freshservice, 'custom_ticket_field_mapping', { onchange: 'display_field_mapping_warning()', multiple: false, checked: false, rel: 'toggle', 'data-checked-label' => 'YES', 'data-unchecked-label' => 'NO', id: 'field_mapping_toggle' }, true, false) %>
+		</div>
+
+		<div id="fieldmapping" class="alert alert-block alert-warning hide">
+		</div>
+    <div class="pull-right">
+      <%= submit_tag "Start", :class => "btn btn-primary", :id => "submit_button", onclick: 'before_submit_warning()', :disabled => true %>
+    </div>
+    </div>
+    <div class="warning-message-sec" style="float: left;">
+	<h4> Make sure below points are validated before starting the import </h4>
+	<li> Custom ticket status should be created manually, else all ticket will be in open status only.</li>
+	<li> Custom fields has to be created manually with exactly same name (must be case sensitive), as source account. </li>
+	<li> Exact group/status name has to be given, during group/status specific imports.</li>
+	<li> When group/status specific import is enabled, entities from the group/status alone will be imported. All others will be skipped.</li>
+	
+</div>
+
+</div>
+<% end -%>
+<%= javascript_tag do %>
+	jQuery("input[type='submit']").on("click", function(e){
+		jQuery("input[type='checkbox']:checked").each(function(){
+			if(jQuery(this).siblings(".details").find("input[type='text']").val() == "") {
+				e.preventDefault();
+				alert("Please provide required values or disable limited imports");
+				return false;
+			}
+		});
+	});
+<% end %>
+
+<script type="text/javascript">
+
+	function updateToggle(value){
+		var field_mapping_toggle = document.getElementById('field_mapping_toggle');
+		field_mapping_toggle.checked = value;
+		field_mapping_toggle.checked = value;
+		if(!value){
+			jQuery("#fieldmapping").addClass("hide");
+			document.getElementById("fieldmapping").innerHTML = "";
+		}
+	}
+
+	function makeAjaxCall(url, api_key, fs_domain) {
+		jQuery.ajax(
+			{
+				url: "/imports/fields_mapping/get_fs_ticket_fields",
+				type: "GET",
+				dataType: "html",
+				data: {
+					url: url,
+					api_key: api_key,
+					fs_domain: fs_domain
+				},
+				success: function (resultHtml) {
+					jQuery("#fieldmapping").removeClass("hide");
+					document.getElementById("fieldmapping").innerHTML = resultHtml;
+				},
+				failure: function(resultHtml){
+					alert("Mapping cannot be proceeded!");
+					window.location.reload();
+				},
+				error: function (resultHtml){
+					alert("Mapping cannot be proceeded!");
+					jQuery("#errordisplay").removeClass("hide");
+					document.getElementById("errordisplay").innerText = "Please check both the account details";
+				}
+			}
+		);
+	}
+
+	function validatePresence(url, api_key, fs_domain){
+		if(url != "" && api_key != "" && fs_domain != "")
+		{
+			if(url.startsWith('http'))
+			{
+				var confirmation = confirm("Ticket fields will not be migrated. Are you sure you want to map the ticket fields?");
+				return (confirmation === true);
+			}
+			updateToggle(false);
+			alert('Source account URL should have a "http (or) https" protocol');
+			return false;
+		}
+		alert('Please fill required details for field mapping');
+		updateToggle(false);
+		return false;
+	}
+
+	function display_field_mapping_warning()
+	{
+		var toggle = document.getElementById('field_mapping_toggle');
+		if(toggle.checked)
+		{
+			var url = jQuery('#source_url').val();
+    	var api_key = jQuery('#api_key').val();
+    	var fs_domain = jQuery('#fs_domain').val();
+
+    	if(validatePresence(url, api_key, fs_domain)){
+    		makeAjaxCall(url, api_key, fs_domain);
+    		updateToggle(true);
+    	}
+    	else{
+    		updateToggle(false);
+    	}
+		}
+	}
+
+	function before_submit_warning(){
+		return confirm("Are you sure you want to proceed?");
+	}
+
+	function validate_file_size(input, max_file_size) {
+		document.getElementById("submit_button").disabled = true;
+	  var fileSize = input.files[0].size / 2**20; // in megabytes
+	  if (fileSize > max_file_size) {
+	    alert(`File size limit Exceeded.\nPlease attach a file less than ${max_file_size} MB.`);
+	    input.value="";
+	    return;
+	  }
+	  else
+	  	document.getElementById("submit_button").disabled = false;
+	}
+</script>

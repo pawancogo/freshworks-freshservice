@@ -1,0 +1,210 @@
+<%if selected_fields.size == 1 %>  
+  <div class="big-info no-info-text">
+    <%= I18n.t('custom_reports.form.prefetch_select_fields_msg')%>
+  </div>
+<%elsif selected_fields.present? && @readable_records.present? %>
+  <% reorder_selected_fields_for_table(selected_fields) if @current_module == "ticket" %>
+  <% if table_group_by.present? %>
+      <% to_remove = selected_fields.find{|i| i[:name] == table_group_by[:actual_name].to_s } %>
+      <% selected_fields.delete(to_remove) %>
+  <%end%>
+  <div id="table-wrapper">
+   <table class="table itil_report_table" id="module_report_table">
+        <thead>
+         <tr>  
+            <% anchored_fields = Itil::CustomReports::ConstantFactory.get_anchored_fields(module_type) %>
+            <% circle_class = {1=>"red", 2=>"yellow", 3=>"green", 4=>"grey"} if module_type.eql?("contract") %>
+            <% if table_group_by.present? %>
+                <th>
+                  <span data-ellipsis="true" title="<%= table_group_by[:label]%>"> 
+                    <%= table_group_by[:label]%>
+                  </span>
+                </th>
+            <% end %>
+            <% selected_fields.each_with_index do |field,index| %>
+                  <% field.symbolize_keys! 
+                    mandatory_field = pre_selects.find{|i|  i[:name] == field[:name]}
+                  %>
+                  <th data-column-id="<%= index %>" data-sc-present="<%= @service_request_display %>" class="<%= mandatory_field.present? ? "default-field" : ""%>">
+                    <span data-ellipsis="true" title="<%= field[:label] %>"><%= field[:label] %></span>
+                    <% unless  mandatory_field.present? %>
+                      <span class="ficon-cross"></span>
+                    <% end %>
+                  </th>
+                  <% if field[:nested_fields].present? && field[:sr_item_id].blank? %>
+                     <%field[:nested_fields].each do |nf|%>
+                        <% nf.symbolize_keys!%>
+                       <th data-column-id="<%= index %>" data-sc-present="<%= @service_request_display %>"> 
+                         <span data-ellipsis="true" title="<%= nf[:label] %>"> <%= nf[:label] %> </span>
+                         <span class="ficon-cross"></span>
+                       </th>
+                     <%end%>
+                  <%end%>
+            <% end %>
+         </tr>
+       </thead>
+       <tbody>
+        <% if table_group_by.present? %>
+          <% @readable_records.each do |item| %>
+                <tr class="special">
+                  <td rowspan = "<%=item[:elements].length %>" data-ellipsis="true" >
+                      <%=item[table_group_by[:actual_name].to_sym] %>
+                  </td>
+                  <% selected_fields.each do |field| %>
+                      <% field.symbolize_keys! %>
+                      <% field_name = field[:name].to_sym %>
+                      <% value = item[:elements][0][field_name]%>
+                          <% if anchored_fields[:by_path].keys.include?(field_name)%>
+                            <% if value.present?%>
+                              <% fetcher_id = anchored_fields[:by_fetcher][field_name]%>
+                              <% human_display =  ([:display_id].include?field_name) ? item[:elements][0][:human_display_label] : "#{anchored_fields[:by_display][field_name]}#{value}"%>
+                              <% value = module_type.eql?("contract") ? "<span class='#{circle_class[item[:elements][0][:compliance]]}-circle'></span>".html_safe : "".html_safe %>
+                        <% link_id = item[:elements][0][fetcher_id]&.is_a?(String) && item[:elements][0][fetcher_id].include?('-') ? item[:elements][0][fetcher_id].partition('-')[2] : item[:elements][0][fetcher_id] %>
+                        <% value += "<a class='change_link' href='#{anchored_fields[:by_path][field_name]}#{link_id}' target='_blank'>#{human_display}</a>".html_safe %>
+                            <%end%>
+                          <%end%>
+                          <% if item[:elements][0][:service_item_fields].present? && item[:elements][0][:service_item_fields][0].key?(field[:name].to_sym)  %>
+                              <td class="special_td">
+                                <table>
+                                  <tbody>
+                                  <% item[:elements][0][:service_item_fields].each do |sitem| %>
+                                    <tr>
+                                      <td class="service_catalog_td" data-ellipsis="true"><%= sitem[field[:name].to_sym].present? ? sitem[field[:name].to_sym]: "--" %></td>
+                                    </tr>
+                                  <% end %>
+                                  </tbody>
+                                </table>
+                              </td>
+                          <% else %>
+                              <td data-ellipsis="true" > <%= value.present? ? value : "--" %> </td>
+                          <% end %>
+
+                          <% if (Helpdesk::TicketField::ALL_NESTED_FIELDS.include?field[:field_type]) && field[:sr_item_id].blank? %>
+                                  <% field[:nested_fields].each do |nf| %>
+                                        <% nf.symbolize_keys! %>
+                                        <% nested_value = item[:elements][0][nf[:name].to_sym] %>
+                                        <td data-ellipsis="true" > <%= nested_value.present? ? nested_value : "--" %> </td>
+                                  <%end%>                            
+                          <%end%>
+                  <% end %>
+                </tr>
+                 <% item[:elements][1..item[:elements].length].each do |subelement| %>
+                    <tr>
+                      <td class="hide"></td>
+                      <% selected_fields.each do |field| %>
+                          <% field.symbolize_keys! %>
+                          <% field_name = field[:name].to_sym %>
+                          <% value = subelement[field_name]%>
+                            <% if anchored_fields[:by_path].keys.include?(field_name)%>
+                              <% if value.present?%>
+                                <% fetcher_id = anchored_fields[:by_fetcher][field_name]%>
+                                <% human_display = ([:display_id].include?field_name) ? subelement[:human_display_label] : 
+                                 "#{anchored_fields[:by_display][field_name]}#{value}"%>
+                                <% value = module_type.eql?("contract") ? "<span class='#{circle_class[subelement[:compliance]]}-circle'></span>".html_safe : "".html_safe %>
+                            <% link_id = subelement[fetcher_id]&.is_a?(String) && subelement[fetcher_id].include?('-') ? subelement[fetcher_id].partition('-')[2] : subelement[fetcher_id] %>
+                            <% value += "<a class='change_link' href='#{anchored_fields[:by_path][field_name]}#{link_id}' target='_blank'>#{human_display}</a>".html_safe %>
+                              <%end%>
+                            <%end%>
+                              <% if subelement[:service_item_fields].present? && subelement[:service_item_fields][0].key?(field[:name].to_sym) %>
+                                  <td class="special_td">
+                                    <table>
+                                      <tbody>
+                                      <% subelement[:service_item_fields].each do |sitem| %>
+                                        <tr>
+                                          <td class="service_catalog_td" data-ellipsis="true"><%= sitem[field[:name].to_sym].present? ? sitem[field[:name].to_sym]: "--" %></td>
+                                        </tr>
+                                      <% end %>
+                                      </tbody>
+                                    </table>
+                                 </td>
+                              <% else %>
+                                  <td data-ellipsis="true" > <%= value.present? ? value : "--" %> </td>
+                              <% end %>
+
+                              <% if  (Helpdesk::TicketField::ALL_NESTED_FIELDS.include?field[:field_type]) && field[:sr_item_id].blank? %>
+                                      <% field[:nested_fields].each do |nf| %>
+                                              <% nf.symbolize_keys! %>
+                                              <% nested_value =subelement[nf[:name].to_sym] %>
+                                              <td data-ellipsis="true" > <%= nested_value.present? ? nested_value : "--" %> </td>
+                                      <%end%>                            
+                              <%end%>
+                      <% end %>
+                    </tr>
+                 <% end %>      
+            <% end %>
+        <% else %>
+             <% @readable_records.each do |item| %>
+                <tr>
+                   <% selected_fields.each do |field| %>
+                          <% field.symbolize_keys! %>
+                          <% field_name = field[:name].to_sym %>
+                          <% value = item[field_name]%>
+                          <% if anchored_fields[:by_path].keys.include?(field_name)%>
+                              <% if value.present?%>
+                                <% fetcher_id = anchored_fields[:by_fetcher][field_name]%>
+                                <% human_display = ([:display_id].include?field_name) ?  item[:human_display_label] : 
+                                 "#{anchored_fields[:by_display][field_name]}#{value}"%>
+                                <% value = module_type.eql?("contract") ? "<span class='#{circle_class[item[:compliance]]}-circle'></span>".html_safe : "".html_safe %>
+                        <% link_id = item[fetcher_id]&.is_a?(String) && item[fetcher_id].include?('-') ? item[fetcher_id].partition('-')[2] : item[fetcher_id] %>
+                        <% value += "<a class='change_link' href='#{anchored_fields[:by_path][field_name]}#{link_id}' target='_blank'>#{human_display}</a>".html_safe %>
+                              <%end%>
+                          <%end%>
+                          <% if item[:service_item_fields].present? && item[:service_item_fields][0].key?(field[:name].to_sym) %>
+                              <td class="special_td">
+                                <table>
+                                  <tbody>
+                                  <% item[:service_item_fields].each do |sitem| %>
+                                    <tr>
+                                      <td class="service_catalog_td" data-ellipsis="true"><%= sitem[field[:name].to_sym].present? ? sitem[field[:name].to_sym]: "--" %></td>
+                                    </tr>
+                                  <% end %>
+                                  </tbody>
+                                </table>
+                              </td>
+                          <% else %>
+                              <td data-ellipsis="true" > <%= value.present? ? value : "--" %> </td>
+                          <% end %>
+                          <% if (Helpdesk::TicketField::ALL_NESTED_FIELDS.include?field[:field_type]) && field[:sr_item_id].blank? %>
+                                  <% field[:nested_fields].each do |nf| %>
+                                          <% nf.symbolize_keys! %>
+                                          <% nested_value =item[nf[:name].to_sym] %>
+                                          <td data-ellipsis="true" > <%= nested_value.present? ? nested_value : "--" %> </td>
+                                  <%end%>                            
+                          <%end%>
+                   <% end %>
+                </tr>
+            <% end %>
+        <% end %>
+        </tbody>      
+   </table>
+ </div>
+ <%else%>
+  <div class="big-info no-info-text">
+    <%= I18n.t('custom_reports.form.table_not_found') %> 
+  </div>
+<% end %> 
+<%= javascript_tag do %>
+  var service_item_present = '<%= @service_request_display %>';
+  var table_group_by_present = '<%= table_group_by.present? %>';
+  jQuery(document).ready(function(){
+      var config_obj = {};
+      <% if table_group_by.present? %>
+          config_obj = {
+              "iLeftColumns" : 2
+          }
+      <% end %>
+      
+      var table = ItilCustomReport.attachDataTableForForm(config_obj);
+      
+      if(service_item_present == 'true'){
+        var service_nodes = table.find('th[data-sc-present="true"]');
+        _.each(service_nodes, function(e,i){
+           var id = jQuery(e).data('column-id'); 
+           table_group_by_present == 'true' ? (id = id+1): id;
+           <!-- alternative row coloring when service request is present -->
+           ItilCustomReport.cycleColumnRows(id, table);
+        });
+      }
+      ItilUtil.handleEllipsis();
+  });
+<% end %>  

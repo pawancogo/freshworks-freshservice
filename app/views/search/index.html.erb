@@ -1,0 +1,461 @@
+<% content_for :layoutType do %>search-page<% end %>
+
+<% content_for :header_title do %>
+  <h1 class="page-heading"><%= t('search_results') %></h1>
+<% end %>
+
+<% is_task_filter_enabled = params[:action] == 'tasks' && current_account.itsm_task_search? %>
+<% is_filter_present = (['tickets', 'archived_tickets', 'alerts', 'devices', 'assets', 'resources', 'software_components', 'business_services', 'application_groups', 'application_components'].include?(params[:action])) || is_task_filter_enabled %>
+<% is_filter_applied = @current_options.present? %>
+<% if is_filter_present %>
+	<script type="text/javascript">
+		var dep_search = <%= department_search_enabled? %>
+		is_alert_filter_present = <%= params[:action].eql?("alerts") %>;
+		function getAlertFilterData(container) {
+			if(container == 'workspace'){
+				return jQuery('#Workspace').val().toString();
+			}else {
+				container_filter = '#'+ container + '_filter'
+				return jQuery(container_filter).val() || '';
+			}
+		}
+
+		function getDefaultFilterData(element, container) {
+			var _selector = 'input:checkbox:checked';
+			if(container == "multi_select") _selector = 'option:selected';
+
+			if(container == "nested_field") {
+				var value = jQuery(element).children('select').val()
+				if(value)
+					value = value.replace(/,/g,"$$$$$$");
+				return value;
+			}
+			else if(container == "requester"){
+				return jQuery('#requester_filter').val().toString() || '';
+			}
+			else if(container == "customers"){
+				return jQuery('#customers_filter').val().toString() || '';
+			}
+			else if(container == "department" && dep_search == true){
+				return jQuery('#department_filter').val().toString() || '';
+			}
+			else if(container == "tags"){
+				return jQuery('#helpdesk_ticket_tags_input').val().toString() || '';
+			}
+			else if(container == "single_select"){
+				if(jQuery('#created_at option:selected').val() != "any_time")
+					return  jQuery('#created_at option:selected').val();
+			}
+			else if (container == "single_dropdown"){
+				return jQuery(element).find("select").val().toString() || '';	
+			}
+			else if(container == 'workspace'){
+				return jQuery('#Workspace').val().toString() || '';
+			}
+			else {
+				return jQuery(element).find(_selector).map(function(){ return this.value.replace(/,/g,"$$$$$$"); }).get();
+			}		
+		}		
+	
+		function getFilterData(){
+			query_hash = $A(); 
+			jQuery("div.ff_item").map(function () {
+			  var condition = this.getAttribute("condition"),
+			      container = this.getAttribute("container");//,
+			      //operator  = this.getAttribute("operator"); 
+			  var value = is_alert_filter_present ? getAlertFilterData(container) : getDefaultFilterData(this, container);
+				if(value && value.length && ((container != "nested_field") || ((container == "nested_field") && (value != -1))) ) {
+					if(condition == "created_at" && value == "set_date"){
+						value = jQuery("#created_date_range").val();
+					}
+					var query_params_obj=query_params(this,value);
+					query_hash.push(query_params_obj);
+				}
+			});
+			jQuery("#FilterOptions input[name=page]").val(1);
+
+			function query_params(element,value){
+			  	var obj = {};
+					obj[element.getAttribute("condition")] = value.toString()
+					return obj;
+			}
+		}
+
+		function refresh_tickets() {
+			getFilterData();
+			jQuery("#FilterOptions input[name=data_hash]").val(query_hash.fs_toJSON()).trigger("change"); 
+		}
+
+		function toggle_save_and_refresh() {
+			// dummy function to avoid undefined error since reusing code from tickets. error occurs in nested field file
+		}
+	</script>
+<% end %>
+<div id="sticky_header" class="search-sticky" rel="sticky" data-scroll-top="true" data-sticky-bottom="true">
+	<%= form_tag("/search/#{current_filter_for_url}", {:method => :get, :class => "search-form"}) do %>
+		<div class="search_head">
+			<span class="ficon-search"></span>
+			<input class="search-input lead text" value="<%= @search_key %>"
+				placeholder="Search" autocomplete="off" name="term" maxlength="255"/>
+			<span class="counter input_counter"><%= 255 - @search_key.length %></span>
+		</div>
+	<% end %>
+	<div class="search-sorting-wrapper">
+		<div class="row-fluid menu-list">
+			<ul class="inline nav nav-tabs">
+				<%= (Helpdesk::HtmlSanitizer.clean search_filter_tabs(@search_key)).html_safe %>
+			</ul>
+		</div>
+	</div>
+	<div id="pdf-modal-viewer-container"></div>
+
+	<%# Render PDF Modal Viewer React Component for Requested Documents %>
+	<%= render partial: "react/render_component/index", locals: { 
+		moduleName: "pdfViewer",
+		componentName: "PdfModalViewer",
+		domElementSelectorId: "#pdf-modal-viewer-container",
+		props: {
+			pdfUrl: "",
+			title: "",
+			isOpen: false,
+		}
+	} %>
+	<div class="search-pagination-wrapper">
+		<%if  params[:action].eql?("index") %>
+			<div id='search-sort-menu'>
+				<div class="dropdown">
+	    			<%= t('search.sorted_by') %>
+	    			<b> <%= t("search.sort_by.relevance")%> </b>
+	    		</div>
+			</div>
+		<% else %>
+			<div id='search-sort-menu'>
+				<%= render :partial => '/search/search_sort_menu_dropdown' %>
+			</div>
+		<% end %>
+		<% if !params[:action].eql?("index")%>
+			<div class="page_info mr20 <%= "mr60" if is_filter_present %> <%= "mr160" if is_filter_applied %>">
+			    <div class="toolbar_pagination" id="ticket_pagination">
+			      <span class="disabled prev_page"><span class="ficon-chevron-previous"></span></span>
+			      <span class="disabled next_page"><span class="ficon-chevron-next"></span></span>
+			    </div>
+			    <div class="offset searchlist-total-count <%= "hide" if @search_results.blank? %>">
+			    </div>   
+			</div>
+			<div class="page-filter <%= "filter_applied" if is_filter_applied %> <%= "hide" unless is_filter_present %>">
+		        <div id="sliding" data-search-view="<%= params[:action] %>"<% if is_task_filter_enabled && @current_options.present? %>
+		          data-task-filter-options="<%= CGI.escape(@current_options.to_json) %>"<% end %>>
+		          <i class="ficon-filter"></i>
+		        </div>
+		    </div>
+		    <div id="reset_filter" class="<%='hide' unless is_filter_applied%>">
+				<a href='#'><%= t("search.reset_filter")%></a>
+			</div>
+		<% end %>
+		<% if is_filter_present %>
+			<div id="filter_discover" style="display: none;">
+                <p><%= I18n.t("search.discover.filter_discover") %></p>
+                <i id="filter-info-close" class="ficon-close"></i>
+            </div>
+		<% end %>
+	</div>
+</div>
+<% result_class = ""%>
+<% no_result_class = "hide" %>
+<% result_class = "hide" if @search_results.blank? %>
+<% no_result_class = "" if @search_results.blank? %>
+<script>
+    var isFSPMFeatureEnabled = <%= current_account.fr_pm_enabled?.present? %>;
+</script>
+<div class="result-wrapper <%=result_class%>" id="result-wrapper">
+	<%= render :partial => '/search/result_wrapper' %>
+</div>
+<div class="big-info <%=no_result_class%>">
+	<div class="no_search_results">
+	</div>
+	<div class="no-info-text">
+		<%= CustomTranslate.by_strategy('search.no_matching_results', :search_key => h(@search_key)).html_safe %>
+	</div>
+</div>
+<% if is_task_filter_enabled %>
+	<%= javascript_include_tag :'cdn/task_global_search_filter.js' %>
+<% end %>
+<script type="text/javascript">
+	jQuery('body').one('assetLoaded.fjax', function() {
+		window.SEARCH_RESULTS_PAGE = {
+			data : <%= @result_json.html_safe %>,
+			initializeSearchPageDefaults : function(){
+					window['search_page'] = new window.SearchResults();
+				window['search_page'].asyncRender();
+			}
+		}
+		window.SEARCH_RESULT_LANG = {
+								agent : "<%= t('search.agent') %>",
+								client : "<%= t('search.client') %>",
+								status: "<%= t('search.status') %>",
+								by	: "<%= t('search.by') %>",
+								in : "<%= t('search.in') %>",
+								phone : "<%= t('search.phone') %>",
+								priority: "<%= t('filter_options.priority') %>:",
+								group: "<%= CustomTranslate.by_strategy('agent.agent_group') %>:",
+								prime_user:"<%= t('search.prime_user') %>",
+								dept_head:"<%= msp_content_change('search.dept_head') %>",
+								severity: "<%= t('search.severity') %>",
+								acknowledged_by: "<%= t('search.acknowledged_by') %>",
+								integration_name: "<%= t('search.integration_name') %>",
+								active: "<%= t('js_translations.active') %>",
+								inactive: "<%= t('js_translations.deactivation.deactivated') %>",
+								primary_contact: "<%= t('search.primary_contact') %>",
+								postal_code: "<%= t('search.postal_code') %>",
+								city: "<%= t('cmdb.location.city') %>",
+								country: "<%= t('cmdb.location.country') %>",
+								client: "<%= t('clients.client') %>"
+							}
+		SEARCH_RESULTS_PAGE.initializeSearchPageDefaults();
+		jQuery(".search_head .search-input").trigger("focus").select();
+	});
+	jQuery("body.search-page").on("click","#header_search",function(){
+		jQuery(".search_head .search-input").trigger("focus").select();
+	});
+
+	jQuery(document).ready(function(){
+		setTimeout(function(){
+			jQuery("#sticky_header").trigger("sticky_kit:recalc");
+		},500);
+		jQuery(".toolbar_pagination a, .toolbar_pagination_full a").off();
+		<% if is_filter_present %>
+			if(window.localStorage && !localStorage.getItem('filter-discover')){
+              localStorage.setItem('filter-discover', 0);
+            }
+			// Check for search discoverable
+            if(localStorage.getItem('filter-discover') == 1){
+                jQuery('#filter_discover').hide();
+            }
+            else{
+                jQuery('#filter_discover').show();
+            }
+
+            // Close search discoverability
+            jQuery('#filter-info-close').bind('click', function(){
+                jQuery('#filter_discover').hide();
+                localStorage.setItem('filter-discover', 1);
+            });
+
+			function send_filter_data(send_data){
+				var methodType = { 
+					alerts: 'GET', 
+					tickets: 'POST', 
+					archived_tickets: 'POST',
+					devices: 'GET',
+					assets: 'GET', 
+					resources: 'GET',
+					software_components: 'GET'
+				}
+			    jQuery.ajax({
+			      url: "/search/<%= params[:action] %>",
+			      type: methodType['<%=params[:action]%>'],
+			      dataType: "json",
+			      data: send_data,
+			      success: function(data){ 
+			        jQuery("#result-wrapper").html("<div id='search-page-results'></div>");
+			        window.SEARCH_RESULTS_PAGE = {
+			          data : data,
+			          initializeSearchPageDefaults : function(){
+			              window['search_page'] = new window.SearchResults();
+			            window['search_page'].asyncRender();
+			          }
+			        }
+			        SEARCH_RESULTS_PAGE.initializeSearchPageDefaults();
+			        jQuery("body.search_v2").css("overflow","scroll");
+			        jQuery("body.search_v2 .header .top_nav").css("pointer-events","all");
+			        var filter_applied = send_data.data_hash != "[]"
+			        if(filter_applied){
+			          jQuery("#reset_filter").removeClass("hide");
+			          jQuery(".page-filter").addClass("filter_applied");
+			          jQuery(".page_info").addClass("mr160");
+			        }
+			        else{
+			          jQuery("#reset_filter").addClass("hide");
+			          jQuery(".page-filter").removeClass("filter_applied");
+			          jQuery(".page_info").removeClass("mr160");
+			        }
+			      }
+			    }); 
+			  }
+			jQuery("#reset_filter a").off("click");
+			jQuery("#reset_filter a").on("click",function(){
+				var data_to_send={data_hash : "[]"};
+				data_to_send["term"]= jQuery("#sticky_header .search_head .search-input").val();
+				send_filter_data(data_to_send);
+			});
+			jQuery("#modal_task_container").off('slideopenFilter').on('slideopenFilter', function () {
+				jQuery("body.search_v2").css("overflow","hidden");
+				jQuery("body.search_v2 .header .top_nav").css("pointer-events","none");
+				var $scrollToTop = jQuery('body i#scroll-to-top');
+				$scrollToTop.hasClass('visible') && $scrollToTop.css('display', 'none');
+			});
+
+		  	function fetchFilterDataWithUrl(containerId, url, successCb, failureCb, beforeSendCb){
+				var slide_obj = ItilUtil.isRTL ? {"left": "0"} : {"right": "0"};
+			    jQuery.ajax({
+			        url: url,
+			        type: 'GET',
+			        dataType: 'script',
+			        beforeSend: function () {
+			            jQuery(".modal_task_container").html("<div class='sloading loading-small loading-block'></div>");
+			            jQuery("#body-container").find("#"+containerId).animate(slide_obj, 250);
+			            beforeSendCb && beforeSendCb();
+			        },
+			        success: function () {
+			            jQuery("#"+containerId).animate(slide_obj, 250, function () {
+			            	jQuery(".modal_task_container").find('.loading-small').remove();
+			                jQuery("#"+containerId).trigger('slideopenFilter');
+			            });
+			            successCb && successCb(true);
+			        },
+			        error: function () {
+						failureCb && failureCb(false);
+					}
+			    });
+			}
+
+			function getWorkspaceUrl() {
+				var ws_url = {
+					alerts: "v2/spotlight/alert_filters", 
+					tickets: "v2/spotlight/ticket_filters",
+					archived_tickets: "v2/spotlight/ticket_filters",
+					devices: "v2/spotlight/device_filters",
+					assets: "v2/spotlight/asset_filters",
+					resources: "v2/spotlight/resource_filters",
+					software_components: "v2/spotlight/software_component_filters",
+					business_services: "v2/spotlight/business_service_filters",
+					application_groups: "v2/spotlight/application_group_filters",
+					application_components: "v2/spotlight/application_component_filters"
+				};
+				return ws_url['<%=params[:action]%>']
+			}
+
+		  	jQuery("#sliding").on("click",function(){
+		  		var view = "<%= params[:action] %>";
+		  		// For tasks, let task_global_search_filter.js handle it via event delegation
+		  		if (view !== 'tasks') {
+		  			// For tickets, alerts, archived_tickets - use existing AJAX flow
+		  			var workspaceUrl = getWorkspaceUrl();
+		  			var wsId = <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID.to_s %>;
+		  			if (<%= Workspace.single_workspace_mode %>){
+		  				wsId = <%= Workspace::PRIMARY_WORKSPACE_DISPLAY_ID.to_s %>;
+		  			}
+		  			workspaceUrl = workspaceUrl + "?workspace_id=" + wsId + "&view=" + view;
+		  			workspaceSpecificFields(workspaceUrl);
+		  		}
+		  	});
+
+		  	jQuery(document).on('change', '#Workspace', function(e){
+				var view = "<%= params[:action] %>";
+		  		var workspaceUrl = getWorkspaceUrl();
+		  		workspaceUrl = workspaceUrl + "?workspace_id=" + e.val + "&view=" + view;
+		  		workspaceSpecificFields(workspaceUrl);
+		  	});
+
+		  	function workspaceSpecificFields(workspaceUrl){
+		  		fetchFilterDataWithUrl("modal_task_container", workspaceUrl,    
+		  			function success(){
+		  				jQuery('#search_filter_backdrop').remove();
+		  				jQuery("#inner .leftcontent").append("<div class='modal-backdrop fade in' id='search_filter_backdrop'></div>");
+						jQuery(".search-page #modal_task_container #task_modal_close, .search-page #modal_task_container #filter_cancel, .search-page #modal_task_container #filter_submit").off("click");
+						jQuery(".search-page #modal_task_container #task_modal_close, .search-page #modal_task_container #filter_cancel").on("click",function(){
+							jQuery("#modal_task_container").removeClass('active');
+							closeSearchModal();
+							jQuery("#search_filter_backdrop").remove();
+							jQuery("body.search_v2").css("overflow","scroll");
+							jQuery("body.search_v2 .header .top_nav").css("pointer-events","all");
+						});
+						jQuery(".search-page #modal_task_container #filter_submit").on("click",function(){
+							jQuery("#modal_task_container").removeClass('active');
+							closeSearchModal();
+							jQuery("#search_filter_backdrop").remove();
+							jQuery("#result-wrapper").html("<div class='sloading loading-small loading-block'></div>");
+			    			refresh_tickets();
+							send_filter_data(jQuery("#FilterOptions").serializeObject());
+						});
+						setTimeout(function(){
+							jQuery("#modal_task_container .current_page_lead , #modal_task_container #search_filter_footer").addClass("filter_open");
+						},50)
+					},
+					function error(){
+						ItilUtil.showToastr('<%= t("itil.task.errors.something_went_wrong") %>', 'error');
+					},
+					function before_send(){
+						var slide_obj = ItilUtil.isRTL ? {"left": "0"} : {"right": "0"};
+						jQuery("#modal_task_container").addClass('active');
+						jQuery("#modal_task_container .current_page_lead , #modal_task_container #search_filter_footer").animate(slide_obj, 250);
+					}
+				);
+		  	}
+
+			function closeSearchModal(cb) {
+				var slide_obj = (jQuery("html").attr("dir") === "rtl") ? {"left": "-600px"} : {"right": "-600px"};
+				jQuery(".modal_task_container").css(slide_obj);
+				jQuery(".modal_task_container").removeClass('active');
+				var $scrollToTop = jQuery('body i#scroll-to-top');
+				$scrollToTop.hasClass('visible') && $scrollToTop.css('display', 'block');
+				cb && cb();
+			}
+
+			jQuery(document).on("keydown", function(e) {
+				if((e.which || e.keyCode) === ItilUtil.KEYS.ESC && jQuery('.modal_task_container.active').length > 0)
+					jQuery("#task_modal_close").trigger("click");
+			});
+		<% end %>
+	});
+
+  jQuery(document).on('input focus', 'form.search-form input.search-input', function(e){
+      var target = jQuery(e.target);
+      var input_counter = target.parent().find('.input_counter');
+
+      target.val().length == 0 ? input_counter.text('255') : input_counter.text(255 - target.val().length);
+  });
+
+  // PDF Modal Viewer - Open modal when clicking on requested document links
+  jQuery(document).on('click', '.open-doc-list-pdf-modal', function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    
+    var pdfData = jQuery(this).data();
+    var pdfUrl = pdfData.pdfUrl;
+    var pdfTitle = pdfData.pdfTitle;
+    var srDisplayId = pdfData.srDisplayId;
+    var srUrl = pdfData.srUrl;
+    var generatedAt = pdfData.generatedAt;
+    var requesterName = pdfData.requesterName;
+    
+    if (!pdfUrl || !pdfTitle) {
+      console.error('Cannot open PDF modal: Missing required parameters, pdfUrl or pdfTitle');
+      return;
+    }
+
+    // Build descriptionData only if service request exists (has srDisplayId)
+    var descriptionData = srDisplayId ? {
+      id: srDisplayId,
+      srUrl: srUrl,
+      generatedAt: generatedAt,
+      userName: requesterName
+    } : null;
+    
+    // Send message to the React component to open the modal with PDF data
+    // Description is constructed inside the component based on moduleName
+    window.dispatchEvent(new CustomEvent('fs-react-mfe-post-message', {
+      detail: {
+        actionName: 'openPdfModal',
+        selector: '#pdf-modal-viewer-container',
+        data: {
+          pdfUrl: pdfUrl,
+          title: pdfTitle,
+          moduleName: 'requested_documents',
+          descriptionData: descriptionData,
+          isOpen: true
+        }
+      }
+    }));
+  });
+</script>

@@ -1,0 +1,193 @@
+<%
+  var isTicketOrAlert = context.module == "alert" || context.module == "ticket" || context.associated_module == "parent_ticket" || (context.editdata && context.editdata.performer == "parent_ticket");
+  var isApplicationUser = context.module == "application_user";
+  var canRenderTemplatedSelect2 = isMspModule && ['send_email_to_agent'].includes(obj.name);
+  var entity_meta = context.store && context.store.entity_meta;
+  var isSendEmailTo = obj.name == "send_email_to";
+  var isSendEmailToAgentOrGroup = ["send_email_to_agent", "send_email_to_group"].includes(obj.name);
+
+  var formatResult = function (state) {
+    var agent = WF_UTILS.getAgentFromEntityMeta(state.id, entity_meta);
+    if(canRenderTemplatedSelect2 && agent) {
+      return JST[WORKFLOW_CONSTANTS.TEMPLATE_PATH_LIST['dropdown_option_with_msp_client']]({ data: agent });
+    } 
+    // return plain text
+    return state.text
+  };
+  
+  var formatSelection = function (state) {
+    var agent = WF_UTILS.getAgentFromEntityMeta(state.id, entity_meta);
+    if(canRenderTemplatedSelect2 && agent) {
+      return WF_UTILS.selectedOptionWithClient(agent);
+    }
+    // return without 
+    return state.text;
+  }
+  
+  if(data == undefined){ 
+    var data = {};
+    var edit = false;
+  }else{
+    var edit = true;
+  }
+  if(edit){
+    var checkDataFunc = function(email, field, data){
+      var elem = email.find('[name='+field+']');
+      var sData, readerData = {};
+
+      if(elem.length != 0){
+        elem.select2('val', data[field] ? data[field] : '');
+      }
+
+      // Includes only send email to agent and group
+      if(elem.length && !elem.hasClass('attendees-email') && (elem.attr('name') !== 'email_from')) {
+          var select2Data = elem.select2('data');
+          if(select2Data.css == 'multilevel' || (data.readers && data.readers.length) && !context.handleInvalidMultilevelCases(data.readers[0], obj)) {
+            readerData = {
+              "value": data.readers[0].value,
+              "text": data.readers[0].name,
+              "node_id": data.readers[0].node_id,
+              "parent": WF_UTILS.getFieldType(data.readers[0].node_id) || '',
+              "id": data.readers[0].value,
+              "parentID": data.readers[0].parentID
+            }
+            var option = '<option class="hide" value="'+readerData.value+'">'+readerData.text+'</option>';
+            elem.append(option);
+          }
+          sData = jQuery.extend(select2Data, readerData);
+          elem.select2('destroy');
+          if(elem.attr('name') == 'email_to' && canRenderTemplatedSelect2) {
+            elem.multistageSelect2({
+              minimumResultsForSearch: -1,
+              formatResult: formatResult,
+              formatSelection: formatSelection
+            });
+          } else {
+            elem.multistageSelect2({minimumResultsForSearch: -1});
+          }
+          
+
+          elem.select2('data', sData);
+      }
+    }
+    var  editDataFunc  = function(id, data){
+      var email = jQuery('.workflow-email[data-id="'+id+'"]');
+      checkDataFunc(email, "email_from", data);
+      checkDataFunc(email, "email_to", data);
+      checkDataFunc(email, "email_cc", data);
+      checkDataFunc(email, "email_bcc", data);
+     }
+  } 
+  if(isTicketOrAlert || isApplicationUser){
+    obj.from_email_choices.unshift(window.WORKFLOW_FILTER.NO_SELECTION_TEXTS);
+  }
+
+  // Filter Reader fields based on Action RHS field types
+  _.each(obj.choices, function(choice, index) {
+    if((choice[4] != 'ticket_fields' && choice[4] != 'change_fields') && choice[2] == 'multilevel') {
+        choice[3] = contextNodeService.filterReaderFieldsOnTypes(choice[3], obj);
+      }
+  });
+%>
+
+<div class="row-fluid workflow filter-form workflow-email" data-id="<%= id %>">
+     <% if(isTicketOrAlert || isApplicationUser){ %> 
+      <div class="span12">
+        <label><%= translate('from') %></label>
+        <%= FactoryUI.dropdown(context.addToObj(obj.from_email_choices), 'email_from', '',data.email_from ? data.email_from : '').prop('outerHTML')  %>
+      </div>
+    <% } %>
+
+    <% if(isSendEmailToAgentOrGroup || isSendEmailTo){ %> 
+      <div class="span12">
+      <label>
+        <%= translate('to') %>
+          <% if(isSendEmailTo || !isMspModule) { %>
+            <span class="required_star">*</span>
+          <% } %>
+      </label>
+      <% if(isSendEmailTo){ %>
+         <input type="text" class="select-dropdown attendees-email required" name="email_to" data-id="<%= id %>">
+      <% }else {  %>
+        <% var dropdownClass = 'email-to ' + (canRenderTemplatedSelect2 ? 'templated-dropdown' : !isMspModule ? 'required' : ''); %>
+        <%= FactoryUI.dropdownwithoptionclsdata(context.addToObj(obj.choices), 'email_to', dropdownClass, data.email_to ? data.email_to : '').prop('outerHTML')  %>
+      <% } %>
+    </div>
+
+    <% if(isSendEmailTo) { %>
+      <div class="span12">
+        <label><%= translate('cc') %></label>
+        <input type="text" class="select-dropdown attendees-email" name="email_cc" data-id="<%= id %>">
+      </div>
+
+      <div class="span12">
+        <label><%= translate('bcc') %></label>
+        <input type="text" class="select-dropdown attendees-email" name="email_bcc" data-id="<%= id %>">      
+      </div>
+
+      <script>
+          setTimeout(function(){
+            jQuery('.workflow-email .attendees-email').on('click', function(e){
+              var filter = $(".sr_cust_fields");
+              if(filter && filter.length) {
+                filter.removeClass('sr_cust_fields');
+              }
+              var wfSrFields = jQuery('#wf-sr-fields');
+              if(wfSrFields && !wfSrFields.hasClass('hide')) {
+                jQuery('.x_close_sr').click();
+              }
+            });
+          });
+      </script>
+    <% } %>
+ 
+   <% } %>
+
+  <div>
+    <div class="span12 redactor-area">
+      <label><%= translate('subject') %></label>
+      <a class="l_placeholder"><%= translate('insert_placeholder') %></a>
+      <input type="text" name="email_subject" class="insert-placeholder-target" value="<%- WF_UTILS.normalizeValueForTemplates(data.email_subject) %>" autocomplete="off">
+    </div>
+    
+    <div class="span12 redactor-area">
+      <label><%= translate('body') %></label>
+      <textarea name="email_body" class="redactor paragraph-redactor insert-placeholder-target"><%- WF_UTILS.normalizeValueForTemplates(DOMPurify.sanitize(data.email_body), true) %></textarea>
+    </div>
+  </div>
+</div>
+<%
+  setTimeout(function(){
+    if(!edit) {
+        
+        var containerElement = jQuery('[data-id="'+id+'"]');
+        //normal dropdown with plain text
+        containerElement.find('select').multistageSelect2({minimumResultsForSearch: -1});
+        
+        if(isSendEmailToAgentOrGroup) {
+          var emailToField = containerElement.find('.email-to.required .select2-choice');
+          var isValuePresent = emailToField.data('select2-data');
+          if(emailToField.length && !isValuePresent) {
+            var emailToSelect = containerElement.find('select[name="email_to"]');
+            emailToSelect.prop('selectedIndex', -1).val('');
+            emailToSelect.on('change.filterEmailTo', function() {
+              if(emailToSelect.val()) emailToSelect.valid();
+            });
+          }
+        }
+
+        if(canRenderTemplatedSelect2) {
+          // templated dropdown  for email-to
+          jQuery('[data-id="'+id+'"] select.email-to.templated-dropdown').multistageSelect2({ 
+            minimumResultsForSearch: -1,
+            formatResult: formatResult,
+            formatSelection: formatSelection
+          });
+      }
+    }
+    invokeRedactor('paragraph-redactor','wf-cnt-fwd','class');
+  });
+  if(edit){
+    setTimeout(editDataFunc.bind(this, obj._formid, data), 100);
+  }
+%>

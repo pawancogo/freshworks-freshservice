@@ -1,0 +1,156 @@
+{
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+	      "text": <%= I18n.t('answer_bot.templates.ticket_initiated_text', initiator: "**#{@params[:initiator]}**").to_json %>
+    	}
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+	      "text": "<<%= SlackBlockKitHelpers::TicketHelper.ember_ticket_url(@params[:ticket]) + '|' + "**[##{@params[:ticket].human_display_id}]**" %> >"
+	    }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": <%= "**#{@params[:service_request][:subject]}**".to_json %>
+      }
+    },
+    <% if @params[:service_request][:description].present? %>
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": <%= @params[:service_request][:description].to_s.truncate(3000).to_json %>
+      }
+    },
+    <% end %>
+    {
+      "type": "context",
+      "elements": [
+        <% if WorkspaceStrategies::Helpers::ServiceBot.fetch('workspace_id_mandatory?') %>
+        {
+          "type": "mrkdwn",
+          "text": <%= ":office: *#{CustomTranslate.by_strategy('answer_bot.templates.workspace')}*: #{@params[:ticket].workspace_name}".to_json %>
+        },
+        <% end %>
+        {
+          "type": "mrkdwn",
+          "text": <%= "*#{I18n.t('answer_bot.templates.status_with_emoji_name')}*: #{@params[:service_request][:status][:name]}".to_json %>
+        },
+        {
+          "type": "mrkdwn",
+          "text": <%= "*#{I18n.t('answer_bot.templates.priority_with_emoji_name')}*: #{@params[:service_request][:priority][:name]}".to_json %>
+        },
+        {
+          "type": "mrkdwn",
+          "text": <%= "*#{I18n.t('answer_bot.templates.total_cost_with_emoji_name')}*: #{@params[:service_request][:total_cost]}".to_json %>
+        },
+        {
+          "type": "mrkdwn",
+          "text": <%= "*#{I18n.t('answer_bot.templates.requested_for_with_emoji_name')}*: #{@params[:user_handle]}".to_json %>
+        }
+      ]
+    },
+    <% if @params[:service_request][:requested_catalog_item].present? %>
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "**<%= I18n.t('answer_bot.templates.sr_requested_items') %> (<%= @params[:service_request][:requested_items_count] %>)**"
+        },
+        "accessory": {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "<%= I18n.t('answer_bot.templates.view_all') %>",
+            "emoji": true
+          },
+          "value": <%= {
+                          "ticket_id": @params[:ticket].display_id
+                        }.to_json.to_json %>,
+          "action_id": "FS_SERVICE_BOT_SLACK_OPEN_REQUESTED_ITEMS_MODAL"
+        }
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "image",
+            "image_url": <%= "#{@params[:service_request][:icon_url]}".to_json %>,
+            "alt_text": "image"
+          },
+          {
+            "type": "mrkdwn",
+            "text": <%= "*#{@params[:service_request][:requested_catalog_item][:service_item_name]}* \n #{I18n.t('answer_bot.templates.quantity')}: #{@params[:service_request][:requested_catalog_item][:quantity]} | #{I18n.t('answer_bot.templates.cost')}: #{@params[:service_request][:requested_catalog_item][:price]}".to_json %>
+          }
+        ]
+      },
+    <% end %>
+    <% if @params[:view_all_fields_size] > 0 %>
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": <%= "**#{@params[:view_all_fields_size] > 0 ? I18n.t('answer_bot.templates.other_details') : ""}#{@params[:attachments_size] > 0 ? "\t#{I18n.t('answer_bot.templates.attachments_with_emoji_name', attachment_count: @params[:attachments_size])}" : ""}**".to_json %>
+        }
+        <% if @params[:view_all_fields_size] > 0 || @params[:attachments_size] > 0 %>,
+          "accessory": {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "<%= I18n.t('answer_bot.templates.view_all') %>",
+            "emoji": true
+          },
+          "value": <%= {
+                          "ticket_id": @params[:ticket].display_id
+                            }.to_json.to_json %>,
+          "action_id": "FS_SERVICE_BOT_SLACK_SR_OPEN_OTHER_DETAILS_MODAL"
+         }
+        <% end %>
+      },
+
+      {
+        "type": "divider"
+      }
+      <% if @params[:service_request][:requested_catalog_item][:custom_fields].present? %>,
+        <% @params[:service_request][:requested_catalog_item][:custom_fields].first(ServiceBot::MAX_OTHER_DETAILS).each_with_index do |custom_field, index| %>
+
+          {
+            "type": "section",
+            "fields": [
+              {
+                "type": "mrkdwn",
+                "text": <%= "#{custom_field[:label]}".to_json %>
+              },
+              {
+                "type": "mrkdwn",
+                "text": <%= ": #{custom_field[:value].is_a?(Hash) ? custom_field[:value][:name] : custom_field[:value]}".to_json %>
+              }
+            ]
+          }
+          <%= ',' unless index.eql?(@params[:service_request][:requested_catalog_item][:custom_fields].first(ServiceBot::MAX_OTHER_DETAILS).size - 1) %>
+        <% end %>
+      <% else %>
+        ,{
+          "type": "section",
+          "text": {
+            "type": "plain_text",
+            "text": "<%= I18n.t('answer_bot.templates.sr_service_catalog_custom_fields_unavailable_text') %>"
+          }
+        }
+      <% end %>
+    <% end %>
+  ]
+}

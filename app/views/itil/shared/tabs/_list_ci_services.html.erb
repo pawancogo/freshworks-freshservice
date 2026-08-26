@@ -1,0 +1,87 @@
+<%
+  view_assets = view_cmdb?
+  edit_privilege = edit_privilege?(@item)
+  service_type_disabled = current_account.ci_types.services.disabled?
+%>
+
+<% if view_assets && edit_privilege %>
+  <div>
+    <a class="btn pull-right" id="refresh-impacted-services">
+      <span class="ficon-refresh"></span>
+      <%= t('itil.tabs.refresh_impacted_services') %>
+    </a>
+  </div>
+<% end %>
+
+<div id="service_empty_notes" rel="empty" class="content-status <%= 'hide' if assets_count > 0 %>">
+  <span class='no_data'><%= service_type_disabled ? t('itil.tabs.ci_services_disabled') : t('itil.tabs.no_cis_services') %></span>
+  <% if view_assets && edit_privilege && !service_type_disabled %>
+    <button id="itil_service_sec" data-field-section="config_item_ids"><%= t('cmdb.add_service') %></button>
+  <% end %>
+</div>
+
+<%# List all impacted Services %>
+<table class="cmdb_service_requests">
+
+  <% requests.each do |request| %>
+    <tr id="row_<%= request.item.id %>" class="rows" data-request-asset-id="<%= request.item.display_id %>">
+      <td>
+
+        <% if view_assets %>
+          <%= link_to request.item.name, cmdb_item_path(request.item), "data-ellipsis" => true, target: "_blank", rel: "noopener noreferrer" %>
+        <% else %>
+          <%= request.item.name %>
+        <% end %>
+
+        <div class="asset_details_sub">
+            <span class="comma" data-ellipsis="true"><%= I18n.t('export_data.fields.ci.department') %>
+              : <%= (request.item.department) ? request.item.department.name : '--' %></span>
+          <span class="comma" data-ellipsis="true"><%= I18n.t('export_data.fields.ci.location') %>
+            : <%= (request.item.location) ? request.item.location.name : '--' %></span>
+        </div>
+      </td>
+
+      <td>
+        <label><%= t('export_data.fields.ci.managed_by') %></label>
+        <span><%= (request.item.agent ? request.item.agent.name : "--") %></span>
+      </td>
+      <td class="<%= request.item.impact ? 'item-summery' : '' %>">
+        <% if request.item.impact %>
+          <label><%= t('itil.shared.impact') %></label>
+          <span title="<%= I18n.t('change_fields.fields.impact') %>" class="tooltip icon-label2 <%= request.item.business_impact %>"><%= request.item.business_impact %></span>
+        <% end %>
+      </td>
+      <td></td>
+
+      <td>
+        <% if view_assets && edit_privilege %>
+          <%= link_to_remote "<span class='ficon-delete'>".html_safe, :url => detach_item_from_module_cmdb_item_path(id: request.item.display_id, request_id: request.id, impacted_services: true), :before => "var cmdb_row = jQuery(this);", :success => "remove_service_from_table(cmdb_row)", :method => :delete, html: {:class => 'impacted-services-delete pull-right'} %>
+        <% end %>
+      </td>
+
+    </tr>
+  <% end %>
+
+</table>
+
+<script>
+    jQuery(document).ready(function ($) {
+        $("#refresh-impacted-services").off('click').on('click', function () {
+            var self = this;
+            $(this).attr('disabled', true);
+            $.ajax({
+                type: 'POST',
+                url: '<%= refresh_impacted_services_itil_change_path(@item) %>',
+                success: function (data) {
+                    toastr.success("<%= t('itil.tabs.refresh_impacted_services_msg') %>");
+                },
+                complete: function () {
+                    $(self).removeAttr('disabled');
+                },
+                error: function (){
+                    toastr.error("<%= t('js_translations.common.something_went_wrong') %>")
+                }
+            });
+        });
+    })
+</script>

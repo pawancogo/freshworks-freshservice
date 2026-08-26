@@ -1,0 +1,1 @@
+//=require integrations/sugarcrm.js

@@ -1,0 +1,185 @@
+<% content_for :layoutType do -%>audit_logs_index<%- end %>
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :page_title => t("admin.audit_logs.title"), :show_button => false, :no_sticky_header => true) %>
+<% end %>
+<script type="text/javascript">
+	var showChangeModule = <%= Workspace.current.itil_enabled? %>,
+        isOncallEnabledForCurrentAccount = <%= Account.current.oncall_scheduling_enabled? %>,
+        notOldSandbox = <%= !Account.current.old_sandbox? %>,
+        surveyTrigger = <%= Account.current.csat_survey_serv? && Account.current.itsm_csat_audit_logs? %>,
+        projectAuditLogs = <%= Account.current.fr_pm_enabled? %>,
+        surveyAuditLog = <%= Account.current.csat_survey_serv? && Account.current.itsm_csat_audit_logs? %>,
+		    assignmentPolicyAuditLog = <%= Account.current.route_iq_enabled? %>,
+        sharedFieldsAuditLog = <%= Account.current.features_included?(FeatureConstants::SERVICE_CATALOG) %>,
+        checklistTemplateAuditLog = <%= Account.current.esm_agent_checklist? %>,
+				isShmHealthStatusEnabled = <%= Account.current.itom_shm_default_status? %>,
+				isPoweredFromD42 = <%= Account.current.itam_powered_from_device42? %>;
+        changeRiskManagementAuditLog = <%= Account.current.change_risk_management_enabled? && Workspace.current.itil_enabled? %>;
+</script>
+<% if Account.current.er_audit_export_tz_fix? %>
+	<%= javascript_include_tag :'cdn/moment_timezone' %>
+<% end %>
+<%= javascript_include_tag :'cdn/itil_audit_logs' %>
+<%= javascript_include_tag :'cdn/report_date'  %>
+<%= stylesheet_link_tag_with_rtl :'cdn/ui_daterangepicker', :media => "screen" %>
+<%
+    is_single_ws_mode = Account.current.workspaces.single_workspace_mode
+    is_global_ws_and_not_single_ws_mode = !is_single_ws_mode && Workspace.current&.display_id&.eql?(Workspace::GLOBAL_WORKSPACE_DISPLAY_ID)
+    ubx_org_admin_acc_admin = User.current.organisation_admin? && User.current.privilege?(:manage_account)
+    show_audit_banner = ubx_org_admin_acc_admin && (is_single_ws_mode || Workspace.current&.display_id&.eql?(Workspace::GLOBAL_WORKSPACE_DISPLAY_ID))
+%>
+
+<div class="tkt-details-sticky audit-breadcrumb collapsed" data-collapsed="true" data-scroll-top="true" data-sticky-bottom="true" id="sticky_header" rel="sticky" style="">
+	<div class='item_header pull-left audit-log-header'>
+      <%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t("admin.audit_logs.title"), :show_button => false, :no_sticky_header => true) %>
+	</div>
+	<div class="pull-right">
+		<a  id="export_audit_logs"
+			  data-backdrop="static"
+			  data-target="#audit_export_modal"
+			  data-reset-on-close="false"
+			  data-submit-label="<%= t("export") %>"
+			  data-submit="false"
+			  data-close-label="<%= t("cancel") %>"
+			  <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width %>
+			  data-width="450px"
+			  data-classes="modal-medium"
+			  data-title="<%= t("admin.audit_logs.export_audit_log") %>"
+			  rel="freshdialog">
+			  <%= t('audit_log.export') %>
+		</a>
+		
+		<a  id="sidepane-link"
+			class="hide"
+			data-target="#show-timeline-details-modal"
+			data-title="<%= t('admin.audit_logs.table.header.details') %>"
+			<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width %>
+			data-width="850px"
+			data-classes="side-modal slider-large"
+			data-destroy-on-close="false"
+			data-backdrop="static"
+			data-template-footer=""
+			rel="freshdialog">
+		</a>
+		<div class="audit_pagination hide">
+			<a href="#" class="prev_page ficon-arrow-left">
+			</a>
+			<select id="audit_pages"></select>
+			<a href="#" class="next_page ficon-arrow-right">
+			</a>
+		</div>
+
+		<div id="audit_sidepane" class="">
+			<i class="ficon-filter"></i>
+		</div>
+
+		<a href="#" class="reset_filters hide"><%= t('admin.audit_logs.reset_filters') %></a>
+	</div>
+</div>
+
+<div class="containerFull">
+	<% if show_audit_banner %>
+		<div class="show-audit-log-banner m16"></div>
+	<% end %>
+	<div id="audit_logs_wrapper" class="<%= 'esm-audit-log' if is_global_ws_and_not_single_ws_mode %>">
+		<table class="table-header">
+			<thead>
+				<tr>
+					<td><%= t('admin.audit_logs.table.header.time') %></td>
+					<td><%= t('admin.audit_logs.table.header.what_changed') %></td>
+					<td><%= t('admin.audit_logs.table.header.action') %></td>
+					<td><%= t('admin.audit_logs.table.header.performed_by') %></td>
+					<td><%= t('admin.audit_logs.table.header.details') %></td>
+					<% if is_global_ws_and_not_single_ws_mode %>
+						<td><%= t('admin.audit_logs.table.header.workspace') %></td>
+					<% end %>
+				</tr>
+			</thead>
+		</table>
+		<table class="table-content">
+		</table>
+		<div class="sloading loading-block"></div>
+	</div>
+</div>
+<div id="audit_export_modal" class="hide">
+	<p class="export-log-desc"><%= t("admin.audit_logs.export.export_description") %></p>
+	<div class="row-fluid export-default">
+		<input type="radio" id="export-everything" name="export_type" value="quarter" checked="true"/>
+		<label for="export-everything"><%= I18n.t('admin.audit_logs.export.export_everything') %></label>
+	</div>
+	<div class="row-fluid">
+		<input type="radio" id="export-custom" name="export_type" value="custom"/>
+		<label for="export-custom"><%= I18n.t('admin.audit_logs.export.customize_export') %></label>
+	</div>
+	<form id="audit_export_form" method="post" action="#" class="hide">
+		<a id="export_clear_filters" type="export" class="disabled" href="#"><%= I18n.t('js_translations.audit_logs.filters.clear_all') %></a>
+		<% if is_global_ws_and_not_single_ws_mode %>
+			<div class="row-fluid" id="audit_export_workspace_container">
+				<label><%= I18n.t('js_translations.audit_logs.filters.workspace') %></label>
+				<select id="audit_export_workspace" name="workspace_display_id" class="audit_ws_dropdown">
+					<option value="">...</option>
+				</select>
+			</div>
+		<% end %>
+   		 <div class="row-fluid">
+			<label><%= I18n.t('js_translations.audit_logs.filters.date_range') %><span class="required_star">*</span></label>
+			<%= hidden_field_tag "audit_export_date_selector", '', :name => "date", :class => "custom_select" %>
+			<input id="audit_export_date_range" name="date_range" type="text" value="" class="hide" placeholder="<%= I18n.t('js_translations.audit_logs.filters.select_date_range') %>" />
+		</div>
+		<div class="row-fluid">
+			<label><%= I18n.t('js_translations.audit_logs.filters.performed_by') %></label>
+			<%= hidden_field_tag "audit_export_performed_agent", '',:name => "actor", :class => "custom_select" %>
+		</div>
+		<div class="row-fluid nested-field">
+				<div class="loading-box event-type-loading hide"></div>
+				<label><%= I18n.t('admin.audit_logs.table.header.what_changed') %></label>
+				<input type="hidden" id="audit_export_event_type" name="type" class="custom_select" />
+				<div class="level-2 hide">
+					<label><%= I18n.t('admin.audit_logs.table.header.name') %></label>
+					<input type="hidden" id="audit_export_event_sub_type" name="sub_type" class="custom_select" />
+				</div>
+				<div class="level-3 hide">
+					<label><%= I18n.t('admin.audit_logs.table.header.name') %></label>
+					<input type="hidden" id="audit_export_event_name" name="name" class="custom_select" />
+				</div>
+				<%# Remove this banner element after six months, Need to remove after July %>
+				<div id="log-entries-unavailable-export-info" class="hide"></div>
+		</div>
+	</form>
+</div>
+
+<div id="show-timeline-details-modal" class="hide">
+	<div class="loader-content">
+		<div class="sloading"></div>
+	</div>
+	<div class="timeline-container">
+		<div class="timeline-content"></div>
+		<div class="timeline-error"></div>
+	</div>
+</div>
+
+<%= javascript_tag do %>
+  window.canShowWorkspaceFilter = <%= is_global_ws_and_not_single_ws_mode %>;
+		window.mspEnabled = <%= current_account.msp_enabled %>;
+	<% if Account.current.er_audit_export_tz_fix? %>
+		window.userTzOffset = <%= Time.now.in_time_zone(User.current.time_zone || 'UTC').utc_offset / 60 %>;
+		window.userTzName   = "<%= ActiveSupport::TimeZone::MAPPING[User.current.time_zone] || 'Etc/UTC' %>";
+	<% end %>
+	window.isSubflowsEnabled = <%= Account.current.er_subflows? && Account.current.er_subflow_list? && Account.current.subflows_enabled? %>;
+  window.canShowAuditDisplayBanner = <%= show_audit_banner %>;
+  window.orgDomain = "<%= Account.current.organisation_domain %>";
+  window.subUrl = "<%= Account.current.subscription.ubx_subscription_id %>";
+  jQuery(document).ready(function(){
+	var auditDisableBannerKey = 'disableAuditBanner';
+	if(!localStorage.getItem(auditDisableBannerKey)) {
+		jQuery(".show-audit-log-banner").fsBanner({
+			content: I18n.t('js_translations.audit_banner_msg', {ubx_audit_logs_url: 'https://' + window.orgDomain + '/subscriptions/'+ window.subUrl + '/details' }),
+			timeout: false,
+			closeOnSelect: true,
+			onClose: function() {
+				localStorage.setItem(auditDisableBannerKey, true)
+			}
+        });
+	}
+  });
+<% end %>

@@ -1,0 +1,217 @@
+<%= form_for @requested_item, url: support_catalog_requested_item_path(service_request_id: @service_request.id, requested_item_id: @requested_item.id), remote: true, method: :put, html: { class: "catalog-fields-edit ui-form", data: {'br-requested-item-id' => @requested_item.id} } do |f|%>
+<div id=<%= "no_editable_fields_#{@requested_item.id}" %>  class='hide no_editable_fields ficon-disable'><%= t('catalog.category.item.no_editable_fields') %></div>
+	<ul class="sr-edit-main">
+	<div id=<%= "req_item_edit_form_container_#{@requested_item.id}" %> >
+		<% if @requested_item.loaned? && (can_edit_requested_item && !@service_request.is_closed_or_deleted?) %>
+			<div class="loaner-info">
+				<% if @locations%>
+				<li class="dropdown custom_dropdown field">
+					<%= f.label :Location, t("general.location")%>
+					<% element = select('catalog_requested_item', 'location_id', @locations, {
+						:selected => @requested_item.location_id},{:class => "select2 #{@element_class}", :placeholder => t('catalog.category.item.choose')})%>
+					<%=content_tag :div, element.html_safe%>
+				</li>
+				<% end %>
+				<% disabled = (@requested_item.cancelled? or @requested_item.returned?) ? "disabled" : "" %>
+				<li class="date custom_date field">
+					<div class="loaner_date_div" data-field-section="<%= "#{@requested_item.item.id}~from_date" %>">
+						<%= f.label :From, t("general.from"), :class =>"control-label", data: {'field-label' => "#{@requested_item.item.id}~from_date"} %>
+						<%element = content_tag(:div, text_field('catalog_requested_item', "from_date_date", :class => "datepair required date", :placeholder => placeholder_format,
+							:value => account_date_format(@requested_item.from_date, "date"), data: {'field-name' => "#{@requested_item.item.id}~from_date_date"}) + text_field('catalog_requested_item', "from_date_time", 
+							:class => "datepair required time", "data-step"=>"30",:placeholder => "HH:MM", :value => account_date_format(@requested_item.from_date, "time"), data: {'field-name' => "#{@requested_item.item.id}~from_date_time"}), 
+							:class => "date_time_box #{disabled}", data: {'field-name' => "#{@requested_item.item.id}~from_date" }) %>
+						<%=element.html_safe%>
+					</div>
+					<div class="loaner_date_div" data-field-section="<%= "#{@requested_item.item.id}~to_date" %>">
+						<%= f.label :To, t("general.to"), :class =>"control-label", data: {'field-label' => "#{@requested_item.item.id}~to_date"} %>
+						<%element = content_tag(:div, text_field('catalog_requested_item', "to_date_date", :class => "datepair required date", :placeholder => placeholder_format,
+							:value => account_date_format(@requested_item.to_date, "date"), data: {'field-name' => "#{@requested_item.item.id}~to_date_date"}) + text_field('catalog_requested_item', "to_date_time", 
+							:class => "datepair required time", "data-step"=>"30", :placeholder => "HH:MM", :value => account_date_format(@requested_item.to_date, "time"), data: {'field-name' => "#{@requested_item.item.id}~to_date_time"}), 
+							:class => "date_time_box #{disabled}", data: {'field-name' => "#{@requested_item.item.id}~to_date" })%>
+						<%= element.html_safe%>
+					</div>
+				</li>
+			</div>
+		<%end%>
+		<%if (can_edit_requested_item && !@service_request.is_closed_or_deleted?) %>
+			<ul id="requested_item_cf_edit" class="clearfix custom-fields">
+			</ul>
+		<%end%>
+	</div>
+		<li class="row-fluid button-container">
+			<div>
+				<%= link_to_function t('cancel'), :class =>"cancle-sr-update btn"%>
+				<%= f.submit t('update'), :class=>"btn btn-primary"%>
+			</div>
+		</li>
+	</ul>
+<%end%>
+<script type="text/javascript">
+	jQuery(document).ready(function(){
+		jQuery('.catalog-fields-edit .short_desc').readmore({collapsedHeight:25});
+
+		jQuery('.cancle-sr-update').on('click', function() {
+			jQuery('<%= "#req_item_values_#{@requested_item.id}" %>').removeClass('display-none');
+			jQuery('<%= "#req_item_edit_btn_#{@requested_item.id}" %>').removeClass('hide');
+			jQuery('<%= "#req_item_edit_form_#{@requested_item.id}" %>').removeClass('form-loaded').children().remove();
+		})
+	});
+	
+	jQuery('#req-summary-accordion .catalog-fields-edit').on('ajax:before', function(e){
+		if(!jQuery(this).valid() || (jQuery(this).data('confirm') && jQuery(this).data('stage-cancel') && !confirm('#{I18n.t("itil.related_tickets.parent_stage_cancel_confirm")}'))) {
+			return false;
+		}
+		else{
+			jQuery('<%= "#req_item_edit_form_container_#{@requested_item.id}"%> .number :input').each(function(){
+				$(this).value = $(this).value.replaceAll(/,/g , '')
+			});
+		}
+		jQuery(this).find("ul > div:not(:visible)").remove();
+	}).on('ajax:beforeSend', function(){
+		loading_box(jQuery(this));
+	}).on('ajax:success', function(evt, xhr, status){
+		jQuery('<%= "#req_item_values_#{@requested_item.id}"%>').html(xhr).removeClass('display-none');
+		jQuery('<%= "#req_item_edit_form_#{@requested_item.id}"%>').html('').removeClass('form-loaded');
+		PortalUtil.setViewMoreWithAutoHeight('.catalog-fields-table .short_desc', { collapsedHeight: 40 });
+	});
+
+	<% if @requested_item.loaned? %>
+		jQuery("#catalog_requested_item_location_id").select2();
+		<% if @requested_item.cancelled? or @requested_item.returned? %>
+			jQuery("#catalog_requested_item_location_id").select2("disable",true);
+		<%end%>
+		datetime_pair_automation("#catalog_requested_item_from_date_date", "#catalog_requested_item_from_date_time", "#catalog_requested_item_to_date_date", "#catalog_requested_item_to_date_time",{"minStart": true,"step":30,"dontRoundOff":true});
+	<%end%>
+
+  var initFields = function() {
+	<%
+		if (can_edit_requested_item && !@service_request.is_closed_or_deleted?) %>
+			<%= fields_for :requested_item_value do |ff|%>
+				<%
+				item_visible_fields = @custom_fields
+				date_time_fields = item_visible_fields.each_with_object([]) do |field, arr|
+					arr << field if field.type == Catalog::ItemFormField::LEGACY_FIELD_TYPE_KEYS_BY_TOKEN[:custom_date_time]
+					next unless field.has_section?
+					field.fields.each do |f|
+						arr << f if f.type == Catalog::ItemFormField::LEGACY_FIELD_TYPE_KEYS_BY_TOKEN[:custom_date_time]
+					end
+					arr
+				end
+
+				date_time_fields.each do |field|
+					field_value = @requested_item.requested_item_value.get_date_value(field.column_name, field.is_date_only?)
+						@requested_item.custom_field_values["#{field.name}_date"]   = account_date_format(field_value, "date")
+						@requested_item.custom_field_values["#{field.name}_time"]   = account_date_format(field_value, "time")
+				end
+				%>
+
+				var requestedItemCustomFields = <%= item_visible_fields.to_json.html_safe %>,
+					requestedItemCustomFieldValues = <%= raw json_escape(@requested_item.custom_field_values.to_json) %>,
+					catalogFieldTypeMap = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>,
+					catalogFieldTypeMapInverse = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_KEYS_BY_TOKEN.to_json.html_safe %>,
+					staticRichText = "<%= Catalog::ItemConstants::CUSTOM_STATIC_RICH_TEXT %>",
+					locationLfOptions = <%= location_tree(current_account.cmdb_locations.arrange(:order => :name)).to_json.html_safe %>, // Location Options for Location Lookup Fields 
+					customFieldOptions= {
+						"parent_div_class" : "" ,
+						"main_element_type" : "li",
+						"label_class" : "",
+						"label_parent_class" : "",
+						"element_class" : "",
+						"element_parent_class" : "",
+						"container" : "<%= "#req_item_edit_form_#{@requested_item.id} #requested_item_cf_edit" %>",
+						"enabled" : true,
+						"replace_container" :false,
+						"level" : 1,
+						"dropdown_blank" : true,
+						"requested_item_edit" : true,
+						"location_lf_options": locationLfOptions,
+						"isAgent" : <%=current_user.agent?%>,
+						"supportSrEditPage": true,
+						"is_catalog_field": true,
+						"brItemId": <%= @requested_item.item.id.to_s %>
+					};
+
+				jQuery.each(requestedItemCustomFields,function(index,field){
+					customFieldOptions.enabled = (field.field_options.requester_can_edit === "true");
+					field.required = field.required && customFieldOptions.enabled;
+					if(field.field_options.isSection === 'true') {
+						field.fields.forEach(function(sField) {
+							sField.required = sField.required && (sField.field_options.requester_can_edit === "true");
+						})
+					}
+					generic_form_builder.init_cf(field,catalogFieldTypeMap, Object.assign({},customFieldOptions), requestedItemCustomFieldValues);
+				});
+				restrictCharLimitTextBox("#req-summary-accordion .catalog-fields-edit");
+			<%end%>
+		<%else%>
+			jQuery("#requested_item_cf_edit").remove();
+		<%end%>
+		jQuery('.autocomplete_dropdown input').removeAttr('maxlength');
+		if(jQuery('#req_item_edit_form_container_<%= @requested_item.id %> :input').length == 0){
+			jQuery('#no_editable_fields_<%= @requested_item.id %>').removeClass('hide');
+			jQuery('#edit_catalog_requested_item_<%= @requested_item.id %> #catalog_requested_item_submit').addClass('disabled');
+		}
+
+		var validateOptions = {
+			errorPlacement: function (error, element) {
+				if (element.hasClass("hasDatepicker") || element.hasClass("ui-timepicker-input")) {
+					var errorLabel = element.parent().parent().find(".error").not("input");
+					// if time input field has errors then don't remove the error label
+					if(errorLabel.length > 0 && element.data("is-valid-time") === true) errorLabel.remove();
+					if (error.text()) element.parent().siblings(".error").remove();
+					error.insertAfter(element.parent());
+				}
+				else {
+					error.insertAfter(element);
+				}
+			}
+		}
+		jQuery('#edit_catalog_requested_item_<%= @requested_item.id %>').validate(validateOptions);
+
+		<% if @has_business_rules.present? %>
+			<%
+				rules_filters = { form_type: :edit_form, user_type: :requester }
+
+				items_data = {costs: {}, delivery_times: {}, display_ids: {}}
+				@br_item_list.each do |item|
+					items_data[:costs][item.id.to_s] = item.cost.to_s
+					items_data[:delivery_times][item.id.to_s] = item.delivery_time.to_s
+					items_data[:display_ids][item.id.to_s] = item.display_id.to_s
+				end
+
+				form_element_id = "#edit_catalog_requested_item_#{@requested_item.id}"
+
+				form_options = {
+					formSelector: form_element_id,
+					submitSelector: "#{form_element_id} input[type='submit']",
+					formType: 'edit_form',
+					itemCosts: items_data[:costs],
+					deliveryTimes: items_data[:delivery_times],
+					displayIds: items_data[:display_ids],
+					timeZone: Time.zone.now.to_s
+				}
+				config_options = service_request_business_rules_options(rules_filters)
+			%>
+
+			$LAB.script(LAB_URL_LIST["business_rules_executor"]).wait(function () {
+				var options = <%= config_options.to_json.html_safe %>,
+					businessRules = <%= @business_rules.to_json.html_safe %>,
+					formOptions = <%= form_options.to_json.html_safe %>,
+					winObjKey = "<%= "editReqItemValidator#{@requested_item.id}" %>",
+					options = jQuery.extend(options, formOptions);
+
+				window[winObjKey] = new ServiceRequestBusinessRules(businessRules, options);
+
+				if (!window.editReqItemValidators) window.editReqItemValidators = {};
+				window.editReqItemValidators[winObjKey] = window[winObjKey];
+
+				// delayed invocation of business rules to allow all the fields to be properly rendered
+				setTimeout(function() {
+					window[winObjKey].init();
+				}, 500);
+			});
+		<% end %>
+  	}; // initFields
+	$LAB.script(LAB_URL_LIST["formserv_field_customizer"]).wait(initFields);
+
+</script>

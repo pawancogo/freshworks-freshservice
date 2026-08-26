@@ -1,0 +1,147 @@
+<% if @ticket.present? %>
+	<% onboardingId = TicketConstants::SOURCE_KEYS_BY_TOKEN[:onboarding] %>
+	<% if @ticket.source != onboardingId %>
+		<div id="add-people" class="hide share-people">
+			<%= form_for @ticket, :url => add_people_support_ticket_path(@ticket.display_id), :method => :put,
+					:html => { :rel => "validate" } do |f|  %>
+				<% if @ticket.account.features_included?(:requester_share_tickets) %>
+					<div class="add-people-header">
+						<h3><%= t("portal.tickets.add_people") %></h3>
+						<span class="share-people-tooltip pd-lt-6" data-placement="below" data-original-title="<%= I18n.t('portal.tickets.share_people_info') %>">
+							<i class="ficon-info_icon"></i>
+						</span>	
+					</div>
+					<input type="text" class="span12" value="" name ="helpdesk_ticket[sharer_ids]" id="sharer-ids" />
+					<div>
+						<input type="checkbox" class="span12" value="" name ="sharer-to-cc" id="sharer-to-cc" />
+						<p class="send-email-notification-check" 
+							data-placement="below" 
+							data-original-title="<%= I18n.t('portal.tickets.send_email_notification') %>">
+								<%= t("portal.tickets.send_email_notifications") %>
+						</p>
+					</div>
+					<div class="sharers-container">
+						<ul class="sharers-list">
+							<% @ticket.ticket_sharers_hash.each do |sharer| %>
+								<li class="sharer-choice"><%= sharer[:email] %></li>
+							<%end %>
+						</ul>
+					</div>
+				<% end %>
+				<div class="share-people-header">
+					<h3><%= t("portal.tickets.add_watcher") %></h3>
+					<span class="ticket-watcher-tooltip pd-lt-6" data-placement="top" data-original-title="<%= I18n.t('portal.tickets.ticket_watcher_info') %>">
+						<i class="ficon-info_icon"></i>
+					</span>
+				</div>
+				<div class="cc-list">
+					<%= f.fields_for :cc_email do |cc| %>
+						<%= cc.text_field :cc_emails,
+								:value => @ticket.ticket_cc_emails,
+								:class => "span12", :id => "cc_emails" %>
+					<%end%>
+				</div>
+			<% end %>
+		</div>
+	<% else %>
+		<div id="add-people" class="hide">
+			<div class="alert"><%= t("portal.tickets.add_or_remove_emails") %></div>
+			<%= form_for @ticket, :url => add_people_support_ticket_path(@ticket.display_id), :method => :put, 
+					:html => { :rel => "validate" } do |f| %>	
+
+				<%= f.fields_for :cc_email do |cc| %>
+					<%= cc.text_field :cc_emails,
+							:value => @ticket.ticket_cc_emails,
+							:class => "span12", :id => "cc_emails" %>
+				<%end%>
+			<% end %>
+		</div>
+	<% end %>
+<% end %>
+<script type="text/javascript">
+	jQuery(document).ready(function(){
+		var savedSharerIds = <%= @ticket.ticket_sharers_hash.map{|x| x[:id]} %>,
+			allUsersUrl = '/support/tickets/portal_user_search',
+			requesterId = <%= @ticket.requester_id %>,
+			selectElement = jQuery('input#sharer-ids'), sharerIds = [];
+
+		jQuery('.share-people-tooltip, .ticket-watcher-tooltip, .send-email-notification-check').tooltip();
+
+		function selectAgentOptions(selectElement, emailToList) {
+			var maxSharerEmails = 50, remainingSharerEmails = maxSharerEmails-savedSharerIds.length;
+			function reqOptions(state) {
+				if (!state.id) {
+					return '<span class="cursor-default">' + state.text + '</span>'
+				} else {
+					return escapeHtml(state.email);
+				}
+			}
+			function selectedOption(state) {
+				if(jQuery('#sharer-to-cc').is(':checked')) {
+					var ccEmails = jQuery('#cc_emails').select2('val');
+					ccEmails = _.uniq(ccEmails.concat(state.email));
+					jQuery('#cc_emails').select2('val', ccEmails);
+				}
+				return reqOptions(state)
+			}
+
+			selectElement.select2({
+				closeOnSelect: false,
+				multiple: true,
+				allowClear: true,
+				containerCssClass : 'error',
+				minimumInputLength: 2,
+				maximumSelectionSize: remainingSharerEmails,
+				ajax: {
+					type: 'get',
+					url: allUsersUrl,
+					quietMillis: 250,
+					contentType: 'application/json',
+					data: function (term) {
+						return {
+							query: term
+						}
+					},
+					results: function (data) {
+						return {
+							results: data.results.filter(function(res) {
+								return savedSharerIds.indexOf(res.id) === -1 && res.id !== requesterId ;
+							})
+						};
+					}
+
+				},
+				initSelection: function (element, callback) {
+					if (emailToList != null) {
+						emailToList.each(function (option) {
+							if (option.id === 0) {
+								option.id = option.id.toString();
+							}
+						})
+						callback(emailToList);
+					}
+				},
+				formatResult: reqOptions,
+				formatSelection: selectedOption,
+				formatSelectionTooBig: function (limit) { 
+					return '<div class="fs-banner warning"><div class="banner-content">'+ I18n.t("js_translations.max_sharer_emails_added", {max_count: 50})+ '</div></div>';
+				}
+			}).select2('val', []);
+		}
+		selectAgentOptions(selectElement, sharerIds);
+		jQuery('#sharer-to-cc').on('click', function() {
+			var ccEmails = jQuery('#cc_emails').select2('val'),
+				sharerEmails = jQuery('#sharer-ids').select2('data');
+
+			if(!restoreCcEmails.length) {
+				restoreCcEmails = restoreCcEmails.concat(ccEmails);
+			}
+			if( jQuery(this).is(':checked') ) {
+				ccEmails = _.uniq(ccEmails.concat(sharerEmails.map(function(val) { return val.email })));
+			} else {
+				ccEmails = restoreCcEmails;
+			}
+			jQuery('#cc_emails').select2('val', ccEmails);
+		})
+	})
+</script>

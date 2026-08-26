@@ -1,0 +1,158 @@
+<UiComponents::UiModal 
+	@toggleModal         = {{@showActivityDetailsModal}}
+	@dialogClass         = "activity-edit-form-container {{if (and (eq this.activityDetails.type 'APPROVAL') this.showUnderlyingEntityDetails) 'activity-details-slider-large'}} {{if this.showUnderlyingEntityDetails 'hide-border'}}"
+	@defaultModal        = {{false}}
+	@showSubmit          = {{false}}
+	@cancelConfirmation  = {{false}}
+	@closeOnOutsideClick = {{false}}
+	@closeOnEscape       = {{false}}
+	@closeAction         = {{this.hideActivityDetailsModal}}
+	@sideModalDirection  = "right" as |modal|>
+	<modal.header>
+		<div {{did-update this.onActivityDetailsUpdate @updatedActivityData}} data-test-id="updated-activity-data-{{@updatedActivityData.displayId}}"></div>
+		{{#if this.showUnderlyingEntityDetails}}
+			<button id="back-btn" data-test-id="back-btn" type="button" class="btn-link back-btn" {{on "click" this.handleBackBtnClick}} aria-label="{{t "fs.common.back"}}">
+				{{svg-jar "chevron-left" class="ember-svg size-16" data-test-id="back-btn-icon"}}
+				<span class="back-btn-label" data-test-id="back-btn-label">{{t "fs.common.back"}}</span>
+			</button>
+		{{else}}
+			<div class="activity-modal-header">
+				<h2 data-test-id="activity-modal-title" class="title">
+					{{t "fs.journeys.journey_requests.activities.activity_details"}}
+				</h2>
+				{{#unless this.isDataLoading}}
+					<div class="flex activity-actions-wrapper" data-test-id="activity-actions-wrapper">
+						{{#if this.canSkipActivity }}
+							<BasicDropdown data-test-id="activity-actions" @class="btn-more-dots" @verticalPosition="below"
+								@horizontalPosition="right" @renderInPlace={{true}} as |dropdown|>
+						
+								<dropdown.trigger ariaLabel={{t 'fs.tickets.bulk_actions.ally_labels.more_button' }} aria-haspopup="true">
+									<span class="btn btn-icon" data-test-id="activity-actions-trigger">
+										{{svg-jar "more-dots-filled" }}
+									</span>
+								</dropdown.trigger>
+						
+								<dropdown.content>
+									<div role="menu">
+										{{#if this.showSendReminder}}
+											<ModuleJourneys::RequestDetails::ActivityDetails::SendReminder
+												@journeyRequestId = {{this.journeyRequestId}}
+												@activityDetails  = {{this.activityDetails}}
+												@classes          = "btn-list-item basic-dropdown-item activity-action-item"
+												@type             = "menu"
+											/>
+										{{/if}}
+
+										<button id="skip-activity" data-test-id="skip-activity-menu-item" type="button" role="menuitem"
+											class="btn-list-item basic-dropdown-item activity-action-item" {{on "click" (perform this.skipActivity)}} aria-label="{{t "fs.journeys.journey_requests.activities.skip_activity"}}" disabled={{this.disableSkipActivity}}>
+											{{svg-jar "skip" class="ember-svg size-16" data-test-id="skip-activity-icon"}}
+											<span class="action-label" data-test-id="skip-activity-label">{{t "fs.journeys.journey_requests.activities.skip_activity"}}</span>
+										</button>
+									</div>
+								</dropdown.content>
+							</BasicDropdown>
+						{{else}}
+							{{#if this.showSendReminder}}
+								<ModuleJourneys::RequestDetails::ActivityDetails::SendReminder 
+									@journeyRequestId = {{this.journeyRequestId}}
+									@activityDetails  = {{this.activityDetails}}
+									@classes          = "btn send-reminder-btn"
+									@type             = "button"
+								/>
+							{{/if}}
+						{{/if}}
+					</div>
+				{{/unless}}
+			</div>
+		{{/if}}
+	</modal.header>
+	<modal.body @bodyClass={{if this.showUnderlyingEntityDetails 'entity-details'}}>
+		{{#if this.isDataLoading}}
+			<UiComponents::Shimmer @type="form" @mode="full" />
+		{{else}}
+			{{#if this.showUnderlyingEntityDetails}}
+				{{#if (eq this.activityDetails.type 'EMAIL')}}
+					<ModuleJourneys::RequestDetails::ActivityDetails::EmailEntity @entityData={{this.activityDetails.data}}/>
+				{{/if}}
+				{{#if (eq this.activityDetails.type 'APPROVAL')}}
+					<ModuleJourneys::RequestDetails::ActivityDetails::ApprovalEntity
+						@journeyRequestId = {{this.journeyRequestId}}
+						@activityId       = {{this.activityId}}
+						@journeyRequest   = {{this.resolvedJourneyRequest}}
+					/>
+				{{/if}}
+				{{#if (eq this.activityDetails.type 'PLAIN')}}
+					<ModuleJourneys::RequestDetails::ActivityDetails::TaskEntity
+						@journeyRequestId   = {{this.journeyRequestId}}
+						@activity           = {{this.activityDetails}}
+						@handleBackBtnClick = {{this.handleBackBtnClick}}
+						@postMessageToReact = {{this.postMessageToReact}}
+					/>
+				{{/if}}
+				{{#if (eq this.activityDetails.type 'FORM')}}
+					<ModuleJourneys::RequestDetails::ActivityDetails::FormEntity
+						@journeyRequest			= {{this.resolvedJourneyRequest}}
+						@activity           = {{this.activityDetails}}
+						@meta               = {{this.meta}}
+						@handleBackBtnClick = {{this.handleBackBtnClick}}
+						@taskFormConfig     = {{this.taskFormConfig}}
+						@postMessageToReact = {{this.postMessageToReact}}
+					/>
+				{{/if}}
+			{{else}}
+				<div class="ember-form activity-detail-sections" data-test-id="activity-detail-sections" role="complementary">
+					{{#each this.activityDetailSections as |section|}}
+						<UiComponents::UiAccordion data-test-id="{{section.id}}-section" class="activity-detail-section" as |accordion|>				
+							<accordion.item @expandOnInit={{not (eq section.id 'triggers_and_conditions')}} @name={{section.id}} as |item|>
+								<item.header>
+									<div class="activity-detail-section-header">
+										{{svg-jar (if item.isExpanded "chevron-up" "chevron-down") class="chevron-icon ember-svg size-16" role="presentation"}}
+										<div class="section-heading ellipsis" data-test-id="{{section.id}}-section-heading">
+											{{section.heading}}
+										</div>
+									</div>
+								</item.header>
+								<item.panel>
+									{{#if (eq section.id 'details')}}
+										<ModuleJourneys::RequestDetails::ActivityDetails::DetailsSection
+											@activity                              = {{this.activityDetails}}
+											@footerTargetId                        = "activity-edit-form-footer"
+											@journeyRequestId                      = {{this.journeyRequestId}}
+											@handleActivityTitleClick              = {{this.handleActivityTitleClick}}
+											@hasAccessToViewSR                     = {{this.hasAccessToViewSR}}
+											@closeActivityDetailsModal             = {{@closeActivityDetailsModal}}
+											@showFetchTicketApiError               = {{this.showFetchTicketApiError}}
+											@isServiceFormPresent                  = {{this.isServiceFormPresent}}
+											@isUnderlyingEntityNotCreatedOrDeleted = {{this.isUnderlyingEntityNotCreatedOrDeleted}}
+											@postMessageToReact                    = {{this.postMessageToReact}}
+										/>
+									{{/if}}
+									{{#if (eq section.id 'journey_data')}}
+										<AppComponents::JourneyData 
+											@isJourneyDataLoading = {{this.loadActivityJourneyData.isRunning}}
+											@journeyData          = {{this.activityJourneyData}}
+										/>
+									{{/if}}
+									{{#if (eq section.id 'triggers_and_conditions')}}
+										<ModuleJourneys::RequestDetails::TriggersAndConditionsSection @conditions={{this.activityDetails.conditions.conditions}} @trigger={{this.triggerInfo}} />
+									{{/if}}
+									{{#if (eq section.id 'journey_request')}}
+										<ModuleJourneys::RequestDetails::ActivityDetails::JourneyRequestSection
+											@journeyRequest={{this.resolvedJourneyRequest}}
+											@isLoading={{this.loadJourneyRequest.isRunning}}
+										/>
+									{{/if}}
+								</item.panel>
+							</accordion.item>
+						</UiComponents::UiAccordion>
+					{{/each}}
+				</div>
+			{{/if}}
+		{{/if}}
+	</modal.body>
+	{{#unless this.showUnderlyingEntityDetails }}
+		<modal.footer>
+			<div id="activity-edit-form-footer" data-test-id="activity-edit-form-footer"></div>
+		</modal.footer>
+	{{/unless}}
+</UiComponents::UiModal>

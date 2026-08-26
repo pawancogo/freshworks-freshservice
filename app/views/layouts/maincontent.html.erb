@@ -1,0 +1,221 @@
+<% if pjax_request? %>
+	<script>
+		// Fallback invocation, in case of any failures on initial page load (of landing in ember)
+		if(window.legacyAssetsDeferManagerInstance) {
+			console.groupCollapsed('ℹ️ In to PJAX flow from a Modern page');
+
+			if(!window.legacyAssetsDeferManagerInstance.hasDeferredLegacyAssetsLoaded()) {
+				console.log('🔄 Legacy assets loading incomplete. Loading them now.');
+				window.legacyAssetsDeferManagerInstance.loadDeferredLegacyAssets({ source: 'pjax' });
+			} else {
+				console.log('✅ Legacy assets loading completed fine. Nothing to load now.');
+			}
+
+			window.legacyAssetsDeferManagerInstance = null;
+			console.groupEnd('ℹ️ In to PJAX flow');
+		} else {
+			console.log('ℹ️ In to PJAX flow from a Legacy page');
+		}
+	</script>
+<% end %>
+
+<% selected_tab = @selected_tab.to_s %>
+
+<div class="wrapper">
+	<div class="wrapper-shadow">
+		<!-- <title><#%= h(page_title)%></title> -->
+		<div class = "freshworks-session-image" >
+			 <% if current_account.freshid_enabled? %>
+      		<!-- Including Freshid Cache Control Information for keeping the session alive -->
+      		<img src=<%=Freshid::Constants::FRESHID_CACHE_IMAGE_URL%>>
+    	<% end %>
+  	</div>
+
+		<%
+			body_class = []
+			body_class << ((@selected_tab == :admin || @selected_tab == :settings) ? "admin-page #{yield :layoutType}"  : (yield :layoutType))
+			body_class << "single" unless(content_for?(:sidebar) || content_for?(:helpcard))
+			body_class << "shortcuts-active" if(shortcuts_enabled?)
+			body_class << (classic_ui_enabled? ? "classic-ui" : "modern-ui")
+			body_class << (apply_accessible_contrast? ? "" : "override-accessible-color")
+			body_class << "d42-mfe-vars" if itam_powered_from_d42?
+		%>
+		<%= javascript_tag do %>
+			var current_title = "<%= escape_javascript(page_title).html_safe %>";
+			document.querySelector('head title').text = current_title;
+
+			jQuery('body').attr('class', '<%= body_class.join(" ") %>');
+
+			jQuery('ul.header-tabs li.active').removeClass('active');
+			var selected_tab = jQuery('li[data-tab-name="<%=@selected_tab%>"]');
+			selected_tab.addClass('active');
+
+			jQuery('ul.header-tabs [aria-current="true"]').attr("aria-current", false);
+			jQuery(selected_tab).find(' > [role="menuitem"]').attr("aria-current", true);
+			if(selected_tab.parents('li').is('.new_nav_li')){
+				selected_tab.parents('li').addClass('active').removeClass('hover-cls');
+				selected_tab.parents('li').find(' > [role="menuitem"]').attr("aria-current", true);
+			}
+			if(window.keyboardUser) {
+				jQuery('body').addClass('keyboard-user');
+			}
+		<% end %>
+
+		<div id="inner">
+				<% if content_for?(:sidebar) %>
+					<div class="sidebar" id="Sidebar"  >
+						<%= yield :sidebar %>
+						<%= yield :custom_field_types %> <!-- Added for ITIL-->
+					</div>
+				<% end %>
+				<% if content_for?(:helpcard) %>
+					<div class="sidebar sidebar-help" id="Sidebar" >
+						<div class="sidepanel">
+							<i class="common-icon-help"></i>
+							<%= yield :helpcard %>
+						</div>
+					</div>
+				<% end %>
+				<div class="leftcontent" >
+				   <!-- Hide Error message  if the application is load via iframe (in nested app flow of marketplace)-->
+				    <% unless @is_mkp_application %>
+					    <%= show_flash %>
+					<% end %>
+					<div class="alert notice" id="noticeajax" style="display:none;"></div>
+
+					<%# Account Restricted Modal %>
+					<div id="account-restricted-modal-container" class="hide"
+						 data-backdrop="static"
+						 data-target="#account-restricted-modal"
+						 data-reset-on-close="false"
+						 data-show-close="false"
+						 data-classes="itil_new_dialog modal-large"
+						 rel="freshdialog">
+					</div>
+
+					<%= yield :pagetop %>
+
+					<div class="pagearea" id="Pagearea">
+						<%= yield %>
+					</div>
+					<div id="ticket_panel" class="modal_task_container"></div>
+				</div>
+		</div>
+	</div>
+</div>
+
+<%# Account Restricted Model Contents %>
+<div id="account-restricted-modal" class="hide">
+	<div class="termination-image"><%= image_tag("sand_clock.svg", loading: 'lazy') %></div>
+	<div class="termination-message">
+		<div class="msg-header"><%= t('account_restricted_header') %></div>
+		<div class="msg-subject"><%= t('account_restricted_subject') %></div>
+	</div>
+</div>
+
+<%= yield :dialogs %>
+
+<%= yield :pagefixed %>
+
+<% if pjax_request? %>
+	<%= javascript_tag do %>
+		setTimeout(function(){
+			<!-- $J("a.dialog2, a[data-ajax-dialog], button.dialog2").dialog2(); -->
+			<%= yield :onload_script -%>
+		}, 50);
+	<% end %>
+  <% if content_for?(:header_title) %>
+      <div class="hide" data-header-title="true" >
+        <%= yield :header_title %>
+      </div>
+      <%= javascript_tag do %>
+	  	(!window.pjaxCurrentUrl?.includes('/b/') && !window.pjaxCurrentUrl?.includes('/itam/')) && jQuery('#header-page-title-container').html('');
+		setTimeout(function(){
+			jQuery('#header-page-title-container').html(jQuery('[data-header-title]').html());
+			jQuery('[data-header-title]').remove();
+		});
+      <% end %>
+  <% end %>
+<% end %>
+
+<i id="scroll-to-top"></i>
+
+<script type="text/javascript">
+
+	App.namespace = "<%= escape_javascript "#{params[:controller]}/#{params[:action]}" %>";
+
+	window.App = window.App || {};
+
+	jQuery(document).ready(function($){
+		var path_name = window.location.pathname;
+
+		var PCR_modules = ['/helpdesk/tickets', '/itil/problems', '/itil/changes', '/itil/releases'];
+		var splitter = pathname.split('/');
+
+		// The hero render will be resolved as asynchronous for PCR & Ticket list and filter pages.
+		// so removed the mark from here and it will be marked in the ticket_list.js.
+		// Rest of all page will be resolving the hero render here.
+		if(path_name.indexOf('/a/') == -1 && PCR_modules.indexOf(path_name) == -1 && (splitter[3] != 'filter' || splitter[3] != 'view')) {
+			window.FW_RUM_SSR_ADAPTER.resolveHeroRendered();
+		}
+
+		jQuery(document)
+			.off('.pjax_before_replace')
+			.on('pjax:beforeReplace.pjax_before_replace', function(){
+				$('#ember-body-content').hide();
+				$('#react-body-content').hide();
+				$('#vue-body-content').hide();
+      	$('#body-container').show();
+		});
+
+		if (typeof ItilUtil !== 'undefined') {
+			ItilUtil.handleMainContentScript();
+		}
+
+		if (typeof set_context_search === 'function') {
+			set_context_search("<%=params[:controller]%>");
+		}
+		<% if (pjax_request? && @selected_tab.eql?(:admin) && can_load_workspace_switcher) %>
+			<% current_workspace = current_account.workspaces.single_workspace_mode ? current_account.workspaces.primary_workspace : current_account.workspaces.current %>
+			if(!jQuery('#workspace-switcher-container').find('#ws-switcher-left-view-menu').length) {
+				$LAB.script(LAB_URL_LIST["workspace_switcher"]).wait(function(){
+					<%= render :partial => "/shared/workspace_data", locals: { current_workspace: current_workspace } %>
+					window.workspaceSwitcherInstance = new Workspace(wsAccountData);
+				});
+			} else {
+				var workspaceSwitcherInstance = window.workspaceSwitcherInstance;
+				workspaceSwitcherInstance && workspaceSwitcherInstance.guideWorkspace(true, workspaceSwitcherInstance.wsAccountData.wsPreferences);
+			}
+			jQuery('#workspace-switcher-container').removeClass('hide');
+		<% elsif pjax_request? %>
+			jQuery('#workspace-switcher-container').addClass('hide');
+	  	<% end %>
+	});
+</script>
+
+<%= render 'shared/workspace_icons' %>
+
+<%# The following is a template used by multifile.js to create rows in the attachments table. %>
+<script id="file-list-template" type="text/x-jquery-tmpl">
+  <div class="item">
+  	<span class="{{if (!file_valid)}} invalid_attachment {{else}} valid_attachment {{/if}}" title="${name}{{if (size != '0' && size != '0.00 KB ') }} ( ${size} ){{/if}}">
+  		${name} {{if (size != '0' && size != '0.00 KB ') }} ( ${size} ){{/if}}
+    </span>
+    <span>
+      {{if (file_valid) }}
+        <a class="attachment-close" href="javascript:void(0)" onclick=";jQuery(this).closest('.item').trigger('attachment-closed'); Helpdesk.Multifile.remove(this); return false;" inputId="${inputId}"></a>
+      {{else}}
+      	<span class="alert-text">
+      		{{if (invalid_file_extension) }}
+      			<%= t('helpdesk.tickets.note.attachment_type.extension_not_allowed') %>
+      		{{else}}
+      			<%= t('helpdesk.tickets.note.attachment_size.exceed_limit', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+      		{{/if}}
+      	</span>
+      {{/if}}
+    </span>
+  </div>
+</script>
+
+<%# Task detail slide pane container %>
+<div id="modal_task_container" class="modal_task_container"></div>

@@ -1,0 +1,127 @@
+name: Frontend
+on:
+  pull_request:
+    paths:
+    - 'frontend/**/*.hbs'
+    - 'frontend/**/*.js'
+    - 'frontend/**/*.scss'
+
+jobs:
+  ember-linter:
+    name: Ember linter
+    runs-on: [self-hosted, Linux]
+    env: 
+      BASE_BRANCH: origin/${{ github.event.pull_request.base.ref }}
+
+    steps:
+    - uses: actions/checkout@v3.5.0
+      with: 
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+    - run: git fetch --no-tags --prune --depth=1 origin prestaging
+
+
+    - name: Setup node
+      uses: actions/setup-node@v1
+      with:
+        node-version: '16.20.2'
+
+    - run: cp ./package.json ./package-copy.json
+      working-directory: ./frontend
+
+    - name: Check if hbs changes
+      run: |
+         set +e
+         files=$(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='ACMR' | grep 'frontend/.*\.hbs$')
+         if [[ $files ]]; then
+            echo "HAS_HBS_CHANGE=true" >> $GITHUB_ENV
+         fi
+
+    - name: Install ember-template-lint
+      if:  env.HAS_HBS_CHANGE == 'true'
+      run: |
+        rm -rf package.json package-lock.json &&
+        npm install -D ember-template-lint@`node -p -e "require('./package-copy.json').devDependencies['ember-template-lint']"`
+      working-directory: ./frontend
+    
+    - name: LINT HBS FILES
+      id: hbs-lint
+      if:  env.HAS_HBS_CHANGE == 'true'
+      run: |
+        set +e
+        ./frontend/node_modules/.bin/ember-template-lint $(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='ACMR'  | grep 'frontend/app/.*\.hbs$') --config-path ./frontend/.template-lintrc.js --quiet
+        echo ::set-output name=exit_status::$?
+
+    - name: Check if js changes
+      run: |
+         set +e
+         files=$(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='ACMR' | grep 'frontend/.*\.js$')
+         if [[ $files ]]; then
+            echo "HAS_JS_CHANGE=true" >> $GITHUB_ENV
+         fi
+
+    - name: Install eslint packages
+      if:  env.HAS_JS_CHANGE == 'true'
+      run: |
+        rm -rf package.json package-lock.json &&
+        npm install -D babel-eslint@`node -p -e "require('./package-copy.json').devDependencies['babel-eslint']"` &&
+        npm install -D eslint@`node -p -e "require('./package-copy.json').devDependencies['eslint']"` &&
+        npm install -D eslint-plugin-ember@`node -p -e "require('./package-copy.json').devDependencies['eslint-plugin-ember']"` &&
+        npm install -D eslint-plugin-node@`node -p -e "require('./package-copy.json').devDependencies['eslint-plugin-node']"` &&
+        npm install -D eslint-plugin-qunit@`node -p -e "require('./package-copy.json').devDependencies['eslint-plugin-qunit']"` &&
+        npm install -D eslint-plugin-compat@`node -p -e "require('./package-copy.json').devDependencies['eslint-plugin-compat']"` &&
+        npm install -D eslint-plugin-diff@1.0.15
+      working-directory: ./frontend
+    
+    - name: LINT JS FILES
+      id: js-lint
+      env:
+        ESLINT_PLUGIN_DIFF_COMMIT: ${{ env.BASE_BRANCH }}
+      if:  env.HAS_JS_CHANGE == 'true'
+      run: |
+        cp ./frontend/package-copy.json ./frontend/package.json # eslint compat plugin needs package.json file to be present in the current directory to access browserslist config
+        set +e
+        ./frontend/node_modules/.bin/eslint $(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='ACMR' | grep 'frontend/.*\.js$') --quiet --ignore-path ./frontend/.eslintignore -c ./frontend/.eslintrc-ci.js
+        echo ::set-output name=exit_status::$?
+
+    - name: Check if scss changes
+      run: |
+         set +e
+         files=$(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='ACMR' | grep 'frontend/.*\.scss$')
+         if [[ $files ]]; then
+            echo "HAS_SCSS_CHANGE=true" >> $GITHUB_ENV
+         fi
+
+    - name: Install stylelint packages
+      if:  env.HAS_SCSS_CHANGE == 'true'
+      run: |
+        rm -rf package.json package-lock.json &&
+        npm install -D ember-cli-stylelint@`node -p -e "require('./package-copy.json').devDependencies['ember-cli-stylelint']"` &&
+        npm install -D stylelint-config-recommended-scss@`node -p -e "require('./package-copy.json').devDependencies['stylelint-config-recommended-scss']"` &&
+        npm install -D stylelint-no-unsupported-browser-features@`node -p -e "require('./package-copy.json').devDependencies['stylelint-no-unsupported-browser-features']"`
+      working-directory: ./frontend
+    
+    # this makes scss lint errors in format github can understand for annotation
+    - uses: xt0rted/stylelint-problem-matcher@v1 
+
+    - name: LINT SCSS FILES
+      id: scss-lint
+      if:  env.HAS_SCSS_CHANGE == 'true'
+      run: |
+        set +e
+        ./frontend/node_modules/.bin/stylelint $(git diff ${{ env.BASE_BRANCH }} --name-only --diff-filter='ACMR' | grep 'frontend/.*\.scss$')
+        echo ::set-output name=exit_status::$?
+
+    - name: Check if any lints errors found
+      if: env.HBS_RESULT == 'true' || env.JS_RESULT == 'true' || env.SCSS_RESULT == 'true'
+      run: |
+        echo has HBS lint errors: $HBS_RESULT
+        echo has JS lint errors: $JS_RESULT
+        echo has SCSS lint errors: $SCSS_RESULT
+        echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+        echo -e "For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Siva Sathyamurthy / Sreeram Venkitaraman / Vignesh K for queries.\n"
+        echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/pages/viewpage.action?spaceKey=FRES&title=ember-linter\033[0m\n"
+        exit 1
+      env:
+        HBS_RESULT: ${{steps.hbs-lint.outputs.exit_status > 0}}
+        JS_RESULT: ${{steps.js-lint.outputs.exit_status > 0}}
+        SCSS_RESULT: ${{steps.scss-lint.outputs.exit_status > 0}}

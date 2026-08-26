@@ -1,0 +1,169 @@
+{{#if fetchRecordsAPI.lastPerformed.isFinished}}
+	<div class="records-nav">
+		<span data-test-id="records-list-select-all" id="records-list-select-all" class="select-all-btn {{if editDisabled "disabled"}} mr8"></span>
+
+		{{#if this.hasSelection}}
+			<button
+				type="button"
+				class="records-delete-btn btn btn-secondary"
+				data-test-id="bo-delete-records"
+				{{action (mut this.showDeleteModal) true}}>
+				{{t "fs.form.button.delete"}}
+			</button>
+		{{/if}}
+
+		{{#unless this.hasSelection}}
+			{{#if this.model.records}}
+				{{!-- Page Navigation : Top Right --}}
+				<UiComponents::LightTableWrapper::PageNav
+					@totalRecords		  = {{totalRecordsCount}}
+					@perPageRecords	  = {{this.perPage}}
+					@prevPageDisabled = {{eq currentPage 1}}
+					@nextPageDisabled = {{nextPageDisabled}}
+					@page				=	{{this.currentPage}}
+					@prevPageClick		= {{action "prevPageClick"}}
+					@nextPageClick		= {{action "nextPageClick"}}>
+				</UiComponents::LightTableWrapper::PageNav>
+			{{/if}}
+
+			{{#unless editDisabled}}
+				<div class="add-btn" data-test-id="bo-add-records-btn">
+					<button
+						type="button"
+						{{action "addRecord"}}
+						class="btn btn-primary add-records-field mr0">
+						{{t "fs.business_objects.link_title.add_record"}}
+					</button>
+				</div>
+
+				<button type="button" class="btn-link import-records"
+					data-test-id="bo-import-records-btn"
+					{{action "toggleImportModal"}}>
+					{{t "fs.common.import"}}
+				</button>
+			{{/unless}}
+
+			<button type="button" class="btn-link export-records"
+				data-test-id="bo-export-records-btn"
+				onclick={{fn (mut this.toggleExportModal) true}}>
+				{{t "fs.common.export"}}
+			</button>
+
+		{{/unless}}
+	</div>
+	<div class="{{if editDisabled "disable-table"}}">
+		<UiComponents::LightTableWrapper
+			data-test-id					=	"bo-records-table"
+			@class								=	{{"bo-records-table"}}
+			@meta									=	{{this.meta}}
+			@cellClick						=	{{action "cellClick"}}
+			@noRecordsTxt					=	{{t "fs.business_objects.no_data.record_info"}}
+			@table								=	{{table}}
+			@multiSelect          = {{true}}
+			@showSelectAllLabelOnUnSelected = {{true}}
+			@showLabelOnSelected  = {{true}}
+			@checkboxElementId    = {{"records-list-select-all"}}
+			@renderCheckBox       = {{and this.isSelectAllEnabled this.model.records}}
+			@hasSelection         = {{this.hasSelection}}
+			@columns							=	{{columns}}
+			>
+		</UiComponents::LightTableWrapper>
+	</div>
+{{else}}
+
+	<div class="fields-loading">
+		{{svg-jar "loading" class="ember-loader"}}
+	</div>
+
+{{/if}}
+
+<UiComponents::UiModal class="bo-export-modal"
+	@toggleModal 				=	{{this.toggleExportModal}}
+	@submitAction				=	{{perform startExport}}
+	@defaultModal				=	{{false}}
+	@confirmModal 				=	{{true}}
+	@submitText 				=	{{t "fs.common.export"}}
+	@closeAction				=	{{action (mut lookUpFieldsChecked) false}}
+	@closeOnEscape			    = 	{{true}}
+	@modalClassBindings="bo-export-modal bo-records-export-modal" as |modal|>
+	<modal.header>
+		<h3 class="title">{{t "fs.business_objects.export.title"}}</h3>
+	</modal.header>
+	<modal.body>
+		<span data-test-id="export-object-records" class="lookup-field-ids-btn">
+			<UiComponents::CheckBox
+				data-test-id			= 	"business-object-export"
+				@value					=	{{this.lookUpFieldsChecked}}
+				@showLabelOnSelected  	=	{{true}}
+				@showLabelOnUnSelected 	=	{{true}}
+				@checkBoxEvent			= 	{{action "toggleIncludeLFFields"}}
+				@label 					= 	{{t "fs.business_objects.export.include_lf_ids"}}/>
+		</span>
+	</modal.body>
+	<modal.footer />
+</UiComponents::UiModal>
+
+<UiComponents::UiModal class="bo-new-record-modal"
+	@toggleModal				=	{{toggleRecordModal}}
+	@showSubmit					=	{{false}}
+	@modalTitle					=	{{t "fs.business_objects.link_title.add_record"}}
+	@modalClassBindings			=	"bo-record-modal bo-records-form-dialog"
+	@defaultModal				=	{{false}}
+	@closeAction				=	{{action (mut toggleRecordModal) false}}
+	@closeOnOutsideClick 		= 	{{false}}
+	@sideModalDirection			=	"right" as |modal|>
+	<modal.header/>
+	<modal.body>
+		{{!-- Form Component to create Business object fields --}}
+		<ModuleBusinessObjects::RecordForm
+			@totalRecordsCount={{totalRecordsCount}}
+			@currentRecord={{currentRecord}}
+			@toggleRecordModal={{toggleRecordModal}}
+			@model={{model}}
+			@isNewRecord={{isNewRecord}}
+			@fetchRecordsAPI={{perform fetchRecordsAPI}}
+			@isRecordUpdate={{isRecordUpdate}} />
+	</modal.body>
+	<modal.footer>
+		<div id="save-record"></div>
+	</modal.footer>
+</UiComponents::UiModal>
+
+{{#if this.showImportModal}}
+	<UiComponents::Import
+		@title = {{t "fs.business_objects.import.import_object_records"}}
+		@closeAction={{action "toggleImportModal"}}
+		@showFieldMapping={{true}}
+		@pathURLs={{this.importParamsObj}}
+		@fieldsPath="bo_fields"
+		@mapFieldOptions={{this.mapFieldOptions}}
+		@uploadFileStepOptions={{this.uploadFileStepOptions}}
+		@infoTemplate = {{"module-business-objects/records-list/import-info"}}/>
+{{/if}}
+
+<UiComponents::UiModal
+	data-test-id		=   "record-delete-modal"
+	@renderInPlace		=	{{true}}
+	@toggleModal		=	{{this.recordDeleteToggle}}
+	@confirmModal		=	{{true}}
+	@submitAction		=	{{action "deleteRow"}}
+	@showCancel			=	{{true}}
+	@showSubmit			=	{{true}}
+	@submitText			=	{{t "fs.common.delete"}}
+	@cancelText			=	{{t "fs.applications.list.cancel"}}
+	@modalTitle 		=	{{t "fs.business_objects.delete_record_title"}}
+	@closeOnOutsideClick = {{false}}
+	@modalClassBindings	=	"bo-delete-modal bo-records-delete-modal">
+	{{ t "fs.business_objects.delete_record_info" }}
+</UiComponents::UiModal>
+
+{{#if this.showDeleteModal}}
+	<ModuleBusinessObjects::Delete
+		@showDeleteModal={{this.showDeleteModal}}
+		@deleteEntity={{action "deleteRow"}}
+		@modalTitle={{t "fs.business_objects.delete_record_title"}}
+		@entity={{this.boToDelete}}
+		@confirmMsg={{t "fs.business_objects.delete.record.confirm_msg"}}
+		@note={{html-safe (t "fs.business_objects.delete.record.note")}}
+	/>
+{{/if}}

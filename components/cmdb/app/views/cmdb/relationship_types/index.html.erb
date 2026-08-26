@@ -1,0 +1,143 @@
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :no_sticky_header => true, :show_button => false, :page_title => t('relationship.title_index'), :module_name => "admin") %>
+<% end %>
+<div class="relationship-wrapper">
+
+	<%-# generate breadcrumb and header action buttons -%>
+	<%= generate_breadcrumbs(params, nil, :ignore_path => true, :show_button => false, :page_title => t('relationship.title_index'), :module_name => "admin", 
+	:extra_buttons_html => 
+	(link_to t("relationship.new"), new_cmdb_relationship_type_path,
+		:remote => true,
+		:method => :get, 
+		:update => "relationship-type-form",
+		:class => "slim-button btn-primary new-relationship-type", 
+		:title => t("relationship.new"), :id => "create_relationship"
+	)) %>
+
+	<div class="body-wrapper">
+
+		<div class="relationship-list">
+
+			<div id="relationship_list" class="relationship_list">
+				<div class="row-fluid relationship-header relationship-type">
+					<div class="hover-wrapper">
+						<div class="span6"><%= t('relationship.rel_type_nature') %></div>
+						<div class="span6"><%= t('relationship.rel_type_inverse') %></div>
+					</div>
+				</div>
+				<%= render :partial => "relationship_type", :collection => @items %>
+			</div>
+
+		</div>
+
+
+		<div class="sidebar">
+			<%= render :partial => "helpnote" %>
+		</div>
+
+
+	</div>
+
+	<div id="sideModal-wrapper" class="sideModal-wrapper hide relationship-form-container">
+		<a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+		<div class="sideModal">
+		</div>
+	</div>
+</div>
+
+
+<script type="text/javascript">
+
+	jQuery('document').ready(function() {
+
+		var sidepanel = new sideModal();
+
+		jQuery('.new-relationship-type').on('ajax:complete', function(evt, xhr, status) {
+			jQuery('.sideModal').html(xhr.responseText);
+			sidepanel.initialize('relationship-form-container'); 
+    	});
+    
+		//Detele Custom Relationship 
+		window.deleteRelationshipType = function(path){
+			ItilUtil.createConfirmModal({        
+				title: "<%= I18n.t('cmdb.relationships.delete_title') %>",
+				content: "<p><%= I18n.t('cmdb.relationships.delete_confirmation') %></p>",
+				<%# TODO [CLEANUP_CLASSIC_UI]: Remove width %>
+				width: "450px",
+				classes: 'modal-small',
+				submit_label: "<%= I18n.t('custom_fields.delete')%>",        
+				confirmCallback: function(){
+					jQuery.ajax({
+						type: "DELETE",
+						url: path,             
+					});
+				//Error message if any is executed as Toast from the backend js response.
+				}
+			});
+		}
+
+		//edit 
+		jQuery('body').on('ajax:complete', '.relationship-type .icon-pencil-3', function(evt, xhr, status){
+			jQuery('.sideModal').html(xhr.responseText);
+			replaceUpStreamTexts();
+			replaceDownStreamTexts();
+			sidepanel.initialize('relationship-form-container'); 
+		});	
+
+		jQuery('body').on('blur','.upstream-name', function(){
+			replaceUpStreamTexts();
+		});
+
+		jQuery('body').on('blur', '.downstream-name', function(){
+			replaceDownStreamTexts();
+		});
+
+		var replaceUpStreamTexts = function() {
+			var upstreamName = jQuery('.upstream-name').val();
+			var upstreamEle = jQuery('.sideModal-content .b-to-a .relation');
+			var placeholder = '<%= t("relationship.upstream") %>'
+
+			replaceIllustrationTexts(upstreamName, upstreamEle, placeholder);
+		};
+
+		var replaceDownStreamTexts = function() {
+			var downstreamName = jQuery('.downstream-name').val();
+			var downstreamEle = jQuery('.sideModal-content .a-to-b .relation');
+			var placeholder = '<%= t("relationship.downstream") %>'
+
+			replaceIllustrationTexts(downstreamName, downstreamEle, placeholder);
+		};
+
+		var replaceIllustrationTexts = function(val, ele, placeholder) {
+			ele.text(val || placeholder);
+			ele.toggleClass('placeholder', !val);
+		};
+
+		jQuery('body').on('change', '.select-orientation', function(){
+			var isVertical = jQuery(this).val() === 'vertical';
+			var sideModal = jQuery('.sideModal-content');
+
+			sideModal.find('.relationship-image-horizontal').toggleClass('hide', isVertical);
+			sideModal.find('.relationship-image-vertical').toggleClass('hide', !isVertical);
+			sideModal.find('.help-texts').toggleClass('vertical', isVertical);
+		});
+
+		jQuery('body').on('ajax:beforeSend', '.edit-cmdb-relationship-type, .add-cmdb-relationship-type', function(){
+			if(!jQuery(this).valid()){
+				return false;
+			};
+		}).on('ajax:complete', '.edit-cmdb-relationship-type, .add-cmdb-relationship-type', function(evt, xhr, status){
+			try {
+				var responseParse = JSON.parse(xhr.responseText);
+				var errorKey = Object.keys(responseParse.errors)[0];
+				var errorText = responseParse.errors[errorKey][0];
+
+				toastr.error(errorText);
+			}
+			catch(e) {
+				jQuery('.close-sideModal').trigger('click');
+			}
+		});
+
+	});
+</script>

@@ -1,0 +1,336 @@
+{{page-title (t "fs.modules.releases")}}
+
+<AppLayout::PageWrapper class="module-releases-list module-tcpr-list new-layout {{if this.hasAdvancedFiltersFeature "list-with-advanced-filters"}}	"
+	{{did-update (fn this.onViewChange @modelParams.view) @modelParams.view}} as |section|>
+
+	<section.content
+		class={{if this.showFiltersSection "page-content-with-sidebar"}}>
+
+		{{#if (and (not this.moduleService.isViewLoading) @modelView)}}
+			<UiComponents::CommonModule::ViewList
+				@config               = {{this.moduleConfig}}
+				@callback             = {{this.listPageCallback}}
+				@modelParams          = {{@modelParams}}
+				@selectedView         = {{@modelView}}
+				@dataLoaded           = {{not this.isDataLoading}}
+				@saveSkippedViews     = {{this.moduleConfig.restrictedFilterViews}}
+				@filtersListLoaded    = {{this.filtersListLoaded}}
+				@filtersListCallback  = {{this.filtersListCallback}}
+				@resetViewQueryParams = {{@resetViewQueryParams}} as |data|>
+				{{#if (and @modelView (not this.isAgentsGroupsFetchPending))}}
+					<UiComponents::CommonModule::ViewActions
+						@config              = {{this.moduleConfig}}
+						@callback            = {{this.listPageCallback}}
+						@modelParams         = {{@modelParams}}
+						@selectedView        = {{@modelView}}
+						@saveSkippedViews    = {{this.moduleConfig.restrictedFilterViews}}
+						@moduleViews         = {{data.moduleViews}}
+						@updateViews         = {{data.updateViews}}
+						@updateEditableViews = {{data.updateEditableViews}}
+						@resetViewQueryParams= {{@resetViewQueryParams}}
+						@workspaceId         = {{this.workspaceId}}
+						@hasAdvancedFiltersFeature	= {{this.hasAdvancedFiltersFeature}}/>
+				{{/if}}
+			</UiComponents::CommonModule::ViewList>
+		{{/if}}
+
+		{{#if (eq this.isInitDataLoading false)}}
+			{{!-- RELEASES TABLE --}}
+			<div class="releases-table-wrapper entity-table-wrapper {{if this.enableBanner "has-info-banner"}} {{if this.isTablePaddingRequired  "padding-right"}}">
+				<UiComponents::EmberTableWrapper @addLoadingClassWhen = {{this.isDataLoading}} as |tableWrapper|>
+
+					<tableWrapper.bulkActionsToolbar @enable={{this.canPerformBulkActions}}
+						as |selectedRows resetSelectionCallback|>
+
+						{{!-- 1/2. Pick Up and Assign To --}}
+						{{#if (and this.permissions.canEdit (not this.isTrashFilter)) }}
+							{{#if (gt selectedRows.length 0) }}
+								<button data-test-id="pick-up" type="button" class="btn bulk-action-btn"
+									{{on "click" (fn this.pickupEntity true)}}>
+									{{t "fs.tcpr_common.bulk_actions.pick_up"}}
+								</button>
+							{{/if}}
+
+							<UiComponents::AssignTo
+								@assignToButton						 		= {{true}}
+								@selectedRows 						 		= {{selectedRows}}
+								@agentKey											= {{this.bulkAssignAgentKey}}
+								@resetSelectionCallback 	 		= {{resetSelectionCallback}}
+								@setAssignToChildReference 		= {{fn this.setChildReference "assignTo"}}
+								@highlightedRow 					 		= {{this.highlightedRow}}
+								@updateModal 							 		= {{this.updateModal}}
+								@openFailureModel 				 		= {{this.openBulkFailedEntityModal}}
+								@options                   		= {{hash canEdit=true module=this.module}}
+								@onBulkActionSuccessCallback	= {{this.onBulkActionSuccessCallback}}
+								@workspaceId									= {{this.workspaceId}}
+								@actionsHandledInBG						= {{this.hasSearchPlatformEnhancements}}
+							/>
+						{{/if}}
+
+						{{!-- 3. Move  --}}
+						{{#if (and (gt selectedRows.length 0) this.isWorkspaceApplicable) }}
+							<button
+								type="button"
+								disabled={{this.isMoveDisabled}}
+								id="move-release-workspace"
+								data-test-id="move-release-workspace-btn"
+								class="btn bulk-action-btn" {{on "click" (fn (mut this.moveReleaseModal) true)}}>
+								{{t "fs.common.move"}}
+							</button>
+							{{#if (and this.moveReleaseModal (not this.isMoveDisabled))}}
+								<UiComponents::CommonModule::MoveWorkspace
+									@config										= {{this.moduleConfig}}
+									@filteredWorkspaces				= {{this.moveableWorkspaces}}
+									@callback               	= {{this.moveWorkspaceSuccessCallback}}
+									@updateModal       				= {{this.updateModal}}
+									@toggleModal       				= {{this.moveReleaseModal}}
+									@successToasterKey	 			= {{this.moveWorkSpaceSuccessMsg}}
+									@moveTitle			  	      = "fs.tcpr_common.move_workspace.title"
+									@moveInfoMsg		     			= "fs.tcpr_common.move_workspace.info_msg"
+									@modalTriggerId     			= "#move-release-workspace"
+									@selectedEntities    			= {{selectedRows}} />
+							{{/if}}
+						{{/if}}
+
+						{{#if (and (gt selectedRows.length 0) (not this.isTrashFilter)) }}
+							{{!-- 4. Delete  --}}
+							{{#if this.permissions.canDelete }}
+								<button data-test-id="delete-btn" type="button" class="btn bulk-action-btn bulk-action-delete"
+									{{on "click" (fn this.renderDeleteComponent "delete" true)}}>
+									{{ t "fs.common.delete" }}
+								</button>
+							{{/if}}
+
+							{{!-- 5. Unwatch  --}}
+							{{#if this.isWatcherFilter}}
+								<button
+									type="button"
+									data-test-id="unwatch-entity"
+									class="btn bulk-action-btn {{if this.unWatchEntities.isRunning "disabled"}}"
+									{{on "click" (perform this.unWatchEntities selectedRows)}}>
+									{{t "fs.common.unwatch"}}
+								</button>
+							{{/if}}
+						{{/if}}
+
+						{{!-- 6/7. Restore and DeleteForever --}}
+						{{#if (and this.permissions.canDelete this.isTrashFilter) }}
+							{{#if (gt selectedRows.length 0) }}
+								<button data-test-id="delete-restore-btn" type="button" class="btn bulk-action-btn"
+									{{on "click" (fn this.renderDeleteComponent "restore" false)}}>
+									{{ t "fs.common.restore" }}
+								</button>
+								<button data-test-id="delete-forever-btn" type="button" class="btn bulk-action-btn"
+									{{on "click" (fn this.renderDeleteComponent "deleteForever" false)}}>
+									{{ t "fs.common.delete_forever" }}
+								</button>
+							{{/if}}
+						{{/if}}
+
+						{{!-- 8. Empty Trash Button --}}
+						{{#if this.isTrashFilter}}
+							{{#if (and (gt this.model.length 0) this.permissions.canDelete (not this.isDataLoading) (eq selectedRows.length 0) )}}
+								<EmberWormhole @to="right-section-actions">
+									<button data-test-id="delete-empty-trash" type="button" class="btn bulk-action-btn"
+										{{on "click" (fn this.renderDeleteComponent "emptyTrash" false)}}>
+										{{ t "fs.common.empty_trash" }}
+									</button>
+								</EmberWormhole>
+							{{/if}}
+						{{/if}}
+
+						{{#if this.isDeleteLikeAction}}
+							<AppComponents::TcprCommon::Delete
+								@actionType					   	 	= {{this.deleteComponentActionType}}
+								@selectedItems						= {{selectedRows}}
+								@showConfirmation					= {{this.showDeleteConfirmation}}
+								@highlightedItem					= {{this.highlightedRow}}
+								@resetSelectionCallback 	= {{resetSelectionCallback}}
+								@updateModal 				 			= {{this.updateModal}}
+								@openFailureModel	 				= {{this.openBulkFailedEntityModal}}
+								@module						        = {{this.module}}
+								@modulePlural				   		= {{this.modulePlural}}
+								@successCallback		 			= {{this.onBulkActionSuccessCallback}}
+								@closeCallback				 		= {{this.resetDeleteRelatedAttrs}}
+								@deleteForeverToasterKey	= {{this.deleteForeverSuccessKey}}
+								@actionsHandledInBG	 			= {{this.hasSearchPlatformEnhancements}}
+								@modalTriggerId     			= ".bulk-action-delete"
+							/>
+						{{/if}}
+
+						{{#if this.bulkActionsFailedEntityModal}}
+							<UiComponents::BulkActions::FailedItems
+							  @config						   = {{this.moduleConfig}}
+								@module							 = {{this.module}}
+								@bulkFailedItemsInfo = {{this.bulkFailedItemsInfo}}
+								@toggleModal				 = {{this.bulkActionsFailedEntityModal}}
+								@bulkSelectedItems	 = {{this.bulkSelectedItems}}
+							/>
+						{{/if}}
+					</tableWrapper.bulkActionsToolbar>
+
+					{{#if this.warningInfoBanner}}
+						<EmberWormhole @to="info-banner">
+							<div class="ember-alert ember-alert-warning spam-trash-flash">
+								{{svg-jar "dew-circle-warning" class="ember-svg size-16"}}
+								<span class="alert-content">
+									{{ html-safe this.warningInfoBanner }}
+								</span>
+							</div>
+						</EmberWormhole>
+					{{/if}}
+
+					<h1 class="screen-reader-only"> {{t (concat "fs." this.modulePlural ".table_title")}} </h1>
+					<tableWrapper.table
+						@class												= "releases-list-table"
+						@headers											= {{this.headers}}
+						@columnCustomizerCallback 		= {{this.columnCustomizerCallback}}
+						@columnCustomizerClass 				= "releases-column-customizer"
+						@showBanner										= {{this.enableBanner}}
+						@config												= {{this.moduleConfig}}
+						@module												= {{this.module}}
+						@columns											= {{this.columns}}
+						@rows													= {{this.model}}
+						@meta													= {{this.meta}}
+						@sortBy							  				= {{this.sortBy}}
+						@sortColumns									= {{this.sortParams}}
+						@sortSearchEnabled						=	{{this.hasSearchPlatformEnhancements}}
+						@sortableColumns							= {{this.sortableColumns}}
+						@sortDirection								= {{this.dir}}
+						@skipBottomPagination					= {{false}}
+						@customRowSelectionCheckbox 	= {{true}}
+						@setPageNav										= {{this.setPageNav}}
+						@setPerPageNav								= {{this.setPerPageNav}}
+						@sortPaginate									= {{this.sortPaginate}}
+						@renderSelectAllCheckBox  		= {{this.canPerformBulkActions}}
+						@disableSelectAllCheckbox 		= {{false}}
+						@perPageRecords								= {{this.perPage}}
+						@page													=	{{this.page}}
+						@canUpdatePerPage							= {{this.canUpdatePerPage}}
+						@tableSortType 								= {{this.tableSortType}}
+						@isRowEditable								= {{this.permissions.canEdit}} {{!-- acl checks --}}
+						@noRowSelectable							= {{this.canViewOnly}}
+						@enableResize									= {{true}}
+						@enableDragDropFreezeColumns	= {{this.enableDragDropFreezeColumns}}
+						@isDataLoading								= {{this.isInitDataLoading}}
+						@isComponentDataLoading				= {{this.isModuleFieldsFetchPending}} {{!-- for priority & status comp usage --}}
+						@onHeaderColumnResize 				= {{this.onHeaderColumnsResize}}
+						@shortcutsHandler 						= {{this.keyboardShortcutHandler}}
+						@rowClickCallback     				= {{this.rowClickCallback}}
+						@showExportButton 						= {{this.showExportButton}}
+						@exportText										= {{t "fs.tcpr_common.export_fields.export_module" moduleName=this.translatedModuleNamePlural }}
+						@exportButtonAction 					= {{this.openExportModal}}
+						@tableLoadingTitle						= {{t (concat "fs." this.modulePlural ".loading_title")}}
+						@tableTitle										= {{t (concat "fs." this.modulePlural ".table_title")}}
+						@rowGreyOutConditions 				= {{this.rowGreyOutConditions}}
+						@workspaceId				  				= {{this.workspaceId}}
+						@includeExportLabel						= {{this.hasEntityExportEnhancements}}
+						@disableSort 									= {{this.fallbackDb}}
+						@disabledSortTooltipMsg 			= {{t "fs.errors.functionality_unavailable"}}
+						@isTotalRecordLimitExceeded		= {{this.isTotalRecordLimitExceeded}}
+						@actualTotalRecordCount 			= {{this.actualTotalRecordCount}}
+					/>
+
+					{{! TABLE DEFAULT/EMPTY STATE SECTION }}
+					<tableWrapper.defaultState @enable={{and (not this.isInitDataLoading) (not this.isDataLoading) (eq this.model.length 0)}}>
+
+						<AppComponents::TcprCommon::ListEmptyState
+							@moduleConfig	=	{{this.moduleConfig}}
+							@selectedView	=	{{@modelView}}
+							@goToView			= {{this.goToView}}
+						/>
+
+					</tableWrapper.defaultState>
+
+				</UiComponents::EmberTableWrapper>
+
+				{{!-- Placing the beacon after main content load --}}
+				<InteractivityBeacon />
+			</div>
+		{{else}}
+			<UiComponents::Shimmer @type="table" @isLoading={{this.isInitDataLoading}} />
+		{{/if}}
+
+		{{!--
+			Filter toggle button is placed here, after the table, as per tab order,
+			though this is visually placed inside the table options toolbar (via css)
+		--}}
+		{{#if this.showFilterToggleBtn}}
+			<UiComponents::TippyTooltip @text={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}>
+				<button
+					id="view-query-form-trigger"
+					type="button"
+					aria-label={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}
+					class="btn btn-icon {{if this.showSidebar "active" }}"
+					{{on "click" this.toggleSidebar}}
+					{{did-insert this.onFilterToggleInsert}}>
+					{{svg-jar "dew-filter" class="ember-svg size-16"}}
+				</button>
+			</UiComponents::TippyTooltip>
+		{{/if}}
+
+		{{#if this.exportModalActive}}
+			<UiComponents::ExportModuleFields
+				@config									= {{this.moduleConfig}}
+				@callback								= {{this.exportModalCallback}}
+				@modalOpen							= {{this.exportModalActive}}
+				@selectedFilter					= {{@modelView}}
+				@selectedHeaders				= {{this.allSelectedHeaders}}
+				@learnMoreLink					= {{this.exportLearnMoreLink}}
+				@hasExportEnhancements 	= {{this.hasEntityExportEnhancements}}
+				@modalTriggerId					= "#export-fields-btn"
+			/>
+		{{/if}}
+	</section.content>
+
+	{{!-- VIEW QUERY FORM --}}
+	{{#if this.showFiltersSection}}
+		<section.sidebar @neutralSidebar={{true}}>
+			{{!-- NOTE - Advance filter feature is not enabled right now, hence default basic filter will load. BasicAndAdvancedFilterCombo component included below is for future reference --}}
+			{{!-- {{#if this.hasAdvancedFiltersFeature}}
+				{{#if (and @modelView this.filterDependenciesLoaded)}}
+					<UiComponents::CommonModule::BasicAndAdvancedFilterCombo
+						@formType="commonList"
+						@moduleConfig                  = {{this.moduleConfig}}
+						@callback                      = {{this.viewQueryFormCallback}}
+						@modelParams                   = {{@modelParams}}
+						@modelView                     = {{@modelView}}
+						@isDataLoading                 = {{this.isDataLoading}}
+						@listPageFeatures              = {{this.moduleListPageFeatures}}
+						@moduleService                 = {{this.moduleService}}
+						@associationEntitiesFormFields = {{this.associationEntitiesFormFields}}
+					/>
+				{{else}}
+					<UiComponents::Shimmer @type="basic-advanced-filter-combo" @colorType="dark" @customClassNames="basic-adv-shimmer-wrapper"/>
+				{{/if}}
+			{{else}}
+				{{#if (and @modelView this.filterDependenciesLoaded)}}
+					<UiComponents::CommonModule::ViewQueryForm
+						@formType            = "commonList"
+						@config              = {{this.moduleConfig}}
+						@callback            = {{this.viewQueryFormCallback}}
+						@modelParam          = {{@modelParams}}
+						@selectedView        = {{@modelView}}
+						@addLoadingClassWhen = {{this.isDataLoading}} />
+				{{else}}
+					<UiComponents::Shimmer @count={{8}} @colorType="dark" />
+				{{/if}}
+			{{/if}} --}}
+
+			{{!-- Remove the below component inclusion and uncomment above when implementing advanced filter --}}
+			{{#if (and @modelView this.filterDependenciesLoaded)}}
+				<UiComponents::CommonModule::ViewQueryForm
+					@formType            = "commonList"
+					@config              = {{this.moduleConfig}}
+					@callback            = {{this.viewQueryFormCallback}}
+					@modelParam          = {{@modelParams}}
+					@selectedView        = {{@modelView}}
+					@addLoadingClassWhen = {{this.isDataLoading}} />
+			{{else}}
+				<UiComponents::Shimmer @count={{8}} @colorType="dark" />
+			{{/if}}
+
+		</section.sidebar>
+	{{/if}}
+
+</AppLayout::PageWrapper>

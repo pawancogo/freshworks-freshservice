@@ -1,0 +1,119 @@
+<%
+  placeholder ||= t('itil.shared.search').html_safe
+  url     ||= "/itil/link_modules/search_solution"
+%>
+
+
+<div class="resolution_search add_solution_inner">
+  <%if privilege?(:publish_solution)%>
+    <div id="new_solution_<%=type%>" class="hide">
+        <%= render :partial => "itil/problems/resolution/resolution_new_form", :locals => {:type => type} %>
+    </div>
+  <%end%>
+  <div class="solution-header">
+    <div id="search-field-<%=type%>" class="search-field">
+      <form class="page-search" id="page_search_<%=type%>" >
+        <div class="live_search">
+          <input class="search" type="text" id="PageSearch_<%= type%>" placeholder="<%= placeholder %>" />
+          <%if privilege?(:publish_solution)%>
+            <span class="new_resolution"><%= t('itil.shared.or').html_safe %> <a href="#" id="add_solution_<%= type%>"><%= t('itil.problems.resolution.add_solution') %></a></span>
+          <%end%>
+          <span><%= link_to_function "", "cancel_search_form('#{type}')", :class => "solution-cancel icon-cross", :title=> "#{I18n.t('cancel').html_safe}"%></span>
+        </div>
+      </form>
+    </div>
+  </div>
+    <div id="search_results_<%=type%>" style="display:none;"></div>
+</div>
+<script type="text/javascript">
+  callbackToPageSearch_<%= type%> = function(string){
+      var data_hash = {'problem_id' : "<%= @item.id %>", 'search_string' : string, 
+                     'article_type' : "<%= type=='workaround' ? '2' : '1' %>"
+                    }
+                data_hash.workspace_id = <%= @item.workspace_id %>;
+                jQuery.ajax({
+                  url: "<%=url%>",
+                  data: data_hash,
+                  success: function(data){
+                        jQuery("#search_results_<%=type%>").show();
+                        jQuery("#search_results_<%=type%>").html(data);
+                        jQuery("#PageSearch_<%=type%>").removeClass("loading");
+                  }});
+                };
+
+  jQuery("#PageSearch_<%=type%>").bind("keyup", function(ev){
+    var searchString = this.value.replace(/^\s+|\s+$/g, "");
+    if(searchString != '' && searchString.length > 1){
+      jQuery(this).addClass("loading");
+      delay(function(){
+          callbackToPageSearch_<%= type%>(searchString);
+      }, 200 );
+    }else{
+      jQuery("#search_results_<%=type%>").hide()
+      jQuery(this).removeClass("loading");
+    }
+  });
+
+  jQuery('.solution-cancel').click(function(e){
+      jQuery("#PageSearch_<%= type %>").val("");
+  });
+  jQuery('.page-search').bind("submit", function(ev){
+    ev.preventDefault()
+    return false
+  })
+</script>
+
+ <script type="text/javascript">
+  jQuery(function($){
+    var folder_select = jQuery('#new_solution_<%=type%> #solution_article_folder_id');
+    $("#new_solution_<%= type%>").hide()
+
+    $("#add_solution_<%= type%>").bind("click",function(e){
+      if (s_folder_data == "") {
+        var data_hash = {}
+        data_hash.workspace_id = <%= @item.workspace_id %>;
+        jQuery.ajax({
+          url: '/itil/problems/solution_categories',
+          type: 'GET',
+          data: data_hash,
+          dataType: 'json',
+          success: function(resp){
+            s_folder_data = resp;
+            populateFolderOptions(s_folder_data);
+          }
+        });
+      }
+      else{
+        populateFolderOptions(s_folder_data);
+      }
+      e.preventDefault()
+      $('.search-field').hide();
+      $("#submit_solution_<%= type%>").val("<%= t('add').html_safe %>").removeAttr('disabled');
+      $("#new_solution_<%= type%>").show().removeClass("hide");
+      $("#article_form_<%=type%>")[0].reset();
+    })
+
+    $("#cancel_solution_<%= type%>").bind("click", function(){
+      $("#new_solution_<%=type%>").hide();
+      $("#article_form_<%=type%>")[0].reset();
+      $("#article_form_<%= type%> .redactor_editor").text('');
+      $(".search-field").show();
+    })
+
+    function populateFolderOptions(data){
+      var opts = '';
+      jQuery.each(data, function(key, val){
+        var li = '';
+        if(val.category.length){
+          jQuery.each(val.folders, function(ch_key, ch_val){
+            li = li + '<option value="'+ch_val.id+'">'+ch_val.name+'</option>';
+          });
+        }
+        opts = opts + '<optgroup label="'+val.category+'">' + li + '</optgroup>';            
+      });
+      folder_select.html(opts);
+      folder_select.val(folder_select.find('option:first').attr('value')).trigger('change');
+    }
+  })
+
+ </script>

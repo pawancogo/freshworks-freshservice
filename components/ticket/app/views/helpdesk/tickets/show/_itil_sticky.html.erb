@@ -1,0 +1,267 @@
+<div id="sticky_header" rel="sticky" data-scroll-top = "true" data-offset-top="60" class="tkt-details-sticky" data-collapsed="true" data-sticky-bottom="true">
+	<div class="sticky_right">
+
+        <%
+            invalid_to_show = (@ticket.deleted or @ticket.spam or params[:format]=='widget')
+            edit_ticket_privilege = privilege?(:edit_ticket_properties,@ticket)
+            reply_ticket_privilege = privilege?(:reply_ticket,@ticket)
+            from_email_present = @item.from_email.present?
+            forward_ticket_privilege = privilege?(:forward_ticket,@ticket)
+            delete_ticket_privilege = privilege?(:delete_ticket,@ticket)
+            merge_ticket_privilege = privilege?(:merge_or_split_ticket,@ticket)
+            add_time_check = feature?(:timesheets) && privilege?(:view_time_entries,@ticket)
+        %>
+
+        <% unless (@ticket.deleted or @ticket.spam or params[:format]=='widget') %>
+            <div class="pagination-link hide" id="adjacents">
+                <ul>
+                    <li><a href="#" class="pagi-btn btn disabled"><span class="arrow-next"></span></a></li>
+                    <li><a href="#" class="pagi-btn btn disabled"><span class="arrow-previous"></span></a></li>
+                </ul>
+            </div>
+
+            <div class="ticket-actions">
+                <ul>
+                    <% if can_render_mkp_apps_on_dev? %>
+                      <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "ticket_top_navigation"} %>
+                    <% end %>
+                    <% unless @ticket.deleted or @ticket.spam %>
+                        <li class="ticket-btns">
+                        <% alert_state = alert_notifications_status %>
+                        <div class="btn tooltip monitor_div aws_notify_cont <%= alert_state.nil?? 'hide' : '' %>"
+                             title="<%= (alert_state ==1)? t("integrations.cloudwatch.aws_stop_notification") : t("integrations.cloudwatch.aws_show_notification") %>"
+                             data-enable-tip = "<%= t("integrations.cloudwatch.aws_show_notification") %>"
+                             data-disable-tip = "<%= t("integrations.cloudwatch.aws_stop_notification") %>">
+                            <span>
+                                <a class="clound_nt_icon <%= (alert_state == 1) ? '' : 'active' %>" href="javascript:void(0)"
+                                   onclick="swap_notification_status('<%=params[:id]%>',this)"></a>
+                            </span>
+                        </div>
+                        <div class="watchers_tooltip hide" id="new_watcher_page"
+                            rel="remote-load"
+                            data-url= "<%=helpdesk_ticket_subscriptions_path(@ticket)%>"
+                            data-load-unique="true">
+                            <span class="arrow-top"></span>
+                        </div>
+                        <% unless params[:format]=='widget' %>
+                            <% current_user_watching = !@subscription.nil? %>
+                            <div id="watcher_toggle" class="btn monitor_div tooltip <%= current_user_watching ? 'm_active' : '' %>"
+                            title='<%= "#{t('helpdesk.tickets.add_watcher.toggle_watch')}" %>'
+                            data-hotkey='<%="#{shortcut('ticket_detail.toggle_watcher')}" %>'
+                            data-watching="<%= !@subscription.nil? %>"
+                            data-currentuserid="<%= current_user.id %>">
+                            <span id="monitor">
+                                <a href="javascript:void(0)" class="<%= current_user_watching ? 'monitor_active' : 'monitor' %>"></a>
+                            </span>
+                        </div>
+                        <% end %>
+                    </li>
+                    <% end %>
+
+                    <% if edit_ticket_privilege %>
+                        <li class="ticket-btns hide_on_collapse">
+                        <%= link_to(t('ticket.close_btn'), "#",
+                                :title  => t('ticket.close_btn_title'), :rel => "close_ticket_btn",
+                                :class => "btn #{"hide" if @ticket.closed?}" , :id=>"close_ticket_btn", :"data-domhelper-name" => "closeTicket", "data-href" => close_helpdesk_ticket_path({:id => @ticket.display_id, :page => params[:page]}))  %>
+                        </li>
+                    <% end %>
+
+                    
+                    <% if (reply_ticket_privilege && from_email_present)  || forward_ticket_privilege %>
+                    <li class="ticket-btns" id="reply_more_container">
+                        <div class="btn-group">
+                            <a class="btn dropdown-toggle" data-toggle="dropdown">
+                             <%= t('ticket.reply_to')  %>
+                             <span class="caret"></span>
+                            </a>
+                            <ul class="dropdown-menu" id="reply_options" role="menu" aria-labelledby="dLabel">
+                                <li>
+                                <% if reply_ticket_privilege  && from_email_present %>
+                                <a href="javascript:void(0)" rel="note-button" data-domhelper-name="reply" data-note-type="reply" id="ReplyButton" data-keybinding="<%= shortcut('ticket_detail.reply') %>">
+                                    <span class="reply-inner"></span>
+                                    <%= t('ticket.reply_to')  %>
+                                </a>
+                                <% end %>
+                                </li>
+                                <% if forward_ticket_privilege %>
+                                <li>
+                                    <a href="javascript:void(0)" id="FwdButton" rel="note-button" data-domhelper-name="forward" data-note-type="fwd" data-keybinding="<%= shortcut('ticket_detail.forward') %>">
+                                        <span class="forward-inner"></span>
+                                        <%= t('fwd_to') %>
+                                    </a>
+                                </li>
+                                <% end %>
+                                <li>
+                                    <a href="javascript:void(0)"  id="noteButton" rel="note-button" data-domhelper-name="notes" data-domain-based-filter="true" data-note-type="note" data-keybinding="<%= shortcut('ticket_detail.add_note') %>">
+                                        <span class="note-inner"></span>
+                                        <%= t('ticket.add_note') %>
+                                    </a>
+                                </li>
+                            </ul>
+                        </div>
+                    </li>
+                    <% else %>
+                        <li class="ticket-btns hide_on_collapse">
+                        <%= link_to(t('ticket.add_note') , "#",
+                                :title  => t('ticket.add_note'), :rel => "note-button",
+                                :"data-domain-based-filter"=> true,
+                                :"data-note-type" => "note",
+                                :class => "btn" , :id=>"noteButton", :"data-domhelper-name" => "notes") %>
+                        </li>
+                    <% end %>
+          
+                    <% if edit_ticket_privilege && show_ticket_association_btn %>
+                        <li class="ticket-btns itil-association-container <% if is_freshrelease_enabled %> freshrelease-enabled <% end %>" id="associate_container">
+                            <div class="btn-group">
+                                    <a class="btn dropdown-toggle" data-toggle="dropdown">
+                                     <%= t('itil.ticket.associate') %>
+                                     <span class="caret"></span>
+                                    </a>
+                                <%= render :partial => "/helpdesk/tickets/show/ticket_associate_buttons", :locals => { :ticket => @item, :location => "top_nav" } %>
+                            </div>
+                        </li>
+                    <% end %>
+
+                    <%# Team Huddle ? %>
+                    <% if current_account.collaboration_enabled? %>
+                        <li class="ticket-btns">
+                            <div id="collab-btn" class="collab-btn btn tooltip disabled" 
+                                 data-ticket-status="<%= @ticket.status %>" 
+                                 data-tkt-deletion-status="<%= @ticket.deleted || @ticket.spam %>"
+                                 title='<%= "#{t('helpdesk.start_collab')}" %>'
+                                 data-hotkey='<%="#{shortcut('ticket_detail.collaboration')}" %>'>
+                                <!--<span class="collab-logo">-->
+                                    <%#= font_icon "huddle-logo", { :size => 26 , :class => "logo-image"} %>
+                                <!--</span>-->
+                                <%= t('itil.ticket.discuss')  %>
+                                <span class="collab-message-count" data-message-count="0"></span>
+                                <span class="collab-unread-indicator"></span>
+                            </div>
+                        </li>
+                    <% end %>
+
+                    <% if delete_ticket_privilege || edit_ticket_privilege || add_time_check || merge_ticket_privilege%>
+                       <% workspace_options = Workspace.dropdown_choices_by_privilege %>
+                       <% if Workspace.multi_workspace_mode? && workspace_options.length > 1 %>
+                         <%= render partial: "itil/shared/move_workspace", locals: {module_type: 'ticket', move_ws_path: move_workspace_helpdesk_ticket_path({id: @item.display_id}), workspace_options: workspace_options} %>
+                       <% end %>
+                        <li class="ticket-btns top-nav-more-placeholder" id="reply_more_container">
+                            <div class="btn-group">
+
+                            <a class="btn dropdown-toggle" data-toggle="dropdown" id="ticket-more-options">
+                                <%= t('ticket.more') %>
+                                <span class="caret"></span>
+                            </a>
+
+                            <ul class="dropdown-menu" id="reply_options" role="menu" aria-labelledby="dLabel">
+                                <% if edit_ticket_privilege %>
+                                <li class="show_on_collapse">
+                                <%= link_to(t('ticket.close_btn'), "#",
+                                    :title  => t('ticket.close_btn_title'), :id=>"close_ticket_btn",
+                                    "data-href" => close_helpdesk_ticket_path({:id => @ticket.display_id, :page => params[:page]})) unless @ticket.closed? %>
+                                </li>
+                                <% end %>
+                                <% if merge_ticket_privilege %>
+                                <li>
+                                    <%= link_to t('ticket.merge_btn'), "/helpdesk/merge_tickets/bulk_merge?source_tickets=#{@ticket.display_id}",
+                                    :id => "ticket_merge_btn", :title => t('ticket.merge_title'),
+                                    "data-ajax-dialog" => true, "data-width" => "727"
+                                    %>
+                                </li>
+                                <% end %>
+                                <% if edit_ticket_privilege %>
+                                <li>
+                                    <%= link_to( t('ticket.execute_scenario'), show_scenarios_helpdesk_ticket_path(@ticket), :rel => 'freshdialog', "data-target" => "#execute_scenario", "data-classes" => "info-modal", "data-template-footer" => "",
+                                        :title => t('ticket.execute_scenario'), "data-keybinding" => "s" ) %>
+                                </li>
+                                <% end %>
+                                <% if add_time_check %>
+                                <li>
+                                    <a rel="triggerAddTimer" href="#" data-keybinding = "m"><%= t('ticket.add_time') %></a>
+                                </li>
+                                <% end %>
+
+                                <li>
+                                    <%= link_to( t('ticket.print'), print_helpdesk_ticket_path(@ticket), :target => "_blank") %>
+                                </li>
+                                <% if edit_ticket_privilege %>
+                                <li id="spamicon">
+                                    <%= render :partial => "spam", :locals => { :ticket => @ticket, :page => params[:page] } %>
+                                </li>
+                                <% end %>
+                                <% if delete_ticket_privilege %>
+                                <li>
+                                    <%delete_options = {:method => :delete, "data-domhelper-name" => "ticket-delete-btn", :title => t('ticket.delete_btn_title')}%>
+                                    <%delete_options.update(data: {confirm: I18n.t("itil.related_tickets.parent_delete") }) if @ticket.service_request? && @ticket.major_ticket?%>
+                                    <%= link_to(t('ticket.delete_btn'),
+                                                helpdesk_ticket_path({:id => @ticket.display_id, :page => params[:page]}), delete_options) %>
+                                </li>
+                                <% end %>
+                                <% if Workspace.multi_workspace_mode? && edit_ticket_privilege %>
+                                  <li>
+                                    <%= link_to(I18n.t('js_translations.workspace.move'), "#", id: "moveChange", title: "#{I18n.t("js_translations.workspace.move_ws_mod", module: I18n.t("js_translations.workflow_apps.ticket"))}", rel: "freshdialog", "data-target" => "#move_workspaces", "data-reset-on-close" => "true", "data-submit-label" => "#{t('js_translations.workspace.move')}", "data-close-label" => "#{t('general.cancel')}", "data-classes" => "side-modal associate-modal", "data-submit-class" => "btn btn-primary") %>
+                                  </li>
+                                <% end %>
+                            </ul>
+                            </div>
+                        </li>
+                    <% else %>
+                        <li class="ticket-btns hide_on_collapse">
+                            <%= link_to( t('ticket.print'), print_helpdesk_ticket_path(@ticket), :class => "btn" , :target => "_blank") %>
+                        </li>
+                    <% end %>
+
+                </ul>
+            </div>
+        <% else %>
+            <div class="ticket-actions">
+                <ul>
+                    <%# Team Huddle ? %>
+                    <% if current_account.collaboration_enabled? %>
+                        <li class="ticket-btns">
+                            <div id="collab-btn" class="collab-btn btn tooltip <%= 'invalid_to_show hide' if invalid_to_show %>"
+                                 data-ticket-status="<%= @ticket.status %>" 
+                                 data-tkt-deletion-status="<%= @ticket.deleted || @ticket.spam %>" 
+                                 title='<%= "#{t('helpdesk.start_collab')}" %>'
+                                 data-hotkey='<%="#{shortcut('ticket_detail.collaboration')}" %>'>
+                                <!--<span class="collab-logo">-->
+                                <!--<#%= font_icon "huddle-logo", { :size => 26 , :class => "logo-image"} %>-->
+                                <!--</span>-->
+                                <%= t('itil.ticket.discuss')  %>
+                                <span class="collab-message-count" data-message-count="0"></span>
+                                <span class="collab-unread-indicator"></span>
+                            </div>
+                        </li>
+                    <% end %>
+                </ul>
+            </div>
+        <% end %>
+
+        <div class="status_info"></div>
+	</div>
+
+	<div class="sticky_left">
+		<div>
+            <span id="ticket-display-id" class="hide"><%= h(@ticket.human_display_id)%></span><!-- Adding temporarily to avoid dependencies on Freshplugs-->
+            <!-- redirection code - when performing ticket close from ticket details -->
+            <a data-pjax="#ember-body-content" data-ember-transition="<%= Ember::Constants::ROUTES[:tickets].to_json %>"  href="<%= Ticket::PathHelper.ember_ticket_list_path %>" data-parallel-placeholder="#ticket-leftFilter" rel="link_ticket_list"  class="hide">  
+            </a>
+            <!-- Adding temporarily to avoid dependencies on Freshplugs-->
+		</div>
+		<div class="source-badge-wrap">
+			<div class='source <%= "priority_color_#{@ticket.priority} status_#{@ticket.status} " +
+				 		("spam" if @ticket.spam).to_s +
+				 		("deleted" if @ticket.deleted).to_s %>' id = "ar_notification" rel="ar-notice-popover">
+        <%
+          is_default_src = TicketConstants::SOURCE_TOKEN_BY_KEY[@ticket.source].present?
+          source_icon = is_default_src ? @ticket.source : "custom"
+        %>
+				<span class="source_<%= source_icon %>"></span>
+				<div class="ar_notification_bubble hide">0</div>
+			</div>
+		</div>
+		<div id="agent_collision_placeholder"></div>
+
+	</div>
+</div>
+<div class="clearfix"></div>

@@ -1,0 +1,104 @@
+<% @item = @ticket if defined? @ticket 
+  all_tasks = @item.itil_tasks.exclude_archived_ws.latest.includes([:owner, :group, :task_state]).all()
+  tasks_size = all_tasks.size
+  edit_task_prev = @item.is_a?(Helpdesk::Ticket) ? privilege?(:manage_tickets) : (edit_privilege?(@item) || verify_itil_tasks_permission?(@item))
+  parent_mod_task_privilege = @item.is_a?(Helpdesk::Ticket) ? privilege?(:manage_ticket_tasks, @item) : verify_itil_tasks_permission?(@item)
+  taskAdditionAllowed = 
+    if @item.class.to_s.in?(%w(Helpdesk::Ticket Itil::Change Itil::Problem Itil::Release))
+      tasks_size < 100 && parent_mod_task_privilege && !@item.closed?
+    else
+      true
+    end
+%>
+
+<div class="itil-planning">
+  <div class="itil-description" id="task_list_description">
+    <div id="empty_tasks" rel="empty" class="<%= 'hide' if !tasks_size.zero? %> content-status">
+      <span class='no_data'><%= t('itil.tabs.no_tasks') %></span>
+      <%if edit_task_prev && taskAdditionAllowed%>
+      <%= link_to t('itil.tabs.add_new'), "javascript:void(0)", :onclick => "jQuery('#add_new_task a').trigger('click');" %>
+      <%end%>
+    </div>
+    <%= render partial: "itil/it_tasks/task_list", locals: { all_tasks: all_tasks, tasks_size: tasks_size } %>
+  </div>
+  <div class="clear"></div>
+  <%if edit_task_prev && taskAdditionAllowed%>
+    <span class="itil-add-link lightgrey itil-add-common-link <%= 'hide' if tasks_size.zero? %>" id="add_new_task">
+      <%= link_to( t('itil.tabs.add_new'), "javascript:void(0)", 
+                :class => "ficon-plus-0",
+                :rel => "freshdialog", 
+                :title => t("itil.task.add_task"),
+                :"data-domhelper-name" => "addTask",
+                :"data-classes" => "side-modal associate-modal task-custom-form",
+                :"data-close-label" => t("cancel"),
+                :"data-submit-label" => t("add"),
+                :"data-backdrop" => "static",
+                :"data-target" => "#add_task_form",
+                :"data-reset-on-close" => "false") %>
+    </span>
+
+    <div class="ui-form dont-validate add-task-form hide" id="add_task_form">
+      <%= render partial: "itil/it_tasks/new_form", locals: { type: @item.class.name.split("::").second.downcase.pluralize } %>
+    </div>
+
+  <%end%>
+ </div>
+<div class="clear"></div>
+<%= javascript_tag do %>
+  jQuery(function($){
+    $(".task-list").find("[data-status=2],[data-status=3]").hide();
+    $('#status_filter').live("change", function(e){
+      e.preventDefault();
+      $(".task-list").find("[data-status=1],[data-status=2],[data-status=3]").hide();
+      $(".task-list").find("[data-status="+$(this).val()+"]").show();
+    });
+  });
+
+    var form; 
+
+    function if_error(request, val){
+    var text = typeof(request.responseText) == "object" ? JSON.parse(request.responseText).errors[0][0] : null;
+    var obj = typeof(request.responseText) == "object" ? JSON.parse(request.responseText).errors[0][1] : null;
+    var response_object = JSON.parse(request.responseText);
+    if(obj){
+      setTimeout(function() {
+        form.find(':submit').val(val).removeClass('disabled')  
+        jQuery('.alert-error').fadeOut().addClass('hide');
+      }, 2000);
+      form.find(':submit').val('Error');
+      jQuery('body').find('.alert-error').html('');
+      jQuery('body').find('.alert-error').append(text + ' ' + obj).removeClass('hide').fadeIn();
+    }
+    else if(response_object.failure){
+      var errorContent = '';
+      setTimeout(function() {
+        form.find(':submit').val(val).removeClass('disabled');
+      }, 2000);
+      for (var error in response_object.errors){
+        errorContent += '<li>' + error.fs_gsub("_"," ").fs_capitalize() + " " + response_object.errors[error] + '</li>';
+      }
+      if(errorContent.length !== 0) {
+        errorContent = '<div class="errorExplanation change-errors-list"><p>'+'<%= I18n.t('activerecord.errors.template.body') %>'+'</p><ul>'+errorContent+'</ul></div>';
+        toastr.error(errorContent, "", { extendedTimeOut : 0, timeOut : 0 });
+      }
+    }
+    else{
+      setTimeout(function(){
+        form[0].reset();
+        form.find(':submit').val(val).removeClass('disabled');
+      });
+    }
+  }
+
+  function on_submit(form_element) {
+    var submitBtn;
+    if(!form_element.valid()){
+      return false;
+    }
+    else{
+      form = form_element;
+      submitBtn = form.parents('.task-custom-form').find('[data-submit=modal]');
+      submitBtn.addClass('disabled');
+    }
+  }
+<% end %>

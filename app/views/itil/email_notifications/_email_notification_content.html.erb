@@ -1,0 +1,246 @@
+<div class='sloading loading-small loading-block' id='loader_box'></div>
+<% @notification_type ||= "ticket"%>
+			<table class="table table-striped esm_email_notifications hide" id="requester-notif">
+			<%# User notifications appear under the Tickets tab (ESM behavior), so we are falling back to tickets even if the type is user %>
+			<% translation_key = @notification_type == 'user' ? 'ticket' : @notification_type %>
+			<% disable_client_notifications = Account.current.msp? && !Workspace.current.global_workspace? && !@ws_specific_email_notifications %>
+			<% if disable_client_notifications %>
+				<% tooltip_title = "#{t('itil.email_notifications.common.msp.disabled_notifications_tooltip', client: Workspace.current.name)}" %>
+				<% tooltip_class = 'disable-notification-tooltip' %>
+				<% disable_notification_classes = 'disable-client-notification custom-tip-top' %>
+			<% end %>
+			  <%if @user_notifications && !@user_notifications.blank?%>
+				<tr class="email-row-section-separator"> <td class="p12"> </td> <td class="p12"> </td> </tr>
+				<tr class="email-notification-section-title"><td class='remove_background'><b><%= user_notification_header %></b></td><td class="remove_background"></td></tr>
+				<% @user_notifications.each do |item| %>
+					<%class_to_add = "" %>
+					<%if item.notification_type == 7
+						class_to_add = "ticket_resolved"
+					elsif item.notification_type == 8
+						class_to_add = "ticket_closed"
+					end %>
+					<% unless item.can_turn_off_for_requester? %>
+						<% tooltip_title = "#{t('itil.email_notifications.disabled_toggle')}" %>
+						<% tooltip_class = 'email-notifications-index-tooltip' %>
+					<% end %>
+						<tr class="<%=class_to_add%>">
+							<td class="middle-alignment <%= disable_notification_classes %>" <%= "class='custom-tip' data-tip-classes='#{tooltip_class}' title='#{tooltip_title}'".html_safe if !(item.can_turn_off_for_requester?) || disable_client_notifications %>>
+								<% if !(item.can_turn_off_for_requester?) %>
+									<span><%= t('itil.email_notifications.system') %></span>
+								<%else%> 	
+									<input rel="toggle" type="checkbox" id="email" name="timer" data-checked-label="ON" data-unchecked-label="OFF" <%= (item.requester_notification) ? "checked" : "" %> data-type="email_notification[requester_notification]" data-url=<%=resource_locator('email_notification', :toggle, id: item.id) %>  >
+								<%end%>
+
+								<%change_translation = [:service_request_approval, :service_request_approved_or_rejected].include?(item.token) && item.token.to_s.gsub('service_request', 'ticket').to_sym %>
+								<span class="vertical-alignment event-name"><a href="<%= resource_locator('edit_notification', :index, :id => item.id,:type =>'requester_template', :notification_type => @notification_type)%>"> <%= change_translation.present?  ? CustomTranslate.by_strategy("itil.#{translation_key}.#{change_translation}") : CustomTranslate.by_strategy("itil.#{translation_key}.#{item.token}") %></a> </span>
+							</td>
+														
+							<td class="text-right">
+								<% if feature?(:multi_language) %>
+									<%= link_to(raw("<span class=\"language_symbol\" ><span class=\"language_name\"> #{@current_account.main_portal.language[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"ficon-pencil fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id,:type =>'requester_template', :notification_type => @notification_type, anchor: 'default')) %>
+									<% @supported_languages.each do |lang| %>
+										<% class_name = class_color_code(item, lang, DynamicNotificationTemplate::CATEGORIES[:requester]) %>
+										<% hover_icon_class = hover_class_add(class_name) %>
+										<%= link_to(raw("<span class=\"language_symbol #{class_name}\" ><span class=\"language_name\"> #{lang[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"#{hover_icon_class} fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id,:type =>'requester_template', :notification_type => @notification_type, anchor: lang)) %>
+									<% end %>	
+						        <% else %>
+					        			<%= link_to('', resource_locator('edit_notification', :index, :id => item.id,:type =>'requester_template', :notification_type => @notification_type), :class => 'icon-pencil-3' ) %>
+					        	<% end %>
+							</td>
+						</tr>
+				<%end%>
+				<%end%>
+                <% if (@agent_notifications && !@agent_notifications.blank?) %>
+					<tr class="email-row-section-separator"> <td class="p12"> </td> <td class="p12"> </td> </tr>
+					<tr class="email-notification-section-title">
+                	<td class='remove_background'>
+	                	<b>
+											<% if @agent_notifications.first.asset_notification? %>
+												<%= t('itil.email_notifications.asset_notification') %>
+											<% elsif @agent_notifications.first.contract_notification? %>
+												<%= t('itil.email_notifications.contract_notification') %>
+											<% elsif @agent_notifications.first.fr_project_notification? %>
+												<%= t('itil.email_notifications.project_notification') %>
+											<% elsif @agent_notifications.first.journey_notification? %>
+												<%= t('itil.email_notifications.journey_request_owner_notification') %>
+											<% elsif @agent_notifications.first.status_page_notification? && Account.current.itom_sp_asm? %>
+												<%= CustomTranslate.by_strategy('itil.email_notifications.agent_stakeholder_notification') %>
+											<% else %>
+												<%= CustomTranslate.by_strategy('itil.email_notifications.agent_notification') %>
+											<% end %>
+	                	</b>
+                	</td>
+                	<td class="remove_background"></td>
+                </tr>
+				<% @agent_notifications.each do |item| %>						
+				<% notify_type = item.project_task? ? "task" : @notification_type %>
+						<tr>
+						<% unless item.can_turn_off_for_requester? %>
+							<% tooltip_title="#{t('itil.email_notifications.disabled_toggle')}" %>
+							<% tooltip_class='email-notifications-index-tooltip' %>
+						<% end %>
+						<td class="middle-alignment <%= disable_notification_classes %>" <%= "class='custom-tip' data-tip-classes='#{tooltip_class}' title='#{tooltip_title}'".html_safe if !(item.can_turn_off_for_requester?) || disable_client_notifications %>>
+								<% if !(item.can_turn_off_for_agent?) %>	
+									<span><%= t('itil.email_notifications.system') %></span>
+								<%else%>
+									<input rel="toggle" type="checkbox" id="em" name="timer" data-checked-label="ON" data-unchecked-label="OFF" <%= (item.agent_notification) ? "checked" : "" %> data-type="email_notification[agent_notification]" data-url=<%=resource_locator('email_notification', :toggle, id: item.id) %> >
+								<%end%>
+								<%change_translation = [:service_request_approval, :service_request_approved_or_rejected].include?(item.token) && item.token.to_s.gsub('service_request', 'ticket').to_sym %>
+								<span class="vertical-alignment event-name"><a href="<%=resource_locator('edit_notification', :index, :id => item.id,:type =>'agent_template', :notification_type => notify_type) %>"><%= change_translation.present?  ? CustomTranslate.by_strategy("itil.#{translation_key}.#{change_translation}") : CustomTranslate.by_strategy("itil.#{translation_key}.#{item.token}") %></a></span>
+							</td>
+							<td class="text-right">
+								<% if feature?(:multi_language) && item.present? && !item.options&.dig("disable_multi_lang") %>
+									<%= link_to(raw("<span class=\"language_symbol\" ><span class=\"language_name\"> #{@current_account.main_portal.language[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"ficon-pencil fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id,:type =>'agent_template', :notification_type => notify_type, anchor: 'default')) %>
+									<% @supported_languages.each do |lang| %>
+										<% class_name = class_color_code(item, lang, DynamicNotificationTemplate::CATEGORIES[:agent]) %>
+										<% hover_icon_class = hover_class_add(class_name) %>
+										<%= link_to(raw("<span class=\"language_symbol #{class_name}\" ><span class=\"language_name\"> #{lang[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"#{hover_icon_class} fsize-14 \" size=\"14\"></i></span></span>"),  resource_locator('edit_notification', :index, :id => item.id,:type =>'agent_template', :notification_type => notify_type, anchor: lang)) %>
+									<%end%>	
+								<% else %>
+					        			<%= link_to('', resource_locator('edit_notification', :index, :id => item.id,:type =>'agent_template', :notification_type => notify_type), :class => 'icon-pencil-3' ) %>
+					        	<% end %>
+							</td>
+						</tr>
+				<%end%>		
+ 				<%end%>
+ 				  <% if @reply_templates && !@reply_templates.blank?%>
+					<tr class="email-row-section-separator"> <td class="p12"> </td> <td class="p12"> </td> </tr>
+					<tr class="email-notification-section-title"><td class='remove_background'><b><%= CustomTranslate.by_strategy('itil.email_notifications.reply_templates') %></b></td><td class="remove_background"></td></tr>
+					<% @reply_templates.each do |item| %>	
+						<tr>
+							<td class="middle-alignment <%= disable_client_notifications %> " <%= "class='custom-tip' data-tip-classes = 'email-notifications-index-tooltip' title='#{t('itil.email_notifications.disabled_toggle')}'".html_safe %>>
+								<span><%= t('itil.email_notifications.system') %></span>
+								<span class="vertical-alignment event-name"><a href="<%= resource_locator('edit_notification', :index, :id => item.id,:type =>'reply_template', :notification_type => @notification_type)%>"><%= CustomTranslate.by_strategy("itil.#{translation_key}.#{item.token}") %></a></span>
+							</td>
+									
+							<td class="text-right">
+								<% if feature?(:multi_language) %>
+									<%= link_to(raw("<span class=\"language_symbol\" ><span class=\"language_name\"> #{@current_account.main_portal.language[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"ficon-pencil fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id,:type =>'reply_template', :notification_type => @notification_type, anchor: 'default')) %>
+									<% @supported_languages.each do |lang| %>
+										<% class_name = class_color_code(item, lang, DynamicNotificationTemplate::CATEGORIES[:requester]) %>
+										<% hover_icon_class = hover_class_add(class_name) %>
+										<%= link_to(raw("<span class=\"language_symbol #{class_name}\" ><span class=\"language_name\"> #{lang[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"#{hover_icon_class} fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id,:type =>'reply_template', :notification_type => @notification_type, anchor: lang)) %>
+									<%end%>
+								<% else %>
+					        			<%= link_to('', resource_locator('edit_notification', :index, :id => item.id,:type =>'reply_template', :notification_type => @notification_type), :class => 'icon-pencil-3' ) %>
+					        	<% end %>
+							</td>
+						</tr>
+					<%end%>	
+				 <%end%>
+				 <% if @cc_notifications && !@cc_notifications.blank?%>
+					<tr class="email-row-section-separator"> <td class="p12"> </td> <td class="p12"> </td> </tr>
+ 				  	<tr class="email-notification-section-title"><td class="remove_background"><b><%= CustomTranslate.by_strategy('itil.email_notifications.sharer_or_cc_notification') %></b></td><td class="remove_background"></td></tr>
+					<% @cc_notifications.each do |item| %>	
+						<tr>
+							<td class="middle-alignment <%= disable_notification_classes %>" <%= "class='custom-tip' data-tip-classes='#{tooltip_class}' title='#{tooltip_title}'".html_safe if  disable_client_notifications %>>
+								<input rel="toggle" type="checkbox" id="email" name="timer" data-checked-label="ON" data-unchecked-label="OFF" <%= (item.requester_notification) ? "checked" : "" %> data-type="email_notification[requester_notification]" data-url=<%=resource_locator('email_notification', :toggle, id: item.id) %>  >
+								<span class="vertical-alignment event-name"><a href="<%= resource_locator('edit_notification', :index, :id => item.id, :type =>"cc_notifications", :notification_type => @notification_type)%>"> <%= CustomTranslate.by_strategy("itil.#{translation_key}.#{item.token}") %></a> </span>
+							</td>									
+							<td class="text-right">
+								<% if feature?(:multi_language) %>
+									<%= link_to(raw("<span class=\"language_symbol #{@current_account.main_portal.language[0,2]}\" ><span class=\"language_name\"> #{@current_account.main_portal.language[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"ficon-pencil fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id, :type =>"cc_notifications", :notification_type => @notification_type,:anchor => "default")) %>
+									<% @supported_languages.each do |lang| %>
+										<% class_name = class_color_code(item, lang, DynamicNotificationTemplate::CATEGORIES[:requester]) %>
+										<% hover_icon_class = hover_class_add(class_name) %>
+										<%= link_to(raw("<span class=\"language_symbol #{class_name}\" ><span class=\"language_name\"> #{lang[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"#{hover_icon_class} fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id, :type =>"cc_notifications", :notification_type => @notification_type,:anchor => lang)) %>
+									<%end%>
+								<% else %>
+					        			<%= link_to('', resource_locator('edit_notification', :index, :id => item.id, :type =>"cc_notifications", :notification_type => @notification_type), :class => 'icon-pencil-3' ) %>
+					        	<% end %>
+							</td>
+						</tr>
+					<%end%>	
+				 <%end%>
+				 <% if Workspace.multi_workspace_mode? && @workspace_notifications.present? && @notification_type.eql?('user') %>
+					<tr class="email-row-section-separator"> <td class="p12"> </td> <td class="p12"> </td> </tr>
+					<tr class="email-notification-section-title"><td class="remove_background"><b><%= t('itil.email_notifications.workspace_notification') %></b></td><td class="remove_background"></td></tr>
+					<% @workspace_notifications.each do |item| %>	
+						<tr>
+							<td>	
+							  <% if !(item.can_turn_off_for_agent?) %>
+									<span><%= t('itil.email_notifications.system') %></span>
+								<%else%> 	
+									<input rel="toggle" type="checkbox" id="email" name="timer" data-checked-label="ON" data-unchecked-label="OFF" <%= (item.agent_notification) ? "checked" : "" %> data-type="email_notification[agent_notification]" data-url=<%=resource_locator('email_notification', :toggle, id: item.id) %>  >
+								<%end%>	
+								<span class="vertical-alignment event-name"><a href="<%= resource_locator('edit_notification', :index, :id => item.id, :type =>"agent_template", :notification_type => @notification_type)%>"> <%= t("itil.#{translation_key}.#{item.token}") %></a> </span>
+							</td>
+							<td class="text-right">
+								<% if feature?(:multi_language) %>
+									<%= link_to(raw("<span class=\"language_symbol\" ><span class=\"language_name\"> #{@current_account.main_portal.language[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"ficon-pencil fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id, :type =>"agent_template", :notification_type => @notification_type,:anchor => "default")) %>
+									<% @supported_languages.each do |lang| %>
+										<% class_name = class_color_code(item, lang, DynamicNotificationTemplate::CATEGORIES[:agent]) %>
+										<% hover_icon_class = hover_class_add(class_name) %>
+										<%= link_to(raw("<span class=\"language_symbol #{class_name}\" ><span class=\"language_name\"> #{lang[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"#{hover_icon_class} fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id, :type =>"agent_template", :notification_type => @notification_type,:anchor => lang)) %>
+									<%end%>
+								<% else %>
+					        			<%= link_to('', resource_locator('edit_notification', :index, :id => item.id, :type =>'agent_template', :notification_type => @notification_type), :class => 'icon-pencil-3' ) %>
+					        	<% end %>
+							</td>
+						</tr>
+					<%end%>	
+				 <%end%>
+				<% if @stakeholder_notifications.present? && @notification_type.eql?('journey') %>
+					<tr class="email-row-section-separator"> <td class="p12"> </td> <td class="p12"> </td> </tr>
+					<tr class="email-notification-section-title"><td class="remove_background"><b><%= t('itil.email_notifications.stakeholder_notification') %></b></td><td class="remove_background"></td></tr>
+					<% @stakeholder_notifications.each do |item| %>
+						<tr>
+							<td>
+								<% if !(item.can_turn_off_for_agent?) %>
+									<span><%= t('itil.email_notifications.system') %></span>
+								<%else%>
+									<input rel="toggle" type="checkbox" id="email" name="timer" data-checked-label="ON" data-unchecked-label="OFF" <%= (item.agent_notification) ? "checked" : "" %> data-type="email_notification[agent_notification]" data-url=<%=resource_locator('email_notification', :toggle, id: item.id) %>  >
+								<%end%>
+								<span class="vertical-alignment event-name"><a href="<%= resource_locator('edit_notification', :index, :id => item.id, :type =>"agent_template", :notification_type => @notification_type)%>"> <%= t("itil.#{@notification_type}.#{item.token}") %></a> </span>
+							</td>
+							<td class="text-right">
+								<% if feature?(:multi_language) %>
+									<%= link_to(raw("<span class=\"language_symbol\" ><span class=\"language_name\"> #{@current_account.main_portal.language[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"ficon-pencil fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id, :type =>"agent_template", :notification_type => @notification_type,:anchor => "default")) %>
+									<% @supported_languages.each do |lang| %>
+										<% class_name = class_color_code(item, lang, DynamicNotificationTemplate::CATEGORIES[:agent]) %>
+										<% hover_icon_class = hover_class_add(class_name) %>
+										<%= link_to(raw("<span class=\"language_symbol #{class_name}\" ><span class=\"language_name\"> #{lang[0,2]} </span><span class=\"language_symbol_overlay\"> <i class=\"#{hover_icon_class} fsize-14 \" size=\"14\"></i></span></span>"), resource_locator('edit_notification', :index, :id => item.id, :type =>"agent_template", :notification_type => @notification_type,:anchor => lang)) %>
+									<%end%>
+								<% else %>
+									<%= link_to('', resource_locator('edit_notification', :index, :id => item.id, :type =>'agent_template', :notification_type => @notification_type), :class => 'icon-pencil-3' ) %>
+								<% end %>
+							</td>
+						</tr>
+					<%end%>
+				<%end%>
+			</table>	
+<script type="text/javascript">
+	jQuery(function(){
+		jQuery('[rel=toggle]').itoggle();
+		jQuery('#loader_box').remove();
+		jQuery('#requester-notif').removeClass('hide');
+		jQuery("#email_notification_content .language_symbol").on("mouseover",function(){
+			jQuery(this).find(".language_symbol_overlay").show();
+		})
+		jQuery("#email_notification_content .language_symbol").on("mouseout",function(){
+			jQuery(this).find(".language_symbol_overlay").hide();
+		})
+	})
+	jQuery(document).ready(function(){
+		// Highlight for navigating from CSAT page
+		var csatHighlight = ItilUtil.sessionStorage.get('csat-highlight');
+		var notification_type = "<%= @notification_type %>";
+		if(csatHighlight){
+			var parent_div = jQuery("#email_notification_content #requester-notif");
+			if(csatHighlight == "closed"){
+				parent_div.find("tr.ticket_closed").addClass("highlight");
+			}
+			else{
+				parent_div.find("tr.ticket_resolved").addClass("highlight");
+			}
+			ItilUtil.sessionStorage.remove("csat-highlight");
+		}
+	});
+	<% if @unknown_moduletype %>
+		jQuery(function(){
+			toastr.error(<%= flash[:error] %>,'',{extendedTimeOut:0,timeOut:0});
+	        jQuery("#email-notification-tabs ul").children().removeClass('active');
+	        jQuery("#email-notification-tabs ul").children().first().addClass('active');
+        })
+	<%end%>
+</script>

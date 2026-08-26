@@ -1,0 +1,667 @@
+<% ticket_types = TicketConstants::INC_SR_TYPES.join(',') %>
+<% parent_item_type = "" %>
+<div id="associations-container">
+	
+	<%= render :partial => "/itil/shared/tabs/association_dropdown", :locals => {:can_show_btn => can_show_association_btn?, :item => @item, :location => "association_tab", :no_associations => false} %>
+	
+	<% if @item.is_a?(Helpdesk::Ticket) %>	 
+		<!-- Ticket Associations -->
+		<% parent_item_type = @item.ticket_type %>
+		<% has_edit_privilege = privilege?(:edit_ticket_properties,@item) %>
+	  <% if current_account.features_included?(:itil_modules)  || current_account.features_included?(:purchase_order) %>
+	  		<% problem = @item.list_problems %>
+			<% if !@item.service_request? && problem.present? %>
+				<div class="association-details">
+					<div class="association-type"><%= t('ticket.problem').html_safe %></div>
+					<div class="association-title-container">
+						<% if privilege?(:view_problems) && privilege?(:edit_ticket_properties,@item) %>
+							<span>
+								<%= render_association_detach_links("/itil/tickets/detach/problem/#{params[:id]}", "unlink-association", t('itil.ticket.detach_problem'), "#detach-initiating") %>
+							</span>
+						<% end %>
+						<div class="association-title">
+							<div>
+								<% if Workspace.multi_workspace_mode? %>
+								  <%= render partial: 'admin/workspace/logo', locals: { workspace_id: problem.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+								<% end %>
+								<% if privilege?(:view_problems) %>
+									<%= link_to "##{problem.human_display_id} - #{problem.subject}", problem %>
+								<% else %>
+									<%= "##{problem.human_display_id} - #{problem.subject}" %>
+								<% end %>
+
+								<% if is_freshrelease_enabled %>
+									<%= render :partial => "itil/shared/freshrelease_association_list", :locals => {:item => problem, :item_type => "Problem" } %>
+								<% end %>
+							</div>
+							<div class="nowrap">
+								<span class="association-status"><%= problem.status_name %></span>
+							</div>
+						</div>
+					</div>
+				</div>
+			<% end %>
+
+			<% if (@item.service_request? && @item.purchase_orders.present?) %>
+				<div class="association-details">
+					<div class="association-type"><%= t('ticket.purchase_order') %></div>
+					<% @item.purchase_orders.order(created_at: :asc).find_each do |purchase_order| %>
+						<div class="association-title-container">
+							<% if privilege?(:create_and_edit_purchase_orders) && privilege?(:edit_ticket_properties,@item) %>
+								<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+								<a href="#" data-width="424" data-target="#removePO-<%= purchase_order.display_id %>"  data-submit-label= "<%= t('itil.purchase_order.assoc.dissociate') %>" rel="freshdialog" title="<%= t('itil.purchase_order.assoc.dissociate') %>?" data-classes="modal-small link-fr-modal po-dissociate-modal" class="unlink-association detach-po"  data-po-id="<%= purchase_order.display_id %>">
+								</a>
+							<% end %>
+							<div class="association-title">
+								<div>
+									<div class="hide" id="removePO-<%=purchase_order.display_id %>">
+										<form class="po-remove-form" data-ticket-id="<%= @ticket.display_id %>" data-po-id="<%=purchase_order.display_id %>">
+											<p><%= t('itil.purchase_order.assoc.dissociate_prompt') %></p>
+											<strong><%= "#{purchase_order.po_number} - #{purchase_order.name}" %></strong>
+										</form>
+									</div>
+									<% if privilege?(:view_purchase_orders) %>
+									<a href="/a/purchase_orders/<%=purchase_order.display_id %>"><%= "#{purchase_order.po_number} - #{purchase_order.name}" %></a>
+									<% else %>
+									<span><%= "#{purchase_order.po_number} - #{purchase_order.name}" %></span>
+									<% end %>
+								</div>
+								<div class="nowrap">
+									<span class="association-status">
+										<%=  t("search.purchase_order.statuses.#{purchase_order.status_id}") %>
+									</span>
+								</div>
+							</div>
+						</div>
+
+				<% end %>
+				</div>
+			<% end %>
+
+			<% change = @item.list_changes %>
+			<% change_cause = @item.list_change_causes %>
+			<% if (change.present? || change_cause.present?) %>
+				<div class="association-details">
+					<div class="association-type"><%= t('ticket.change').html_safe %></div>
+					<% if change.present? %>
+						<div class="association-sub-type"><%= t('ticket.initiated_by_this_ticket').html_safe %></div>
+						<div class="association-title-container">
+							<% if privilege?(:view_changes) && privilege?(:edit_ticket_properties,@item) %>
+								<span>
+									<%= render_association_detach_links("/itil/tickets/detach/change/#{params[:id]}", "unlink-association", t('itil.ticket.detach_change_initiating'), "#detach-initiating") %>
+								</span>
+							<% end %>
+							<div class="association-title">
+								<div>
+								<% if Workspace.multi_workspace_mode? %>
+								  <%= render partial: 'admin/workspace/logo', locals: { workspace_id: change.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+								<% end %>
+									<% if privilege?(:view_changes) %>
+										<%= link_to "##{change.human_display_id} - #{change.subject}", change %>
+									<% else %>
+										<%= "##{change.human_display_id} - #{change.subject}" %>
+									<% end %>
+
+									<% if is_freshrelease_enabled %>
+										<%= render :partial => "itil/shared/freshrelease_association_list", :locals => {:item => change, :item_type => "Change" } %>
+									<% end %>
+								</div>
+								<div class="nowrap">
+									<span class="association-status"><%= change.status_name %></span>
+								</div>
+							</div>
+						</div>
+					<% end %>
+					<% if change_cause.present? %>
+						<div class="association-sub-type"><%= t('ticket.initiating_this_ticket').html_safe %></div>
+						<div class="association-title-container">
+							<% if privilege?(:view_changes) && privilege?(:edit_ticket_properties,@item) %>
+								<span>
+									<%= render_association_detach_links("/itil/tickets/detach/change_cause/#{params[:id]}", "unlink-association", t('itil.ticket.detach_change_causing'), "#detach-causing") %>
+								</span>
+							<% end %>
+							<div class="association-title">
+								<div>
+									<% if Workspace.multi_workspace_mode? %>
+									  <%= render partial: 'admin/workspace/logo', locals: { workspace_id: change_cause.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+									<% end %>
+									<% if privilege?(:view_changes) %>
+										<%= link_to "##{change_cause.human_display_id} - #{change_cause.subject}", change_cause %>
+									<% else %>
+										<%= "##{change_cause.human_display_id} - #{change_cause.subject}" %>
+									<% end %>
+									
+									<% if is_freshrelease_enabled %>
+										<%= render :partial => "itil/shared/freshrelease_association_list", :locals => {:item => change_cause, :item_type => "Change" } %>
+									<% end %>
+								</div>
+								<div>
+									<span class="association-status"><%= change_cause.status_name %></span>
+								</div>
+							</div>
+						</div>
+					<% end %>
+				</div>
+			<% end %>
+		<% end %>
+
+		<% if current_account.features_included?(:project) && @item.itil_ticket.project_id && !@item.service_request? %>
+			<div class="association-details" id="project-details-section">
+				<div class="association-type"><%= t('ticket.project').html_safe %></div>
+				<div class="association-title-container">
+					<% if privilege?(:edit_ticket_properties, @item) %>
+						<span>
+							<a id="project-unlink"></a>
+						</span>
+					<% end %>
+					<div class="association-title">
+						<div id="project-summary-container">
+							<a id="project-summary"></a>
+						</div>
+						<div class="nowrap">
+							<span class="association-status" id="project-status"></span>
+						</div>
+					</div>
+				</div>
+			</div>
+		<% end %>
+
+		<!-- check whether freshrelease is integrated or not here -->
+		<% if is_freshrelease_enabled %>
+			<% if associated_freshrelease_item_count(@item.display_id, @item.class.name, "issue") > 0 %>
+				<div class="association-details" id="fritem-details-section">
+				</div>
+			<% end %>
+			<% if associated_freshrelease_item_count(@item.display_id, @item.class.name, "project") > 0 %>
+				<div class="association-details" id="fr-v2-linked-projects-section">
+				</div>
+			<% end %>
+		<% end  %>
+
+		<% unless get_ticket_association_count > 0 %>
+			<div class="no-associations">
+				<%= image_tag "freshrelease/no-associations.svg" %>
+				<div class="mt10 mb10 text-center"><%= t('freshrelease.no_associations').html_safe %></div>
+				<%= render :partial => "/itil/shared/tabs/association_dropdown", :locals => {:can_show_btn => can_show_association_btn?, :item => @item, :location => "association_tab", :no_associations => true} %>
+			</div>
+		<% end %>
+
+	<% elsif @item.is_a?(Itil::Change) %>
+		<!-- Change Associations -->
+		<% parent_item_type = @item.class.name.demodulize %>
+		<% has_edit_privilege = edit_privilege?(@item) %>
+		<% if @item.release&.from_non_archived_ws %>
+			<div class="association-details">
+				<div class="association-type"><%= t('ticket.release').html_safe %></div>
+				<div class="association-title-container">
+			        <% if privilege?(:view_releases) && edit_privilege?(@item)%>
+						<span>
+							<%= render_association_detach_links("/itil/changes/#{@item.display_id}/detach/release/#{@item.release.display_id}", "detach_module unlink-association", t('itil.change.detach_release_linked'), "#detach-release-change") %>
+						</span>
+					<%end%>
+					<div class="association-title">
+						<div>
+							<% if Workspace.multi_workspace_mode? %>
+							  <%= render partial: 'admin/workspace/logo', locals: { workspace_id: @item.release.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+							<% end %>
+							<% if privilege?(:view_releases) %>
+								<%= link_to "##{@item.release.human_display_id} - #{@item.release.subject}", @item.release %>
+							<% else %>
+								<%= "##{@item.release.human_display_id} - #{@item.release.subject}" %>
+							<% end %>
+						</div>
+						<div class="nowrap">
+							<span class="association-status"><%= @item.release.status_name %></span>
+						</div>
+					</div>
+				</div>
+			</div>
+		<% end %>
+		<%# if current_account.features_included?(:project) && @item.project_id && create_project? %>
+		<% if current_account.features_included?(:project) && @item.project_id %>
+			<div class="association-details" id="project-details-section">
+				<div class="association-type"><%= t('ticket.project').html_safe %></div>
+				<div class="association-title-container">
+					<% if edit_privilege?(@item) %>
+						<span>
+							<a id="project-unlink"></a>
+						</span>
+					<% end %>
+					<div class="association-title">
+						<div id="project-summary-container">
+							<a id="project-summary"></a>
+						</div>
+						<div class="nowrap">
+							<span class="association-status" id="project-status"></span>
+						</div>
+					</div>
+				</div>
+			</div>
+		<% end %>
+
+		<% change_incidents = change_associated_tickets %>
+		<% archived_tickets = @item.archived_tickets.exclude_archived_ws if current_account.ticket_archival? %>
+		<% if change_incidents.length > 0 %>
+			<div class="association-details">
+				<div class="association-type"><%= t('itil.changes.incidents').html_safe %></div>
+				 <% change_incidents.each do |chng_linked_incidents| %>
+					<div class="association-title-container">
+				        <%if edit_privilege?(@item) %>
+							<span>
+								<%= render_association_detach_links("/itil/changes/#{params[:id]}/detach/change/#{chng_linked_incidents.display_id}", "detach_module icon-minus unlink-association", t('itil.changes.detach_ticket').html_safe, "#detach-incident-change") %>
+							</span>
+						<%end%>
+						<div class="association-title">
+							<div>
+								<% if Workspace.multi_workspace_mode? %>
+								  	<%= render partial: 'admin/workspace/logo', locals: { workspace_id: chng_linked_incidents.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+								<% end %>
+								<%= link_to "##{chng_linked_incidents.human_display_id} - #{chng_linked_incidents.subject}", chng_linked_incidents %>
+
+								<% if is_freshrelease_enabled %>
+									<%= render :partial => "itil/shared/freshrelease_association_list", :locals => {:item => chng_linked_incidents, :item_type => chng_linked_incidents.ticket_type } %>
+								<% end %>
+							</div>
+							<div class="nowrap">
+								<span class="association-status"><%= chng_linked_incidents.status_name %></span>
+							</div>
+						</div>
+					</div>
+				<% end %>
+			</div>	
+  		<% end %>
+		<% if current_account.ticket_archival? && archived_tickets.size > 0 %>
+			<%= render :partial => "/itil/shared/tabs/view_archived_association", :locals => {:archived_items => archived_tickets, :item_name => "itil.changes.incidents_archived" } %>
+		<% end %>
+		<% incidents_caused = change_associated_tickets_caused %>
+		<% archived_tickets_caused = @item.archived_tickets_caused if current_account.ticket_archival? %>
+		<% if incidents_caused.length > 0 %>
+  			<div class="association-details">
+				<div class="association-type"><%= t('itil.changes.tickets_caused').html_safe %></div>
+				 <% incidents_caused.each do |chng_incidents_caused| %>
+					<div class="association-title-container">
+				        <%if edit_privilege?(@item) %>
+							<span>
+								<%= render_association_detach_links("/itil/changes/#{params[:id]}/detach/change_cause/#{chng_incidents_caused.display_id}", "detach_module icon-minus unlink-association", t('itil.changes.detach_incident').html_safe, "#detach-incident-change") %>
+							</span>
+						<%end%>
+						<div class="association-title">
+							<div>
+								<% if Workspace.multi_workspace_mode? %>
+								  	<%= render partial: 'admin/workspace/logo', locals: { workspace_id: chng_incidents_caused.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+								<% end %>
+								<%= link_to "##{chng_incidents_caused.human_display_id} - #{chng_incidents_caused.subject}", chng_incidents_caused %>
+
+								<% if is_freshrelease_enabled %>
+									<%= render :partial => "itil/shared/freshrelease_association_list", :locals => {:item => chng_incidents_caused, :item_type => chng_incidents_caused.ticket_type } %>
+								<% end %>
+							</div>
+							<div class="nowrap">
+								<span class="association-status"><%= chng_incidents_caused.status_name %></span>
+							</div>
+						</div>
+					</div>
+				<% end %>
+			</div>
+  		<% end %>
+		<% if current_account.ticket_archival? && archived_tickets_caused.size > 0 %>
+			<%= render :partial => "/itil/shared/tabs/view_archived_association", :locals => {:archived_items => archived_tickets_caused, :item_name => "itil.changes.tickets_caused_archived" } %>
+		<% end %>
+
+  		<% change_associated_pblms = change_associated_problems %>
+  		<% if change_associated_pblms.length > 0 %>
+  			<div class="association-details">
+				<div class="association-type"><%= t('itil.changes.problems').html_safe %></div>
+				 <% change_associated_pblms.each do |chng_associated_pblm| %>
+					<div class="association-title-container">
+				        <%if privilege?(:view_problems) && edit_privilege?(@item) %>
+							<span>
+								<%= render_association_detach_links("/itil/changes/#{@item.display_id}/detach/problem/#{chng_associated_pblm.display_id}", "detach_module icon-minus unlink-association", t('itil.changes.detach_problem').html_safe, "#detach-problem-change") %>
+							</span>
+						<%end%>
+						<div class="association-title">
+							<div>
+								<% if Workspace.multi_workspace_mode? %>
+								  	<%= render partial: 'admin/workspace/logo', locals: { workspace_id: chng_associated_pblm.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+								<% end %>
+
+								<% if privilege?(:view_problems) %>
+									<%= link_to "##{chng_associated_pblm.human_display_id} - #{chng_associated_pblm.subject}", chng_associated_pblm %>
+								<% else %>
+									<%= "##{chng_associated_pblm.human_display_id} - #{chng_associated_pblm.subject}" %>
+								<% end %>
+
+								<% if is_freshrelease_enabled %>
+									<%= render :partial => "itil/shared/freshrelease_association_list", :locals => {:item => chng_associated_pblm, :item_type => "Problem" } %>
+								<% end %>
+							</div>
+							<div class="nowrap">
+								<span class="association-status"><%= chng_associated_pblm.status_name %></span>
+							</div>
+						</div>
+					</div>
+				<% end %>
+			</div>
+  		<% end %>
+
+  		<!-- check whether freshrelease is integrated or not here -->
+		<% if is_freshrelease_enabled %>
+			<% if associated_freshrelease_item_count(@item.display_id, @item.class.name, "issue") > 0 %>
+				<div class="association-details" id="fritem-details-section">
+				</div>
+			<% end %>
+			<% if associated_freshrelease_item_count(@item.display_id, @item.class.name, "project") > 0 %>
+				<div class="association-details" id="fr-v2-linked-projects-section">
+				</div>
+			<% end %>
+		<% end  %>
+
+		<% unless get_change_association_count > 0 %>
+			<div class="no-associations">
+				<%= image_tag "freshrelease/no-associations.svg" %>
+				<div class="mt10 mb10 text-center"><%= t('freshrelease.no_associations').html_safe %></div>
+				<%= render :partial => "/itil/shared/tabs/association_dropdown", :locals => {:can_show_btn => can_show_association_btn?, :item => @item, :location => "association_tab", :no_associations => true} %>
+			</div>
+		<% end %>
+
+	<% elsif @item.is_a?(Itil::Problem) %>
+		<!-- Problem Associations -->
+
+		<% parent_item_type = @item.class.name.demodulize %>
+		<% has_edit_privilege = edit_privilege?("problems") %>
+		<% changes = Array(problem_associated_changes) %>
+			
+		<% if changes.length > 0 %>
+			<div class="association-details">
+				<div class="association-type"><%= t('ticket.change').html_safe %></div>
+				<% changes.each do |change| %>
+					<div class="association-title-container">
+						<% if privilege?(:view_changes) && edit_privilege?("problems")%>
+							<span>
+								<%= render_association_detach_links("/itil/problems/#{@item.display_id}/detach/change/#{change.display_id}", "unlink-association", t('itil.problem.detach_change_linked').html_safe, "#detach-change-problem") %>
+							</span>
+						<% end %>
+						<div class="association-title">
+							<div>
+								<% if Workspace.multi_workspace_mode? %>
+									<%= render partial: 'admin/workspace/logo', locals: { workspace_id: change.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+								<% end %>
+								<% if privilege?(:view_changes) %>
+									<%= link_to "##{change.human_display_id} - #{change.subject}", change %>
+								<% else %>
+									<%= "##{change.human_display_id} - #{change.subject}" %>
+								<% end %>
+
+								<% if is_freshrelease_enabled %>
+									<%= render :partial => "itil/shared/freshrelease_association_list", :locals => {:item => change, :item_type => "Change" } %>
+								<% end %>
+							</div>
+							<div class="nowrap">
+								<span class="association-status"><%= change.status_name %></span>
+							</div>
+						</div>
+					</div>
+				<% end %>
+			</div>
+			
+		<% end %>
+
+		<% pblm_associated_incidents = problem_associated_tickets %>
+		<% pblm_associated_archived_incidents = @item.archived_tickets.exclude_archived_ws if current_account.ticket_archival? %>
+		<% if pblm_associated_incidents.length > 0 %>
+			<div class="association-details">
+				<div class="association-type"><%= t('ticket.incident').html_safe %></div>
+				<% pblm_associated_incidents.each do |linked_incident| %>
+					<div class="association-title-container">
+						<% if edit_privilege?(@item) %>
+							<span>
+								<%= render_association_detach_links("/itil/problems/#{params[:id]}/detach/incident/#{linked_incident.display_id}", "detach_module icon-minus unlink-association", t('itil.problems.detach_incident').html_safe, "#detach-incident-problem") %>
+							</span>
+						<%end%>
+						<div class="association-title">
+							<div>
+								<% if Workspace.multi_workspace_mode? %>
+							  	   <%= render partial: 'admin/workspace/logo', locals: { workspace_id: linked_incident.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+								<% end %>
+								<%= link_to "##{linked_incident.human_display_id} - #{linked_incident.subject}", linked_incident %>
+
+								<% if is_freshrelease_enabled %>
+									<%= render :partial => "itil/shared/freshrelease_association_list", :locals => {:item => linked_incident, :item_type => linked_incident.ticket_type } %>
+								<% end %>
+							</div>
+							<div class="nowrap">
+								<span class="association-status"><%= linked_incident.status_name %></span>
+							</div>
+						</div>
+					</div>
+				<% end %>
+			</div>
+		<% end %>
+		<% if current_account.ticket_archival? && pblm_associated_archived_incidents.size > 0 %>
+			<%= render :partial => "/itil/shared/tabs/view_archived_association", :locals => {:archived_items => pblm_associated_archived_incidents, :item_name => "ticket.incident_archived" } %>
+		<% end %>
+
+		<!-- check whether freshrelease is integrated or not here -->
+		<% if is_freshrelease_enabled %>
+			<% if associated_freshrelease_item_count(@item.display_id, @item.class.name, "issue") > 0 %>
+				<div class="association-details" id="fritem-details-section">
+				</div>
+			<% end %>
+			<% if associated_freshrelease_item_count(@item.display_id, @item.class.name, "project") > 0 %>
+				<div class="association-details" id="fr-v2-linked-projects-section">
+				</div>
+			<% end %>
+		<% end  %>
+
+		<% unless get_problem_association_count > 0 %>
+			<div class="no-associations">
+				<%= image_tag "freshrelease/no-associations.svg" %>
+				<div class="mt10 mb10 text-center"><%= t('freshrelease.no_associations').html_safe %></div>
+				<%= render :partial => "/itil/shared/tabs/association_dropdown", :locals => {:can_show_btn => can_show_association_btn?, :item => @item, :location => "association_tab", :no_associations => true} %>
+			</div>
+		<% end %>
+
+	<% elsif @item.is_a?(Itil::Release) %>
+	<!-- Release Associations -->
+		<% rel_assoc_changes = @item.itil_changes.exclude_archived_ws.visible%>
+		<% if rel_assoc_changes.size > 0 %>
+			<div class="association-details">
+				<div class="association-type"><%= t('ticket.change').html_safe %></div>
+				<% rel_assoc_changes.each do |linked_changes| %>
+					<div class="association-title-container">
+						<% if privilege?(:view_changes) && edit_privilege?("releases") %>
+							<span>
+								<%= render_association_detach_links("/itil/releases/#{params[:id]}/detach/change/#{linked_changes.display_id}", "detach_module icon-minus unlink-association", t('itil.releases.detach_change').html_safe, "#detach-change-release") %>
+							</span>
+						<%end%>
+						<div class="association-title">
+							<div>
+								<% if Workspace.multi_workspace_mode? %>
+								  	<%= render partial: 'admin/workspace/logo', locals: { workspace_id: linked_changes.workspace_id, wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+								<% end %>
+								<% if privilege?(:view_changes) %>
+									<%= link_to "##{linked_changes.human_display_id} - #{linked_changes.subject}", linked_changes %>
+								<% else %>
+									<%= "##{linked_changes.human_display_id} - #{linked_changes.subject}" %>
+								<% end %>
+							</div>
+							<div class="nowrap">
+								<span class="association-status"><%= linked_changes.status_name %></span>
+							</div>
+						</div>
+					</div>
+				<% end %>
+			</div>
+		<% else %>
+			<div class="no-associations">
+				<%= image_tag "freshrelease/no-associations.svg" %>
+				<div class="mt10 mb10 text-center"><%= t('freshrelease.no_associations').html_safe %></div>
+				<%= render :partial => "/itil/shared/tabs/association_dropdown", :locals => {:can_show_btn => can_show_association_btn?, :item => @item, :location => "association_tab", :no_associations => true} %>
+			</div>
+		<% end %>
+	<% end %>
+</div>
+
+<script type="text/javascript">
+
+	var resourceType;
+	<% if @item.is_a?(Helpdesk::Ticket) %>
+		resourceType = '<%= ticket_types %>'
+	<% elsif @item.is_a?(Itil::Change) || @item.is_a?(Itil::Problem) %>
+		resourceType = '<%= @item.class.name.demodulize %>'
+	<% end %>
+
+	jQuery(document).ready(function($){ // document ready
+
+		// project fetch
+		<% if @item.is_a?(Helpdesk::Ticket) || @item.is_a?(Itil::Change) %> 
+			var paramsId = '<%= params[:id] %>',
+				manageAll = <%= current_user.privilege?(:manage_all_projects) %>,
+				manageOwn = <%= current_user.privilege?(:manage_own_projects) %>,
+				currentUserId = '<%= current_user.id %>',
+				canViewProject,
+				isProjectAttached,
+				isServiceRequest,
+				projectGetURL;
+
+			<% if @item.is_a?(Helpdesk::Ticket) %> 
+				canViewProject = !!<%= privilege?(:view_projects) %>
+				isProjectAttached = <%= current_account.features_included?(:project) && @item.itil_ticket.project_id? %>;
+				isServiceRequest = <%= @item.service_request? %>;
+				projectGetURL = "<%= @item.itil_ticket.project_id && get_project_project_path(:id => @item.itil_ticket.project_id, :trigger => 'sidebar') %>"
+			<% else %>
+				canViewProject = !!<%= privilege?(:view_projects) %>
+				isProjectAttached = <%= current_account.features_included?(:project) && @item.project_id? %>;
+				projectGetURL = "<%= @item.project_id && get_project_project_path(:id => @item.project_id, :trigger => 'sidebar') %>"
+			<% end %>
+			
+		 	if(( <%= @item.is_a?(Helpdesk::Ticket) %>  && !isServiceRequest && isProjectAttached) || (<%= @item.is_a?(Itil::Change) %>  && isProjectAttached)){
+				$.ajax({
+		      		type: "GET",
+				    url: projectGetURL,
+		            data: "",
+				    success: function(project){
+				    	if(project){
+				    		var detachURL,
+				    			dialogTitle;
+				    		<% if @item.is_a?(Helpdesk::Ticket) %> 
+				    			detachURL = '/itil/tickets/' + paramsId + '/detach/project/' + project["object"]['display_id'],
+				    			dialogTitle = '<%=  t('project.link.detach_project_initiating_ticket') %>';
+				    		<% else %>
+				    			detachURL = '/itil/changes/' + paramsId + '/detach/project/' + project["object"]['display_id'],
+				    			dialogTitle = '<%=  t('project.link.detach_project_initiating_change') %>';
+				    		<% end %>
+				    		getProjectSuccess(project, detachURL, dialogTitle);
+			        	}
+			      	}
+			    });
+
+			    var getProjectSuccess = function(project, detachURL, dialogTitle) {	
+		        	var $projectSummaryElement = "";
+		        	var projectSummary = "#" + project["object"]['human_display_id'] + " - " + project["object"]['title'];
+		        	if(canViewProject) {
+		        		$projectSummaryElement = "#associations-container #project-details-section #project-summary";
+		        		jQuery($projectSummaryElement).attr({href: '/projects/' + project["object"]['display_id'] }).text(projectSummary);
+		        	}
+		        	else {
+		        		$projectSummaryElement = "#associations-container #project-details-section #project-summary-container";
+		        		jQuery($projectSummaryElement).text(projectSummary);
+		        	}
+
+		        	var $projectStatusElement = "#associations-container #project-details-section #project-status";
+		    		jQuery($projectStatusElement).text(project["object"]['status_name']);
+
+		    		if(canViewProject) {	
+		    					    		var $projectUnlinkElement = "#associations-container #project-details-section #project-unlink";
+						<%# TODO [CLEANUP_CLASSIC_UI]: Remove width from the modal config below %>
+			    		jQuery($projectUnlinkElement).attr({
+						        						href: detachURL,
+						        						class: "unlink-association",
+														title: dialogTitle,
+														"data-target" : "#detach-initiating-project",
+														"data-submit-loading" : '<%= I18n.t("portalcss.please_wait") %>' ,
+														"data-submit-label" : '<%=I18n.t("itil.detach") %>' ,
+														"data-close-label" : ' <%= I18n.t("itil.close") %>',
+														"data-classes" : "itil_new_dialog modal-medium",
+														"data-width" : "600px",
+														"rel" : "freshdialog" 
+						        					})
+			    									.text('');
+		    		}
+				}
+
+		 	}
+	 	<% end %>
+
+	 	// Freshrelease item fetch
+	 	<% if is_freshrelease_enabled && !@item.is_a?(Itil::Release) %>
+		 	var frAccountDomain = '<%= current_account.installed_app_data('freshrelease')[:configs][:inputs][:domain] %>';
+		 		frAccountDomain = 'https://' + frAccountDomain + '/';
+
+		 	<% if @item.is_a?(Helpdesk::Ticket) %>
+				resourceType = '<%= @item.ticket_type %>'
+			<% end %>
+		    $LAB.script(LAB_URL_LIST["freshrelease_v2"]).wait(function(){
+	        	frAssociationTabHelper = new FrAssociationTabHelperObject({
+	                resourceId: '<%= @item.display_id %>',
+	                resourceType: resourceType,
+	                frAccountDomain: frAccountDomain,
+	                fr_entity_base_url: '<%= fr_entity_base_url %>',
+	                frEntityROModalContentTemplatePath: 'freshrelease/fr_v2_entity_readonly_modal_content',
+	                frTaskROModalContentTemplatePath: 'freshrelease/fr_v2_task_readonly_modal_content',
+	                frAssociatedEntityTemplatePath: 'freshrelease/fr_v2_associated_entity',
+	                hasEditPrivilege: <%= has_edit_privilege && current_user.can_work_or_manage_projects? %>,
+	                timezone: '<%= Time.zone.now.to_s %>',
+	                isNewGenPm: '<%= current_account.features_included?(:fr_project) %>',
+	                i18n: {
+	                    somethingWentWrong: "<%= t('common.something_went_wrong') %>",
+	                    freshreleaseTasks: "<%= fr_translate('freshrelease.freshrelease_tasks') %>",
+	                    freshreleaseProjects: "<%= fr_translate('freshrelease.freshrelease_projects') %>",
+						taskDissociated: "<%= t('freshrelease.task_dissociated') %>",
+						projectDissociated: "<%= t('freshrelease.project_dissociated') %>"
+	                }
+	            });
+		    });
+	 	<% end %>
+
+	 	<% if @item.is_a?(Helpdesk::Ticket) %>
+		 	// Open associate dropdown up/down based on available height
+		 	jQuery(document).on('click', '.add-association .btn-link', function(){
+			    var elm = jQuery(this),
+			        btn_pos = elm.offset().top,
+			    	dd_height = elm.next('ul').outerHeight(),
+			        footer_height = jQuery('#footer').height() * 2,
+			        body_height = jQuery('body').height();
+
+			    if(btn_pos + dd_height + footer_height > body_height)
+			        elm.parent().addClass('dropup');
+			    else
+			        elm.parent().removeClass('dropup');
+			});
+		<% end %>
+
+		 jQuery(document).ready(function ($) {
+		 	$(".po-remove-form").submit(function (e) {
+		 		e.preventDefault();
+				var ticketId = $(this).data('ticket-id');
+				var poId = $(this).data('po-id');
+
+				privateApiAjax({
+					type: "DELETE",
+					url: API_V2_PATH + "/ticket/" + ticketId + "/purchase_orders?purchase_order_ids="+poId,
+					// data: ItilUtil.jsonStringifyWrapper(data),
+					contentType: "application/json",
+					success: function (res) {
+						ItilUtil.showToastr("<%= I18n.t("itil.ticket.po_dissociated")%>","success");
+						location.reload();
+					}
+				});
+
+			});
+			 
+
+		 });
+
+	});
+</script>
+

@@ -1,0 +1,134 @@
+<% content_for :sidebar do %>
+<%= render :partial => "helpnote" %>
+<% end %>
+<%
+  is_msp_mode = Account.current.msp?
+  is_single_ws_mode = Account.current.workspaces.single_workspace_mode
+  disableCIAssociation = !Workspace.current.try(:global_workspace?) && !is_single_ws_mode
+  disableClass = disableCIAssociation ? 'disabled' : ''
+  enable_ws_reorder = Workspace.multi_workspace_mode?
+  show_updated_attachments_info = Account.current.features_included?(:formula_attachment_fields) && Account.current.support_v2? && Account.current.itsm_sr_new_fields?
+%>
+<div class="cloned_section_fields"></div>
+<%= form_for @ticket_fields, :url => { :action => "update" }, :html => { :method => :put, :id => "ticketCustomFields", "rel" => "custom_field_form" }  do |f| %>
+    <div class="custom_form_outer">
+      <input type="hidden" name="jsonData" id="ticket_field_values" value="" />
+      <% if enable_ws_reorder %>
+        <input type="hidden" name="reorderlist" id="workspace_reorder_values" value="" />
+      <% end %>
+      <% if !is_single_ws_mode %>
+        <ul id="static_ws_ticket_form" class="form-horizontal static-ws-field-form" data-item-class='.custom-field'></ul>
+      <% end %>
+      <% if is_msp_mode %>
+        <ul id="static_ticket_fields" class="form-horizontal static-ws-field-form" data-item-class='.custom-field'></ul>
+      <% end %>
+      <input type="hidden" name="jsonSectionData" id="section_field_values" value="" />
+      <div>
+        <ul id="custom_ticket_form" class="form-horizontal custom-field-form" data-item-class='.custom-field'></ul>
+      </div>
+    </div>
+    <div id="field_separator"></div>
+    <% if current_account.ham_enabled? && !User.current.business_agent? %>
+      <% attach_ci_key_prefix = current_account.itam_powered_from_device42? ? 'd42_' : '' %>
+      <input type="hidden" name="cmdbJsonData" id="cmdb_field_values" value="" />
+      <div id="attach_ci_checkbox_div">
+         <label class="checkbox <%= disableClass %>"><input class="<%= disableClass %>" type="checkbox" id="attach_ci_checkbox" <%= @attach_ci_visible ? "checked" : '' %> <%= disableClass %> />
+          <%= msp_content_change("itil.ticket_fields.formfield_props.#{attach_ci_key_prefix}requester_attach_ci") %>
+         </label>
+         <div id="associate_asset_permission_section" class=<%= @attach_ci_visible ? '' : 'hide' %>>
+           <label class="checkbox <%= disableClass %>">
+            <input type="checkbox" value="" id="cmdb_my_assets" checked disabled="disabled">
+            <label for="my_assets_cb" class="my_assets_cb_label"><%= t("itil.ticket_fields.formfield_props.#{attach_ci_key_prefix}requester_attach_my_ci") %> </label>
+          </label>
+          <label class="checkbox <%= disableClass %>">
+            <input class="<%= disableClass %>" type="checkbox" value="" id="cmdb_other_assets_ticket" <%= Helpdesk::TicketField.portal_ci_search_enabled?(current_account) ? "checked" : ''%> />
+            <label for="other_assets_cb" class="<%= disableClass %>"><%= msp_content_change("itil.ticket_fields.formfield_props.#{attach_ci_key_prefix}requester_attach_other_assets") %> </label>
+          </label>
+            <%= render :partial => "itil/shared/asset_display_fields", :locals => { :module_name => 'ticket_fields', :readOnly => disableCIAssociation } %>
+        </div>
+      </div>
+      <script type="text/javascript">
+        jQuery('#attach_ci_checkbox').itoggle({
+          checkedLabel: 'On',
+          uncheckedLabel: 'Off'
+        });
+
+        jQuery('#attach_ci_checkbox').on('change',function(){
+          if(jQuery('#attach_ci_checkbox').prop("checked")){
+            jQuery('#associate_asset_permission_section').show();
+          }
+          else{
+            jQuery('#associate_asset_permission_section').hide();
+          }
+        })
+        jQuery('#ticketCustomFields').on('submit', function(e){
+          var json_data = {
+              "attach_ci_visible" : jQuery('#attach_ci_checkbox').prop('checked'),
+              "portal_ci_search" : jQuery('#cmdb_other_assets_ticket').prop('checked')
+            }
+          jQuery('#cmdb_field_values').val(ItilUtil.protoJSONStringify(json_data));
+        });
+      </script>
+    <% end %>
+    <input type="hidden" name="public_attachment_json_data" id="tkt_public_attachment_value_change" value="" />
+    <div id="attach_ci_checkbox_div">
+      <label class="checkbox">
+        <input class="<%= disableClass %>" type="checkbox" id="tkt_public_attachment_checkbox_change" <%= Helpdesk::TicketField.show_attachments_in_approvals_page? ? "checked" : '' %> <%= disableClass %> />
+         <%= t("itil.ticket_fields.formfield_props.attachments_in_public_page") %>
+         <div id="public_attachment_info">
+          <% if show_updated_attachments_info %>
+            <%= t("itil.ticket_fields.formfield_props.show_updated_attachments_info", default: t("itil.ticket_fields.formfield_props.show_attachment_info")) %>
+          <% else %>
+            <%= t("itil.ticket_fields.formfield_props.show_attachment_info") %>
+          <% end %>
+         </div>
+      </label>
+    </div>
+    <script type="text/javascript">
+        var attachmentsInPublicPage = jQuery('#tkt_public_attachment_checkbox_change');
+        attachmentsInPublicPage.itoggle({
+          checkedLabel: 'On',
+          uncheckedLabel: 'Off'
+        });
+        jQuery('#ticketCustomFields').on('submit', function(e){
+          jQuery('#tkt_public_attachment_value_change').val(attachmentsInPublicPage.prop('checked'));
+        });
+      </script>
+<%end%>
+<%= javascript_tag do %>
+  // Localizing ticket fields js elements
+  <% workspace_field, static_fields = @ws_field_json.partition { |field| field[:field_type] == 'default_workspace' } %>
+  ticketFields = <%= json_escape((@ticket_field_json - static_fields).to_json.html_safe) %>;
+  fieldsMaxCount = <%= @field_types_count.to_json.html_safe %>;
+  show_field_limit = true;
+  customSection = <%= @section_data_json.to_json.html_safe %>;
+  ticket_field_custom_label = <%= current_account.ticket_field_custom_label? %>;
+  shared_ownership_enabled = null;
+  sharedGroups = null;
+  tf_lang = translation_keys;
+  window.is_single_ws_mode = <%= Account.current.workspaces.single_workspace_mode %>;
+  global_workspace = <%= Workspace.current.try(:global_workspace?) || false %>;
+  multi_sections_enabled = <%= current_account.features_included?(:dynamic_sections)%> && !global_workspace;
+  current_workspace_id = <%= Workspace.current.try(:display_id) %>;
+  sectionLimit = <%= @section_limit || Helpdesk::TicketField::SECTION_LIMIT %>;
+  is_single_ws_mode = <%= Account.current.workspaces.single_workspace_mode %>;
+  is_major_incident_enabled = <%= Account.current.features_included?(:major_incident) %>;
+  is_msp_mode = <%= Account.current.msp? %>;
+  window['translate'] = {};
+  translate.get = function(name){
+    return tf_lang[name] || "";
+  };
+  workspaceFields = <%= RailsSanitizer.full_sanitizer.sanitize(workspace_field.to_json(root: false)).html_safe %>;
+  staticFields = <%= RailsSanitizer.full_sanitizer.sanitize(static_fields.to_json(root: false)).html_safe %>;
+  enableWsReorder = <%= enable_ws_reorder %>
+  supportedPortalsCount = <%= current_account.portals.count %>;
+  multiplePortalsItsmEnabled = <%= current_account.esm_multiple_portals_itsm? && current_account.features_included?(:multiple_portals_itsm) %>
+  show_status_sla_timer = false;
+
+  type_visible = <%= @type_visible ? @type_visible.to_bool : false%>;
+  attach_ci_visible = <%= @attach_ci_visible ? true : false %>;
+  agentEditorFroalaInstance = null;
+  is_business_agent = <%= User.current.business_agent? %>;
+<% end %>
+<%= javascript_include_tag :'cdn/itil_ticket_settings' %>
+<% content_for :layoutType do -%>antipattern<%- end %>

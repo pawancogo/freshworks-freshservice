@@ -1,0 +1,166 @@
+<%= form_tag(export_csv_support_tickets_path(:a => params[:a], :i => params[:i]), { :method => :post, :id => 'exportFilter', :class => "form-portal" }) do %>
+  	<input type="hidden" name="data_hash" value="" />
+  	<input type="hidden" name="_method" value="post" />
+  	<div class="row-fluid">
+  		<div class="span2">
+  			<label class="lead-small"><%= t("export_data.select_format") %></label>
+  		</div>
+  		<div class="span8">
+  			<label class="radio inline">
+				<%= radio_button_tag(:format, "csv", true) %>
+				<%= t('export_data.csv') %>
+			</label>
+			<label class="radio inline">
+				<%= radio_button_tag(:format, "xlsx", false) %>
+				<%= t('export_data.xls') %>
+			</label>
+  		</div>
+  	</div>
+	<fieldset class="row-fluid">
+		<div class="span4">
+			<label class="lead-small"><%=t('export_data.filter_label_customer')%></label>
+			<%= select_tag "date_filter", options_for_select(TicketConstants::CREATED_BY_VALUES.map { |i| [I18n.t("export_data.#{i[1]}"), i[2]] }), 
+				{ :class => "custom-select" } %>
+		</div>
+		<div id="datepicker" class="hide">
+ 			<div class="span4">	
+ 				<label class="lead-small"><%=t('portal.tickets.sr.from')%></label>
+				<input type="text" placeholder="<%=t('export_data.from')%>" id="start_date" date="" 
+					name="start_date" class="text auto" size="15" />
+			</div>
+			<div class="span4 omega">
+				<label class="lead-small"><%=t('portal.tickets.sr.to')%></label>
+				<input type="text" placeholder="<%=t('export_data.to')%>" id="end_date" date="" 
+					class="text auto" name="end_date" size="15" />
+			</div>
+		</div>
+	</fieldset>
+	<fieldset>
+		<div class="control-group">
+			<label><strong class="lead-small"><%= t("export_data.select_header") %></strong>&nbsp;or&nbsp;<a id="export_all"><%=t('solution.articles.select_all')%></a> <a id="export_deselectall" class="hide"><%=t('solution.articles.deselect_all')%></a></label>
+			<div class="alert alert-error hide" id="err_no_fields_selected"> <%= t('export_data.no_fields_selected') %> </div>
+			<div class="row-fluid" id="ticket_fields">
+	 			<% @csv_headers.each do |head| %>
+	 			  	<div class="span4 <%= head[:type] %> <%= cycle("", "", "omega") %>">
+		  				<label class="checkbox nested-parent"> 
+		    				<%= check_box_tag "export_fields[#{head[:value]}]", head[:label], head[:selected] %> 
+							<%= CustomTranslate.label(head[:label]).html_safe %>														
+		  				</label>
+		  				<% head[:levels].each do |level| %>
+			  				<label class="checkbox nested-child"> 
+			    				<%= check_box_tag "export_fields[#{level[:name]}]", level[:label], false  %> 
+								<%= CustomTranslate.label(level[:label]).html_safe %>
+			  				</label>
+			  			<% end %>
+	  			    </div>	
+	 			<% end %>
+			</div>
+		</div>
+	</fieldset>
+<%end%>
+
+<%= javascript_tag do %>
+	!function( $ ) {
+
+		$(function () {
+
+			"use strict"
+
+			$('#export-modal form').on('submit', function(){
+				setInterval( function(){
+					$('#export-modal a[data-submit]').button('reset')
+				}, 3000);
+			})
+
+			$(".nested-parent").on("change", function(ev){
+				var _condition = $(this).children("input").prop("checked")
+	  			$(this).siblings(".nested-child").children("input").prop({ "checked": _condition })
+			})
+
+			var date_today = new Date()
+
+			$("#date_filter").on("change", function(ev){
+				$("#datepicker").toggle($(this).val() == 4)
+			})
+
+			var dates = $( "#start_date, #end_date" ).datepicker({
+				changeMonth: true, 
+				changeYear: true,
+				numberOfMonths: 1,
+				minDate: moment(new Date()).subtract(6,'months').toDate(),
+				maxDate: new Date(),
+				dateFormat: getDateFormat('datepicker'),
+				onSelect: function( selectedDate ) {
+					var option = this.id == "start_date" ? "minDate" : "maxDate",
+						instance = $( this ).data( "datepicker" ),
+						date = $.datepicker.parseDate(
+							instance.settings.dateFormat ||
+							$.datepicker._defaults.dateFormat,
+							selectedDate, instance.settings );
+					dates.not( this ).datepicker( "option", option, date )
+					$(this).prop("date", date)
+				}
+			})
+
+			$("#start_date").val("<%= formated_date(1.month.ago,{:format => :short_day_separated, :include_year => true, :translate => false})%>");
+			$("#end_date").val("<%= formated_date(Time.now,{:format => :short_day_separated, :include_year => true, :translate => false})%>");
+		})
+
+	}(window.jQuery)
+	jQuery("#start_date, #end_date").bind('keypress keyup keydown', function(ev) {
+   	ev.preventDefault();
+   	return false;
+  });
+  jQuery("#exportFilter").submit(function(ev) {  
+		if (jQuery('#ticket_fields :checked').length == 0) {
+			jQuery("#export-submit").addClass("disabled").attr('disabled', true);
+			jQuery('#err_no_fields_selected').removeClass('hide');
+			return false;
+		}
+		else{
+			setTimeout(function(){
+				jQuery('#export-cancel').click();
+				jQuery("#export-submit").html('<%=t("portal.tickets.submit_export")%>');
+			}, 1000);
+		}
+	});
+
+  	function handleCancel(){
+  		jQuery("#export-submit").html('<%=t("portal.tickets.submit_export")%>');
+  		if(jQuery("#export-submit").hasClass("disabled")){
+  			jQuery("#export-submit").removeClass("disabled").removeAttr("disabled");
+  		}
+  		jQuery('#err_no_fields_selected').addClass('hide');
+  	}
+  	jQuery("#ticket_fields input[type='checkbox']").change(function(){
+  		if(jQuery(this).is(":checked")){
+   			jQuery('#err_no_fields_selected').addClass('hide');
+   			if(jQuery("#export-submit").hasClass("disabled")){
+   				jQuery("#export-submit").removeClass("disabled").removeAttr("disabled");
+   			}
+   		}
+   		jQuery("#export-submit").html('<%=t("portal.tickets.submit_export")%>');
+  	});
+	jQuery('#ticket_fields').closest(jQuery('.modal')).find(jQuery('.close')).click(function(ev){
+		handleCancel();
+	});
+  	jQuery('#export-cancel').click(function(ev){
+  		handleCancel();
+	});
+	jQuery('#export_all').click(function(){
+  		jQuery(this).hide();
+        jQuery('#export_deselectall').show();
+  		jQuery("#ticket_fields input[type='checkbox']").each(function(){
+  			jQuery(this).attr('checked',  true);
+  		});
+  		handleCancel();
+  	});
+
+  	jQuery('#export_deselectall').click(function(){
+   		  jQuery(this).hide();
+  		  jQuery('#export_all').show();
+  		  jQuery("#ticket_fields input[type='checkbox']").each(function(){
+  			jQuery(this).attr('checked',  false);
+  		  });
+  	});
+<% end %>

@@ -1,0 +1,1 @@
+//= require admin/api_v1_deprecation_modal.js

@@ -1,0 +1,85 @@
+name: App Cache Version Auto Commit
+
+on: 
+  pull_request:
+    types: [opened, reopened]
+    paths:
+      - public/hbs-templates/support_v2/**
+      - public/javascripts/portal_v2/base/**
+      - public/src/portal_v2/**
+      - public/src/portal/**
+      - app/views/layouts/support_v2.html.erb/**
+      - app/views/layouts/support.html.erb
+      - app/views/layouts/_portal_v2_head.erb
+      - app/views/layouts/_portal_v2_foot.erb
+      - components/support/app/views/support/**
+      - app/views/catalog/shared/_category_items.html.erb
+      - app/views/catalog/shared/_additional_items.html.erb
+      - app/views/catalog/shared/_quantity.html.erb
+      - app/views/itil/shared/_password_policy.html.erb
+      - app/views/itil/shared/_approval_delegation.html.erb
+      - app/views/shared/_screenr_recorder.html.erb
+      - app/views/helpdesk/shared/_attachment_form.html.erb
+      - app/views/layouts/shared/_i18n.html.erb
+      - app/views/itil/shared/_apply_workspace.html.erb
+      - app/views/password_resets/_form.html.erb
+      - app/views/activations/_form.erb
+      - app/views/solution/shared/_related_articles_list.html.erb
+  workflow_dispatch:
+
+
+concurrency:
+  group:  App_Cache_Version_Auto_Commit_Queue
+  cancel-in-progress: false # Allow PRs to run sequentially to avoid updating and fetching version.json in parallel
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+
+jobs:
+  App_Cache_Version_Auto_Commit:
+    runs-on: [fs-backend]
+    env:
+      ImageOS: ubuntu20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 2
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Fetch Version from S3
+        id: fetch_version
+        run: |
+            version=$(aws s3 cp s3://fs-attachment-test/app-cache-version-source/version.json - | jq -r '.version')
+            version=$((10#$version))
+            new_version=$(printf "%02d" $(( (version % 100) + 1 )))
+            echo "New version: $new_version"
+            echo "VERSION=$new_version" >> $GITHUB_ENV
+
+      - name: Update APP_CACHE_VERSION in portal.rb
+        run: |
+            sed -i "s/\(APP_CACHE_VERSION = 'FS[0-9]*AC\)[0-9]*'/\1${VERSION}'/" app/models/portal.rb
+
+      - name: Commit and Push Changes
+        run: |
+            git config --global user.name "svc-exgitemu_fwinc"
+            git config --global user.email "ex.gitemu@freshworks.com"
+
+            git add app/models/portal.rb
+            git commit -m "Update APP_CACHE_VERSION to FS${VERSION}"
+
+            # Determine the correct branch for push
+            if [ "${{ github.event_name }}" == "pull_request" ]; then
+              TARGET_BRANCH=${{ github.event.pull_request.head.ref }}
+            else
+              TARGET_BRANCH=$(git rev-parse --abbrev-ref HEAD)
+            fi
+
+            git push origin HEAD:$TARGET_BRANCH
+
+      - name: Update version.json in S3
+        run: |
+            echo "{ \"version\": $VERSION }" > version.json
+            aws s3 cp version.json s3://fs-attachment-test/app-cache-version-source/version.json
+            rm version.json

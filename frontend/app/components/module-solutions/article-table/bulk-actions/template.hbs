@@ -1,0 +1,223 @@
+{{!-- template-lint-disable no-passed-in-event-handlers --}}
+
+{{#if (or hasabilities "publish_solution" hasabilities "delete_solution")}}
+	<div class="articles-bulk-actions">
+
+		{{!-- The checkBox will be render from the light-table-wrapper component using the ember-wormhole  --}}
+		<span data-test-id="solutions-select-all" id="solutions-select-all"></span>
+
+		{{#if (and @isAnySelected @isSelectAllEnabled)}}
+			<div class="articles-bulk-actions-options">
+				{{#if (hasabilities "publish_solution")}}
+					<button class="btn" data-test-id="sol-change-author-btn" type="button" {{on "click" (fn (mut this.changeAuthorModal) true)}}>
+						{{t "fs.solutions.bulk_actions.change_author"}}
+					</button>
+					<button class="btn" data-test-id="sol-change-status-btn" type="button" {{on "click" this.showChangeStatusModal}}>
+						{{t "fs.solutions.bulk_actions.change_status"}}
+					</button>
+					<ModuleSolutions::ArticleTable::BulkActions::Clone
+						@selectedArticles={{this.selectedRows}}
+					/>
+					{{#if solutions.isDefaultLanguage}}
+						<button class="btn" data-test-id="sol-change-folder-btn" type="button" {{on "click" (fn (mut this.changeFolderModal) true)}}>
+							{{t "fs.solutions.bulk_actions.change_folder"}}
+						</button>
+					{{/if}}
+				{{/if}}
+				{{#if (hasabilities "delete_solution")}}
+					<button class="btn" data-test-id={{if this.hasDataRecovery "sol-bulk-move-to-trash-btn" "sol-bulk-delete-btn"}} type="button" {{on "click" (fn (mut this.moveArticleToTrashModal) true)}}>
+						{{t (if this.hasDataRecovery "fs.form.button.move_to_trash" "fs.solutions.bulk_actions.delete")}}
+					</button>
+				{{/if}}
+			</div>
+
+			{{#if changeAuthorModal}}
+				<UiComponents::UiModal data-test-id="solution-change-author-modal"
+					@toggleModal        = {{changeAuthorModal}}
+					@modalTitle         = {{t "fs.solutions.bulk_actions.change_author"}}
+					@defaultModal       = {{false}}
+					@modalClassBindings = "solution-change-author-modal solutions-modal"
+					@closeAction				= {{fn this.cancelAction authorModel "changeAuthor"}}
+					@showSubmit         = {{false}} as |modal|>
+					<modal.header/>
+					<modal.body>
+						<div class="ember-form">
+							<FormFor 
+								@object={{this.authorModel}}
+								@submit={{perform this.updateAuthor this.model this.authorModel}} as |f|>
+								<div class="form-fields">
+									{{f.auto-complete "userId"
+										searchEnabled       = true
+										allowClear          = false
+										url                 = agentAutocomplete
+										searchPlaceholder   = (t "fs.applications.select2.input_too_short" minCharacter="2")
+										optionValuePath     = "user_id"
+										optionLabelPath     = "value"
+										optionTargetPath    = "results"
+										renderInPlace       = true
+										required            = true
+										label               = (t "fs.common.author")
+										placeholder         = (t "fs.solutions.bulk_actions.choose_author")
+									}}
+								</div>
+								<EmberWormhole @to="change-author-footer">
+									{{f.submit (t "fs.form.button.confirm") class=(concat (if disableAuthorConfirmButton "disabled " "") "article-action btn btn-primary") data-test-id="change-author-button"}}
+								</EmberWormhole>
+							</FormFor>
+						</div>
+					</modal.body>
+					<modal.footer>
+						<div id="change-author-footer"></div>
+					</modal.footer>
+				</UiComponents::UiModal>
+			{{/if}}
+
+			{{#if changeStatusModal}}
+				<UiComponents::UiModal data-test-id="solution-change-status-modal"
+					@toggleModal        = {{changeStatusModal}}
+					@modalTitle         = {{t "fs.solutions.bulk_actions.change_status"}}
+					@defaultModal       = {{false}}
+					@modalClassBindings = "solution-change-status-modal solutions-modal"
+					@closeAction				= {{fn this.cancelAction statusModel "changeStatus"}}
+					@showSubmit         = {{false}} as |modal|>
+					<modal.header/>
+					<modal.body>
+						<div class="ember-form">
+							<FormFor 
+								@object={{this.statusModel}}
+								@submit={{perform this.updateStatus this.model this.statusModel}}
+								@update={{this.changeStatusModelChange}} as |f|>
+								<div class="form-fields">
+									{{f.radio-field "status"
+										optionValuePath="id"
+										optionLabelPath="value"
+										label=(t "fs.common.status")
+										options=statusValues
+									}}
+									<small class="note">{{t "fs.solutions.bulk_actions.bulk_action_helptext"}}</small>
+
+									{{#if (and this.showStatusChangeFolderField (eq statusModel.status '2'))}}
+										{{f.auto-complete "folderId"
+											searchEnabled       = true
+											allowClear          = false
+											url                 = folderAutocomplete
+											searchPlaceholder   = (t "fs.applications.select2.input_too_short" minCharacter="2")
+											optionValuePath     = "id"
+											optionLabelPath     = "name"
+											optionTargetPath    = "folders"
+											renderInPlace       = true
+											required            = true
+											label               = (t "fs.common.folder")
+											placeholder         = (t "fs.form.dropdown.select")
+											optionsComponent = (if (is-multi-workspace-mode) 'ui-components/dropdown/workspace/group-option')
+											selectedItemComponent=(if (is-multi-workspace-mode) 'ui-components/dropdown/with-workspace/selected-option')
+											fieldActions		= this.changeStatusFolderFieldActions
+											fieldOptions 		= (if (is-multi-workspace-mode) (hash hasGroupOptions=true))
+										}}
+										<small class="note">{{t "fs.solutions.bulk_actions.bulk_action_move_folder_helptext"}}</small>
+									{{/if}}
+								</div>
+								<EmberWormhole @to="change-status-footer">
+									{{f.submit (t "fs.form.button.confirm") class=(concat (if disableStatusConfirmButton "disabled " "") "article-action btn btn-primary") data-test-id="change-status-button"}}
+								</EmberWormhole>
+							</FormFor>
+						</div>
+						{{#if (and this.showInActiveStatusWarning (eq statusModel.status '2'))}}
+							<UiComponents::Alerts @class="info-banner mt16 mb0" @type={{this.draftWsWarningConfig.type}} @icon={{this.draftWsWarningConfig.icon}}>
+								{{this.draftWsWarningConfig.message}}
+							</UiComponents::Alerts>
+						{{/if}}
+					</modal.body>
+					<modal.footer>
+						<div id="change-status-footer"></div>
+					</modal.footer>
+				</UiComponents::UiModal>
+			{{/if}}
+
+			{{#if changeFolderModal}}
+				<UiComponents::UiModal data-test-id="solution-change-folder-modal"
+					@toggleModal        = {{changeFolderModal}}
+					@modalTitle         = {{t "fs.solutions.bulk_actions.change_folder"}}
+					@defaultModal       = {{false}}
+					@modalClassBindings = "solution-change-folder-modal solutions-modal"
+					@closeAction				= {{fn this.cancelAction folderModel "changeFolder"}}
+					@showSubmit         = {{false}} as |modal|>
+					<modal.header/>
+					<modal.body>
+						<div class="ember-form">
+							<FormFor 
+								@object={{this.folderModel}}
+								@submit={{perform this.updateFolder this.model this.folderModel}}
+								@update={{this.folderChange}} as |f|>
+								<div class="form-fields">
+									{{f.auto-complete "folderId"
+										searchEnabled       = true
+										allowClear          = false
+										url                 = folderAutocomplete
+										searchPlaceholder   = (t "fs.applications.select2.input_too_short" minCharacter="2")
+										optionValuePath     = "id"
+										optionLabelPath     = "name"
+										optionTargetPath    = "folders"
+										renderInPlace       = true
+										required            = true
+										label               = (t "fs.common.folder")
+										placeholder         = (t "fs.form.dropdown.select")
+										optionsComponent = (if (is-multi-workspace-mode) 'ui-components/dropdown/workspace/group-option')
+										selectedItemComponent=(if (is-multi-workspace-mode) 'ui-components/dropdown/with-workspace/selected-option')
+										fieldActions		= this.moveFolderFieldActions
+										fieldOptions 		= (if (is-multi-workspace-mode) (hash hasGroupOptions=true))
+									}}
+									<small class="note">{{t "fs.solutions.bulk_actions.bulk_action_helptext"}}</small>
+								</div>
+								<EmberWormhole @to="change-folder-footer">
+									{{f.submit (t "fs.form.button.confirm") class=(concat (if disableFolderConfirmButton "disabled " "") "article-action btn btn-primary") data-test-id="change-folder-button"}}
+								</EmberWormhole>
+							</FormFor>
+						</div>
+					</modal.body>
+					<modal.footer>
+						<div id="change-folder-footer"></div>
+					</modal.footer>
+				</UiComponents::UiModal>
+			{{/if}}
+
+			{{#if moveArticleToTrashModal}}
+				<UiComponents::UiModal
+					@toggleModal={{moveArticleToTrashModal}}
+					@submitAction={{this.moveArticlesToTrash}}
+					@defaultModal={{false}}
+					@confirmModal={{true}}
+					@submitText={{t (if this.hasDataRecovery "fs.form.button.move_to_trash" "fs.form.button.delete")}}
+					@submitButtonClassBindings="{{if this.hasDataRecovery "btn-info" "btn-danger"}}"
+					@modalClassBindings={{if this.hasDataRecovery "solution-article-move-to-trash-confirm-modal" "solution-delete-confirm-modal"}} as |modal|>
+					<modal.header>
+						<h3 class="title">
+							{{#if this.hasDataRecovery}}
+								{{t "fs.solutions.trash.move_to_trash.titles.articles" count=this.selectedRows.length}}
+							{{else}}
+								{{t "fs.common.delete_confirmation" module=(t "fs.common.articles")}}
+							{{/if}}
+						</h3>
+					</modal.header>
+					<modal.body>
+						{{#if this.hasDataRecovery}}
+							<p>
+								{{t "fs.solutions.trash.move_to_trash.article_info" 
+									count=this.selectedRows.length
+								}}
+							</p>
+							<p class="mt20 mb0">{{html-safe (t "fs.solutions.trash.move_to_trash.info")}}</p>
+						{{else}}
+							<div class="ember-alert ember-alert-error">
+								{{svg-jar "circle-error"}}
+								<p class="alert-content">{{t "fs.form.delete_warning"}}</p>
+							</div>
+							<p class="warning-info">{{t "fs.solutions.bulk_actions.confirm_delete_modal" }}</p>
+						{{/if}}
+					</modal.body>
+					<modal.footer />
+				</UiComponents::UiModal>
+			{{/if}}
+		{{/if}}
+	</div>
+{{/if}}

@@ -1,0 +1,246 @@
+<%
+  if(data == undefined){
+    var data = {};
+    var edit = false;
+  }else{
+    var edit = true;
+  }
+  data.orch_config_type = WORKFLOW_CONSTANTS.ORCH_CONFIG_MAP[data.orch_config_type] || 'saved';
+  if(edit){
+    var prefillEditData = function(id, data) {
+      var keys = Object.keys(data.params);
+      var $customApp = jQuery('.payload-form[data-id="'+ id +'"]');
+      var $phInputs = $customApp.find("textarea.resize-ph-input, input[type='password'].resize-ph-input");
+      jQuery.each($phInputs, function(k, phInput) {
+        var $phInput = jQuery(phInput);
+        var name = $phInput.data("param");
+        keys.indexOf(name) > -1 && $phInput.val(data.params[name]);
+      });
+      data.orch_config_type === 'saved' && jQuery('select.orch-saved-config').val(data.orch_configs).trigger('change');
+    };
+    setTimeout(prefillEditData.bind(this, obj._formid, data), 100);
+    
+    setTimeout(function(){
+      jQuery('.workflow-custom-app .resize-ph-input').trigger('input');
+      jQuery('.orchestration .app-action').eq(0).trigger('blur');
+    }, 600)
+  }
+  var show_page_class = (workflow_state == "uneditable") ? 'disabled' : '';
+  var isSSH = id.indexOf(WORKFLOW_CONSTANTS.SSH_APP_NAME) > -1;
+  var isSecurityOrchApp = _.some(WORKFLOW_CONSTANTS.INLINE_ORCH_APPS, function(appName) {return id.indexOf(appName) > -1})
+  var showCredToggle = edit && window.isWFCredFieldsEnabled && isSecurityOrchApp;
+%>
+
+<div class="orch-app-text filter-form">
+  <div class="wf-app-helptext">
+    <label class="orch-app-name"><%= I18n.t('js_translations.workflow_apps.app_name_info', {app_name: app_params['name']}) %></label> <span id="toggle-orch" class="ficon-arrow-up open"></span>
+  </div>
+  <p> <%= app_params['description'] %> </p>
+  <label class="title"><%= I18n.t('js_translations.workflow_apps.input_label') %></label>
+  <ul class="orch-list">
+    <% for(key in obj){ %>
+      <%if (typeof(obj[key]) == 'object') { %>
+        <li> <label class="orch-params"><%= key %>:</label> <%= obj[key]["description"] %> </li>
+      <% } %>
+    <% } %>
+  </ul>
+  <label class="title"><%= I18n.t('js_translations.workflow_apps.output_label') %></label>
+  <ul class="orch-list">
+    <% for(key in obj_output){ %>
+      <li> <label class="orch-params"><%= key %>:</label> <%= obj_output[key]["description"] %> </li>
+    <% } %>
+  </ul>
+</div>
+
+<div class="row-fluid workflow filter-form <%= !itam_deprecated_cloud_actions ? ' workflow-custom-app' : '' %>">
+  <div class="<%= itam_deprecated_cloud_actions ? 'workflow-custom-app ' : '' %> orch-configuration">
+    <% if(itam_deprecated_cloud_actions) { %>
+    <div class="span12">
+      <label class="title"><%= I18n.t('js_translations.workflow_apps.config') %></label>
+    </div>
+    <div class="display-flex w100 pb16 orch_config_type_group">
+      <% for(var i = 0; i < WORKFLOW_CONSTANTS.ORCH_CONFIG_TYPES.length; i++){ %>
+        <% var config_type = WORKFLOW_CONSTANTS.ORCH_CONFIG_TYPES[i]; %>
+        <input type="radio" name="orch_config_type" value="<%= config_type.id %>" <%= data.orch_config_type === config_type.name ? 'checked' : '' %> id="orch_config_type_<%= config_type.name %>" >
+        <label for="orch_config_type_<%= config_type.name %>" class="pb0 pr4"><%= config_type.value %></label>
+        <i class="ficon-info-small pr16 tooltip" title="<%= config_type.desc %>"></i>
+      <% } %>
+    </div>
+    <% } %>
+    <label class="orch-configs-label"><%= I18n.t('js_translations.workflow_apps.config') %><span class="required_star">*</span></label>
+    <div class="orch-config-form pull-right">
+      <%= FactoryUI.dropdown(config_obj, "orch_configs","orch-saved-config required", '').prop('outerHTML') %>
+      <% if(itam_deprecated_cloud_actions) { %>
+      <div class="orch-dynamic-config ph-input-wrapper pull-right">
+        <textarea type="text" name="orch_configs" data-param="orch_configs" class="row-fluid resize-ph-input app-action required <%=show_page_class%>" rows="1" <%=show_page_class != '' ? "disabled" : ''%>><%= data.orch_config_type === 'dynamic' ? data.orch_configs : '' %></textarea>
+        <a class="l_placeholder ph-input-btn" data-src="custom-app-payload"> {+} </a>
+      </div>
+      <% } %>
+    </div>
+     <label class="config-error hide"><%= translate('incomplete_field') %></label>
+     <% if (onPremiseApp) { %>
+       <label class="orch-osr-label"><%= I18n.t('js_translations.orchestration_center.workflow_osr.workflow_server_head') %><span class="required_star">*</span></label>
+       <input type="text" id="osr_config" class="osr_config required">
+       <label class="osr-config-error hide"><%= translate('incomplete_field') %></label>
+       <hr />
+     <% } %>
+  </div>
+  <div class="<%= itam_deprecated_cloud_actions ? 'workflow-custom-app payload-form' : 'payload-form' %>" data-id="<%= id %>">
+    <div class="span12">
+      <label class="title"><%= translate('custom_app_payload_header') %></label>
+    </div>
+    <div class="span12 callback">
+      <table>
+       <% for(key in obj) { %>
+         <% if(key !== "_formid") { %>
+           <%
+              var val = obj[key];
+              if(req_params.indexOf(key) > -1) { val.required = true; }
+            %>
+            <tr class="payload-row">
+              <td class="field-label">
+                  <%
+                    var isCredField = key.indexOf('password') >= 0 || (isSSH && window.isWFCredFieldsEnabled && WORKFLOW_CONSTANTS.CREDENTIAL_FIELDS.indexOf(key) > -1);
+                    var displayCredField = showCredToggle && isCredField;
+                    if(displayCredField) { 
+                  %>
+                  <% if(isSSH) { %>
+                    <a href="javascript:void(0)" id="<%= key%>-toggle" class="toggle-credential tooltip"
+                      title="<%= I18n.t('js_translations.workflow_apps.cred_toggle_tooltip') %>">
+                      <%=I18n.t('js_translations.workflow_apps.change_cred_field', {field_name: key})%>
+                      <span class='ficon-info-small text-center inline-block fsize-12 ml3 pb2'></span>
+                    </a>
+                  <% } else { %>
+                    <a href="javascript:void(0)" id="<%= key%>-toggle" class="toggle-credential">
+                      <%=I18n.t('js_translations.workflow_apps.change_cred_field', {field_name: key})%>
+                    </a>
+                  <% } %>
+                    <script type="text/javascript">
+                      WF_UTILS.credToggleListener('<%= key %>',<%= isSSH %>);
+                    </script>
+                  <% } %>
+                  <span id="<%= key%>-label" class="<%= displayCredField ? 'credential-input hide' : '' %>">
+                      <%= key %> <% if(val.required) { %> <span class="required_star">*</span> <% } %>
+                  </span>
+              </td>
+              <td class= "ph-input-wrapper">
+                <% if(isCredField) { %>
+                  <input type="password" name="params[<%= key %>]" data-param="<%= key %>" id="<%= key%>-field" data-is-required="<%= val.required %>" autocomplete="new-password"
+                    class="<%= val.type %> credential-input <%= showCredToggle ? 'invisible' : '' %> row-fluid resize-ph-input pwd-field app-action <%=show_page_class%> <%= val.required ? "required" : "" %>" <%=show_page_class != '' ? "disabled" : ''%> />
+                <% } else { %>
+                    <textarea type="text" name="params[<%= key %>]" data-param="<%= key %>" id="<%= key%>-field"
+                      class="<%= val.type %> row-fluid resize-ph-input app-action <%=show_page_class%> <%= val.required ? "required" : "" %>" rows="1" <%=show_page_class != '' ? "disabled" : ''%>></textarea>
+                <% } %>
+                <a class="l_placeholder ph-input-btn <%= displayCredField ? 'credential-input hide' : '' %>" id="<%= key%>-placeholder" data-src="custom-app-payload"> {+} </a>
+              </td>
+            </tr>
+         <% } %>
+       <% } %>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div id="test-exp-wrap" class="hide test-comp ml16 mt20 filter-form">
+      <%= JST['workflow/templates/forms/test_params']({ node_type: 'orchestration' })%>
+</div>
+<div id="test-app-action-new" class="pt10 pull-right pr10 filter-form">
+  <div id="test-app-loader" class="wf-loader inline mt8 mr10 hide"></div>
+  <button type="button" id="test-app-btn" class="btn btn-default test-app-new-btn"><%=I18n.t('js_translations.workflow_apps.test_app_action.title') %></button>
+</div>
+
+<div id="test-app-preview" class="hide">
+  <div class="app-output-wrapper">
+    <h3><%= I18n.t("js_translations.workflow_apps.test_app_action.app_response") %></h3>
+    <div class="test-output mt15">
+      <h5><%= I18n.t("js_translations.workflow_apps.test_app_action.output") %></h5>
+      <div id="app-output-list" class="mt20">
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="text/javascript">
+
+jQuery(function($){
+  var formData = <%= JSON.stringify(data) %>;
+  if (<%= onPremiseApp %>){
+      var orc_servers = <%= JSON.stringify(orc_servers) %>;
+      if(orc_servers.choices !== undefined){
+        orc_servers = orc_servers.choices;
+      }else{
+        orc_servers = [];
+      }
+      if (formData && formData["osr_config"]){
+        var app_servers = '';
+        if (formData['osr_config'] && formData['osr_config']['node_id']){
+          app_servers = formData["osr_config"];
+        }else{
+          app_servers = {'id': formData["osr_config"]['name'], 'name': formData["osr_config"]['name']};
+        }
+      }
+
+     contextNodeService.osrServer(app_servers, orc_servers);
+  }
+      var $workflowModal = $("#workflow-modal");
+
+      $workflowModal.off('.custom-app');
+
+      $('.wf-app-helptext').on('click', function(e){
+        var toggle_up = $('.ficon-arrow-up');
+        if (toggle_up.hasClass('open')){
+          toggle_up.removeClass('open');
+          $('.orch-app-text').addClass('active');
+        }
+        else{
+           $('.orch-app-text').removeClass('active');
+           toggle_up.addClass('open');
+        }
+        e.stopImmediatePropagation();
+      });
+      $('.orch-saved-config').select2({minimumResultsForSearch: '10'});
+      // --- Placeholder target input click handler
+      $(".workflow-custom-app textarea.resize-ph-input, .workflow-custom-app input[type='password'].resize-ph-input").on('click',function(e){        
+        if(jQuery('#place-dialog').hasClass('open')){
+          jQuery('.workflow-custom-app .l_placeholder').removeClass('active');
+          $(this).next('.l_placeholder').trigger('click');
+        }
+        else{
+          $(this).next().trigger("click", { mode: "open" });
+        }
+      });
+
+      WF_UTILS.resizableTextArea();
+      
+      // For Adding placeholders in test params
+     jQuery(document).off('blur.orchestration', '.app-action').on('blur.orchestration', '.app-action', function() {
+        var val_arr = [],
+        orch_form = jQuery('.workflow-form.orchestration');
+        jQuery(".orchestration textarea.app-action, .orchestration input[type='password'].app-action").each(function(index, element){
+            val_arr.push(jQuery(element).val());
+        })
+        var target_values = val_arr.join(' ');
+        WF_UTILS.addPlaceholderForTestParams(target_values, orch_form);
+    });
+ 
+    });
+
+    jQuery(document).ready(function($){
+       jQuery('#test-app-preview').addClass('test-results-pane');
+      <% if(itam_deprecated_cloud_actions) { %>
+      var detachedEle;
+      var toggelConfigType = function(configType) {
+        detachedEle && $('.orch-configuration .orch-config-form').append(detachedEle);
+        configType = configType === 'saved' ? 'dynamic' : 'saved';
+        detachedEle = $('.orch-' + configType + '-config').detach();
+      };
+      var orchConfigTypes = $('input[name=orch_config_type]');
+      toggelConfigType('<%= data.orch_config_type %>');
+      orchConfigTypes.on('change', function(e) {
+        var configType = orchConfigTypes.filter(':checked').val();
+        toggelConfigType(WORKFLOW_CONSTANTS.ORCH_CONFIG_MAP[configType]);
+        $('.config-error').toggleClass('hide', $('.orch-' + WORKFLOW_CONSTANTS.ORCH_CONFIG_MAP[configType] + '-config').val() === '');
+      });
+      <% } %>
+    });
+</script>

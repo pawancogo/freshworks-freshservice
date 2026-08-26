@@ -1,0 +1,218 @@
+name: Common-Files
+on: 
+    pull_request:
+      paths-ignore:
+        - frontend/**/**
+        - frontend_linters/**/** 
+        - '**/*.js.erb'
+        - '**/*.html.erb'
+        - '**/*.js'
+        - '**/*.scss'
+        - '**/*.css'
+        - '**/*.ejs'
+        - '**/*.hbs'
+        - '**/*.svg'
+        - '**/*.html'
+        - '**/*.portal'
+        - '**/*.rjs'
+        - '**/*.jst'
+        - '**/*.erb'
+        - '**/*.rb'
+        - '!app/models/portal.rb'
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+  LATEST_COMMIT: ${{ github.event.pull_request.head.sha }}
+  PR_NO: ${{ github.event.pull_request.number }}
+  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+  OWNER: ${{ github.repository_owner }}
+  REPO: ${{ github.event.repository.name }}
+  FILE_PATH: fs-ci-data/itildesk_reviewers.json
+  AWS_ACCOUNT_ID: 442227716440 # freshservice-staging AWS account ID
+  AWS_BUCKET: fs-automation
+  FRONTEND_FILES_AND_FOLDERS: '^(frontend/|frontend_linters/|.*\.js\.erb$|.*\.html\.erb$|.*\.js$|.*\.scss$|.*\.css$|.*\.ejs$|.*\.hbs$|.*\.svg$|.*\.html$|.*\.portal$|.*\.rjs$|.*\.jst$|.*\.erb$)'
+  BACKEND_FILES_AND_FOLDERS: '^(.*\.rb$|!app/models/portal.rb$)'
+
+concurrency:
+  group: Common-Review-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  Request-Review:
+    if: github.event.pull_request.draft == false
+    runs-on: [fs-shared]
+    steps:
+      # Step 1: Checkout code
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+
+      # Fetch target and base branches
+      - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+      - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+      # Step 2: If triggered by pull_request event, Check for non-synchronized actions
+      - name: Check for non-synchronized actions
+        if: ${{ github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review' || github.event.action == 'unlocked' }}
+        id: verify_total_file_changes
+        run: |
+          # Get files that match the common folders or files
+          all_files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH...)
+          echo "All Files: $all_files"
+          common_files=$(echo "$all_files" | grep -vE "$FRONTEND_FILES_AND_FOLDERS" | grep -vE "$BACKEND_FILES_AND_FOLDERS" || true)
+          common_files_trimmed=$(echo "$common_files" | tr '\n' ' ' | xargs)
+          echo "Common Files: $common_files_trimmed"
+          if [ -n "$common_files" ]; then
+              echo "common_files_present=true" >> $GITHUB_OUTPUT
+          fi
+      
+      # Step 3: If triggered by pull_request event, Check for synchronized actions
+      - name: Check for synchronized actions
+        if: ${{ github.event.action == 'synchronize' }}
+        id: verify_commit_changes
+        run: |
+          # Get files that match the common folders or files
+          all_files=$(git --no-pager show --name-only --pretty="" --diff-filter='ACMDR' --diff-merges=r $LATEST_COMMIT)
+          echo "All Files: $all_files"
+          common_files=$(echo "$all_files" | grep -vE "$FRONTEND_FILES_AND_FOLDERS" | grep -vE "$BACKEND_FILES_AND_FOLDERS" || true)
+          common_files_trimmed=$(echo "$common_files" | tr '\n' ' ' | xargs)
+          echo "Common Files: $common_files_trimmed"
+          if [ -n "$common_files" ]; then
+              echo "common_files_present=true" >> $GITHUB_OUTPUT
+          fi
+
+      # Step 4: If triggered by pull_request event, Determine if common files are present
+      - name: Determine if common files are present
+        id: set_output
+        run: |
+          echo "Common files present in total file changes: ${{ steps.verify_total_file_changes.outputs.common_files_present }}"
+          echo "Common files present in changes in commit: ${{ steps.verify_commit_changes.outputs.common_files_present }}"
+          if [[ -n "${{ steps.verify_total_file_changes.outputs.common_files_present }}" || -n "${{ steps.verify_commit_changes.outputs.common_files_present }}" ]]; then
+              echo "common_files_present=true" >> $GITHUB_OUTPUT
+          fi
+
+      # Step 5: Retrieve Reviewers File from S3
+      - name: Retrieve Reviewers File from S3
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/get_s3_file@main
+        with:
+          account_id: ${{ env.AWS_ACCOUNT_ID }}
+          bucket: ${{ env.AWS_BUCKET }}
+          file_path: ${{ env.FILE_PATH }}
+          output_file: itildesk_reviewers.json
+  
+      # Step 6: Fetch Reviewers from JSON
+      - name: Fetch Reviewers from JSON
+        id: fetch_reviewers
+        uses: ./.github/actions/fetch-reviewers
+        with:
+          reviewer_file_name: itildesk_reviewers.json
+          base_branch: ${{ env.BASE_BRANCH }}
+          
+      # Step 7: Set All leads from the fetched reviewers
+      - name: Set All leads
+        id: all_leads
+        uses: actions/github-script@v7
+        with:
+          script: |
+            let frontend_leads = JSON.parse(${{ steps.fetch_reviewers.outputs.frontend_reviewers }});
+            let backend_leads = JSON.parse(${{ steps.fetch_reviewers.outputs.backend_reviewers }});
+            let leads = [...frontend_leads, ...backend_leads];
+            console.log("Leads:", leads);
+            return JSON.stringify(leads);
+
+      # Step 8: Get Approvers List
+      - name: Get Approvers List
+        id: approvers_list
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/get_approvers@main
+        with:
+          github_token: ${{ env.GITHUB_TOKEN }} 
+          github_owner: ${{ env.OWNER }} 
+          github_repo:  ${{ env.REPO }}
+          pr_no:        ${{ env.PR_NO }}
+          
+      # Step 9: Check if tech arch has approved and add to reviewers list to re-request
+      - name: Determine Reviewers to request
+        id: reviewers_to_request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            console.log(${{steps.fetch_reviewers.outputs.squad_reviewers}});
+            const parsedReviewers = JSON.parse(${{steps.fetch_reviewers.outputs.squad_reviewers}});
+            const parsedTechArchs = JSON.parse(${{steps.fetch_reviewers.outputs.tech_archs}});
+            const reviewers = [...parsedReviewers.backend, ...parsedReviewers.frontend];
+            console.log('Reviewers: ', reviewers);
+            const techArchs = [...parsedTechArchs.backend, ...parsedTechArchs.frontend];
+            console.log('Tech Archs: ', techArchs);
+            let reviewersList = reviewers.filter(reviewer => reviewer !== '${{ env.PR_AUTHOR }}');
+
+            // Ensure current_approvers is not empty
+            const currentApproversString = '${{ steps.approvers_list.outputs.current_approvers }}';
+            const currentApprovers = JSON.parse(currentApproversString);
+            console.log('All Approvers: ', currentApprovers);
+
+            if (currentApprovers.length === 0) {
+                return JSON.stringify(reviewersList);
+            }
+            
+            // Check if tech archs have approved
+            for (const approver of currentApprovers) {
+              if (techArchs.includes(approver)) {
+                reviewersList.push(approver);
+                break;
+              }
+            }
+            console.log('Reviewers to re-request: ', reviewersList);
+            return JSON.stringify(reviewersList);
+
+      # Step 10: If triggered by pull_request event, Request common Reviewers
+      - name: Request Common Reviewers
+        if: ${{ steps.set_output.outputs.common_files_present == 'true' }}
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/request_reviewers@main
+        with:
+          github_token: ${{ env.GITHUB_TOKEN }} 
+          reviewers: ${{ steps.reviewers_to_request.outputs.result }}
+          github_owner: ${{ env.OWNER }} 
+          github_repo:  ${{ env.REPO }}
+          pr_no:        ${{ env.PR_NO }}
+
+      # Step 11: Derive approvers list by excluding re-requested reviewers
+      # This list will be used in checking if all required reviewers have approved
+      - name: Derive approvers list by excluding re-requested reviewers
+        id: approvers_list_after_request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const filesPresent = '${{ steps.set_output.outputs.common_files_present }}' === 'true';
+            const currentApprovers = JSON.parse('${{ steps.approvers_list.outputs.current_approvers }}' || '[]');
+            if (filesPresent) {
+              const reviewersToRequest = JSON.parse(${{ steps.reviewers_to_request.outputs.result }});
+              // Filter out the re-requested reviewers from the current approvers list
+              let filteredApproversList = [];
+              if (currentApprovers.length > 0) {
+                filteredApproversList = currentApprovers.filter(approver => !reviewersToRequest.includes(approver));
+              }
+              console.log('Filtered Approvers:', filteredApproversList);
+              return filteredApproversList;
+            } else {
+              console.log('All Approvers:', currentApprovers);
+              return currentApprovers;
+            }
+      
+      # Step 12: Verify Required reviewers have approved
+      - name: Verify Required reviewers have approved.
+        uses: ./.github/actions/approval-validation
+        with:
+          module: "common"
+          latest_commit: ${{ env.LATEST_COMMIT }}
+          run_id: ${{ github.run_id }}
+          owner: ${{ env.OWNER }}
+          repo: ${{ env.REPO }}
+          github_token: ${{ env.GITHUB_TOKEN }}
+          required_reviewers: ${{ steps.fetch_reviewers.outputs.squad_reviewers }}
+          all_leads: ${{ steps.all_leads.outputs.result }} 
+          tech_archs: ${{ steps.fetch_reviewers.outputs.tech_archs }}
+          current_approvers: ${{ steps.approvers_list_after_request.outputs.result }}

@@ -1,0 +1,352 @@
+<%
+   	var is_edit_page = page_type === 'edit',
+   	schedule_types = WORKFLOW_CONSTANTS.SCHEDULE_TYPES,
+   	days_of_month = WORKFLOW_CONSTANTS.DAYS_OF_MONTH,
+   	days_of_week = workflowPristineData.days_choices,
+   	time_service = new WFTIMEService(),
+   	moment_date_format =  WORKFLOW_CONSTANTS.MOMENT_DATE_FORMAT[date_format],
+   	month_choices = workflowPristineData.months_choices.clone(),
+   	time_list = WORKFLOW_CONSTANTS.TIME_LIST[time_format],
+	schedule_form = jQuery('.workflow-form.schedule');
+   	if (is_edit_page) {
+	   if (data.date === 30) { // to handle multidropdown choices for 30th day of the month
+		   delete month_choices[1];
+		} else if (data.date === 31) { // to handle multidropdown choices for 31th day of the month
+			// delete months which don't have '31th' day
+			[2, 4, 6, 9, 11].each(function(month) {
+				delete month_choices[month - 1];
+			});
+		}
+		var editDataFunc = function(id, data) {
+			var schedule_type = data.type;
+			var time = time_format === '12h' ? time_service.toAMorPMFormat(data.hour + ':' + data.minute) : time_service.toTwentyFourHrFormat(data.hour + ':' + data.minute);
+			schedule_form.find('select[name=schedule_type]').select2('val', schedule_type);
+			schedule_form.find('select[name=time]').select2('val', time);
+			schedule_form.find('select[name=timezone]').select2('val', data.timezone);
+			var currentDate = new Date(moment().utcOffset(schedule_form.find('select[name=timezone]').find("option[value='" + data.timezone + "']").text().slice(4, 10)).format('YYYY-MM-DD'));
+			
+
+			schedule_form.find('#date-section input').datepicker('destroy');
+			schedule_form.find('#date-section input').datepicker({
+				'dateFormat': date_format,
+				'autoclose': true,
+				minDate : currentDate
+			});
+			schedule_form.find('.date[name=schedule_date]').attr('value', moment(currentDate).format(moment_date_format));
+			if (schedule_type.toString() === WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['weekly']) {
+				schedule_form.find('select[name=weekdays]').select2('val', data.weekdays);
+				jQuery('#week-section').removeClass('hide');
+			} else if (schedule_type.toString() === WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['monthly']) {
+				schedule_form.find('select[name=day_of_month]').select2('val', data.date);
+				schedule_form.find('select[name=months]').select2('val', data.months);
+				jQuery('#month-section, #date-of-month-section').removeClass('hide');
+			} else if (schedule_type.toString() === WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['once']) {
+				schedule_form.find('.date[name=schedule_date]').attr('value',  moment(data.year + '-' + data.month + '-' + data.date).format(moment_date_format));
+				jQuery('#date-section').removeClass('hide');
+			}
+		};
+		setTimeout(editDataFunc.bind(this, obj._formid, data), 100); 
+	} else {
+		setTimeout(function(){schedule_form.find('select[name=timezone]').select2('val', workflowPristineData.user_time_zone);}, 100);
+	}
+%>
+
+<div class='schedule-modal'>
+
+  	<div id="schedule-type-section" class="schedule-section">
+
+    	<div class="display-block">
+    	  	<div class='field-label'>
+    	  	  	<%= I18n.t('js_translations.wf_scheduled_event.schedule') %>
+    	  	</div>
+    	  	<div id="schedule_type" class='schedule-input-wrapper'>
+    	  	  	<%= FactoryUI.dropdown(schedule_types, 'schedule_type', 'select2 required request_type mb10', '').prop('outerHTML') %>
+    	  	</div>
+    	</div>
+
+		<div id="date-of-month-section" class="display-block ml30 hide">
+		  	<div class='field-label'>
+		  	  	<%= I18n.t('js_translations.wf_scheduled_event.day_of_the_month') %>
+		  	</div>
+		  	<div class='schedule-input-wrapper'>
+		  	 	<%= FactoryUI.dropdownwitharrayparams(days_of_month, 'day_of_month', 'select2 required request_type mb10', '').prop('outerHTML') %>
+		  	</div>
+		</div>
+
+    	<div id="date-section" class="display-block ml30 hide">
+    	  	<div class='field-label'>
+    	    	<%= I18n.t('js_translations.wf_scheduled_event.date') %>
+    	  	</div>
+    	  	<div class='schedule-input-wrapper'>
+    	    	<%= FactoryUI.date("Select Date", 'schedule_date', '', 'date text required datepicker_popover', date_format).prop('outerHTML') %>
+    	  	</div>
+    	</div>
+
+  	</div>
+
+  	<div id="time-and-timezone-section", class="schedule-section">
+
+    	<div class="display-block">
+    	  	<div class='field-label'>
+    	  	  	<%= I18n.t('js_translations.wf_scheduled_event.time') %>
+    	  	</div>
+    	  	<div class='schedule-input-wrapper'>
+    	  	  	<%= FactoryUI.dropdownwitharrayparams(time_list, 'time', 'select2 required request_type mb10', '').prop('outerHTML') %>
+    	  	</div>
+    	</div>
+
+    	<div class="display-block ml30">
+    	  	<div class='field-label'>
+    	  	  	<%= I18n.t('js_translations.wf_scheduled_event.time_zone') %>
+    	  	</div>
+    	  	<div class='schedule-input-wrapper'>
+    	  	  	<%= FactoryUI.dropdown(workflowPristineData.time_zone_choices, 'timezone', 'select2 required request_type mb10', '').prop('outerHTML') %>
+    	  	</div>
+    	</div>
+
+  	</div>
+
+  	<div id="week-and-month-block" class="mb10">
+
+    	<div id="week-section" class="hide">
+    	  	<div class="field-label required">
+    	  	  	<%= I18n.t('js_translations.wf_scheduled_event.days') %>
+    	  	  	<sup class='required_star'>*</sup>
+    	  	</div>
+    	  	<div id="week-dropdown" class='multidropdown'>
+    	  	  	<%= FactoryUI.multidropdown(days_of_week, 'weekdays', 'select2 required request_type mb10', '').prop('outerHTML') %>
+    	  	</div>
+    	</div>
+
+    	<div id="month-section" class="hide">
+    	  	<div class="field-label required">
+    	  	  	<%= I18n.t('js_translations.wf_scheduled_event.months') %>
+    	  	  	<sup class='required_star'>*</sup>
+    	  	</div>
+    	  	<div id="month-dropdown" class='multidropdown'>
+    	  		<%= FactoryUI.multidropdown(month_choices, 'months', 'select2 required request_type mb10', '', true).prop('outerHTML') %>
+    	  	</div>
+    	</div>
+
+  	</div>
+
+</div>
+
+<script type="text/javascript">
+
+	var scheduleForm = jQuery('.workflow-form.schedule');
+
+	jQuery(document).ready(function() {
+		scheduleForm.find('.date[name=schedule_date]').attr('value',  moment(new Date()).format(WORKFLOW_CONSTANTS.MOMENT_DATE_FORMAT[date_format]))
+		jQuery('#date-section').find('input').datepicker({
+			'dateFormat': date_format,
+			'autoclose': true,
+			minDate : new Date()
+		});
+
+		setTimeout(reinitializeSelect2.bind(this), 100);
+
+		function reinitializeSelect2() {
+			scheduleForm.find('select[name=time]').select2('destroy');
+			scheduleForm.find('select[name=timezone]').select2('destroy');
+			scheduleForm.find('select[name=time]').select2();
+			scheduleForm.find('select[name=timezone]').select2();
+		}
+
+	});
+
+	jQuery(function($) {
+
+		if (scheduleForm.find('#workflow-label').val().length == 0) {
+			setLabel();
+		}
+
+		jQuery('.modal-body .workflow-form #schedule_type .select2').click(function() {
+			hideAllDropdownFields();
+			var schedule_type = getScheduleType();
+			
+			if (schedule_type == WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['weekly']) {
+				jQuery('#week-section').removeClass('hide');
+			} else if (schedule_type == WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['monthly']) {
+				jQuery('#month-section, #date-of-month-section').removeClass('hide');
+			} else if (schedule_type == WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['once']) {
+				jQuery('#date-section').removeClass('hide');
+			}
+			
+			setLabel();
+		});
+
+		jQuery('#date-of-month-section .select2').click(function() {
+		    handleTimeErrorFilter();
+			var months_choices = workflowPristineData.months_choices
+			var day_of_month = jQuery('#date-of-month-section').find('[name=day_of_month]').val();
+			var selected_months = jQuery('#month-section').find('select[name=months]').select2('val');
+			
+			jQuery('#month-dropdown .select2').find('option').remove();
+			months_choices.each(function(month) {
+				var select = jQuery('#month-dropdown select');
+				jQuery("<option />").text(month['value']).appendTo(select).get(0).value = month['name'];
+			});
+			
+			if (day_of_month == '30') { // to handle multidropdown choices for 30th day of the month
+				selected_months.filter(function(element) { return element != '2'});
+				jQuery('#month-dropdown .select2').find('option[value=2]').remove();
+			} else if (day_of_month == '31') { // to handle multidropdown choices for 31th day of the month
+				// delete months which don't have '31th' day
+				[2, 4, 6, 9, 11].each(function(month_index) {
+					selected_months.filter(function(element) { return element != month_index});
+					jQuery('#month-dropdown .select2').find('option[value=' + month_index + ']').remove();
+				});
+			}
+			jQuery('#month-section').find('select[name=months]').select2('val', selected_months);
+			
+			setLabel();
+		});
+
+		jQuery('.workflow-modal').off('.schedule');
+		
+		jQuery('#week-dropdown select[name=weekdays]').on('change.schedule', function() {
+			handleErrorFilter(jQuery('#week-dropdown'));
+			setLabel();
+		});
+		
+		jQuery('#month-dropdown select[name=months]').on('change.schedule', function() {
+			handleErrorFilter(jQuery('#month-dropdown'));
+			setLabel();
+		});
+		
+		jQuery('#date-section input, #time-and-timezone-section select[name=time]').on('change.schedule', function(event) {
+		    handleTimeErrorFilter();
+			if (event.target.classList.contains('hasDatepicker')) {
+				event.target.classList.add('touched');
+			}
+			setLabel();
+		});
+
+		jQuery('#time-and-timezone-section select[name=timezone]').on('change.schedule', function() {
+		    handleTimeErrorFilter();
+			if (getScheduleType() == WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['once']) {
+				var datePicker = jQuery('#date-section').find('input');
+				var currentDate = new Date(moment().utcOffset(getTimeZoneOffset()).format('YYYY-MM-DD'));
+				datePicker.datepicker('destroy')
+				datePicker.datepicker({
+					'dateFormat': date_format,
+					'autoclose': true,
+					minDate : currentDate
+				});
+				if (!datePicker.hasClass('touched') || new Date(datePicker.val()) < currentDate) {
+					datePicker.attr('value',  moment(currentDate).format(WORKFLOW_CONSTANTS.MOMENT_DATE_FORMAT[date_format]))
+				}
+			}
+		});
+
+        function validTimeValue(dropdown) {
+            if (getScheduleType() != WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['once']) {
+                return true;
+            }
+            return workflowModal.validateTimeValueForScheduledEvent(scheduleForm)
+        }
+
+		function handleTimeErrorFilter() {
+		    if (!window.subflowEnabled) {
+		        return;
+		    }
+		    var dropdown = jQuery('#time-and-timezone-section');
+            var errorFilter = dropdown.find('.filter-error');
+            var valid = validTimeValue(dropdown);
+            if (valid) {
+                errorFilter.remove();
+                return;
+            }
+            if (errorFilter.length === 0) {
+                dropdown.append(`<label class="filter-error">${I18n.t('js_translations.wf_scheduled_event.schedule_time_invalid')}</label>`);
+            }
+        }
+
+		function handleErrorFilter(dropdown) {
+			var error_filter = dropdown.find('.filter-error');
+			if (error_filter.length > 0) {
+				if (!dropdown.find('select').val()) {
+					error_filter.show();
+				} else {
+					error_filter.hide();
+				}
+			}
+		}
+
+		function hideAllDropdownFields() {
+			jQuery('#week-dropdown').find('select[name=weekdays]').select2('val', '');
+			jQuery('#month-section').find('select[name=months]').select2('val', '');
+			jQuery('#time-and-timezone-section').find('select[name=time]').select2('val', '');
+			jQuery('#time-and-timezone-section').find('.filter-error').remove();
+			jQuery('#date-of-month-section, #date-section, #week-section, #month-section').addClass('hide');
+		}
+		
+		function getScheduleType() {
+			return jQuery('#schedule_type').find('select').val();
+		}
+		
+		function setLabel() {
+			if (scheduleForm.find('#workflow-label').hasClass('touched')) {
+				return;
+			}
+			scheduleForm.find('#workflow-label').attr('value', genScheduleLabel(getScheduleType()));
+		}
+
+		function getTimeZoneOffset() {
+			var timeZoneSelector = jQuery('#time-and-timezone-section select[name=timezone]');
+			return timeZoneSelector.find("option[value='" + timeZoneSelector.val() + "']").text().slice(4, 10);
+		}
+		
+		function genScheduleLabel(schedule_type) {
+			var scheduleLabel = '', schedule_form = jQuery('.workflow-form.schedule');
+			switch(schedule_type) {
+				case WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['daily']:
+					scheduleLabel += 'Run daily';
+					break;
+				case WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['weekly']:
+					scheduleLabel += 'Run weekly on ' + getWeeksText();
+					break;
+				case WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['monthly']:
+					var date = parseInt(schedule_form.find('select[name=day_of_month]').select2('val'));
+					var monthsText = '';
+					schedule_form.find('select[name=months]').select2('data').each(function(val){monthsText += val["text"] + ' '});
+					monthsText = monthsText.trim();
+					scheduleLabel += 'Run monthly on the ' + appendSuffix(date);
+					if (!_.isEmpty(monthsText)){
+						scheduleLabel += ' for ' + monthsText;
+					}
+					break;
+				case WORKFLOW_CONSTANTS.SCHEDULE_TYPE_HASH['once']:
+					scheduleLabel += 'Run once on the ' + schedule_form.find('.date[name=schedule_date]').attr('value');
+					break;
+			}
+			
+			scheduleLabel += ' at ' + schedule_form.find('select[name=time]').val();
+			return scheduleLabel;
+		}
+
+		function getWeeksText() {
+			var days = jQuery('.workflow-form.schedule').find('select[name=weekdays]').val();
+			if (!days || days.length == 0) return '';
+			var weeksStr = "";
+			var lastIndex = days.length - 1;
+
+			for (var i = 0; i < lastIndex; i++) {
+				weeksStr += workflowPristineData.days_choices[parseInt(days[i])].value + ', ';
+			}
+			weeksStr += workflowPristineData.days_choices[parseInt(days[lastIndex])].value;
+
+			return weeksStr;
+		}
+
+		function appendSuffix(num) {
+			var mod10 = num % 10, mod100 = num % 100;
+
+			if (mod10 == 1 && mod100 != 11) return num + "st";
+			if (mod10 == 2 && mod100 != 12) return num + "nd";
+			if (mod10 == 3 && mod100 != 13) return num + "rd";
+			return num + "th";
+		}
+	});
+</script>

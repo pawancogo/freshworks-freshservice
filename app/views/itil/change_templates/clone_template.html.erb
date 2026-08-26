@@ -1,0 +1,79 @@
+<% content_for :layoutType do -%>templates_page<%- end %>
+<% content_for :helpcard do %>
+  <%= render :partial => "helpnote_without_tour" %>
+<% end %>
+<% ft_index_path = resource_locator('admin_form_templates', :index, module: :change) %>
+<% content_for :header_title do %>
+	<%=generate_breadcrumbs(params, nil, :page_title => t('change_templates.clone_title'), back_url: ft_index_path, :back_text => t("admin.home.index.form_templates"), :show_button => false, :no_sticky_header => true) %>
+<% end %>
+
+<%= form_for @tkt_template, :url => { :controller => "change_templates", :action => "create" }, :html => { :multipart => true, :rel => "validate", :class => 'form-unsaved-changes-trigger', :id => "change_template"}  do |f| %>
+	<%=generate_breadcrumbs(params, f, :ignore_path => true, :page_title => t('change_templates.clone_title'), :show_new_button => true, back_url: ft_index_path, :back_text => t("admin.home.index.form_templates"), cancel_url: ft_index_path) %>
+	<h3 class='lead'> 
+		<%= t('change_templates.title') %> 
+	</h3>
+	<%= render :partial => "form", :locals => { :f => f, :is_edit => true} %>
+<% end %>
+
+<% if itam_powered_from_d42? %>
+  <% @ticket ||= current_account.tickets.new(workspace_id: @tkt_template.workspace_id) %>
+  <%= render partial: 'itil/shared/d42_association_modal', locals: {
+    entity: @ticket,
+    entity_type: 'ticket',
+    selector_id: 'd42-association-modal-container-ticket-template'
+  } %>
+<% end %>
+
+<script type="text/javascript">
+	<% 
+	attachment_dom = ""
+	if @all_attachments.present?
+	  @all_attachments.each do |att|
+	      attachment_dom << send(:description_attachment, {:filename=>"#{escape_javascript(att.content_file_name)}",:value => "#{att.id}", :name => "template_data[attachments][][resource]" , :size => "#{att.content_file_size}"})
+	  end
+	end 
+	if @cloud_files.present?
+	  @cloud_files.each do |att|
+	    attachment_dom << send(:description_attachment, {:filename=>"#{escape_javascript(att.filename)}", :value => "#{att.serialize}", :name => "[cloud_file_attachments][]"})
+	  end
+	end
+	%>
+  jQuery(document).ready(function(){
+	<% unless itam_powered_from_d42? %>
+		var cis_container = jQuery('.item-list').find('div.associate_ci_list');
+		var cmdb_ids = [];
+		<% @cmdb_requests.each do |cmdb_request|%>
+			cis_container.prepend("<div class='associate_ci_item' id='<%="row_#{cmdb_request.item.id}"%>'><span>"+unescapeHtml('<%=cmdb_request.item.name%>')+"</span><span class='icon-minus delete-row delete_btn'></span>");
+			cmdb_ids.push("<%=cmdb_request.item.id%>");
+		<%end%>
+		<%if @cmdb_requests.count > 0 %>
+			jQuery('a.second_add_link').show();
+			jQuery('.item-list').find('span.no-data').hide();
+			jQuery(".add_ci .title.main-title").show();
+			jQuery("#itil_form_template_cmdb_requests_attributes_item_ids").val(cmdb_ids.uniq().join(','));
+		<%end%>
+	<% end %>
+    <% 
+    @plan_templates.each do |key, value| %>
+	    <% value.attachments.each do |attached| %>
+	        <% res_arg = "[content]" 
+	          nsc_param = "#{key.to_s}_attributes"
+	          name_param = "itil_form_template[chn_planning_templates_attributes][#{nsc_param}][attachments_attributes][]#{res_arg}"
+	        %>
+	          jQuery("#itil-planning-section-template").tmpl({
+	              filename: "<%=attached.content_file_name%>",
+	              value: "<%=raw(attached.id)%>",
+	              name: "<%=name_param%>",
+	              size: "<%= number_to_human_size attached.content_file_size %>"
+	          }).appendTo("#<%=key.to_s%>-attachments");
+	    <% end %>
+	    jQuery("#<%=key.to_s%>-container .a-count").text(jQuery("#<%=key.to_s%>-attachments div.item:visible").length);
+	<%end%>
+	<% if @all_attachments.present? or @cloud_files.present? %>
+		var attachment_dom_html = '<%= escape_javascript(attachment_dom) %>';
+		jQuery('#change_template-attachments').html(unescapeHtml(attachment_dom_html));
+		jQuery("#change_template-container").show();
+		jQuery(".attach_wrapper .uploader .filename").text(jQuery("#change_template-attachments div.item:visible").length + " file(s) selected");
+	<% end %>
+  });
+</script>

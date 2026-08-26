@@ -1,0 +1,41 @@
+name: Changes-in-Sprites
+
+on: 
+  pull_request:
+    paths:
+      - public/images/cdn-ignored/sprites/*-s*.png
+
+env:
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+  SPRITES_FOLDERS: public/images/cdn-ignored/sprites/*-s??????????.png
+
+concurrency:
+  group: Changes-in-Sprites-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  Sprites-Files-Changes:
+    runs-on: [fs-shared]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+
+      - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+      - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+      - name: Check file changes
+        id: verify_total_file_changes
+        run: |
+          files=$(git --no-pager diff --name-only --diff-filter='ACMR' origin/$TARGET_BRANCH... -- $SPRITES_FOLDERS)
+          if [ -n "$files" ]; then
+            echo "❌ Below Sprites Images shouldn't be committed. ❌"
+            echo "$files"
+            echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+            echo -e "For exception in intake bot:  Mandatory CI. Exception Not Applicable.\n"
+            echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/Changes-in-Sprites\033[0m\n"
+            exit 1
+          fi

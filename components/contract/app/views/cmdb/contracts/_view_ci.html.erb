@@ -1,0 +1,144 @@
+<%= form_for @contract, remote: true, url: send("attach_ci_cmdb_contract_path", {id: @contract.display_id }), method: :put, html: { class: "hide ci_for_modules"} do |form|%>
+
+	<%= form.fields_for :contract_items_attributes do |request|%>
+    	<%= request.hidden_field :item_ids%>
+  	<%end%>
+
+<%end%>
+<%if (privilege?(:view_ci, @contract) && privilege?(:manage_contracts, @contract))%>
+	<div class="ficon-plus-0 lightgrey ci-add-link <%=
+	 'hide' if @total_size == 0 %>" >
+	 	<% contract_params = {:product_id => @contract.product_id, :type => @contract.contract_type, :status => @contract.status} %>
+	 	<% contract_params[:license_type] = @contract.license_type if @contract.license_type %>
+	 	<% title_name = @contract.software_contract? ? t('cmdb.contract.add_asset_software') : t('cmdb.contract.add_asset')%>
+		<% associate_ci_path = list_ci_items_for_module_cmdb_items_path(contract_params)%>
+		<% translation_key = current_account.itam_powered_from_device42? ? 'cmdb.add_item' : 'cmdb.add_ci' %>
+		<button id="add_ci" class="itil_item second_add_link <%= demodulize_item(@contract)%>"><%= t(contract_nomenclature(translation_key, @contract)) %></button>
+		<%= render :partial => "itil/shared/associate_ci", :locals => { 
+			:triggerBtnId => "#add_ci, #itil_item_sec", :moduleName => "contract", :entityId => @contract.display_id, 
+			:associationInputVal => "cmdb_contract_contract_items_attributes_item_ids", :updateServerSide => true } %>
+	</div>
+<%end%>
+<div id="cmdb-request-container" class="cmdb-request-container" style="overflow-y: scroll; max-height:400px;">
+	<% if current_account.itam_powered_from_device42? %>
+		<%= render :partial => "cmdb/contracts/list_ci_detail", locals: {item: @contract, item_types: @item_types, records: @records} %>
+	<% else %>
+		<%= render :partial => "cmdb/contracts/list_ci_detail", locals: {item: @contract} %>
+	<% end %>
+</div>
+<%= javascript_tag do %>
+ 	var model_name = "<%= demodulize_item(@contract)%>";
+ 	var itil_class_name = "<%= @contract.class.name.split("::").join('_').downcase%>";
+ 	var contract_type = "<%= @contract.contract_type %>";
+ 	var product_id = "<%= @contract.product_id %>";
+ 	var status = "<%= @contract.status %>";
+
+	if(jQuery("div.cmdb-request-container").find('table.cmdb_requests tbody tr').length == 0){
+		jQuery("div.cmdb-request-container").find('table.cmdb_requests').hide();
+		jQuery("div.cmdb-request-container").find('div#empty_notes').show();
+	}
+
+	jQuery("body").off("click","input:checkbox[name=config_items]").on("click","input:checkbox[name=config_items]", function(){
+		var checkedCount;
+		checkedCount = jQuery("input:checkbox[name=config_items]:checked").length;
+		if(checkedCount > 0){
+			jQuery("#associate-ci-submit").removeClass("disabled");
+		}else{
+			jQuery("#associate-ci-submit").addClass("disabled");
+		}
+	});
+	
+	jQuery(document).on('click', '#associate-ci-submit', function(){
+		var arr = jQuery("#"+itil_class_name+"_contract_items_attributes_item_ids").val().split(",");
+    	jQuery("input:checkbox[name=config_items]:checked").each(function(){
+          	arr.push(jQuery(this).val());
+          	jQuery(this).closest('tr').hide();
+          	jQuery(this).removeAttr('checked');
+        	jQuery("#"+itil_class_name+"_contract_items_attributes_item_ids").val(jQuery.unique(arr).join(','));
+		});
+		item_table = jQuery("#itil-item-list .modal-body").find('table#ci_items_table tbody');
+		add_no_ci_row(item_table);
+		loading_box("#cmdb-request-container");
+		jQuery('form.ci_for_modules').submit();
+		jQuery('#associate-ci-close').trigger('click');
+	});
+
+   jQuery(document).on('change', '#ci_type_id', function(){
+        var data = {"ci_type": jQuery(this).val() , "type" : contract_type, "status" : status};
+        var url = "<%= fetch_selected_ci_items_cmdb_items_path%>";
+    	if(contract_type == 3){
+    		data["product_id"] = product_id;
+    		data["license_type"] = "<%= @contract.license_type %>"
+    	}
+
+		jQuery.ajax({
+			url: url,
+			data: data,
+      		beforeSend: function(){
+        		jQuery("#ci_items_table, #ci_items_table_filter").hide();
+        		jQuery(".ci-loading").show();
+    		},
+			success: function(data){
+				jQuery('#ci-container').html(data);
+             	jQuery(".ci-loading").hide();
+             	jQuery("#ci_items_table_filter").show();
+             	jQuery("#search_filter").val("");
+             	item_table = jQuery("#itil-item-list .modal-body").find('table#ci_items_table tbody');
+				add_no_ci_row(item_table);
+    		}
+		})
+});
+
+/* rails 3 ajax callback */
+jQuery('.ci_for_modules').on('ajax:success', function(){
+	if(typeof(after_complete) != "undefined"){
+		after_complete();
+	}
+});
+
+ jQuery('#add_ci').on('click',function(e){
+	 	e.preventDefault();
+		jQuery("#associate-ci-submit").addClass("disabled");
+        var associate_ci_url="<%= associate_ci_path %>";
+        show_associate_asset_panel(associate_ci_url);
+  });
+ function after_delete(element){
+ 	new_arr = jQuery("#"+itil_class_name+"_contract_items_attributes_item_ids").val().split(",");
+    var removed_item = element.closest('tr').attr('id').split('_')[1];
+    new_arr = jQuery.grep(new_arr, function(value) {
+      return value != removed_item;
+    });
+    jQuery("#"+itil_class_name+"_contract_items_attributes_item_ids").val(jQuery.unique(new_arr).join(","));
+ 	var parent = element.closest('tr');
+	var $table = parent.closest('table.cmdb_requests');
+ 	var table_content = jQuery('div.items_of_ci').find('table#ci_items_table');
+ 	table_content.find('tr.' + parent.attr('id')).show();
+ 	table_content.find('tr.no-ci').remove();
+ 	jQuery('span#ciCount').text('(' + parent.siblings().length + ')');
+ 	jQuery('.twipsy').remove();
+ 	parent.hide().remove();
+	// Hide the specific table if it no longer has any data rows
+	if($table.find('tr.rows').length == 0){
+		$table.hide();
+	}
+	if(jQuery('table.cmdb_requests').has('tr.rows').length == 0)
+	{
+		jQuery("#empty_notes").show();
+		jQuery("#add_ci").parent().hide();
+		jQuery("table.cmdb_requests").hide();
+		jQuery("#AssetCount").html(0);
+	}
+	else
+	{
+		jQuery("#add_ci").parent().show();
+		jQuery("#AssetCount").html(jQuery('table.cmdb_requests tr.rows').length);
+	}
+}
+
+   function add_no_ci_row(item_table){
+    item_table.find('tr.no-ci').remove();
+    if(item_table.find('tr:visible').length == 0)
+      item_table.append("<tr class='no-ci'><td colspan='4' style='text-align:center'><<div class='no-assets'></div><div class='pagination-centered no-assets-text'><b><%= t(ci_type_to_asset_type('cmdb.no_assets_msg_1')) %></b></div><div class='pagination-centered no-assets-text'><%= t('cmdb.no_assets_msg_2') %></div></td></tr>")
+   }
+
+<%end%>

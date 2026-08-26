@@ -1,0 +1,279 @@
+name: Flag-Name-Check
+
+on: 
+  pull_request:
+    paths:
+      - config/erm.yml
+      - config/erm/**.yml
+      - config/temp_features.yml
+
+env:
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}  #prestaging
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}  #test branch
+  TEMP_FEATURE_YML: config/temp_features.yml
+  ERM_YML: config/erm.yml config/erm/**.yml
+  THEMES: "itsm itom itam sre er esm grow mee emb app ft itpm mob msp ai"
+
+concurrency:
+  group: Flag-Name-Check-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  Flag-Name-Validation:
+    runs-on: [fs-shared]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 20
+
+      - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+      - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+      - name: Verify changes in temp_features file
+        id: verify_file_changes_in_temp_features
+        run: |
+          validation_failed=true
+          temp_feature_files=$(git --no-pager diff --diff-filter='ACM' origin/$TARGET_BRANCH... -- $TEMP_FEATURE_YML | grep '^\+[^+]' | sed 's/^+//')
+          # Fetch the content of the temp_features.yml file from prestaging
+          existing_temp_features_content=$(git show origin/prestaging:$TEMP_FEATURE_YML)
+
+
+          if [ -n "$temp_feature_files" ]; then
+            mapfile -t changed_lines < <(git diff -w origin/$TARGET_BRANCH...HEAD -- $TEMP_FEATURE_YML | grep '^[+]' | grep -Ev '^(--- a/|\+\+\+ b/|\+$|^\+\s*$)')
+            for line in "${changed_lines[@]}"; do
+              if [[ -n "$line" ]]; then
+                # flag_feature_name=$(echo "$line" | tr -cd '[:alnum:]_[:space:]' |  awk '{$1=$1;print}')
+                flag_feature_name=$(echo "$line" | awk -F'#' '{print $1}' | tr -cd '[:alnum:]_[:space:]' | awk '{$1=$1; print}')
+                theme_name=$(echo "$flag_feature_name" | sed 's/^[^a-zA-Z0-9]*//' | cut -d'_' -f1)
+
+                echo "Flag/Feature Name: $flag_feature_name"
+
+                # Process each line from the existing temp_features.yml file to check if the newly added flag/feature is already present
+                found_flag=false
+                while IFS= read -r line; do
+                  if [[ "$line" == *"$flag_feature_name"* ]]; then
+                    echo "Match found: '$line' contains same flag '$flag_feature_name'"
+                    found_flag=true
+                    break
+                  fi
+                done <<< "$existing_temp_features_content"
+              # Perform the validation based on the result
+              if [ "$found_flag" = true ]; then
+                validation_failed=false
+                echo "::error::❌ The flag/feature name '$flag_feature_name' is already present in the $TEMP_FEATURE_YML file."
+                echo "::error::❌ The flag/feature name '$flag_feature_name' is already present in the $TEMP_FEATURE_YML file." >> /tmp/validation_errors.log
+              else
+                echo "✅ The flag/feature name '$flag_feature_name' is unique."
+              fi
+
+              # Check if the flag/feature name is in snake case
+              if [[ ! "$flag_feature_name" =~ ^[a-z0-9]+(_[a-z0-9]+)*$ ]]; then
+                validation_failed=false
+                echo "::error::❌ The flag/feature name '$flag_feature_name' is not in snake case."
+                echo "::error::❌ The flag/feature name '$flag_feature_name' is not in snake case." >> /tmp/validation_errors.log
+              else
+                echo "✅ The flag/feature name '$flag_feature_name' is in snake case."
+              fi
+
+              # Check if the flag/feature name is within 25 characters
+              if [ ${#flag_feature_name} -gt 25 ]; then
+                validation_failed=false
+                echo "::error::❌ The flag/feature name '$flag_feature_name' exceeds 25 characters."
+                echo "::error::❌ The flag/feature name '$flag_feature_name' exceeds 25 characters." >> /tmp/validation_errors.log
+              else
+                echo "✅ The flag/feature name '$flag_feature_name' is within 25 characters."
+              fi
+
+              # Check if the theme name is a recognized theme
+              if [[ " $THEMES " =~ " ${theme_name} " ]]; then
+                echo "✅ The Theme name '${theme_name}' prefixed to the flag/feature '$flag_feature_name' is a recognized theme name."
+              else
+                validation_failed=false
+                echo "::error::❌ The prefix '${theme_name}' in the flag/feature '$flag_feature_name' is not a recognized theme name."
+                failure_message="::error::❌ The prefix '${theme_name}' in the flag/feature '$flag_feature_name' is not a recognized theme name."
+                echo "$failure_message" >> /tmp/validation_errors.log
+              fi
+
+              # Check if the theme name is less than or equal to 4 characters
+              if [ ${#theme_name} -le 4 ]; then
+                echo "✅ The Theme name '${theme_name}' is less than or equal to 4 characters."
+              else
+                validation_failed=false
+                echo "::error::❌ The Theme name '${theme_name}' is more than 4 characters."
+                echo "::error::❌ The Theme name '${theme_name}' is more than 4 characters." >> /tmp/validation_errors.log
+              fi
+              echo "============================================================================================================================"
+              fi
+            done
+          fi
+
+      - name: Verify changes in erm files
+        id: verify_file_changes_in_erm
+        run: |
+          echo "Starting execution for ERM files validation..."
+          validation_failed_erm=true
+          
+          # Get list of changed ERM files
+          changed_erm_files=$(git --no-pager diff --name-only --diff-filter='ACM' origin/$TARGET_BRANCH... -- $ERM_YML)
+          echo "Changed ERM files: $changed_erm_files"
+
+          exclude_keywords=("display_name" "description" "release_tag" "type" "migration" "owners" "new_features" "category" "default_feature_owner" "new_signup_date" "available_for" "softlaunch" "ga" "features")
+
+          contains_exclude_keyword() {
+            local line="$1"
+            for keyword in "${exclude_keywords[@]}"; do
+              if echo "$line" | grep -q "$keyword"; then
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          # Fetch the content of the temp_features.yml file from target branch
+          existing_temp_features_content_for_erm=$(git show origin/$TARGET_BRANCH:$TEMP_FEATURE_YML)
+
+          if [ -n "$changed_erm_files" ]; then
+            for erm_file in $changed_erm_files; do
+              echo "============================================================================================================================"
+              echo "Validating file: $erm_file"
+              
+              # Check if the file exists in the target branch
+              if git ls-tree -r origin/$TARGET_BRANCH --name-only | grep -q "^$erm_file$"; then
+                existing_erm_content=$(git show origin/$TARGET_BRANCH:"$erm_file")
+                echo "Found existing version in $TARGET_BRANCH for $erm_file"
+                mapfile -t changed_lines_erm < <(git diff -w origin/$TARGET_BRANCH...HEAD -- "$erm_file" | grep '^[+]' | grep -Ev '^(--- a/|\+\+\+ b/|\+$|^\+\s*$)')
+              else
+                existing_erm_content=""
+                echo "$erm_file is a new file — validating all added lines."
+                mapfile -t changed_lines_erm < <(grep -Ev '^\s*#|^\s*$' "$erm_file")
+              fi
+
+              echo "Processing ${#changed_lines_erm[@]} changed lines in $erm_file..."
+
+
+              for line in "${changed_lines_erm[@]}"; do
+                if [[ -n "$line" ]]; then 
+                  if contains_exclude_keyword "$line"; then
+                    continue
+                  fi
+                  line_processed=$(echo "$line" | sed 's/^[+]//')
+
+                  if [[ "$line_processed" =~ ^[[:space:]]*- ]]; then
+                    continue
+                  fi
+
+                   # feature_flag_name=$(echo "$line" | tr -cd '[:alnum:]_[:space:]' |  awk '{$1=$1;print}')
+                   feature_flag_name=$(echo "$line_processed" | awk -F'#' '{print $1}' | tr -cd '[:alnum:]_[:space:]' | awk '{$1=$1; print}')
+                   
+                   # Skip empty or whitespace-only feature flag names
+                   if [ -z "$feature_flag_name" ] || [[ "$feature_flag_name" =~ ^[[:space:]]*$ ]]; then
+                     continue
+                   fi
+
+                   theme_name=$(echo "$feature_flag_name" | sed 's/^[^a-zA-Z0-9]*//' | cut -d'_' -f1)
+
+                   echo "Flag/Feature Name: $feature_flag_name (in $erm_file)"
+
+                  # Process each line from the existing erm file to check if the newly added flag/feature is already present
+                  found_flag=false
+                  if [ -n "$existing_erm_content" ]; then
+                    while IFS= read -r existing_line; do
+                      if [[ "$existing_line" == *"$feature_flag_name"* ]]; then
+                        echo "Match found: '$existing_line' contains the flag '$feature_flag_name'"
+                        found_flag=true
+                        break
+                      fi
+                    done <<< "$existing_erm_content"
+                  fi
+
+                  # Perform the validation based on the result
+                  if [ "$found_flag" = true ]; then
+                    validation_failed_erm=false
+                    echo "::error::❌ The flag/feature name '$feature_flag_name' is already present in $erm_file."
+                    echo "::error::❌ The flag/feature name '$feature_flag_name' is already present in $erm_file." >> /tmp/validation_errors_erm.log
+                  else
+                    echo "✅ The flag/feature name '$feature_flag_name' is unique in $erm_file."
+                  fi
+
+                  # If the flag exists in temp_features.yml, skip the remaining validations (only duplicate check above is performed)
+                  found_in_temp_features=false
+                  while IFS= read -r temp_line; do
+                    if [[ "$temp_line" == *"$feature_flag_name"* ]]; then
+                      found_in_temp_features=true
+                      break
+                    fi
+                  done <<< "$existing_temp_features_content_for_erm"
+
+                  if [ "$found_in_temp_features" = true ]; then
+                    echo "⏭️  '$feature_flag_name' exists in $TEMP_FEATURE_YML — This is a Temp feature/flag, skipping other validations."
+                    echo "============================================================================================================================"
+                    continue
+                  fi
+
+                  # Check if the theme name is a recognized theme
+                  if [[ " $THEMES " =~ " ${theme_name} " ]]; then
+                    echo "✅ The Theme name '${theme_name}' prefixed to the flag/feature '$feature_flag_name' is a recognized theme name."
+                  else
+                    validation_failed_erm=false
+                    echo "::error::❌ The prefix '${theme_name}' in the flag/feature '$feature_flag_name' is not a recognized theme name in $erm_file."
+                    echo "::error::❌ The prefix '${theme_name}' in the flag/feature '$feature_flag_name' is not a recognized theme name in $erm_file." >> /tmp/validation_errors_erm.log
+                  fi
+
+                  # Check if the theme name is less than or equal to 4 characters
+                  if [ ${#theme_name} -le 4 ]; then
+                    echo "✅ The Theme name '${theme_name}' is less than or equal to 4 characters."
+                  else
+                    validation_failed_erm=false
+                    echo "::error::❌ The Theme name '${theme_name}' is more than 4 characters in $erm_file."
+                    echo "::error::❌ The Theme name '${theme_name}' is more than 4 characters in $erm_file." >> /tmp/validation_errors_erm.log
+                  fi
+
+                  # Check if the flag/feature name is in snake case
+                  if [[ ! "$feature_flag_name" =~ ^[a-z0-9]+(_[a-z0-9]+)*$ ]]; then
+                    validation_failed_erm=false
+                    echo "::error::❌ The flag/feature name '$feature_flag_name' is not in snake case in $erm_file."
+                    echo "::error::❌ The flag/feature name '$feature_flag_name' is not in snake case in $erm_file." >> /tmp/validation_errors_erm.log
+                  else
+                    echo "✅ The flag/feature name '$feature_flag_name' is in snake case."
+                  fi
+
+                  # Check if the flag/feature name is within 25 characters
+                  if [ ${#feature_flag_name} -gt 25 ]; then
+                    validation_failed_erm=false
+                    echo "::error::❌ The flag/feature name '$feature_flag_name' exceeds 25 characters in $erm_file."
+                    echo "::error::❌ The flag/feature name '$feature_flag_name' exceeds 25 characters in $erm_file." >> /tmp/validation_errors_erm.log
+                  else
+                    echo "✅ The flag/feature name '$feature_flag_name' is within 25 characters."
+                  fi
+                  echo "============================================================================================================================"
+                fi  
+              done
+              echo "✅ Completed validation for $erm_file"
+            done
+          else
+            echo "No changes detected in ERM files."
+          fi
+          
+          echo "validation_failed_erm=$validation_failed_erm" >> $GITHUB_ENV
+
+      - name: Fail if validation failed
+        if: always()
+        run: |
+          if [ "$validation_failed" = "false" ]; then
+            echo "Validation failed for temp_feature file."
+            cat /tmp/validation_errors.log
+          fi
+          if [ "$validation_failed_erm" = "false" ]; then
+            echo "Validation failed for erm file."
+            cat /tmp/validation_errors_erm.log
+          fi
+          if [ "$validation_failed" = "false" ] || [ "$validation_failed_erm" = "false" ]; then
+            echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+            echo -e "For exception in intake bot: Get PR Comment from Keerthana Saravanan  as \033[1;34m'ignore_Flag-Name-Validation'\033[0m.\n"
+            echo -e "Rerun intake bot after getting exception by commenting: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+            echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/pages/viewpage.action?pageId=525381835\033[0m\n"
+            echo "Exiting with error."
+            exit 1
+          fi

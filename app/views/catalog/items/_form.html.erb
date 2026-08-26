@@ -1,0 +1,1686 @@
+<%
+  has_cmdb_access = current_account.ham_enabled?
+  has_sw_access = current_account.sam_enabled?
+  not_old_sandbox = !current_account.old_sandbox?
+  has_manage_restricted_field_group_placeholders_privilege = current_user.privilege?(:manage_restricted_field_group_placeholders)
+  private_contact_fields_placeholders = not_old_sandbox ? (raw construct_private_contact_fields_placeholders) : []
+  html_placeholders = (raw get_html_placeholders)
+  hasD42Access = itam_powered_from_d42?;
+  has_software_feature = current_account.features_included?(:software_asset_management)
+  isCategoryHierarchyAllowed = Account.current.itsm_category_hierarchy?
+  selected_doc_template = {}
+  if @item&.template_id
+    template = Workspace.current.document_templates.active.not_deleted.find_by(id: @item.template_id)
+    selected_doc_template = template ? DocumentGenerator::TemplateBlueprint.render_as_hash(template, view: :show).to_json : {}
+  end
+  is_shared_catalog = WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields')
+
+  #TODO: remove this below variable during clean up instead of making it as true
+  has_sr_new_fields = Account.current.itsm_sr_new_fields? && Account.current.support_v2?
+  has_formula_attachment_fields = Account.current.features_included?(:formula_attachment_fields) && has_sr_new_fields
+  addn_field_type_availability = {
+    rich_text_field: Account.current.features_included?(:rte_fields) && has_sr_new_fields,
+    attachment_field: has_formula_attachment_fields,
+    formula_field: has_formula_attachment_fields
+  }
+
+  hasFieldValidationFeature = Account.current.service_catalog_custom_validation?
+  doc_list_view_enabled = Account.current.esm_doc_list_view?
+  agent_checklist_enabled = Account.current.esm_agent_checklist?
+  show_checklist_tab = agent_checklist_enabled && current_user.privilege?(:view_checklist_template)
+%>
+
+<%= stylesheet_link_tag_with_rtl('cdn/itil_api_lookup') %>
+<% if addn_field_type_availability[:attachment_field] %>
+  <%= stylesheet_link_tag_with_rtl :'cdn/attachment-field' %>
+<% end %>
+<%= javascript_include_tag :'cdn/placeholder' %>
+<%= javascript_include_tag :'cdn/itil_doc_generator' %>
+<%= javascript_include_tag :'cdn/catalog_checklist' %>
+<%= javascript_include_tag :'cdn/service_item_dependent_field.js' %>
+<%= javascript_include_tag :'cdn/catalog_utils.js' %>
+<% if hasD42Access %>
+  <%= javascript_include_tag :'cdn/d42_ci_selector' %>
+<% end %>
+<% if is_shared_catalog %>
+<%= javascript_include_tag :'cdn/applicable_to_clients.js' %>
+<% end %>
+<%= stylesheet_link_tag_with_rtl :'cdn/filter-component' %>
+<div id="serviceitem-container">
+  <%= f.hidden_field :version , value: (@item.version if @item.version) %>
+  <input type="hidden" name="catalog_item[outdate_translation]" id="outdate_translation" value="false">
+  <% help_url = Account.current.msp? ? 'https://msp.support.freshservice.com/en/support/solutions/articles/50000011683' : 'https://support.freshservice.com/solution/articles/199643-configuring-the-service-catalog-agent-guide-' %>
+  <div class="fs-banner error mt0 mb16 hide" id="doc-temp-data-type-change-error">
+    <div class="banner-content">
+      <%= t('js_translations.document_template.data_type_change_error').html_safe %>
+    </div>
+  </div>
+  <h3 class="admin-title"><%= t("catalog.category.item.general_details")%><a class="ficon-help help_link" target="_blank" href="<%= help_url %>"><%= t("catalog.category.item.help")%></a></h3>
+  <div class="pull-left service_item_pic">
+    <div class="pos-rel" id="profile_pic_box">
+      <%= view_icon(@item, :medium, :profile_pic)%>
+      <%= f.hidden_field :icon_name , value: (@item.icon_name if !@item.icon_name.eql?("service-catalog-services-default")) %>
+      <%= hidden_field_tag :remove_icon ,0 %>
+      <div class="profile_pic_overlay">
+        <% isIcon = @item.icon && @item.icon.id %>
+        <%= f.fields_for "icon_attributes", @item.icon do |icon_form| %>
+          <%= icon_form.file_field :content, hidden: true , onchange: "update_image(this)", id: "file_upload", accept: "image/jpeg, image/png, image/gif, image/tiff, image/bmp" %>
+            <i class="fsize-18 ficon-upload" onclick="jQuery('#file_upload').click()" id='upload_icon'></i>
+            <%= hidden_field_tag (isIcon ? 'catalog_item[icon_attributes][id]' : nil), 
+                                  (isIcon  ? @item.icon.id : "-1"),  
+                                  id: "catalog_item_icon_attributes_id" %>
+            <%= hidden_field_tag (isIcon ? 'catalog_item[icon_attributes][_destroy]' : nil), 
+                                  (isIcon ? "0" : "-1"), 
+                                  id: "catalog_item_icon_attributes__destroy"%>                        
+        <% end %>
+          <i class="icon-trash" onclick="delete_image()" id='delete_icon'></i>
+      </div>
+    </div>
+  </div>
+  <div class="pull-left service_item_details">
+    <div class="control-group">
+      <%= f.label(:name, required_star(t('catalog.category.item.item_name')), :class=>"control-label") %>
+      <div class="controls">
+        <%= f.text_field :name, :value=>@item.name.try(:html_safe), :class => "name required span5" %>
+      </div>
+    </div>
+    <% if isCategoryHierarchyAllowed %>
+      <div class="control-group">
+        <%= f.label :category_id, required_star(t('catalog.category_title')), class: 'control-label' %>
+        <div class="controls">
+          <input type="text" name="catalog_item[category_id]" placeholder="<%= t('catalog.category.item.choose') %>" id="item_category" class="required w366 item_category" />
+        </div>
+      </div>
+    <% else %>
+      <div class="control-group">
+        <%= f.label :category_id, required_star(t('catalog.category_title')), class: 'control-label' %>
+        <div class="controls">
+          <%= f.select :category_id, "<option></option>".html_safe << construct_category_options_tag(current_workspace.catalog_categories,@item.category_id).html_safe, {}, {:class =>"required w366 select2", :placeholder => "#{t('catalog.category.item.choose')}", :id => "item_category"} %>
+        </div>
+      </div>
+    <% end %>   
+    <div class="control-group">
+      <%= f.label(:short_description, required_star(t('catalog.category.item.short_description')), :class=>"control-label") %>
+      <div class="controls">
+        <%= f.text_field :short_description, :value=>@item.short_description.try(:html_safe), :class => "span5 description required",:id =>"item_short_description" %>
+      </div>
+    </div>
+    <div class="control-group">
+      <%= f.label(:description, required_star(t('catalog.category.category_description')), :class=>"control-label") %>
+      <div class="controls">
+         <%= f.text_area :description, :value=>@item.description, :class => "description required_redactor",:id =>"item_description" %>
+      </div>
+    </div>
+    <div class="row-fluid">
+        <div class="control-group" id="costDiv">
+          <%= f.label(:cost, ("#{t('catalog.category.item.cost')}"+ "(#{@currency_symbol})"), :class=>"control-label") %>
+          <div>
+            <div class="txt_box">
+              <%= f.text_field :cost, :value=>@item.cost_in_dollars, :class=>"blank_positive_number" %>
+            </div>
+            <div class="portal_vis">
+              <%= f.check_box :cost_visibility %><span><%= f.label :cost_visibility, I18n.t("catalog.category.item.visible_in_portal") %></span>
+            </div>
+          </div>
+        </div>
+        <div class="control-group" id="deliveryDiv">
+          <%= f.label(:delivery_time, ("#{t('catalog.category.item.estimated_delivery')}(Hr)"), :class=>"control-label") %>
+          <div>
+            <div class="txt_box">
+              <%= f.text_field :delivery_time, :value=>@item.delivery_time, :class=>"blank_positive_number" %>
+            </div>
+            <div class="portal_vis">
+              <%= f.check_box :delivery_time_visibility %><span><%= f.label :delivery_time_visibility, I18n.t("catalog.category.item.visible_in_portal") %></span>
+            </div>
+          </div>
+        </div>
+        <div class="control-group" id="requested_for_config">
+          <%= f.label(:requested_for, t('catalog.category.item.requested_for'), class: 'control-label') %>
+          <%= f.select :requested_for, "<option></option>".html_safe, {}, {class: "requested_for_config w366 select2 disabled", :placeholder => "#{t('cmdb.items.map.select')}", id: 'requested_for'} %>
+        </div>
+        <input type="hidden" name="catalog_item[requested_for]" id="catalog_item_requested_for_field">
+      </div>
+        <div id='default_loaner_fields'>
+          <div class="row-fluid">
+            <div class="control-group mt20">
+              <label class="muted">Location</label>
+              <select placeholder="-- Choose --" class="w366">
+                <option></option>
+              </select>
+            </div>
+          </div>
+          <div class="row-fluid">
+            <%element =content_tag(:div, text_field("loaner_from_date", "from_date_date", :class   => "datepair date", :placeholder => placeholder_format) + text_field("loaner_to_date", "from_date_time", 
+                              :class => "datepair time",:id => "from_time",:placeholder => "HH:MM"), 
+                               :class => "date_time_box" )%>
+            <div class="cntr_name clearfix mt20 control-group">
+              <%=content_tag(:div, content_tag(:label, I18n.t("portal.catalog_item.from"),:class => "muted") + element.html_safe)%>
+              <%=content_tag(:div, content_tag(:label, I18n.t("portal.catalog_item.to"),:class => "muted") + element.html_safe)%>
+            </div>
+          </div>
+      </div>
+    </div>
+    <div class="row-fluid">
+      <div class="control-group hide">
+          <%= f.label :visibility, t("catalog.category.visibility"), :class =>"control-label"%>
+          <div class="controls">
+            <%= f.select :visibility, options_for_select([[t("catalog.category.visibility_draft"), Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:draft]], [t("catalog.category.visibility_published"), Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:published]] ],:selected => @item.visibility),{},{:id=>"visibility", :class => 'select2 w100'} %>
+          </div>
+      </div>
+  </div>
+  <div class="clearBoth"></div>
+</div>
+
+<% if is_shared_catalog %>
+  <div id="item_applicability_section">
+    <h2 class="title"><%= t('catalog.category.item.group_visibility')%></h2>
+    
+    <%= render partial: 'applicable_to_clients', locals: { f: f } %>
+    <%= render partial: 'item_applicability', locals: { f: f } %>
+    
+    <!-- Separator between Item Applicability and Custom Fields sections -->
+    <div class="catalog_subject_border"></div>
+  </div>
+<% end %>
+
+<div id="srcustom_fields_container">
+  <%= render :partial => "itil/custom_fields/itil_drag_drop_custom_fields" ,:locals => {:is_po_fields => false, :support_shared_fields => true, :ul_id => "catalog_item", :module_name => "service_catalog", :support_archive_fields => true, :addn_field_type_availability => addn_field_type_availability } %>
+  <%= render :partial => "itil/field_templates/field_template_translations" %>
+</div>
+
+
+<%= f.hidden_field :package%>
+<%= render :partial => "catalog_additional_items", :locals => {f: f}%>
+
+<% if show_checklist_tab %>
+  <%= render partial: "catalog_checklist" %>
+<% end %>
+
+<div id="catalog_settings">
+  <div class="fulfill_options_wrap">
+    <h2 class="title fulfill-options-title"><%= t('catalog.category.item.service_item_setting')%> </h2>
+
+    <% if (has_cmdb_access || Account.current.esm_cloud_type?) %>
+    <span class="sub-title fulfill-options-title"> <%= t('catalog.category.item.fulfillment_opts')%></span>
+    <p class="items_info">
+      <%if hasD42Access %>
+        <%= t('js_translations.d42.info') %>
+      <% else %>
+        <%= CustomTranslate.by_cloud_strategy('catalog.category.item.fulfillment_opts_text')%>
+      <% end %>
+    </p>
+
+    <% if @products.present? %>
+      <%products = @products.collect{|a| [a.name,a.id,{ 'data-ci_type_id' => a.ci_type_id}]} %>
+      <%products.unshift(["...",0,nil])%>
+    <%end%>
+
+    <div class="row-fluid fulfill_options">
+    <% if !Account.current.esm_cloud_type? %>
+      <span class="span6">
+          <div class="controls flex-radio-wrap">
+            <label class="radio flex-radio">
+              <input type="radio" value="0" class="fullfill_type"   name="fullfill_type" id="fullfill_hardware">
+              <label for="fullfill_hardware">  <%= t('catalog.category.item.' + (hasD42Access ? 'devices' : 'hardware_or_consumable'))%>   </label>
+            </label>
+            <% if !hasD42Access || has_software_feature %>
+              <label class="radio flex-radio">
+                  <input type="radio" value="1" class="fullfill_type"   name="fullfill_type" id="fullfill_software">
+                  <label for="fullfill_software">  <%= hasD42Access ? t('js_translations.d42.software') : t('user.software')%>   </label>
+              </label>
+            <% end %>
+            <label class="radio flex-radio">
+              <input type="radio" value="2" class="fullfill_type"   name="fullfill_type" id="fullfill_document">
+              <label for="fullfill_document">  <%= t('catalog.category.item.document')%>   </label>
+            </label>
+          </div>
+          <div class="controls fulfill-hardware">
+          <%if hasD42Access%>
+              <div>
+                <label><%= t('js_translations.d42.label') %></label>
+                <%= render partial: "d42_ci_selector", locals: { item: @item } %>
+              </div>
+            <%else%>
+                <div>
+                  <%= f.label :ci_type_id, t(Asset::CiTypeToAssetType.ci_type_to_asset_type("cmdb.ci_type.placeholder")), :class => 'inline'%>
+                  <span class='asset_type_helper'></span>
+                </div>
+              <% if @asset_types.present? %>          
+                <%= f.select :ci_type_id, "<option></option>".html_safe << construct_ci_options_tag(@asset_types,@item.ci_type_id).html_safe, {}, {:class => "w366 select2 ", :placeholder => "#{t('catalog.category.item.choose')}", :id => 'ci_type'} %>
+              <%else%>
+                <%= f.select :ci_type_id, "<option></option>".html_safe, {}, {:class => "w366 select2 ", :placeholder => "#{t('catalog.category.item.choose')}", :id => 'ci_type'} %>
+              <%end%>
+            <%end%>
+          </div>
+      </span>
+      <% else %>
+      <%# ESM: no fulfillment radios — document when template present, else hardware (hidden value only) %>
+      <input type="hidden" name="fullfill_type" value="<%= @item.template_id.present? ? '2' : '0' %>" id="fullfill_document">
+      <% end %>
+    </div>
+
+    <%if !hasD42Access%>
+      <% unless Account.current.esm_cloud_type? %>
+      <div class="row-fluid producttype fulfill-hardware mt10">
+        <span class="span6">
+            <%= f.label :product_id, t("reports.timesheet_reports.index.select_product"), :class => "inline"%>
+            <div class="controls">
+                  <%= render partial: "itil/products_dropdown", locals: {
+                      field_name: "catalog_item[product_id]",
+                      field_id: "item_product_type_id",
+                      class_names: "dropdown w357",
+                      placeholder_value: I18n.t('lookup_fields.placeholders.input_placeholder'),
+                      no_match_text:  I18n.t('lookup_fields.placeholders.no_data_found'),
+                      selected_product_id: @item.product_id
+                  } %>
+            </div>
+        </span>
+      </div>
+      <% end %>
+    <% end %>
+
+    <div id="auto-gen-doc-mapping-tooltip-source" class="hide" aria-hidden="true">
+      <div class="auto-gen-doc-mapping-tooltip">
+        <div class="tooltip-title"><%= t('catalog.category.item.auto_gen_doc_toggle_tooltip_with_signature_title') %></div>
+        <div class="tooltip-body"><%= t('catalog.category.item.auto_gen_doc_toggle_tooltip_with_signature_intro') %></div>
+        <ul class="tooltip-list">
+          <li><%= t('catalog.category.item.auto_gen_doc_toggle_tooltip_mandatory_placeholders') %></li>
+          <li><%= t('catalog.category.item.auto_gen_doc_toggle_tooltip_signee_name') %></li>
+          <li><%= t('catalog.category.item.auto_gen_doc_toggle_tooltip_signee_email') %></li>
+        </ul>
+      </div>
+    </div>
+
+    <% unless Account.current.esm_cloud_type? %>
+    <div class="row-fluid fulfill-software mt10">
+      <label for="catalog_item[product_id]"><%= t("catalog.category.item.choose_software")%></label>
+      <input type="hidden" name="catalog_item[ci_type_id]" class="software-list"/>
+      <input type="hidden" name="catalog_item[<%= hasD42Access ? 'software_component_id' : 'product_id' %>]" class="software-list software-list-select" placeholder="<%= I18n.t('common_js_translations.search') %>"/>
+    </div>
+    <% end %>
+
+      <div class="row-fluid fulfill-document mt10">
+        <div class="fs-banner warning mt0 mb16 hide" id="new-placeholder-warning">
+          <div class="banner-content">
+            <%= t('js_translations.document_template.new_placeholder_warning') %>
+          </div>
+        </div>
+        <label for="catalog_item[template_id]">
+          <%= t("catalog.category.item.select_or_choose_template")%>
+          <% unless Account.current.esm_cloud_type? %>
+            <span class="required_star">*</span>
+          <% end %>
+        </label>
+        <input type="hidden" name="catalog_item[template_id]" class="template-list template-list-select">
+        
+        <div class="template-wrapper">
+          <div class="template-selection">
+            <%= f.select :template_id, options_for_select(Workspace.current.document_templates.active.not_deleted.collect { |doc| [doc.name, doc.id, {'data-attach-id': doc.attachment&.id, 'data-attach-url': doc.attachment&.attachment_url_for_api}] }, @item.template_id), {include_blank: '...'},{:class => "select2 doc-template-list #{'required' unless Account.current.esm_cloud_type?}" }%>
+          </div>
+          <a href="/ws/<%= @item.workspace_id %>/a/admin/document-templates/new" target="_blank"> 
+            <span class="ficon-add-white mr5"></span><%= I18n.t("js_translations.document_template.add_template") %>
+          </a>
+        </div>
+        <div id="doc-view-mapper">
+        </div>
+        <div id="auto-generate-document" class="hide">
+        <% if !Account.current.old_sandbox? %>
+          <span id="auto-generate-document-toggle" class="tooltip" data-original-title="<div class='auto-generate-document-tooltip-content fsize-12 semi-bold'><%= t('catalog.category.item.auto_gen_doc_toggle_tooltip_without_signature') %></div>" data-html="true">
+            <%= f.check_box :auto_gen_document %>
+          </span>
+          <div>
+            <p class="mb0 sub-title"><%= t('catalog.category.item.auto_gen_document_info') %></p>
+            <p class="mb0 pl10 fsize-12">
+              <%= t('catalog.category.item.workflow_automation_info') %>
+              <a class="semi-bold" href='https://support.freshservice.com/en/support/solutions/articles/50000010595-generating-documents-using-workflow-automator' target="_blank" rel="norefferer noopener">
+                <%= t('common.learn_more') %>
+              </a>
+            </p>
+            <% if show_checklist_tab %>
+              <div class="fs-banner info ml10 mt8 mb0 hide" id="checklist-impact-info-banner">
+                <div class="banner-content">
+                  <span class="user-text content-text">
+                    <%= t('catalog.category.item.checklist_impact_info') %>
+                  </span>
+                </div>
+              </div>
+            <% end %>
+          </div>
+        <% else %>
+          <%= f.check_box :auto_gen_document %>
+          <div class="sub-title">
+            <%= t('catalog.category.item.auto_gen_document') %>
+            <span class="auto-gen-desc">
+              <%= t('catalog.category.item.auto_gen_document_desc')%>
+            </span>
+          </div>
+        <%end%>
+          
+        </div>
+      </div>
+    <%end%>
+
+    <div class="row-fluid mt12">
+      <div class="control-group allow_attach">
+        <div class="checkbox">
+          <label>
+            <%= f.check_box :attachment_visibility %><%= t('catalog.category.item.attachment_visible') %>
+          </label>
+        </div>
+        <div class="mandatory-attachment">
+          <label>
+            <%= f.check_box :attachment_mandatory %>
+            <%= t('catalog.category.item.mandatory_attachment') %>
+          </label>
+        </div>
+
+      </div>   
+			<% if has_cmdb_access %>
+        <div class="control-group mark_as_loaner">
+          <div class="checkbox">
+            <label>
+              <input type="checkbox" value="1" id="catalog_item_type_toggle" <%= (@item.item_type == 2) ? "checked" : '' %> >
+              <%= t('catalog.category.item.mark_as_loaner') %> 
+            </label>
+          </div>
+        </div>
+			<%end%>
+      <% if has_cmdb_access || is_shared_catalog %>
+				<div class="control-group quantity_visible">
+					<div class="checkbox">
+						<label>
+							<%= f.check_box :quantity_visibility %><%= t('catalog.category.item.quantity_visible') %>
+						</label>
+					</div>
+				</div>
+      <%end%>
+    </div>
+    
+    <div class="row-fluid hide">
+        <label class="radio">
+          <%= f.radio_button :item_type, Catalog::ItemConstants::ITEM_TYPE[:software], class: 'software-radio' %>
+          <%= f.label :item_type,"#{t('catalog.category.item.software_item')}", :value => Catalog::ItemConstants::ITEM_TYPE[:software]%>
+        </label>
+        <label class="radio">
+          <%= f.radio_button :item_type, Catalog::ItemConstants::ITEM_TYPE[:permanent] %>
+          <%= f.label :item_type,"#{t('catalog.category.item.permanent_item')}", :value => Catalog::ItemConstants::ITEM_TYPE[:permanent]%>
+        </label>
+        <label class="radio">
+          <%= f.radio_button :item_type, Catalog::ItemConstants::ITEM_TYPE[:loaner]%>
+          <%= f.label :item_type,"#{t('catalog.category.item.temporary_item')}", :value => Catalog::ItemConstants::ITEM_TYPE[:loaner]%>
+        </label>
+          <label class="radio">
+            <%= f.radio_button :item_type, Catalog::ItemConstants::ITEM_TYPE[:document], class: 'document-radio'%>
+            <%= f.label :item_type,"#{t('catalog.category.item.document')}", :value => Catalog::ItemConstants::ITEM_TYPE[:document]%>
+          </label>
+    </div>
+
+    <div class="catalog_subject_border"></div>
+
+  </div>
+
+  <% unless is_shared_catalog %>
+    <%= render partial: 'item_applicability', locals: { f: f } %>
+  <% end %>
+
+  <div class = "catalog_subject_border compose-request">
+    <div class="sub-title">
+      <%= t('catalog.category.item.compose_subject') %>   
+      <h5 class="muted">
+        <%=t('catalog.category.item.compose_subject_message')%>
+      </h5>
+    </div>
+
+    <div >
+      <a href="#" class="link_placeholder"><%=t('catalog.category.item.insert_placeholder')%></a>
+      <div>
+        <%= f.label(:subject, t('catalog.category.item.subject'), :class=>"control-label") %>
+        <%= f.text_field :subject, {:value=>@item.subject.try(:html_safe),:id => "subject_default",:class=>"control-label insert-placeholder-target", autocomplete: "off"} %>
+      </div> 
+    </div>
+  </div>
+
+</div>
+
+  <a id="trigger-doc-gen-mapping" class="hide" href="javascript:void(0)"
+    title="<%= I18n.t("js_translations.document_template.#{doc_list_view_enabled ? 'map_doc_placeholders' : 'mapping_title'}")%>" data-submit-label="<%=I18n.t('save')%>" data-close-label="<%=I18n.t('cancel')%>" data-width="500px" data-classes="side-modal auto-height"
+    rel="freshdialog" data-target="#doc-gen-mapping"></a>
+  <input id="doc_template" type="hidden" name="catalog_item[doc_template]">
+  <input id="signature_list" type="hidden" name="catalog_item[signature_list]">
+  <div id="doc-gen-mapping" class="hide">
+    <div class="mapping-wrapper">
+      <div class="mapping-desc mt8"><%= I18n.t("js_translations.document_template.#{doc_list_view_enabled ? 'map_doc_placeholders_desc' : 'mapping_desc'}")%></div>
+      <div id="map-fields-modal">
+        <div class='sloading loading-small loading-block'></div>
+      </div>
+    </div>
+    <div class="doc-viewer">
+      <div class="loading" id="loader">
+        <img src="/assets/portal_v2/loading.svg" class="loading-icon" alt="<%= I18n.t('common_js_translations.loading_msg') %>" >
+      </div>
+      <div id="iframeContainer" class="iframe-container"></div>
+    </div>
+    <div id="private-placeholder-warning" class="hide">
+      <div class="warning-content">
+        <div class="info-container">
+          <p class="warning-message">
+            <%= I18n.t('js_translations.user_field_groups.doc_gen_placeholder_warning').html_safe %>
+          </p>
+          <p class="want-to-proceed">
+            <%= I18n.t('js_translations.user_field_groups.want_to_proceed') %>
+          </p>
+        </div>
+        <div class="actions-container">
+          <button class="btn" id="pp-cancel-save">
+            <%= I18n.t('js_translations.cancel') %>
+          </button>
+          <button class="btn btn-primary" id="pp-proceed-to-save">
+            <%= I18n.t('js_translations.proceed') %>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="placeholder-info placeholder-info-tab-view" id="doc-gen-place-dialog">
+      <button type="button" id= "doc-gen-placeholder-close" class="placeholder_close x_close"></button>
+      <% 
+        doc_placholders = document_generation_place_holders(@item)
+        doc_placholders[:service_item].concat(ApplicationHelper.sr_field_placeholders)
+        placeholders = WorkspaceStrategies::Helpers::ServiceCatalog.fetch(:allow_doc_fields) ? document_generator_fields.merge!(doc_placholders) : doc_placholders
+        tab_data = { tooltip: ['custom_fields'] }
+      %>
+      <%= render partial: 'shared/placeholders_tab_view', locals: { placeholders: placeholders, module_name: "document", tab_data: tab_data, show_relative_day: doc_list_view_enabled } %>
+    </div>
+  </div>
+
+  <% if !Account.current.old_sandbox? %>
+    <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+    <a id="trigger-auto-gen-doc-confirm-modal"
+      href="javascript:void(0)"
+      data-backdrop="static"
+      data-title="<%= t('catalog.category.item.heads_up')%>"
+      data-target="#auto-gen-doc-confirm-modal"
+      data-submit-label="<%= t('proceed') %>"
+      data-close-label="<%=I18n.t('cancel')%>"
+      data-close-on-submit="true"
+      data-width="512px"
+      rel="freshdialog"
+      data-keyboard="false"
+      data-classes="service-item-confirm-modal auto-height modal-medium"
+    >
+    </a>
+    <div id="auto-gen-doc-confirm-modal" class="hide">
+      <div class="warning-content">
+        <p>
+          <%= t('catalog.category.item.auto_gen_document_warning') %>
+        </p>
+      </div>
+    </div>
+  <%end%>
+  <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+  <a id="trigger-save-sr-fields-modal"
+    data-backdrop="static"
+    title="<%= I18n.t('js_translations.document_template.save_changes')%>"
+    data-target="#save-sr-form-confirm-modal"
+    data-submit-label="<%= t('js_translations.common.save_and_continue') %>"
+    data-submit="false"
+    data-width="424px"
+    data-classes="modal-small"
+    rel="freshdialog"
+    data-keyboard="false">
+  </a>
+  <div id="save-sr-form-confirm-modal" class="hide">
+    <div class="warning-content">
+      <p><%= t("js_translations.document_template.save_fields") %></p>
+    </div>
+    <div class="warning-shimmer">
+      <div class="sr-shimmer-row sr-shimmer-medium"></div>
+      <div class="sr-shimmer-row"></div>
+      <div class="sr-shimmer-row sr-shimmer-medium"></div>
+    </div>
+  </div>
+
+<% content_for :pagefixed do %>
+  <%= render partial: "subject_placeholder", locals: { item: @item } %>
+<% end %>
+
+  <%= javascript_tag do %>
+    //nested_column plugin needs below variables to load properly
+    window['translate'] = {};
+    tf_lang = translation_keys;
+    translate.get = function(name){
+      return tf_lang[name] || "";
+    };
+    is_single_ws_mode = <%= Account.current.workspaces.single_workspace_mode %>;
+    df_status = <%= current_account.features_included?(:default_category) ? true : false %>
+    global_workspace = <%= Workspace.current.try(:global_workspace?) || false %>;
+    agentEditorFroalaInstance = null;
+    userFieldsData = {
+      notOldSandbox: <%= not_old_sandbox %>,
+      hasManageRestrictedFieldGroupPlaceholdersPrivilege: <%= has_manage_restricted_field_group_placeholders_privilege %>,
+      privateFieldPlaceholders: <%= private_contact_fields_placeholders %>,
+      htmlPlaceholders: <%= html_placeholders %>
+    };
+    docGenViaWorkflowEnabled = <%= !Account.current.old_sandbox? %>
+    docListViewEnabled = <%= doc_list_view_enabled %>;
+    locationLfOptions = <%= location_tree(current_account&.cmdb_locations.arrange(:order => :name)).to_json.html_safe %>;
+    initiallySelectedDocTemplate = <%= raw selected_doc_template %>;
+    currentlySavedDocTemplate = initiallySelectedDocTemplate;
+    initialDocTempNewlyAddedPlaceholders = {};
+    initialDocTempNewlyAddedSignatures = {};
+    docGenPlaceholders = <%= raw placeholders.to_json %>;
+    hasD42Access = <%= hasD42Access %>;
+    agentChecklistEnabled = <%= agent_checklist_enabled %>;
+    showChecklist = <%= show_checklist_tab %>;
+
+    jQuery(document).ready(function() {
+      jQuery("#default_loaner_fields select").select2().select2("disable", true);
+
+      jQuery(".visibility_setting").change(function() {
+        var $this = jQuery(this);
+        var userType = $this.data('userType');
+
+        var grpVisContElem, disGrpVisCont, wsVisContElem, disWsCont;
+
+        if (userType == "requester") {
+          grpVisContElem = jQuery("#requester-groups-container");
+          disGrpVisCont = $this.find('option:selected').val() == "<%= Catalog::ItemConstants::REQUESTER_GROUP_VISIBILITY[:group_level] %>";
+
+          grpVisContElem.toggleClass("hide", !disGrpVisCont);
+          // Handle both ITSM mode (.visible-group) and MSP mode (.requester-group-search-select2) fields
+          grpVisContElem.find(".visible-group").toggleClass("required", disGrpVisCont);
+          grpVisContElem.find(".requester-group-search-select2").toggleClass("required", disGrpVisCont);
+        } else {
+          grpVisContElem = jQuery("#agent-groups-container");
+          wsVisContElem = jQuery("#workspaces-container");
+
+          if ($this.find('option:selected').val() == "<%= WorkspaceStrategies::Helpers::ServiceCatalog.fetch('agent_group_visibility_scope')[:group_level] %>") {
+            disWsCont = false;
+            disGrpVisCont = true;
+          } else if ($this.find('option:selected').val() == "<%= WorkspaceStrategies::Helpers::ServiceCatalog.fetch('agent_group_visibility_scope')[:workspace_level] %>") {
+            disWsCont = true;
+            disGrpVisCont = false;
+          } else {
+            disWsCont = false;
+            disGrpVisCont = false;
+          }
+
+          grpVisContElem.toggleClass("hide", !disGrpVisCont);
+          grpVisContElem.find(".visible-group").toggleClass("required", disGrpVisCont);
+
+          wsVisContElem.toggleClass("hide", !disWsCont);
+          wsVisContElem.find(".visible-group").toggleClass("required", disWsCont);
+        }
+      });
+    });
+
+<% if has_cmdb_access %>
+    asset_type_val=null;
+    product_type_val=null;
+
+    jQuery("#ci_type").change(function(){
+      jQuery('#item_product_type_id').empty();
+      var value= jQuery("input[name='catalog_item[item_type]']:checked").val();
+      var ci_type_id = jQuery("#ci_type option:selected").val();
+        jQuery.ajax({
+          url: "<%= resource_locator(:catalog_items, :fetch_product_types) %>",
+          type: "get",
+          data: { ci_type: ci_type_id,item_type: value} ,
+          beforeSend: function(e){
+                asset_type_val=jQuery('#ci_type').val();
+                if(asset_type_val == ""){
+                  product_type_val="";
+                }
+          },
+          success: function (data) {
+                var value_to_set="";
+                if (data.results.length > 1)
+                {
+                  jQuery.each(data.results,function(index,obj){
+                    if(obj.id==0){obj.id="";}
+                    jQuery('#item_product_type_id').append(jQuery('<option/>', {
+                                                  text: obj.text,
+                                                  value: obj.id,
+                                                  data: {
+                                                    ci_type_id: obj.ci_type
+                                                  }
+                                              }));
+                    if(obj.id==product_type_val){
+                      value_to_set=obj.id;
+                    }
+                  });
+                }
+                jQuery('#item_product_type_id').select2("val",value_to_set);
+          }          
+        });
+    });
+  <% end %>
+<% end %>
+
+<script type="text/javascript">
+var oldFormData, formUpdated = false;
+var isDocumentFulfillmentType = <%= !Account.current.old_sandbox? && @item.item_type === 102 %>;
+var showFulfillTypeChangeModal = <%=params[:action] == 'edit' %>;
+var savedFullfillType;
+<%
+  fulfillmentTypeMap = {
+    101 => has_sw_access && hasD42Access ? t('js_translations.d42.software') : t('user.software'),
+    102 => t('catalog.category.item.document'),
+    'default' => hasD42Access ? t('catalog.category.item.devices') : t('catalog.category.item.hardware_or_consumable')
+  }
+  savedFulfillmentTypeName = fulfillmentTypeMap[@item.item_type] || fulfillmentTypeMap['default']
+  date_format = AccountConstants::DATA_DATEFORMATS[AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format]][:datepicker].to_json
+%>
+var account_date_format = JSON.parse('<%= date_format.html_safe %>');
+jQuery("#upload_icon, #delete_icon").hide();
+
+function enableVisibleInPortal(e){
+    var $el = e && (e.currentTarget ? jQuery(e.currentTarget) : e );
+    if($el.val() == ""){
+      $el.parents(".control-group")
+            .find(".portal_vis input[type='checkbox']")
+            .prop("checked",false)
+            .attr("disabled",true);
+    }
+    else{
+      $el.parents(".control-group")
+          .find(".portal_vis input[type='checkbox']")
+          .removeAttr("disabled");
+    }
+  }
+
+  function update_image(input) {
+     if (input.files && input.files[0]) {
+        if((/\.(gif|jpg|jpeg|tiff|png|bmp)$/i).test(input.files[0].name)){
+           var reader = new FileReader();
+
+           reader.onload = function (e) {
+             var profile_pic = jQuery(".profile_pic");
+             profile_pic.children().remove();  
+             profile_pic.append(jQuery("<div>").addClass("requester-img").css('background-image', 'url(' + e.target.result + ')'))
+             jQuery('#upload_icon').removeClass("center_upload");
+             jQuery("#catalog_item_icon_attributes__destroy").removeAttr('value');
+             jQuery('#catalog_item_icon_name').val('');
+             jQuery('#remove_icon').val(0);
+           }
+           reader.readAsDataURL(input.files[0]);
+        }
+        else {
+          input.value="";
+          toastr.error("<%= I18n.t('error_inline_type') %>");
+        }
+     }
+    }
+  function delete_image() {
+    var profile_pic = jQuery(".profile_pic");
+    profile_pic.children().remove();  
+    profile_pic.append(jQuery("<span>").addClass("service-catalog-services-default"));
+    jQuery('#delete_icon').hide();
+    jQuery('#upload_icon').addClass("center_upload");
+    jQuery('#file_upload,#catalog_item_icon_name').val('');
+    jQuery("#catalog_item_icon_attributes__destroy").val("1");
+    jQuery('#remove_icon').val(1);
+  }
+
+  function formEdited(e){
+      if(e && e.target.id != 'visibility') {
+        formUpdated = true;
+        jQuery('form#catalogItem input, form#catalogItem select, form#catalogItem textarea').off('change.formEdited');
+        jQuery("form#catalogItem").off(".formEdited");
+      }      
+  }
+  
+jQuery(document).ready(function() {
+  setTimeout(function(){
+    //jQuery('[data-spy="scroll"]').scrollspy('refresh');
+    addAttachmentMandatoryBlock();
+  },200);
+  jQuery("#confirmModal").detach().appendTo("body");
+  jQuery("select").not(jQuery("#custom_item_field_form select, #applicable-action-type-select")).select2();
+  jQuery('#catalog_item_group_visibility,#catalog_item_agent_group_visibility').select2({minimumResultsForSearch: Infinity});
+
+  jQuery('#save_and_publish').click(function(){
+    jQuery('#visibility').select2('val',2).trigger('change');
+    setJsonData();
+    if(hasD42Access) {
+      D42CiSelector.setD42CiTypes();
+    }
+    jQuery('#catalogItem').submit();
+  });
+  jQuery('#save_as_draft').click(function(){
+    jQuery('#visibility').select2('val',1).trigger('change');
+    setJsonData();
+    if(hasD42Access) {
+      D42CiSelector.setD42CiTypes();
+    }
+    jQuery('#catalogItem').submit();
+  });
+  jQuery("#update_preview").click(function(ev){
+    <% if Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:draft] != @item.visibility%>
+      var itemName=jQuery('#catalog_item_name').val(),
+          confirmPreview=confirm( itemName+" "+"<%= t('catalog.category.confirm_preview').html_safe%>"+"\n\n"+ "<%= t('catalog.category.preview_warning').html_safe%>");
+      
+      if(confirmPreview) {
+        jQuery('#visibility').select2('val',1).trigger('change');
+      } 
+      else {
+        ev.stopImmediatePropagation();
+        ev.preventDefault();
+      }
+    <%end%>
+  });
+
+  jQuery('#costDiv i, #deliveryDiv i').click(function(ev){
+      jQuery(this).next('.popup').toggle();
+      ev.stopPropagation();
+  });
+
+  jQuery("#catalog_item_cost,#catalog_item_delivery_time").on("keyup", enableVisibleInPortal);
+
+  enableVisibleInPortal(jQuery("#catalog_item_cost"));
+  enableVisibleInPortal(jQuery("#catalog_item_delivery_time"));
+
+  setTimeout(function(){
+    layoutResize(".catalog_form_container","#catalog_sidebar");
+    var offsetTop = 120 + onboardingHeaderOffset();
+    jQuery('#catalog_nav_bar').stick_in_parent({ offset_top: offsetTop});
+  },100);
+
+  jQuery(window).on('bannerLoaded',function(){
+    layoutResize(".catalog_form_container","#catalog_sidebar");
+    jQuery('#catalog_nav_bar').trigger("sticky_kit:recalc");
+  });
+  
+  jQuery('#catalog_item_quantity_visibility').itoggle({
+    checkedLabel: 'On',
+    uncheckedLabel: 'Off'
+  });
+
+  jQuery('#catalog_item_attachment_visibility').itoggle({
+    checkedLabel: 'On',
+    uncheckedLabel: 'Off'
+  }).change(function(){
+    addAttachmentMandatoryBlock();
+  });
+
+  jQuery('#catalog_item_auto_gen_document').itoggle({
+    checkedLabel: 'On',
+    uncheckedLabel: 'Off'
+  }).change(function(e) {
+    showHideChecklistImpactInfoBanner();
+  });
+
+  function addAttachmentMandatoryBlock(){
+    var isAttachmentEnabled = jQuery("div.allow_attach a.toggle-button").hasClass("active");
+    if(isAttachmentEnabled)
+    {
+      jQuery(".mandatory-attachment").show();
+    }
+    else
+    {
+      jQuery("#catalog_item_attachment_mandatory").prop("checked", false);
+      jQuery(".mandatory-attachment").hide();
+    }
+  }
+
+  jQuery("#catalog_item_type_toggle").itoggle({
+    checkedLabel: 'On',
+    uncheckedLabel: 'Off'
+  }).change(function() {
+    jQuery("input[name='catalog_item[item_type]']:unchecked:not(.software-radio, .document-radio)").click();
+  });
+
+  jQuery(document).click(function(){
+       jQuery("#costDiv .popup, #deliveryDiv .popup").hide();
+  });
+  jQuery('.link_placeholder').on("click", function(ev){
+        ev.preventDefault();
+        jQuery('#place-dialog').show(); 
+  });
+
+  jQuery("#item_product_type_id").change(function(){
+    product_type_val=jQuery(this).val();
+    if(jQuery('#ci_type').val() == 0 ){
+      var val_to_set=jQuery(this).find(':selected').data('ci_type_id');
+      jQuery('#ci_type').select2("val",val_to_set).change();
+    }
+  });
+
+  jQuery('.asset_type_helper').html(jQuery('<a></a>').addClass("ficon-help").attr('rel','asset-type-popover'));	
+
+  jQuery("[rel=asset-type-popover]").popover({	
+    delayOut: 2000,	
+    offset: 5,	
+    html: true,	
+    template: '<div class="dbl_left arrow"></div><div class="hover_card inner asset_help"><div class="content"><p></p></div></div>',	
+    content: function(){	
+      return "<%= I18n.t('catalog.item.asset_type_helptext').html_safe %>";	
+    }	
+  });
+
+  function get_asset_types(){
+    var value=jQuery("input[name='catalog_item[item_type]']:checked").val();
+    jQuery.ajax({
+              url: "/catalog/items/fetch_asset_types",
+              type: "get",
+              data: {item_type: value},
+              beforeSend: function(e){
+                asset_type_val=jQuery('#ci_type').val();
+                product_type_val=jQuery('#item_product_type_id').val();
+              },
+              success: function (data) {
+                var value_to_set="";
+                if (data.results.length > 0)
+                {
+                  jQuery('#ci_type').empty();
+                  jQuery.each(data.results,function(index,obj){
+                    if(obj.id==0){obj.id="";}
+                    jQuery('#ci_type').append(new Option(obj.text,obj.id));
+                    if(obj.id==asset_type_val){
+                      value_to_set=obj.id;
+                    }
+                  });
+                  jQuery('#ci_type').val(value_to_set).trigger('change');
+                }
+              }
+            });
+  }
+  //Fullfill Type
+  function handleFullfillType(selectedType){
+    if(selectedType === "1"){ //Fullfill Type software is selected
+      disableHardware();
+      disableDocument();
+      jQuery(".fulfill-software").show();
+      jQuery(".software-list").attr("disabled",false);
+      jQuery("input[name='catalog_item[item_type]'][value=101]").prop('checked', true);
+    } else if (selectedType === "0") { // Fullfill Type hardware selected
+      disableSoftware();
+      disableDocument();
+      jQuery(".mark_as_loaner, .quantity_visible, #ci_type").show().prop('disabled', false);
+      jQuery(".fulfill-hardware").show();
+      jQuery("input[name='catalog_item[item_type]'][value=1]").prop('checked', true);
+    } else if (selectedType === '2') { // document fullfill type selected.
+      disableSoftware();
+      disableHardware();
+      // clear any previous hardware/software choices
+      jQuery('.fulfill-hardware .select2-container').select2("val", '');
+      jQuery('.fulfill-software .select2-container').select2("val", '');
+      <% unless Account.current.esm_cloud_type? %>
+        jQuery('.doc-template-list').addClass('required');
+      <% end %>
+      jQuery('.fulfill-document').show();
+      jQuery('#doc-view-mapper').hide();
+      jQuery('#auto-generate-document').addClass('hide');
+      jQuery(".template-list").attr("disabled",false);
+      jQuery("input[name='catalog_item[item_type]'][value=102]").prop('checked', true);
+    }
+
+    permanent_or_loaner(false,true);
+  }
+
+  function disableHardware() {
+    var hardwareOptions = jQuery('#catalog_item_type_toggle, #catalog_item_quantity_visibility');
+    jQuery(".mark_as_loaner,.quantity_visible, #ci_type").hide().prop('disabled', true);
+    jQuery(".fulfill-hardware").hide();
+    jQuery(".controls.fulfill-hardware select").attr("disabled",true)
+    hardwareOptions.next('a').removeClass('active');
+    hardwareOptions.prop("checked",false);
+  }
+
+  function disableSoftware() {
+    jQuery(".software-list").attr("disabled",true)
+    jQuery(".fulfill-software").hide();
+    jQuery(".controls.fulfill-hardware select").attr("disabled",false);
+  }
+
+  function disableDocument() {
+    <% unless Account.current.esm_cloud_type? %>
+      jQuery('.fulfill-document').hide();
+      jQuery('.doc-template-list').select2("val", '');
+    <% end %>
+    jQuery('.doc-template-list').removeClass('required');
+    jQuery('#auto-generate-document .toggle-button').removeClass('active');
+  }
+
+ 
+  function permanent_or_loaner(ignore_confirm,refresh_scroll) {
+    var ignore_confirm = ignore_confirm || jQuery("#additional_items_list div").length == 0 ? true : false;
+    var value = jQuery("input[name='catalog_item[item_type]']:checked").val();
+    var docMapping = <%= RailsFullSanitizer.sanitize(@item.doc_template.to_json.html_safe) %>;
+    var signatureList = <%= RailsFullSanitizer.sanitize(@item.signature_list.to_json.html_safe) %>;
+
+    if (value == 1) {
+      jQuery('.additional_services_div, .quantity_visible, #deliveryDiv').show();
+      jQuery('#default_loaner_fields, .asset_type_helper, .fulfill-software, .fulfill-document').hide();
+      jQuery(".catalog_nav_list .catalog_nav_item:nth-child(3),.fulfill-hardware").show();
+    }
+    else if (value == 101) {
+      jQuery('.additional_services_div, #deliveryDiv').show();
+      jQuery('#default_loaner_fields,  .asset_type_helper, .fulfill-hardware, .fulfill-document').hide();
+      jQuery(".catalog_nav_list .catalog_nav_item:nth-child(3), .fulfill-software").show();
+    }
+    else if (value == 102){
+      jQuery('.mark_as_loaner, .quantity_visible, #deliveryDiv').hide();
+      jQuery('#default_loaner_fields, .asset_type_helper, .fulfill-software, .fulfill-hardware').hide();
+      jQuery(".additional_services_div, .catalog_nav_list .catalog_nav_item:nth-child(3), .fulfill-document").show();
+      var _documentGenerator = HBSUtils.getTemplates('document_generator/'),
+          fieldMapping = _documentGenerator['field_mapping'],
+          $docViewMapper = jQuery('#doc-view-mapper');
+      window.initiallySelectedDocFieldValidationMap = {};
+
+      var setInitialValueForField = function(newDocMapping, field) {
+        newDocMapping[field.name] = {
+          type: field.type,
+          value: ''
+        };
+        
+        if(['dropdown', 'lookup'].includes(field.type)) {
+          newDocMapping[field.name].id = '';
+          if(field.type === 'lookup') {
+            newDocMapping[field.name].data_source = field.field_options.data_source;
+          }
+        }
+      }
+        
+      if(initiallySelectedDocTemplate) {
+        if(docListViewEnabled) {
+          if(initiallySelectedDocTemplate.form && initiallySelectedDocTemplate.form.fields && initiallySelectedDocTemplate.form.fields.length) {
+            var newDocMapping = {};
+            initiallySelectedDocFieldValidationMap = getFieldValidationMap(initiallySelectedDocTemplate.form.fields, docMapping);
+            initiallySelectedDocTemplate.form.fields.forEach((field) => {
+              if (docMapping[field.name]) {
+                // keep mapping intact with doc temp placeholders, so that deleted placeholders are removed
+                if(initiallySelectedDocFieldValidationMap[field.name] && !initiallySelectedDocFieldValidationMap[field.name].isValid) {
+                  // If field is not valid, store initial value for the field
+                  setInitialValueForField(newDocMapping, field);
+                } else {
+                  newDocMapping[field.name] = docMapping[field.name];
+                  newDocMapping[field.name].type = field.type;
+                  // Remove id and data_source from the mapping if the current field type is not dropdown or lookup
+                  if(!['dropdown', 'lookup'].includes(field.type)) {
+                    delete newDocMapping[field.name].id;
+                    delete newDocMapping[field.name].data_source;
+                  }
+                }
+              } else {
+                // for a newly added placeholder, store a default mapping: {value: '', type: field.type}
+                setInitialValueForField(newDocMapping, field);
+                initialDocTempNewlyAddedPlaceholders[field.name] = newDocMapping[field.name];
+              }
+            });
+            docMapping = newDocMapping;
+          }
+        } else {
+          if(initiallySelectedDocTemplate.placeholders && initiallySelectedDocTemplate.placeholders.length) {
+            var newDocMapping = {};
+            initiallySelectedDocTemplate.placeholders.forEach((placeholder) => {
+              if (docMapping[placeholder]) {
+                // keep mapping intact with doc temp placeholders, so that deleted placeholders are removed
+                newDocMapping[placeholder] = docMapping[placeholder];
+              } else {
+                // for a newly added placeholder, store a default mapping: [value, isMandatory] (default isMandatory = true)
+                newDocMapping[placeholder] = ['', true];
+                initialDocTempNewlyAddedPlaceholders[placeholder] = ['', true];
+              }
+            });
+            docMapping = newDocMapping;
+          }
+        }
+        if(initiallySelectedDocTemplate.signature_info && initiallySelectedDocTemplate.signature_info.length) {
+          var newSignatureList = [];
+          var alreadySavedSignature;
+          initiallySelectedDocTemplate.signature_info.forEach((sign) => {
+            // User can add same sign multiple times in the document, but in the form we should show that signature field only once
+            var isDuplicateSignature = newSignatureList.find(function(newSign) { return newSign.label === sign.name; });
+            if(isDuplicateSignature) return;
+
+            alreadySavedSignature = signatureList.find(function(savedSign) { return savedSign.label === sign.name; });
+            if (!alreadySavedSignature) {
+              // add signature field if it's not already present
+              var newSig = {
+                label: sign.name,
+                signeeName: '',
+                signeeEmail: ''
+              };
+              newSignatureList.push(newSig);
+              initialDocTempNewlyAddedSignatures[sign.name] = newSig;
+            } else {
+              newSignatureList.push(alreadySavedSignature);
+            }
+          });
+          signatureList = newSignatureList;
+        } else if(signatureList.length) {
+          // if no signature_info in doc template, clear the existing signatures
+          signatureList = [];
+        }
+        if(Object.keys(initialDocTempNewlyAddedPlaceholders).length || Object.keys(initialDocTempNewlyAddedSignatures).length) {
+          jQuery('#new-placeholder-warning').removeClass('hide');
+        }
+      }
+
+      jQuery('#doc_template').val(ItilUtil.jsonStringifyWrapper(docMapping));
+      jQuery('#signature_list').val(ItilUtil.jsonStringifyWrapper(signatureList));
+      // Format the array to structure to be rendered in UI
+      var formattedSignatureList = signatureList.map(function(signature) {
+        return {
+          label: signature.label,
+          signeeInfo: {
+            signeeName: { labelKey: 'js_translations.document_template.signee_name', value: signature.signeeName },
+            signeeEmail: { labelKey: 'js_translations.document_template.signee_email', value: signature.signeeEmail }
+          }
+        }
+      });
+      $docViewMapper.html(fieldMapping({
+        document_name: jQuery('.doc-template-list').find('.select2-choice').text().trim()+'.pdf',
+        mapInupts: docMapping,
+        signatureList: formattedSignatureList,
+        docGenViaWorkflowEnabled: docGenViaWorkflowEnabled,
+        newlyAddedPlaceholders: initialDocTempNewlyAddedPlaceholders,
+        newlyAddedSignatures: initialDocTempNewlyAddedSignatures,
+        placeholders: (docListViewEnabled && initiallySelectedDocTemplate.form) ? initiallySelectedDocTemplate.form.fields : [],
+        docListViewEnabled: docListViewEnabled
+      }));
+
+      if(docListViewEnabled && initiallySelectedDocTemplate.form) {
+        var fieldsValueMap = getFieldNameValueMapping(docMapping);
+        alterFieldValueBasedOnValidation(fieldsValueMap, initiallySelectedDocFieldValidationMap, initiallySelectedDocTemplate.form.fields);
+        renderPlaceholderFields(initiallySelectedDocTemplate, '#doc-view-mapper', false, fieldsValueMap, docMapping);
+        setLocationLookupFieldPlaceholderValue(initiallySelectedDocTemplate.form.fields, initiallySelectedDocFieldValidationMap, docMapping, '#doc-view-mapper');
+        $docViewMapper.find('input, textarea, select').addClass('disabled');
+
+        var isFieldDataTypeChanged = Object.values(initiallySelectedDocFieldValidationMap).some(function(fieldValidationData) { return !fieldValidationData.isValid; });
+        jQuery('#doc-temp-data-type-change-error').toggleClass('hide', !isFieldDataTypeChanged);
+      }
+
+      if($docViewMapper.is(':visible')) {
+        autoDocGenField && autoDocGenField(docMapping, signatureList, initiallySelectedDocTemplate);
+        showHideChecklistImpactInfoBanner();
+      }
+      /* If the form was saved via warning modal during the document template placeholder mapping process,
+      open the mapping modal after save, so the user can continue with placeholder mapping. */
+      var itemUrl = new URL(window.location.href);
+      if (itemUrl.searchParams.has('intermediate_save')) { // Check if the param exists
+        // Delaying for page load to complete
+        setTimeout(function(){
+          jQuery('#trigger-doc-gen-mapping').addClass('edit-field-mapping').click();
+          jQuery('#catalog_nav_bar a[href="#catalog_settings"]').click();
+        });
+        itemUrl.searchParams.delete('intermediate_save');
+        history.replaceState(null, '', itemUrl.href);
+      }
+    }
+    else {
+      if(ignore_confirm || confirm('<%=t("catalog.index.confirm_permanent_message")%>'))
+      {
+        jQuery('.additional_services_div,.quantity_visible,#deliveryDiv,.fulfill-software,.fulfill-document').hide();
+        jQuery("#catalog_item_quantity_visibility").prop("checked",false);
+        jQuery("#catalog_item_delivery_time").val("");
+        jQuery('#default_loaner_fields,  .asset_type_helper').show();
+        jQuery('#additional_items_list .destroy-link').trigger("click");
+        jQuery(".catalog_nav_list .catalog_nav_item:nth-child(3)").hide();
+      }
+      else{
+        jQuery("input[name='catalog_item[item_type]'][value=1]").prop('checked', true);
+        jQuery('#catalog_item_type_toggle').next('a').removeClass('active');
+      }
+    }
+    <% if Account.current.esm_cloud_type? %>
+      jQuery('.fulfill-document').show();
+    <% end %>
+    if(refresh_scroll){
+      jQuery("#catalog_sidebar,.catalog_form_container").css("min-height","auto");
+      layoutResize(".catalog_form_container","#catalog_sidebar");
+      jQuery('[data-spy="scroll"]').scrollspy('refresh');
+    }
+  }
+  jQuery("input[name='catalog_item[item_type]']").change(function(){
+    permanent_or_loaner(false,true);
+    get_asset_types();
+    jQuery(".field-picker").trigger("sticky_kit:recalc");
+  });
+
+   jQuery("input[name='fullfill_type']").change(function(){
+     if (showFulfillTypeChangeModal) {
+      var newFulfillmentType = jQuery(this).val();
+      var fulfillmentTypeChangeTitle, fulfillmentTypeChangeMessage;
+      if(isDocumentFulfillmentType && docGenViaWorkflowEnabled) {
+        fulfillmentTypeChangeTitle = "<%= I18n.t('catalog.category.item.change_fulfill_type.title_with_wf_info') %>";
+        fulfillmentTypeChangeMessage = "<%= escape_javascript(I18n.t('catalog.category.item.change_fulfill_type.message_with_wf_info',  item_name: @item.name, type: savedFulfillmentTypeName ).html_safe) %>";
+      } else {
+        fulfillmentTypeChangeTitle = "<%= I18n.t('catalog.category.item.change_fulfill_type.title') %>";
+        fulfillmentTypeChangeMessage = "<%= escape_javascript(I18n.t('catalog.category.item.change_fulfill_type.message',  item_name: @item.name, type: savedFulfillmentTypeName ).html_safe) %>";
+      }
+      ItilUtil.createConfirmModal({
+        classes: 'service-item-confirm-modal auto-height modal-medium',
+        title: fulfillmentTypeChangeTitle,
+        content: fulfillmentTypeChangeMessage + '<p>'+'<%= t('catalog.category.item.go_ahead_anyway') %>'+'</p>',
+        submit_label: '<%= t('js_translations.proceed') %>',
+        confirmCallback: function() {
+          showFulfillTypeChangeModal = false;
+          handleFullfillType(newFulfillmentType);
+        },
+        cancelCallback: function() {
+          savedFullfillType && jQuery("input[name='fullfill_type'][value="+savedFullfillType+"]").prop('checked', true);
+        }
+      });
+
+    } else {
+      handleFullfillType(jQuery(this).val());
+    }
+  });
+
+  function onboardingHeaderOffset(){
+    var offset = 0;
+    if (jQuery("#personalisation-header").is(":visible")) {
+      offset = jQuery("#personalisation-header").outerHeight();
+    }
+    /* TODO [CLEANUP_CLASSIC_UI]: The dew_migration_banner height calculation is added for the DEW migration banner displayed prior to enforcing DEW globally. This block can be removed once DEW is rolled out to all users. */
+    if (jQuery("#dew_migration_banner").is(":visible")) {
+      offset += jQuery("#dew_migration_banner").outerHeight();
+    }
+    return offset;
+  }
+  
+  setTimeout(function(){
+    var offsetTop = 120 + onboardingHeaderOffset();
+    jQuery(".field-picker").stick_in_parent({offset_top : offsetTop, parent: "#srcustom_fields_container"});
+  },10);
+
+  if (jQuery(".service-catalog-services-default").length > 0) {
+    jQuery('#upload_icon').addClass("center_upload");
+  }
+
+  jQuery('#profile_pic_box').on("mouseenter",function(){
+    jQuery('#upload_icon').show();
+    if( jQuery(".service-catalog-services-default").length == 0 ) {
+      jQuery('#delete_icon').show();
+    }}).on("mouseleave",function(){
+      jQuery("#upload_icon, #delete_icon").hide();
+    });
+  // });
+
+jQuery('#item_description').redactor({ focus: false, autoresize:false, imageUpload: "/catalog_item_uploaded_images", buttons:['bold','italic','underline','|','unorderedlist', 'orderedlist',  '|','fontcolor', 'backcolor', '|' ,'link', 'image']});
+
+// Custom Field
+  catalog_custom_fields = <%= json_escape(@custom_fields.to_json.html_safe) %>;
+  fields_with_invalid_placeholders = <%= (@fields_with_invalid_placeholders || []).to_json.html_safe %>;
+  page_action = "<%=params[:action]%>";
+  
+  catalog_field_type_map = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>;
+  catalog_field_type_map_inverse = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_KEYS_BY_TOKEN.to_json.html_safe %>;  
+  custom_field_options={
+    "parent_div_class" : "" ,
+    "main_element_type" : "li",
+    "label_class" : "",
+    "label_parent_class" : "",
+    "element_class" : "",
+    "element_parent_class" : "",
+    "container" : "#catalog_item",
+    "options_wrapper" : true,
+    "drag_drop_field" : true,
+    "dependent_hide" : true,
+    "enabled" : false,
+    "replace_container" :false,
+    "level" : 1,
+    "dropdown_blank" : false,
+    "ignore_required" : true,
+    "maxLookupLimit": <%=Catalog::ItemFormField::MAX_LOOKUP_FIELD_COUNT%>,
+    "catalog_lookup_conditions": <%=LookupFields::ViewHandler.datasource_conditions.to_json.html_safe  %>,
+    "restrictChoiceLength": true,
+    "hideDeleteButtonInCustomizer": page_action == 'edit' && <%= !privilege?(:delete_service_item_fields) %>,
+    "content_field_label_path": "field_options.content_name",
+    "isAdminPage": true,
+    "supportArchiveFields": true,
+    "customAttachmentEnabled": <%= addn_field_type_availability[:attachment_field] %>,
+    "customRteEnabled": <%= addn_field_type_availability[:rich_text_field] %>,
+    "fieldsWithInvalidPlaceholders": fields_with_invalid_placeholders,
+    "moduleName": "service_catalog",
+    "editablePropIndependentModule": true
+  }
+
+//var fieldFeed        = item_field_settings,
+    // DialogFieldPref  = null,
+    // SourceField        = null,
+    // sourceDomMap     = null,
+    // dialogHidden     = true,
+    // nestedTree       = new NestedField(""),
+    // sourceData       = null;
+
+function checkFieldCountCallBack(){
+  //jQuery('[data-spy="scroll"]').scrollspy('refresh');
+  jQuery("#catalog_sidebar,.catalog_form_container").css("min-height","auto");
+  layoutResize(".catalog_form_container","#catalog_sidebar");
+}
+
+// jQuery(document).ready(function(){
+  var dialogContainer  = jQuery("div#NewCustomFieldsDialog"),
+    propertiesContainer = jQuery("#ItemFieldProperties"),
+    displayContainer = jQuery("ul#custom_item_field_form"),
+    formContainer    = jQuery("form#catalogItem");
+
+  var fieldTemplate = {
+    label:                  '',
+    custom:                 true,
+    placeholder:            "",
+    required:               false,
+    field_options:{
+      visible_in_portal:      "false",
+      visible_in_agent_portal: "true",
+      date_only:               "true",
+      content_name:            '',
+      displayed_to_requester:  "true",
+      requester_can_edit:      "true",      
+    },
+    visible:                true,
+    required_for_closure:   false,
+    id:                     null,
+    choices:                [],
+    levels:                 [],
+    action:                 "create" // delete || edit || create
+  };
+  
+  function getCloneCustomFieldJson(noSubmit){
+    var allfields = $A();
+    displayContainer.find(".ui-sortable > li.custom-field").each(function(index, domLi){
+        var elem = jQuery(domLi);
+        var data = elem.data("raw");
+        if(data.action == "edit"){
+          data.action = "create";
+        }
+        else if(data.action == "delete"){
+           data = undefined;
+        }
+        if(elem.find(".section_wrapper").length && !noSubmit){
+          //If section field
+          serviceCatalogGenericCustomFields.removeUnnecessarySections(elem); //Remove unnecessary sections - should handle in DELETE SECTION
+          serviceCatalogGenericCustomFields.constructSectionData(elem, data, true);
+        }
+        if(typeof data != "undefined" ){
+          delete data.dom_type;
+          delete data.levels;
+          delete data.position;
+          if(!elem.parents(".section_div").length){
+            data.parent_id = null;
+            allfields.push(data);
+          }
+        }
+     });
+     return allfields;
+  }
+
+  function getFullCustomFieldJson(noSubmit){
+    var allfields = $A();
+    allfields = allfields.concat(serviceCatalogGenericCustomFields.getCustomFieldJson(noSubmit));
+    return allfields;
+  }
+
+  function setJsonData(){
+    var jsonData = !jQuery.isEmptyObject(jQuery('#parent_ID').val()) ? getCloneCustomFieldJson() : getFullCustomFieldJson();
+    formContainer.find("#field_values").val(jsonData.fs_toJSON());
+    formContainer.find("#catalog_item_requested_for_field").val(ItilUtil.jsonStringifyWrapper(jQuery('#requested_for_config').data('raw_data')));
+  }
+
+  set_package = function(element){
+    var _this = jQuery(element);
+    var additional_item_length = _this.find('#additional_items_list .item_info:visible').length;
+    if(additional_item_length > 0)
+      _this.find("#catalog_item_package").val(true);
+    else{
+      _this.find("#catalog_item_package").val(false);
+      _this.find("#catalog_item_create_child").val(false);
+    }
+  }
+
+  if(page_action == 'edit') {
+    jQuery('form#catalogItem input, form#catalogItem select, form#catalogItem textarea').on('change.formEdited',formEdited);
+    jQuery("form#catalogItem").on("fieldAdded.formEdited", formEdited);
+    jQuery("form#catalogItem").on("fieldDeleted.formEdited", formEdited);
+    jQuery("form#catalogItem").on("fieldModified.formEdited", formEdited);
+  }
+  
+  jQuery('form#catalogItem').on('submit', function() {
+    var validateChecklist = agentChecklistEnabled && showChecklist && window.catalogChecklist && jQuery('#catalog_checklist_template_mappings .fs-react-render-component').length > 0;
+    if(validateChecklist) {
+      // During form submit, get the checklist template mappings from react mfe, once we get the mappings, we will submit the form again programatically
+      if(!window.catalogChecklist.isChecklistMappingProgrammaticSubmit()) {
+        window.dispatchEvent(new CustomEvent('fs-react-mfe-post-message', {
+          detail: {
+            actionName: 'getChecklistTemplateMappings',
+            selector: '#catalog_checklist_template_mappings',
+          }
+        }));
+        return false;
+      } else {
+        window.catalogChecklist.setIsChecklistMappingProgrammaticSubmit(false);
+      }
+    }
+    set_package(this);
+    setJsonData();
+
+    if(hasD42Access) {
+      var d42Selector = jQuery('#d42-ci-selector');
+      if(d42Selector.find('.filter-selected').length && d42Selector.find('.error').length) {
+        return false;
+      }
+    }
+    
+    if (jQuery('form#catalogItem').valid()){
+      var fieldValues = JSON.parse(formContainer.find("#field_values").val());
+      fieldValues.forEach(function(field) {
+        serviceItemDependencies.serializeNormalizeDependentFieldResponse(field, 'serializeResponse');
+      })
+      formContainer.find("#field_values").val(fieldValues.fs_toJSON());
+      jQuery("select.section_select").removeAttr("name");
+      var reorderlist = {};
+      jQuery(".item_info").each(function(index){
+        reorderlist[jQuery(this).data('id')] = index+1;
+        jQuery(this).find('.item_position').val(index+1);
+      });
+      jQuery("#reorderAdditionalItems input[name='reorderlist']").val(ItilUtil.protoJSONStringify(reorderlist));
+
+      if(page_action=='edit' && jQuery("#additional_items_list div").length) {
+        if(!formUpdated) {
+          var newFormData = new FormData(jQuery('form#catalogItem')[0]);
+          var checkItems = ['catalog_item[description]', 'catalog_item[subject]', 'catalog_item[visibility]'];
+
+          // Check For changes in Description, Email Subject, Item Status (Published / Draft)
+          checkItems.forEach(function(itemName) {
+            if(oldFormData.get(itemName) != newFormData.get(itemName)) {
+              formUpdated = true;
+              return false;
+            }
+          });
+          // Check for deletion / removal of Existing Additional Items
+          jQuery(".item_destroy").each(function(){
+            if(this.value == "1") {
+              formUpdated = true;
+              return false;
+            }
+          });
+          // Check for new additional items added
+          if(jQuery(".item_info.new_add_item").length)
+            formUpdated = true;
+        }
+        if(!formUpdated) {
+          var preview = jQuery('input[name="preview"]').val() == 'true';
+
+          //To ensure preview redirection for a bundle item, we send an additional parameter, preview, to the reorder_additional_items action.
+          if(preview) { 
+            jQuery("#reorderAdditionalItems").prepend("<input type='hidden' name='preview' value='true' />");
+          }
+          jQuery("#reorderAdditionalItems").submit();
+          return false;
+        } 
+      }
+      if(validateChecklist && !window.catalogChecklist.isChecklistSectionValid()) {
+        window.dispatchEvent(new CustomEvent('fs-react-mfe-post-message', {
+          detail: {
+            actionName: 'scrollToChecklistValidationError',
+            selector: '#catalog_checklist_template_mappings',
+          }
+        }));
+        return false;
+      }
+      // return false;
+      jQuery('#catalogItem .btn').attr('disabled', 'disabled');
+    } else {
+      // if the form is not valid, hide the intermediate save popup which is shown during doc gen mapping to save SR form.
+      var $saveSRFormConfirmModal = jQuery('#save-sr-form-confirm-modal');
+      if($saveSRFormConfirmModal.is(':visible')) {
+        $saveSRFormConfirmModal.modal('hide');
+        jQuery('#save-sr-form-confirm-modal-submit').removeClass('disabled');
+      }
+    }
+  });
+
+  jQuery("form#catalogItem").on("change", ".section_select",function (ev) {
+    var thisElem = jQuery(this);
+    formUpdated = true;
+    thisElem.valid();
+    thisElem.parents(".is_section").find(".add_section").toggleClass("disabledButton",!thisElem.find("option:not(.select2-selected)").length);
+  });
+
+  jQuery('#update_preview, #save_preview').click(function(e){
+    e.preventDefault();
+    setJsonData();
+    this.value = '<%= t("saving") %>';
+    var _this = jQuery('form#catalogItem');
+    set_package(_this);
+    if(_this.valid())
+    {
+      jQuery('#catalogItem .btn').attr('disabled', 'disabled');
+
+      _this.prepend("<input type='hidden' name='preview' value='true' />");
+      _this.submit();
+    }
+  });
+
+  //Populating parent fields
+  jQuery.each(catalog_custom_fields,function(index,field){
+    serviceItemDependencies.serializeNormalizeDependentFieldResponse(field, 'normalizeResponse');
+    var newOptions = jQuery.extend(true, custom_field_options);
+    generic_form_builder.init_cf(field,catalog_field_type_map,newOptions,"");
+  });
+
+  <% custom_validation_placeholder_data = custom_validation_placeholders(@item) %>
+  var custom_fields_init_data = {
+    formContainer: formContainer,
+    dialogContainer: dialogContainer,
+    displayContainer: displayContainer,
+    propertiesContainer: propertiesContainer,
+    custom_field_options: custom_field_options,
+    fieldTemplate: fieldTemplate,
+    custom_field_type_map: catalog_field_type_map,
+    custom_field_type_map_inverse: catalog_field_type_map_inverse,
+    checkFieldCountCallBack: checkFieldCountCallBack,
+    checkSectionFieldCountCallBack: checkFieldCountCallBack,
+    blockChoiceIdGeneration: true,
+    catalogItemId: '<%=@item.id%>',
+    isSharedCatalog: <%= is_shared_catalog %>,
+    searchableFieldsResultsKeyMap: {
+      'requester_group_id': 'requester_groups',
+    },
+    canShowLookupInfoBanner: <%= is_shared_catalog %>,
+    moduleName: 'service_catalog',
+    sortCallBack: sortCallBack,
+    editReqItems: true,
+    enhanceNestedSectionInSR: true,
+    supportArchiveFields: true,
+    hasPrePopulateFeature: true,
+    isDisplayToApproverEnabled: true,
+    openFieldPropsInASlider: true,
+    fieldsMaxCount: <%= (@field_types_count.to_json).html_safe %>,
+    show_field_limit: <%= @field_types_count.present? %>,
+    formSimilarFields: ["custom_text", "custom_url", "custom_dropdown", "custom_dependent"],
+    fieldTypeLimitPairMap: { "custom_big_number": "custom_number", "custom_date_time": "custom_date", "custom_multi_lookup": "custom_multi_select_dropdown" },
+    fieldLimitInfoText: "<%= I18n.t('js_translations.text_url_dropdown_dependent_field_limit_info') %>",
+    <% if addn_field_type_availability[:formula_field] %>
+    formulaPlaceholders: <%= formula_placeholders(@item).to_json.html_safe %>,
+    <% end %>
+    customValidationPlaceholders: <%= custom_validation_placeholder_data[:placeholder].to_json.html_safe %>,
+    validationPlaceholdersFieldTypeMapping: <%= custom_validation_placeholder_data[:field_type_mapping].to_json.html_safe %>,
+    dataSourceBannerInfo: {
+      <%= LookupFields::Constants::DATA_SOURCES_BY_TOKEN[:locations] %>: "<%= I18n.t("js_translations.catalog.items.shared_catalog_banner_info.locations") %>",
+      <%= LookupFields::Constants::DATA_SOURCES_BY_TOKEN[:requesters] %>: "<%= I18n.t("js_translations.catalog.items.shared_catalog_banner_info.contacts") %>",
+      <%= LookupFields::Constants::DATA_SOURCES_BY_TOKEN[:departments] %>: "<%= I18n.t("js_translations.catalog.items.shared_catalog_banner_info.departments") %>",
+      <%= LookupFields::Constants::DATA_SOURCES_BY_TOKEN[:all_users] %>: "<%= I18n.t("js_translations.catalog.items.shared_catalog_banner_info.all_users") %>"
+    },
+    fields: catalog_custom_fields,
+    configuredValidationSupportedFieldTypes: <%= hasFieldValidationFeature.to_json.html_safe %> ? <%= Catalog::ItemFormField::CUSTOM_VALIDATION_FIELD_TYPES_SUPPORTED.to_json.html_safe %> : [],
+    maxFieldLimitWithValidation: <%= Catalog::CustomValidationFieldValidator::MAX_CUSTOM_VALIDATION_FIELDS_LIMIT %>,
+    placeholderAnchorSelector: '#ItemFieldProperties.ui-dialog-form'
+  }
+  window.serviceCatalogGenericCustomFields = new GenericCustomFields(custom_fields_init_data);
+  serviceCatalogGenericCustomFields.init();
+  // using this instance in doc_generator_utils.js
+  window.srFormData = {
+    catalogCustomFields: catalog_custom_fields,
+    srFormInstance: serviceCatalogGenericCustomFields
+  };
+  permanent_or_loaner(true,false);
+
+  //Populating section fields
+  jQuery.each(catalog_custom_fields,function(index,fieldjson){
+    var secFieldSelector = 'ul#custom_item_field_form li.custom-field:nth-child(' + (index+2) + '):not(.section_field)';
+    serviceCatalogGenericCustomFields.constructSections(fieldjson, jQuery(secFieldSelector), secFieldSelector);
+  });
+
+  if(page_action == 'edit') {
+    oldFormData = new FormData(jQuery('form#catalogItem')[0]);
+  }
+
+  function sortCallBack(){
+    formUpdated = true;
+  }
+
+  function selectFulfilType(itemType) {
+    if (itemType == 101) {
+      // sw item
+      jQuery("input[name='fullfill_type']").filter('[value=1]').prop('checked', true);
+      jQuery("input[name='catalog_item[item_type]'][value=101]").prop('checked', true);
+      jQuery(".mark_as_loaner,.quantity_visible").hide().prop('disabled', true);
+      <% visible_software = @item.application.present? && (!Account.current.archived_ws_ids_from_cache.include?(@item.application.workspace_id))%>
+      <% d42_software_val = hasD42Access && @item.software? && @item.configs.present? && @item.configs['software_component_id'].present? ? @item.configs['software_component_id'] : nil %>
+      jQuery(".software-list-select").select2("val", <%= (d42_software_val || (visible_software ? @item.application_id : nil)) %>)
+      jQuery('.doc-template-list').removeClass('required');
+    } else if (itemType == 102){ // document item
+      jQuery("input[name='fullfill_type']").filter('[value=2]').prop('checked', true);
+      jQuery("input[name='catalog_item[item_type]'][value=102]").prop('checked', true);
+    } else {
+      // hw item
+      jQuery(".software-list").attr("disabled",true)
+      jQuery(".fulfill-software").hide();
+      jQuery("input[name='fullfill_type']").filter('[value=0]').prop('checked', true);
+      jQuery('.doc-template-list').removeClass('required');
+      if (itemType == 1) {
+        // loaner item
+        jQuery("input[name='catalog_item[item_type]'][value=1]").prop('checked', true);
+      }
+    }
+  }
+
+  function initsoftwareSearch(DynamicDoms){
+    formatLookupOption = function(entity) {
+      var optionValue = entity.name || entity.text;
+      return "<div class='select2-result-lookup clearfix'>" + "<span class='select2-result-agent_meta'></span>" + "<span class='option-lookup-email'>" +  ItilUtil.escapeSpecialChars(optionValue)  + "</span></div>";
+    }
+
+    var url = "<%= hasD42Access ? '/api/_/itam/software/autocomplete' : API_V2_PATH + "/applications?filter=managed" %>";
+    
+    jQuery(".software-list-select").select2({
+      dropdownCssClass: 'lookup-search',
+      containerCssClass: 'lookup-search-container',
+      minimumInputLength: 2,
+      data: [],
+      ajax: {
+        url: url,
+        dataType: 'json',
+        cache: true,
+        data: function(params) {
+          <% if hasD42Access %>
+            return {
+              advanced: D42Util.softwareQueryBuilder(params)
+            };
+          <% else %>
+            return {
+              search_term: params,
+            };
+          <% end %>
+        },
+        results: function(data, params) {
+          return {                   
+              results: <%= hasD42Access ? "data.results" : "data.applications" %>
+          };
+        }
+      },
+      initSelection : function (element, callback) {
+        <% if(hasD42Access) %>
+          <% if (@item.configs.present? && @item.configs['software_component_id'] && @item.item_type == Catalog::ItemConstants::ITEM_TYPE[:software] ) %>
+            jQuery.ajax({
+              url: '/api/channel/itam/software/' + <%= @item.configs.present? ? @item.configs['software_component_id'] : 'null' %>,
+              type: "get",
+              success: function (data) {
+                callback({
+                  id: data.software.id,
+                  name: data.software.name
+                });
+              }
+            });
+          <%end%>
+        <% else %>
+          <% if (@item.application && @item.item_type == Catalog::ItemConstants::ITEM_TYPE[:software] ) %>
+            var data = <%= "{id:#{@item.application_id}, name:'#{escape_javascript(@item.application.name)}'}".html_safe %>
+            callback(data);
+          <%end%>
+        <%end%>
+      },
+      placeholder: "<%= I18n.t('common_js_translations.search') %>",
+      allowClear: true,
+      formatSelection: formatLookupOption,
+      formatResult: formatLookupOption,
+    })
+    setTimeout(function() {
+      <% if Account.current.esm_cloud_type? %>
+        savedFullfillType = jQuery("input[name='fullfill_type'][type=hidden]").val();
+      <% else %>
+        selectFulfilType(<%= @item.item_type %>);
+        savedFullfillType = jQuery("input[name='fullfill_type']:checked").val();
+      <% end %>
+    }, 0);
+    
+  }
+  initsoftwareSearch();
+
+  <% if Account.current.esm_cloud_type? %>
+  jQuery('.doc-template-list').on('change', function() {
+    var tid = jQuery(this).val();
+    var fullfilType = jQuery("input[name='fullfill_type'][type=hidden]");
+    var val = tid ? '2' : '0';
+    fullfilType.val(val);
+    handleFullfillType(val);
+    savedFullfillType = val;
+  });
+  <% end %>
+
+  function initCategoryHierarchySelect2() {
+    CatalogUtils.fetchAndInitCategorySelect2(
+      <%= current_workspace.display_id %>,
+      null,
+      jQuery('#item_category'),
+      <%= @item.category_id.present? ? @item.category_id : 'null' %>
+    );
+  }
+  if (<%= isCategoryHierarchyAllowed %>) {
+    initCategoryHierarchySelect2();
+  }
+
+  <% reqForData = @item.requested_for %>
+  <% cred_id = reqForData&.dig('api_config', 'credential_id') %>
+  <% if cred_id.present? && !cred_id.eql?(Itil::CredentialsConstants::INLINE_CREDENTIAL) %>
+    <% reqForData['api_config']['credential_display_name'] = Account.current.itil_credentials.active_credentials.find_by(id: cred_id).present? ? reqForData['api_config']['credential_display_name'] : '' %>
+  <% end %>
+  $LAB.script(LAB_URL_LIST.external_lookup).wait(function(){
+    API_LOOKUP_UTILS.initRequestedfor({
+      'requested_for_data': <%= reqForData.to_json.html_safe %>,
+      customFieldDialog: serviceCatalogGenericCustomFields
+    });
+  });
+});
+</script>
+
+<script type="text/javascript">
+  <% if addn_field_type_availability[:formula_field] %>
+  window.catalogGlobalData = window.catalogGlobalData || {};
+  window.catalogGlobalData.exprOperations = <%= {
+    functions: Va::Expression::Constants::EXPR_FUNCTIONS,
+    operators: Va::Expression::Constants::EXPR_OPERATIONS
+  }.to_json.html_safe %>;
+  <% end %>
+  jQuery(document).ready(
+    function() {
+      setTimeout(
+        function() { ItilUtil.redefineWsSelect2("#agent_workspace_id"); },
+        0
+      );
+    }
+  );
+</script>

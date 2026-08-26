@@ -1,0 +1,2 @@
+module Itil::IntegrationsHelper
+end

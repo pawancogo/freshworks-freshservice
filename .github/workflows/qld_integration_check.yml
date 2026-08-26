@@ -1,0 +1,1333 @@
+name: QLD QA Tag PR
+
+on:
+  issue_comment:
+    types: [created]
+#  pull_request:
+#    types: [ opened, synchronize, reopened ]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  checks: read
+  statuses: read
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  FR_TOKEN: ${{ secrets.FR_SECRET }}
+  JENKINS_TOKEN_LTS: ${{ secrets.JENKINS_TOKEN_LTS}}
+  REPO_OWNER: ${{ github.repository_owner }}
+  REPO_NAME: ${{ github.event.repository.name }}
+
+jobs:
+  qa-tag-validation:
+    runs-on: [fs-shared]
+
+    steps:
+      - name: Debug workflow trigger
+        run: |
+          echo "=== Workflow Debug Information ==="
+          echo "Event: ${{ github.event_name }}"
+          echo "Action: ${{ github.event.action }}"
+          echo "Repository: ${{ github.repository }}"
+          echo "Issue Number: ${{ github.event.issue.number }}"
+          echo "Comment Body: ${{ github.event.comment.body }}"
+          echo "Comment Author: ${{ github.event.comment.user.login }}"
+          echo "=================================="
+          echo "=================================="
+
+      - name: Validate trigger and get PR details
+        id: validate_trigger
+        uses: actions/github-script@v7
+        with:
+          script: |
+            console.log('Validating trigger and getting PR details...');
+            
+            let isPr = false;
+            let commentValid = false;
+            let prNumber = '';
+            let commentBody = '';
+            let commentAuthor = '';
+            let triggerType = '';
+            let issue = null;
+            
+            // Check if this is triggered by a comment
+            if (context.eventName === 'issue_comment') {
+              console.log('Triggered by comment event');
+              triggerType = 'comment';
+            
+              // Check if this is a comment on a PR (not an issue)
+              const issueNumber = context.payload.issue.number;
+              commentBody = context.payload.comment.body.trim();
+              commentAuthor = context.payload.comment.user.login;
+            
+              console.log(`Comment by ${commentAuthor} on issue/PR #${issueNumber}: "${commentBody}"`);
+            
+              // Use issue data directly from context payload
+              issue = context.payload.issue;
+            
+              if (!issue.pull_request) {
+                console.log('❌ This is not a PR, skipping workflow');
+                isPr = false;
+                commentValid = false;
+              } else {
+                console.log('✅ This is a PR');
+                isPr = true;
+                prNumber = issueNumber.toString();
+            
+                // Check if the comment is exactly "Take a QA tag"
+                const triggerPhrase = 'Take a QA tag';
+                commentValid = commentBody === triggerPhrase;
+            
+                console.log(`Is trigger comment: ${commentValid}`);
+            
+                if (!commentValid) {
+                  console.log(`❌ Comment is not "${triggerPhrase}". Workflow will not proceed.`);
+                  console.log(`Comment: "${commentBody}"`);
+                } else {
+                  console.log(`✅ Comment is "${triggerPhrase}". Workflow will proceed.`);
+                }
+              }
+            
+            } else if (context.eventName === 'pull_request') {
+              console.log('Triggered by pull request event');
+              triggerType = 'pull_request';
+              const pullRequest = context.payload.pull_request;
+            
+              // For pull request events, get the PR details directly
+              const prNumberFromEvent = pullRequest.number;
+              console.log(`✅ Processing PR #${prNumberFromEvent}`);
+              isPr = true;
+              prNumber = prNumberFromEvent.toString();
+              commentValid = true; // For PR events, always valid
+              commentBody = 'Pull request trigger';
+              commentAuthor = context.actor;
+            }
+            
+            // Set outputs
+            core.setOutput('is_pr', isPr.toString());
+            core.setOutput('comment_valid', commentValid.toString());
+            core.setOutput('pr_number', prNumber);
+            core.setOutput('comment_body', commentBody);
+            core.setOutput('comment_author', commentAuthor);
+            core.setOutput('trigger_type', triggerType);
+            
+            // Get PR details from context payload
+            let pullRequest;
+            if (context.eventName === 'issue_comment') {
+              // For comment events, we need to get PR details from the issue
+              console.log('Testing Issue Comment');
+              pullRequest = issue && issue.pull_request ? await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: parseInt(prNumber)
+              }).then(response => response.data) : null;
+            } else if (context.eventName === 'pull_request') {
+              // For PR events, use the PR data directly from context
+              pullRequest = context.payload.pull_request;
+            }
+            
+            if (pullRequest) {
+              core.setOutput('pr_title', pullRequest.title);
+              core.setOutput('pr_head_ref', pullRequest.head.ref);
+              core.setOutput('pr_base_ref', pullRequest.base.ref);
+              core.setOutput('pr_head_sha', pullRequest.head.sha);
+            } else {
+              console.log('❌ Could not get PR details');
+              core.setOutput('pr_title', '');
+              core.setOutput('pr_head_ref', '');
+              core.setOutput('pr_base_ref', '');
+              core.setOutput('pr_head_sha', '');
+            }
+
+      - name: Checkout PR branch
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true'
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+          token: ${{ secrets.GIT_SECRET }}
+
+      - name: Checkout PR head branch
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true'
+        run: |
+          git fetch origin ${{ steps.validate_trigger.outputs.pr_head_ref }}
+          git checkout ${{ steps.validate_trigger.outputs.pr_head_ref }}
+
+          # For Debugging
+
+      - name: Debug - List all status checks for commit
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true'
+        uses: actions/github-script@v7
+        id: debug_status_checks
+        with:
+          script: |
+            const commitSha = '${{ steps.validate_trigger.outputs.pr_head_sha }}';
+            const owner = '${{ env.REPO_OWNER }}';
+            const repo = '${{ env.REPO_NAME }}';
+            const requiredPatterns = ['Request-Review', '.*Approval-Status.*'];
+            
+            console.log('=== DEBUG: Fetching ALL status checks for commit ===');
+            console.log(`Commit SHA: ${commitSha}`);
+            console.log(`Repository: ${owner}/${repo}`);
+            console.log(`Required patterns: ${requiredPatterns.join(', ')}`);
+            
+            let allStatusChecks = [];
+            let allCheckRuns = [];
+            
+            try {
+              // Get combined status for the commit
+              const statusResponse = await github.rest.repos.getCombinedStatusForRef({
+                owner: owner,
+                repo: repo,
+                ref: commitSha
+              });
+              
+              console.log(`\n=== Combined Status ===`);
+              console.log(`State: ${statusResponse.data.state}`);
+              console.log(`Total Statuses: ${statusResponse.data.total_count}`);
+              
+              if (statusResponse.data.statuses && statusResponse.data.statuses.length > 0) {
+                console.log(`\n=== Individual Status Checks ===`);
+                statusResponse.data.statuses.forEach((status, index) => {
+                  const checkInfo = {
+                    name: status.context,
+                    state: status.state,
+                    description: status.description || 'N/A',
+                    target_url: status.target_url || 'N/A'
+                  };
+                  allStatusChecks.push(checkInfo);
+                  console.log(`[${index + 1}] ${status.context}`);
+                  console.log(`    State: ${status.state}`);
+                  console.log(`    Description: ${status.description || 'N/A'}`);
+                });
+              } else {
+                console.log('No status checks found for this commit');
+              }
+              
+              // Also get check runs
+              const checksResponse = await github.rest.checks.listForRef({
+                owner: owner,
+                repo: repo,
+                ref: commitSha
+              });
+              
+              console.log(`\n=== Check Runs ===`);
+              console.log(`Total Check Runs: ${checksResponse.data.total_count}`);
+              
+              if (checksResponse.data.check_runs && checksResponse.data.check_runs.length > 0) {
+                checksResponse.data.check_runs.forEach((check, index) => {
+                  const checkInfo = {
+                    name: check.name,
+                    status: check.status,
+                    conclusion: check.conclusion || 'N/A',
+                    app: check.app.name || 'N/A'
+                  };
+                  allCheckRuns.push(checkInfo);
+                  console.log(`[${index + 1}] ${check.name}`);
+                  console.log(`    Status: ${check.status}`);
+                  console.log(`    Conclusion: ${check.conclusion || 'N/A'}`);
+                });
+              } else {
+                console.log('No check runs found for this commit');
+              }
+              
+              // Pattern matching analysis
+              console.log(`\n=== Pattern Matching Analysis ===`);
+              const allContexts = [
+                ...allStatusChecks.map(s => s.name),
+                ...allCheckRuns.map(c => c.name)
+              ];
+              
+              const patternResults = {};
+              requiredPatterns.forEach(pattern => {
+                const regex = new RegExp(pattern);
+                const matches = allContexts.filter(ctx => regex.test(ctx));
+                patternResults[pattern] = matches;
+                console.log(`Pattern "${pattern}":`);
+                if (matches.length > 0) {
+                  console.log(`  ✅ Found ${matches.length} match(es): ${matches.join(', ')}`);
+                } else {
+                  console.log(`  ❌ No matches found`);
+                }
+              });
+              
+              // Set outputs for use in PR comment
+              core.setOutput('all_status_checks', JSON.stringify(allStatusChecks));
+              core.setOutput('all_check_runs', JSON.stringify(allCheckRuns));
+              core.setOutput('all_check_names', allContexts.join(', '));
+              core.setOutput('pattern_results', JSON.stringify(patternResults));
+              
+            } catch (error) {
+              console.error('Error fetching status checks:');
+              console.error(error.message);
+              console.error(error.stack);
+              core.setOutput('error', error.message);
+            }
+            
+            console.log('==========================================');
+
+
+      - name: Check prerequisite CI status
+        id: check_prerequisites
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true'
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/check_prerequisite_ci@main
+        with:
+          github_token: ${{ env.GITHUB_TOKEN }}
+          github_owner: ${{ env.REPO_OWNER }}
+          github_repo: ${{ env.REPO_NAME }}
+          commit_sha: ${{ steps.validate_trigger.outputs.pr_head_sha }}
+#          prerequisite_checks: "Request-Review"
+          prerequisite_checks: "Request-Review,.*Approval-Status.*"
+
+      - name: Debug - Log prerequisite check outputs
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true'
+        run: |
+          echo "=== DEBUG: Prerequisite Check Outputs ==="
+          echo "prerequisites_ready: ${{ steps.check_prerequisites.outputs.prerequisites_ready }}"
+          echo "unknown_checks: ${{ steps.check_prerequisites.outputs.unknown_checks }}"
+          echo "pending_checks: ${{ steps.check_prerequisites.outputs.pending_checks }}"
+          echo "failed_checks: ${{ steps.check_prerequisites.outputs.failed_checks }}"
+          echo ""
+          echo "=== Analysis ==="
+          if [ "${{ steps.check_prerequisites.outputs.prerequisites_ready }}" != "true" ]; then
+            echo "❌ Prerequisites are NOT ready"
+            echo ""
+            if [ -n "${{ steps.check_prerequisites.outputs.unknown_checks }}" ]; then
+              echo "⚠️  Unknown checks: ${{ steps.check_prerequisites.outputs.unknown_checks }}"
+            fi
+            if [ -n "${{ steps.check_prerequisites.outputs.pending_checks }}" ]; then
+              echo "⏳ Pending checks: ${{ steps.check_prerequisites.outputs.pending_checks }}"
+            fi
+            if [ -n "${{ steps.check_prerequisites.outputs.failed_checks }}" ]; then
+              echo "❌ Failed checks: ${{ steps.check_prerequisites.outputs.failed_checks }}"
+            fi
+          else
+            echo "✅ Prerequisites are ready"
+          fi
+          echo "========================================"
+
+      - name: Extract test IDs from spec files
+        id: extract_test_ids
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && steps.check_prerequisites.outputs.prerequisites_ready == 'true'
+        run: |
+          echo "Getting changed _spec.rb files from PR and extracting test IDs from 'it' statements..."
+          
+          # Get the list of changed files in this PR
+          base_ref="${{ steps.validate_trigger.outputs.pr_base_ref }}"
+          head_ref="${{ steps.validate_trigger.outputs.pr_head_ref }}"
+          
+          echo "Base ref: $base_ref"
+          echo "Head ref: $head_ref"
+          echo "Current branch: $(git branch --show-current)"
+          echo "Current HEAD: $(git rev-parse HEAD)"
+          
+          if [ -z "$base_ref" ] || [ -z "$head_ref" ]; then
+            echo "ERROR: Base ref or head ref is empty. Cannot determine changed files."
+            echo "test_ids=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          echo "Comparing origin/$base_ref...HEAD"
+          
+          # Fetch the base branch to ensure we can compare
+          git fetch origin $base_ref 2>/dev/null || true
+          
+          # Get only changed _spec.rb files
+          # Compare base branch with current HEAD (which is the head branch)
+          changed_spec_files=$(git diff --name-only origin/$base_ref...HEAD | grep "_spec\.rb$" || true)
+          
+          if [ -z "$changed_spec_files" ]; then
+            echo "No _spec.rb files changed in this PR"
+            echo "test_ids=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          # Initialize array to store unique test IDs
+          declare -A test_ids_map
+          
+          echo "Changed spec files:"
+          echo "$changed_spec_files"
+          echo "========================"
+          
+          # Search for test IDs in each changed spec file
+          for file in $changed_spec_files; do
+            if [ -f "$file" ]; then
+              echo "Processing file: $file"
+          
+                             # Look for testID in 'it' statements
+               # Pattern: it "description", testID: "61763341" do
+               # Extract just the numeric ID from testID field
+               test_ids_in_file=$(grep -E "^\s*it\s+.*testID:" "$file" | grep -oE "testID:\s*['\"]([0-9]+)['\"]" | grep -oE "[0-9]+" || true)
+          
+              if [ -n "$test_ids_in_file" ]; then
+                echo "Found test IDs in $file:"
+                echo "$test_ids_in_file"
+          
+                # Add to unique test IDs map
+                while IFS= read -r test_id; do
+                  if [ -n "$test_id" ]; then
+                    # Store the numeric ID as-is
+                    test_ids_map["$test_id"]=1
+                  fi
+                done <<< "$test_ids_in_file"
+              else
+                echo "No test IDs found in $file"
+              fi
+            else
+              echo "File $file not found (may have been deleted)"
+            fi
+          done
+          
+          # Convert map to array
+          unique_test_ids=(${!test_ids_map[@]})
+          
+          if [ ${#unique_test_ids[@]} -eq 0 ]; then
+            echo "No test IDs found in changed spec files"
+            echo "test_ids=" >> $GITHUB_OUTPUT
+          else
+            # Convert array to comma-separated string
+            test_ids_string=$(IFS=','; echo "${unique_test_ids[*]}")
+            echo "Unique test IDs found: $test_ids_string"
+            echo "test_ids=$test_ids_string" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Extract FR story IDs from PR title
+        id: extract_fr_stories
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && steps.check_prerequisites.outputs.prerequisites_ready == 'true'
+        run: |
+          pr_title="${{ steps.validate_trigger.outputs.pr_title }}"
+          echo "PR Title: $pr_title"
+          
+          # Extract all FR story IDs from PR title
+          # Handle both single story (FS-12345) and multiple stories ([FS-12345, FS-67890])
+          fr_story_ids=$(echo "$pr_title" | grep -oE 'FS-[0-9]+' || true)
+          
+          if [ -n "$fr_story_ids" ]; then
+            # Convert to array and remove duplicates
+            declare -A unique_stories
+            while IFS= read -r story_id; do
+              if [ -n "$story_id" ]; then
+                unique_stories["$story_id"]=1
+              fi
+            done <<< "$fr_story_ids"
+          
+            # Convert back to array
+            fr_stories_array=(${!unique_stories[@]})
+          
+            if [ ${#fr_stories_array[@]} -gt 0 ]; then
+              # Convert array to comma-separated string
+              fr_stories_string=$(IFS=','; echo "${fr_stories_array[*]}")
+              echo "Found FR Story IDs: $fr_stories_string"
+              echo "fr_story_ids=$fr_stories_string" >> $GITHUB_OUTPUT
+              echo "fr_story_count=${#fr_stories_array[@]}" >> $GITHUB_OUTPUT
+            else
+              echo "No valid FR Story IDs found in PR title"
+              echo "Error: PR title must contain FR story ID(s) (e.g., FS-12345 or [FS-12345, FS-67890])"
+              exit 1
+            fi
+          else
+            echo "No FR Story IDs found in PR title"
+            echo "Error: PR title must contain FR story ID(s) (e.g., FS-12345 or [FS-12345, FS-67890])"
+            exit 1
+          fi
+
+      - name: Get FR stories details and epics
+        id: get_fr_stories_details
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && steps.check_prerequisites.outputs.prerequisites_ready == 'true' && steps.extract_fr_stories.outputs.fr_story_ids
+        run: |
+          fr_story_ids="${{ steps.extract_fr_stories.outputs.fr_story_ids }}"
+          echo "Fetching details for FR stories: $fr_story_ids"
+          
+          # Convert comma-separated string to array
+          IFS=',' read -ra fr_stories_array <<< "$fr_story_ids"
+          
+          # Arrays to store results
+          declare -a fr_issue_ids=()
+          declare -a fr_epic_ids=()
+          declare -a story_epic_pairs=()
+          
+          # Process each story
+          for fr_story_id in "${fr_stories_array[@]}"; do
+            fr_story_id=$(echo "$fr_story_id" | xargs) # trim whitespace
+            echo "Processing story: $fr_story_id"
+          
+            # Get FR story details
+            fr_response=$(curl -s --location "https://freshworks.freshrelease.com/FS/issues/$fr_story_id" \
+              --header "authorization: Token $FR_TOKEN" \
+              --header "content-type: application/json")
+          
+            if [ $? -ne 0 ]; then
+              echo "Failed to fetch FR story details for $fr_story_id"
+              exit 1
+            fi
+          
+            # Extract the nested ID from fr_response
+            fr_issue_id=$(echo "$fr_response" | jq -r '.issue.id // empty')
+          
+            if [ -z "$fr_issue_id" ]; then
+              echo "Failed to extract issue ID from FR response for $fr_story_id"
+              continue
+            fi
+          
+            echo "Extracted FR Issue ID for $fr_story_id: $fr_issue_id"
+            fr_issue_ids+=("$fr_issue_id")
+          
+            # Extract epic FR ID from the story details
+            fr_epic_id=$(echo "$fr_response" | jq -r '.issue.epic_id // empty')
+          
+            if [ -n "$fr_epic_id" ] && [ "$fr_epic_id" != "null" ]; then
+              echo "Extracted Epic FR ID for $fr_story_id: $fr_epic_id"
+              fr_epic_ids+=("$fr_epic_id")
+              story_epic_pairs+=("$fr_story_id:$fr_epic_id")
+            else
+              echo "No epic found for story $fr_story_id"
+              fr_epic_ids+=("")
+              story_epic_pairs+=("$fr_story_id:")
+            fi
+          done
+          
+          # Convert arrays to comma-separated strings
+          fr_issue_ids_string=$(IFS=','; echo "${fr_issue_ids[*]}")
+          fr_epic_ids_string=$(IFS=','; echo "${fr_epic_ids[*]}")
+          story_epic_pairs_string=$(IFS='|'; echo "${story_epic_pairs[*]}")
+          
+          echo "All FR Issue IDs: $fr_issue_ids_string"
+          echo "All Epic FR IDs: $fr_epic_ids_string"
+          echo "Story-Epic pairs: $story_epic_pairs_string"
+          
+          echo "fr_issue_ids=$fr_issue_ids_string" >> $GITHUB_OUTPUT
+          echo "fr_epic_ids=$fr_epic_ids_string" >> $GITHUB_OUTPUT
+          echo "story_epic_pairs=$story_epic_pairs_string" >> $GITHUB_OUTPUT
+
+      - name: Validate epic FR IDs
+        id: validate_epics
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && steps.check_prerequisites.outputs.prerequisites_ready == 'true' && steps.get_fr_stories_details.outputs.fr_epic_ids
+        run: |
+          fr_epic_ids="${{ steps.get_fr_stories_details.outputs.fr_epic_ids }}"
+          story_epic_pairs="${{ steps.get_fr_stories_details.outputs.story_epic_pairs }}"
+          echo "Validating epic FR IDs: $fr_epic_ids"
+          
+          # Define allowed epic FR IDs - Add your epic FR IDs here
+          allowed_epic_ids=(
+           "1957735"
+           "2650297"
+           "2650297"
+           "2501067"
+           "2696414"
+           "2653269"
+          )
+          
+          echo "Allowed epic FR IDs: ${allowed_epic_ids[*]}"
+          echo "DEBUG: Allowed epic IDs array contents:"
+          for i in "${!allowed_epic_ids[@]}"; do
+            echo "DEBUG: allowed_epic_ids[$i]='${allowed_epic_ids[$i]}' (length: ${#allowed_epic_ids[$i]})"
+          done
+          
+          # Convert comma-separated strings to arrays
+          IFS=',' read -ra fr_epic_array <<< "$fr_epic_ids"
+          IFS='|' read -ra story_epic_array <<< "$story_epic_pairs"
+          
+          echo "DEBUG: fr_epic_ids input: '$fr_epic_ids'"
+          echo "DEBUG: fr_epic_array contents:"
+          for i in "${!fr_epic_array[@]}"; do
+            echo "DEBUG: fr_epic_array[$i]='${fr_epic_array[$i]}' (length: ${#fr_epic_array[$i]})"
+          done
+          echo "DEBUG: story_epic_pairs input: '$story_epic_pairs'"
+          echo "DEBUG: story_epic_array contents:"
+          for i in "${!story_epic_array[@]}"; do
+            echo "DEBUG: story_epic_array[$i]='${story_epic_array[$i]}' (length: ${#story_epic_array[$i]})"
+          done
+          
+          # Track validation results
+          all_epics_valid=true
+          validation_messages=()
+          failed_stories=()
+          
+          # Check each epic
+          for i in "${!fr_epic_array[@]}"; do
+            fr_epic_id="${fr_epic_array[$i]}"
+            story_epic_pair="${story_epic_array[$i]}"
+            story_id=$(echo "$story_epic_pair" | cut -d':' -f1)
+          
+            if [ -z "$fr_epic_id" ]; then
+              echo "⚠️ No epic found for story $story_id"
+              validation_messages+=("Story $story_id: No epic found")
+              all_epics_valid=false
+              failed_stories+=("$story_id")
+              continue
+            fi
+          
+            echo "Validating epic $fr_epic_id for story $story_id"
+          
+            # Debug: Show exact values being compared
+            echo "DEBUG: fr_epic_id='$fr_epic_id' (length: ${#fr_epic_id})"
+            echo "DEBUG: fr_epic_id hex: $(echo -n "$fr_epic_id" | xxd)"
+          
+          # Check if the epic FR ID is in the allowed list
+          epic_allowed=false
+          for allowed_epic in "${allowed_epic_ids[@]}"; do
+              # Trim whitespace from both values
+              fr_epic_id_trimmed=$(echo "$fr_epic_id" | xargs)
+              allowed_epic_trimmed=$(echo "$allowed_epic" | xargs)
+          
+              echo "DEBUG: Comparing '$fr_epic_id_trimmed' with '$allowed_epic_trimmed'"
+          
+              if [ "$fr_epic_id_trimmed" = "$allowed_epic_trimmed" ]; then
+                echo "DEBUG: Match found!"
+              epic_allowed=true
+              break
+            fi
+          done
+          
+          if [ "$epic_allowed" = true ]; then
+              echo "✅ Epic FR ID $fr_epic_id for story $story_id is allowed"
+              validation_messages+=("Story $story_id: Epic $fr_epic_id is allowed")
+            else
+              echo "❌ Epic FR ID $fr_epic_id for story $story_id is not in the allowed list"
+              validation_messages+=("Story $story_id: Epic $fr_epic_id is not allowed")
+              all_epics_valid=false
+              failed_stories+=("$story_id")
+            fi
+          done
+          
+          # Set final validation result
+          if [ "$all_epics_valid" = true ]; then
+            echo "✅ All epics are valid"
+            echo "epic_valid=true" >> $GITHUB_OUTPUT
+            echo "epic_validation_message=All epics are in allowed list" >> $GITHUB_OUTPUT
+          else
+            echo "❌ Some epics are not valid"
+            echo "epic_valid=false" >> $GITHUB_OUTPUT
+            failed_stories_string=$(IFS=','; echo "${failed_stories[*]}")
+            validation_messages_string=$(IFS='; '; echo "${validation_messages[*]}")
+            echo "epic_validation_message=Epic validation failed for stories: $failed_stories_string. Details: $validation_messages_string" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Get FR stories test cases
+        id: get_fr_test_cases
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && steps.check_prerequisites.outputs.prerequisites_ready == 'true' && steps.get_fr_stories_details.outputs.fr_issue_ids
+        run: |
+          fr_issue_ids="${{ steps.get_fr_stories_details.outputs.fr_issue_ids }}"
+          echo "Fetching test cases for FR issue IDs: $fr_issue_ids"
+          
+          # Convert comma-separated string to array
+          IFS=',' read -ra fr_issue_array <<< "$fr_issue_ids"
+          
+          # Array to store all test cases
+          declare -A all_test_cases=()
+          
+          # Process each issue ID
+          for fr_issue_id in "${fr_issue_array[@]}"; do
+            fr_issue_id=$(echo "$fr_issue_id" | xargs) # trim whitespace
+            echo "Fetching test cases for issue ID: $fr_issue_id"
+          
+            # Build query parameters for filtering test cases by issue ID
+            # URL encode the query parameters
+            query_data="query_hash%5B0%5D%5Bcondition%5D=test_case_issues.issue_id&query_hash%5B0%5D%5Boperator%5D=is_in&query_hash%5B0%5D%5Bvalue%5D=$fr_issue_id&sort=created_at&sort_type=asc"
+          
+            # Construct the full URL with query parameters
+            api_url="https://freshworks.freshrelease.com/FS/test_cases?page=1&per_page=100"
+            full_url="${api_url}&${query_data}"
+          
+            echo "API URL for issue $fr_issue_id: $full_url"
+          
+            test_cases_response=$(curl -s --location "$full_url" \
+              --header "authorization: Token $FR_TOKEN" \
+              --header "content-type: application/json" || true)
+          
+            if [ -n "$test_cases_response" ] && [ "$test_cases_response" != "null" ]; then
+              echo "Processing test cases for issue $fr_issue_id..."
+              echo "$test_cases_response"
+          
+              # Filter test cases by Coverage Details field
+              # Look for test cases with Coverage Details = "Covered in Dev Integration Test"
+              filtered_test_cases=$(echo "$test_cases_response" | jq -r '
+                .test_cases[]? | 
+                select(.custom_fields[]? | 
+                  (.field_name == "cf_covered_in_rspec" and .field_value == "Covered in Dev Integration Test")
+                ) | 
+                .key' | grep -oE '[0-9]+' || true)
+          
+              if [ -n "$filtered_test_cases" ]; then
+                echo "Filtered test cases (Coverage Details = 'Covered in Dev Integration Test') for issue $fr_issue_id: $filtered_test_cases"
+          
+                # Add to unique test cases map
+                while IFS= read -r test_case; do
+                  if [ -n "$test_case" ]; then
+                    all_test_cases["$test_case"]=1
+                  fi
+                done <<< "$filtered_test_cases"
+              else
+                echo "No test cases with 'Covered in Dev Integration Test' coverage found for issue $fr_issue_id"
+          
+                # Debug: Show all test cases and their coverage details for this issue
+                echo "Debug - All test cases for issue $fr_issue_id:"
+                echo "$test_cases_response" | jq -r '.test_cases[]? | "\(.key): Coverage Details = \(.custom_fields[]? | select(.field_name == "Coverage Details") | .field_value // "Not Set")"' || echo "No test cases found"
+              fi
+            else
+              echo "No test cases associated with issue $fr_issue_id"
+            fi
+          done
+          
+          # Convert map to array and then to comma-separated string
+          unique_test_cases=(${!all_test_cases[@]})
+          
+          if [ ${#unique_test_cases[@]} -gt 0 ]; then
+            fr_test_cases_string=$(IFS=','; echo "${unique_test_cases[*]}")
+            echo "Filtered FR Stories test cases (Coverage Details = 'Covered in Dev Integration Test'): $fr_test_cases_string"
+            echo "fr_test_cases=$fr_test_cases_string" >> $GITHUB_OUTPUT
+          else
+            echo "No test cases with 'Covered in Dev Integration Test' coverage found for any FR stories"
+            echo "fr_test_cases=" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Compare test coverage
+        id: compare_coverage
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && steps.check_prerequisites.outputs.prerequisites_ready == 'true' && (steps.validate_epics.outputs.epic_valid == 'true' || steps.validate_epics.outputs.epic_valid == '')
+        run: |
+          spec_test_ids="${{ steps.extract_test_ids.outputs.test_ids }}"
+          fr_test_cases="${{ steps.get_fr_test_cases.outputs.fr_test_cases }}"
+          
+          echo "Spec test IDs: $spec_test_ids"
+          echo "FR test cases: $fr_test_cases"
+          
+          if [ -z "$spec_test_ids" ]; then
+            echo "No test IDs found in spec files"
+            echo "coverage_complete=false" >> $GITHUB_OUTPUT
+            echo "missing_cases=All FR test cases" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          if [ -z "$fr_test_cases" ]; then
+            echo "No test cases found in FR story"
+            echo "coverage_complete=true" >> $GITHUB_OUTPUT
+            echo "missing_cases=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          # Convert comma-separated strings to arrays
+          IFS=',' read -ra spec_array <<< "$spec_test_ids"
+          IFS=',' read -ra fr_array <<< "$fr_test_cases"
+          
+          # Find missing test cases
+          missing_cases=()
+          
+          for fr_case in "${fr_array[@]}"; do
+            fr_case=$(echo "$fr_case" | xargs) # trim whitespace
+            found=false
+          
+            for spec_case in "${spec_array[@]}"; do
+              spec_case=$(echo "$spec_case" | xargs) # trim whitespace
+              if [ "$fr_case" = "$spec_case" ]; then
+                found=true
+                break
+              fi
+            done
+          
+            if [ "$found" = false ]; then
+              missing_cases+=("$fr_case")
+            fi
+          done
+          
+          if [ ${#missing_cases[@]} -eq 0 ]; then
+            echo "All FR test cases are covered in spec files!"
+            echo "coverage_complete=true" >> $GITHUB_OUTPUT
+            echo "missing_cases=" >> $GITHUB_OUTPUT
+          else
+            missing_cases_string=$(IFS=','; echo "${missing_cases[*]}")
+            echo "Missing test cases: $missing_cases_string"
+            echo "coverage_complete=false" >> $GITHUB_OUTPUT
+            echo "missing_cases=$missing_cases_string" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Check Jenkins build status
+        id: check_jenkins_status
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && steps.check_prerequisites.outputs.prerequisites_ready == 'true' && (steps.validate_epics.outputs.epic_valid == 'true' || steps.validate_epics.outputs.epic_valid == '')
+        run: |
+          echo "Checking Jenkins build status for PR-${{ steps.validate_trigger.outputs.pr_number }}..."
+          
+          # Get the latest build number for this PR
+          jenkins_job_url="https://freshservice-lts.runwayci.com/job/FRESHSERVICE/job/ITILDESK_RSPEC/job/PR-${{ steps.validate_trigger.outputs.pr_number }}"
+          
+          echo "Jenkins job URL: $jenkins_job_url"
+          
+          # Get job info to find the latest build
+          job_info=$(curl -s --user "freshservice-runway@freshworks.com:$JENKINS_TOKEN_LTS" \
+            "$jenkins_job_url/api/json" || echo "{}")
+          
+          if [ "$job_info" = "{}" ]; then
+            echo "❌ Failed to fetch Jenkins job info"
+            echo "jenkins_status=failed" >> $GITHUB_OUTPUT
+            echo "jenkins_build_number=" >> $GITHUB_OUTPUT
+            echo "jenkins_build_url=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          # Extract latest build number
+          latest_build_number=$(echo "$job_info" | jq -r '.lastBuild.number // empty')
+          
+          if [ -z "$latest_build_number" ] || [ "$latest_build_number" = "null" ]; then
+            echo "❌ No builds found for this PR"
+            echo "jenkins_status=no_builds" >> $GITHUB_OUTPUT
+            echo "jenkins_build_number=" >> $GITHUB_OUTPUT
+            echo "jenkins_build_url=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          echo "Latest build number: $latest_build_number"
+          
+          # Get build details
+          build_url="$jenkins_job_url/$latest_build_number"
+          build_info=$(curl -s --user "freshservice-runway@freshworks.com:$JENKINS_TOKEN_LTS" \
+            "$build_url/api/json" || echo "{}")
+          
+          if [ "$build_info" = "{}" ]; then
+            echo "❌ Failed to fetch build info"
+            echo "jenkins_status=failed" >> $GITHUB_OUTPUT
+            echo "jenkins_build_number=$latest_build_number" >> $GITHUB_OUTPUT
+            echo "jenkins_build_url=$build_url" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          # Extract build status
+          build_result=$(echo "$build_info" | jq -r '.result // empty')
+          build_building=$(echo "$build_info" | jq -r '.building // false')
+          
+          echo "Latest build result: $build_result"
+          echo "Latest build building: $build_building"
+          
+          # If latest build is still building, check previous build
+          if [ "$build_building" = "true" ]; then
+            echo "Latest build is still building, checking previous build..."
+          
+            # Get previous build number
+            previous_build_number=$((latest_build_number - 1))
+          
+            if [ "$previous_build_number" -gt 0 ]; then
+              echo "Checking previous build number: $previous_build_number"
+          
+              # Get previous build details
+              previous_build_url="$jenkins_job_url/$previous_build_number"
+              previous_build_info=$(curl -s --user "freshservice-runway@freshworks.com:$JENKINS_TOKEN_LTS" \
+                "$previous_build_url/api/json" || echo "{}")
+          
+              if [ "$previous_build_info" != "{}" ]; then
+                previous_build_result=$(echo "$previous_build_info" | jq -r '.result // empty')
+                echo "Previous build result: $previous_build_result"
+          
+                # Use previous build result for status determination
+                if [ "$previous_build_result" = "SUCCESS" ]; then
+                  jenkins_status="success"
+                  echo "Using previous build status: SUCCESS"
+                elif [ "$previous_build_result" = "FAILURE" ] || [ "$previous_build_result" = "ABORTED" ] || [ "$previous_build_result" = "UNSTABLE" ]; then
+                  jenkins_status="failed"
+                  echo "Using previous build status: $previous_build_result"
+                else
+                  jenkins_status="building"
+                  echo "Previous build has no result, keeping status as building"
+                fi
+              else
+                echo "Failed to fetch previous build info, keeping status as building"
+                jenkins_status="building"
+              fi
+            else
+              echo "No previous build available, keeping status as building"
+              jenkins_status="building"
+            fi
+          else
+            # Latest build is complete, use its result
+            if [ "$build_result" = "SUCCESS" ]; then
+              jenkins_status="success"
+            elif [ "$build_result" = "FAILURE" ] || [ "$build_result" = "ABORTED" ] || [ "$build_result" = "UNSTABLE" ]; then
+              jenkins_status="failed"
+            else
+              jenkins_status="unknown"
+            fi
+          fi
+          
+          echo "Jenkins status: $jenkins_status"
+          echo "jenkins_status=$jenkins_status" >> $GITHUB_OUTPUT
+          echo "jenkins_build_number=$latest_build_number" >> $GITHUB_OUTPUT
+          echo "jenkins_build_url=$build_url" >> $GITHUB_OUTPUT
+
+      - name: Check CI status
+        id: check_ci_status
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && steps.check_prerequisites.outputs.prerequisites_ready == 'true' && (steps.validate_epics.outputs.epic_valid == 'true' || steps.validate_epics.outputs.epic_valid == '')
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const jenkinsStatus = '${{ steps.check_jenkins_status.outputs.jenkins_status }}';
+            const jenkinsBuildNumber = '${{ steps.check_jenkins_status.outputs.jenkins_build_number }}';
+            const jenkinsBuildUrl = '${{ steps.check_jenkins_status.outputs.jenkins_build_url }}';
+            
+            console.log(`Jenkins Status: ${jenkinsStatus}`);
+            console.log(`Jenkins Build Number: ${jenkinsBuildNumber}`);
+            console.log(`Jenkins Build URL: ${jenkinsBuildUrl}`);
+            
+            const { data: checkRuns } = await github.rest.checks.listForRef({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: '${{ steps.validate_trigger.outputs.pr_head_sha }}',
+              per_page: 100
+            });
+            
+            console.log(`Found ${checkRuns.check_runs.length} check runs`);
+            
+            // Filter for CI checks (exclude this workflow itself)
+            const ciChecks = checkRuns.check_runs.filter(check => {
+              console.log(`Found ${check.name} check runs`);
+              console.log(`Found ${check.conclusion} check runs`);
+              return check.name !== 'QLD QA Tag PR' && 
+                (check.name.includes('CI') || 
+                 check.name.includes('Build') || 
+                 check.name.includes('Test') ||
+                 check.name.includes('Lint') ||
+                 check.name.includes('Security') ||
+                 // Include Jenkins CI contexts
+                 check.name === 'Rspec' ||
+                 check.name === 'Coverage for new changes' ||
+                 check.name === 'N+1 Check' ||
+                 check.name === 'SQL without account_id' ||
+                 check.name === 'Impacted Rspec [Predicted]' ||
+                 check.name === 'Intake Bot');
+            });
+            
+            console.log(`Found ${ciChecks.length} CI-related checks`);
+            
+            // Check if all CI checks are successful
+            const failedChecks = ciChecks.filter(check => 
+              check.conclusion !== 'success' && 
+              check.conclusion !== 'skipped' &&
+              check.status === 'completed'
+            );
+            
+            const pendingChecks = ciChecks.filter(check => 
+              check.status !== 'completed'
+            );
+            
+            console.log(`Failed checks: ${failedChecks.length}`);
+            console.log(`Pending checks: ${pendingChecks.length}`);
+            
+            // Check Jenkins status
+            let jenkinsFailed = false;
+            let jenkinsPending = false;
+            let jenkinsMessage = '';
+            
+            if (jenkinsStatus === 'failed' || jenkinsStatus === 'no_builds') {
+              jenkinsFailed = true;
+              jenkinsMessage = `Jenkins build ${jenkinsStatus}`;
+            } else if (jenkinsStatus === 'building') {
+              jenkinsPending = true;
+              jenkinsMessage = 'Jenkins build in progress';
+            } else if (jenkinsStatus === 'success') {
+              jenkinsMessage = 'Jenkins build successful';
+            } else if (jenkinsStatus === 'unknown') {
+              jenkinsFailed = true;
+              jenkinsMessage = 'Jenkins build status unknown';
+            }
+            
+            // Combine GitHub Actions and Jenkins status
+            const totalFailedChecks = failedChecks.length + (jenkinsFailed ? 1 : 0);
+            const totalPendingChecks = pendingChecks.length + (jenkinsPending ? 1 : 0);
+            const totalCiChecks = ciChecks.length + 1; // +1 for Jenkins
+            
+            // Set outputs
+            core.setOutput('ci_passed', totalFailedChecks === 0 && totalPendingChecks === 0);
+            core.setOutput('failed_checks', [
+              ...failedChecks.map(check => check.name),
+              ...(jenkinsFailed ? [jenkinsMessage] : [])
+            ].join(', '));
+            core.setOutput('pending_checks', [
+              ...pendingChecks.map(check => check.name),
+              ...(jenkinsPending ? [jenkinsMessage] : [])
+            ].join(', '));
+            core.setOutput('total_ci_checks', totalCiChecks);
+            core.setOutput('jenkins_status', jenkinsStatus);
+            core.setOutput('jenkins_build_number', jenkinsBuildNumber);
+            core.setOutput('jenkins_build_url', jenkinsBuildUrl);
+            
+            if (failedChecks.length > 0) {
+              console.log('Failed CI checks:', failedChecks.map(check => `${check.name}: ${check.conclusion}`));
+            }
+            
+            if (pendingChecks.length > 0) {
+              console.log('Pending CI checks:', pendingChecks.map(check => `${check.name}: ${check.status}`));
+            }
+            
+            if (jenkinsFailed) {
+              console.log('Jenkins build failed:', jenkinsMessage);
+            }
+            
+            if (jenkinsPending) {
+              console.log('Jenkins build pending:', jenkinsMessage);
+            }
+
+      - name: Create QA tag
+        id: create_qa_tag
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && steps.compare_coverage.outputs.coverage_complete == 'true' && steps.check_ci_status.outputs.ci_passed == 'true' && steps.validate_epics.outputs.epic_valid == 'true'
+        run: |
+          current_branch="${{ steps.validate_trigger.outputs.pr_head_ref }}"
+          timestamp=$(date +"%Y%m%d-%H%M%S")
+          qa_tag="qa-tag-$current_branch-$timestamp"
+          
+          echo "Creating QA tag: $qa_tag"
+          
+          # Create and push the tag
+          git tag "$qa_tag" ${{ steps.validate_trigger.outputs.pr_head_sha }}
+          git push origin "$qa_tag"
+          
+          echo "Successfully created QA tag: $qa_tag"
+          echo "qa_tag=$qa_tag" >> $GITHUB_OUTPUT
+
+      - name: Comment on PR with results
+        if: always() && steps.validate_trigger.outputs.comment_valid == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prerequisitesReady = '${{ steps.check_prerequisites.outputs.prerequisites_ready }}';
+            const unknownChecks = '${{ steps.check_prerequisites.outputs.unknown_checks }}';
+            const pendingPrerequisiteChecks = '${{ steps.check_prerequisites.outputs.pending_checks }}';
+            const failedPrerequisiteChecks = '${{ steps.check_prerequisites.outputs.failed_checks }}';
+            /*For Debugging*/
+            const allCheckNames = '${{ steps.debug_status_checks.outputs.all_check_names }}';
+            const patternResultsJson = '${{ steps.debug_status_checks.outputs.pattern_results }}';
+            const allStatusChecksJson = '${{ steps.debug_status_checks.outputs.all_status_checks }}';
+            const allCheckRunsJson = '${{ steps.debug_status_checks.outputs.all_check_runs }}';
+            /*For Debugging*/
+            const coverageComplete = '${{ steps.compare_coverage.outputs.coverage_complete }}';
+            const missingCases = '${{ steps.compare_coverage.outputs.missing_cases }}';
+            const qaTag = '${{ steps.create_qa_tag.outputs.qa_tag }}';
+            const specTestIds = '${{ steps.extract_test_ids.outputs.test_ids }}';
+            const frTestCases = '${{ steps.get_fr_test_cases.outputs.fr_test_cases }}';
+            const ciPassed = '${{ steps.check_ci_status.outputs.ci_passed }}';
+            const failedChecks = '${{ steps.check_ci_status.outputs.failed_checks }}';
+            const pendingChecks = '${{ steps.check_ci_status.outputs.pending_checks }}';
+            const totalCiChecks = '${{ steps.check_ci_status.outputs.total_ci_checks }}';
+            const jenkinsStatus = '${{ steps.check_ci_status.outputs.jenkins_status }}';
+            const jenkinsBuildNumber = '${{ steps.check_ci_status.outputs.jenkins_build_number }}';
+            const jenkinsBuildUrl = '${{ steps.check_ci_status.outputs.jenkins_build_url }}';
+            const epicValid = '${{ steps.validate_epics.outputs.epic_valid }}';
+            const epicValidationMessage = '${{ steps.validate_epics.outputs.epic_validation_message }}';
+            const frStoryIds = '${{ steps.extract_fr_stories.outputs.fr_story_ids }}';
+            const frEpicIds = '${{ steps.get_fr_stories_details.outputs.fr_epic_ids }}';
+            const storyEpicPairs = '${{ steps.get_fr_stories_details.outputs.story_epic_pairs }}';
+            const isPr = '${{ steps.validate_trigger.outputs.is_pr }}';
+            const commentValid = '${{ steps.validate_trigger.outputs.comment_valid }}';
+            const commentBody = '${{ steps.validate_trigger.outputs.comment_body }}';
+            const commentAuthor = '${{ steps.validate_trigger.outputs.comment_author }}';
+            const prNumber = '${{ steps.validate_trigger.outputs.pr_number }}';
+            const triggerType = '${{ steps.validate_trigger.outputs.trigger_type }}';
+            
+              let commentBodyText = '## QA Tag Validation Results\n\n';
+            
+              // Check if this is a PR and comment is valid
+              if (isPr !== 'true') {
+                commentBodyText += '## Trigger Validation\n\n';
+                commentBodyText += '❌ **This is not a PR**\n\n';
+                commentBodyText += 'This workflow only runs on PRs. Please create a PR or comment "Take a QA tag" on an existing PR to trigger QA tag validation.\n\n';
+            
+                await github.rest.issues.createComment({
+                  issue_number: context.payload.issue.number,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  body: commentBodyText
+                });
+                return;
+              }
+            
+            if (commentValid !== 'true') {
+              commentBodyText += '## Comment Validation\n\n';
+              commentBodyText += '❌ **Invalid trigger comment**\n\n';
+              commentBodyText += `**Comment:** "${commentBody}"\n`;
+              commentBodyText += `**Author:** ${commentAuthor}\n\n`;
+              commentBodyText += '⚠️ **To trigger QA tag validation, the comment must be exactly:** `Take a QA tag`\n\n';
+              commentBodyText += 'The workflow will not proceed with QA tag validation until this condition is met.\n\n';
+            
+              await github.rest.issues.createComment({
+                issue_number: prNumber,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: commentBodyText
+              });
+              return;
+            }
+            
+            commentBodyText += '## Trigger Validation\n\n';
+            if (triggerType === 'comment') {
+              commentBodyText += '✅ **QA tag validation triggered by comment**\n';
+              commentBodyText += `**Trigger comment:** "${commentBody}"\n`;
+              commentBodyText += `**Comment author:** ${commentAuthor}\n\n`;
+            } else if (triggerType === 'pull_request') {
+              commentBodyText += '✅ **QA tag validation triggered by pull request**\n';
+              commentBodyText += `**Trigger type:** Pull request event\n`;
+              commentBodyText += `**Triggered by:** ${commentAuthor}\n\n`;
+            }
+            
+            // Check prerequisite status first
+            if (prerequisitesReady !== 'true') {
+              commentBodyText += '## Prerequisite CI Status\n\n';
+              commentBodyText += '❌ **Prerequisite CI checks failed or not ready**\n\n';
+              
+              /*For Debugging*/
+              // Show required patterns
+              commentBodyText += '**Required Prerequisite Checks:**\n';
+              commentBodyText += '- `Request-Review`\n';
+              commentBodyText += '- `.*Approval-Status.*` (regex pattern)\n\n';
+              /*For Debugging*/
+              if (failedPrerequisiteChecks && failedPrerequisiteChecks !== '') {
+                commentBodyText += `❌ **Failed Prerequisite Checks:** ${failedPrerequisiteChecks}\n\n`;
+              }
+            
+              if (unknownChecks && unknownChecks !== '') {
+                commentBodyText += `⚠️ **Unknown/Missing Checks:** ${unknownChecks}\n\n`;
+              }
+            
+              if (pendingPrerequisiteChecks && pendingPrerequisiteChecks !== '') {
+                commentBodyText += `⏳ **Still Pending:** ${pendingPrerequisiteChecks}\n\n`;
+              }
+              /*For Debugging*/
+              
+              // Show all available checks for debugging
+              if (allCheckNames && allCheckNames !== '') {
+                commentBodyText += '### Available Checks on This Commit\n\n';
+                commentBodyText += 'The following checks were found on this commit:\n\n';
+                const checkNames = allCheckNames.split(', ').filter(name => name.trim() !== '');
+                if (checkNames.length > 0) {
+                  checkNames.forEach(name => {
+                    commentBodyText += `- \`${name}\`\n`;
+                  });
+                  commentBodyText += '\n';
+                } else {
+                  commentBodyText += '*No checks found on this commit.*\n\n';
+                }
+              }
+              
+              // Show pattern matching results
+              if (patternResultsJson && patternResultsJson !== '') {
+                try {
+                  const patternResults = JSON.parse(patternResultsJson);
+                  commentBodyText += '### Pattern Matching Analysis\n\n';
+                  
+                  Object.keys(patternResults).forEach(pattern => {
+                    const matches = patternResults[pattern];
+                    if (matches && matches.length > 0) {
+                      commentBodyText += `✅ Pattern \`${pattern}\` matched: ${matches.join(', ')}\n`;
+                    } else {
+                      commentBodyText += `❌ Pattern \`${pattern}\` did not match any checks\n`;
+                    }
+                  });
+                  commentBodyText += '\n';
+                } catch (e) {
+                  // Ignore JSON parse errors
+                }
+              }
+              
+              // Show detailed status check information
+              if (allStatusChecksJson && allStatusChecksJson !== '') {
+                try {
+                  const statusChecks = JSON.parse(allStatusChecksJson);
+                  if (statusChecks.length > 0) {
+                    commentBodyText += '### Status Check Details\n\n';
+                    statusChecks.forEach(check => {
+                      const stateEmoji = check.state === 'success' ? '✅' : check.state === 'failure' ? '❌' : check.state === 'pending' ? '⏳' : '⚠️';
+                      commentBodyText += `${stateEmoji} **${check.name}**: ${check.state}\n`;
+                      if (check.description && check.description !== 'N/A') {
+                        commentBodyText += `   ${check.description}\n`;
+                      }
+                    });
+                    commentBodyText += '\n';
+                  }
+                } catch (e) {
+                  // Ignore JSON parse errors
+                }
+              }
+              
+              // Show detailed check run information
+              if (allCheckRunsJson && allCheckRunsJson !== '') {
+                try {
+                  const checkRuns = JSON.parse(allCheckRunsJson);
+                  if (checkRuns.length > 0) {
+                    commentBodyText += '### Check Run Details\n\n';
+                    checkRuns.forEach(check => {
+                      const conclusionEmoji = check.conclusion === 'success' ? '✅' : check.conclusion === 'failure' ? '❌' : check.status === 'in_progress' ? '⏳' : '⚠️';
+                      commentBodyText += `${conclusionEmoji} **${check.name}**: ${check.status}`;
+                      if (check.conclusion && check.conclusion !== 'N/A') {
+                        commentBodyText += ` (${check.conclusion})`;
+                      }
+                      commentBodyText += '\n';
+                    });
+                    commentBodyText += '\n';
+                  }
+                } catch (e) {
+                  // Ignore JSON parse errors
+                }
+              }
+              
+              // Summary message
+              if (!failedPrerequisiteChecks && !unknownChecks && !pendingPrerequisiteChecks) {
+                commentBodyText += '**Note:** The prerequisite check action did not provide specific failure details. ';
+                commentBodyText += 'Please check the workflow logs for more information.\n\n';
+                /*For Debugging*/
+              }
+            
+              commentBodyText += '⚠️ **QA tag validation cannot proceed until all prerequisite CI checks are successful.**\n\n';
+              commentBodyText += 'Please ensure all prerequisite CI checks pass before requesting a QA tag.\n\n';
+            
+              await github.rest.issues.createComment({
+                issue_number: prNumber,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: commentBodyText
+              });
+              return;
+            }
+            
+            commentBodyText += '## Prerequisite CI Status\n\n';
+            commentBodyText += '✅ **All prerequisite CI checks are successful!**\n\n';
+            
+            // Add Epic Validation section
+            commentBodyText += '## Epic Validation\n\n';
+            commentBodyText += `**FR Story IDs:** ${frStoryIds || 'None'}\n`;
+            
+            if (epicValid === 'true') {
+              commentBodyText += `✅ **Epic Validation Passed**\n`;
+              commentBodyText += `**Epic FR IDs:** ${frEpicIds || 'None'}\n`;
+              commentBodyText += `**Status:** ${epicValidationMessage}\n\n`;
+            
+              // Show story-epic mapping
+              if (storyEpicPairs && storyEpicPairs !== '') {
+                commentBodyText += `**Story-Epic Mapping:**\n`;
+                const pairs = storyEpicPairs.split('|');
+                pairs.forEach(pair => {
+                  if (pair && pair.includes(':')) {
+                    const [story, epic] = pair.split(':');
+                    commentBodyText += `- ${story}: ${epic || 'No epic'}\n`;
+                  }
+                });
+                commentBodyText += '\n';
+              }
+            } else if (epicValid === 'false') {
+              commentBodyText += `❌ **Epic Validation Failed**\n`;
+              commentBodyText += `**Epic FR IDs:** ${frEpicIds || 'None'}\n`;
+              commentBodyText += `**Error:** ${epicValidationMessage}\n\n`;
+            
+              // Show story-epic mapping for failed validation
+              if (storyEpicPairs && storyEpicPairs !== '') {
+                commentBodyText += `**Story-Epic Mapping:**\n`;
+                const pairs = storyEpicPairs.split('|');
+                pairs.forEach(pair => {
+                  if (pair && pair.includes(':')) {
+                    const [story, epic] = pair.split(':');
+                    commentBodyText += `- ${story}: ${epic || 'No epic'}\n`;
+                  }
+                });
+                commentBodyText += '\n';
+              }
+            } else {
+              commentBodyText += `⚠️ **Epic Validation Skipped**\n`;
+              commentBodyText += `**Reason:** No epics found for any stories\n\n`;
+            }
+            
+            commentBodyText += `**Spec Test IDs Found:** ${specTestIds || 'None'}\n`;
+            commentBodyText += `**FR Story Test Cases:** ${frTestCases || 'None'}\n\n`;
+            
+            // Add CI status section
+            commentBodyText += '## CI Status (GitHub Actions + Jenkins)\n\n';
+            
+            // Add Jenkins status
+            if (jenkinsStatus && jenkinsStatus !== '') {
+              commentBodyText += '### Jenkins Build Status\n';
+              if (jenkinsBuildNumber && jenkinsBuildUrl) {
+                commentBodyText += `**Build:** [#${jenkinsBuildNumber}](${jenkinsBuildUrl})\n`;
+              }
+            
+              if (jenkinsStatus === 'success') {
+                commentBodyText += '✅ **Jenkins build successful**\n';
+                commentBodyText += '*Note: If latest build was in progress, status from previous build was used*\n\n';
+              } else if (jenkinsStatus === 'building') {
+                commentBodyText += '🔄 **Jenkins build in progress**\n';
+                commentBodyText += '*Note: Latest build is still running, no previous build available*\n\n';
+              } else if (jenkinsStatus === 'failed') {
+                commentBodyText += '❌ **Jenkins build failed**\n';
+                commentBodyText += '*Note: If latest build was in progress, status from previous build was used*\n\n';
+              } else if (jenkinsStatus === 'no_builds') {
+                commentBodyText += '⚠️ **No Jenkins builds found for this PR**\n\n';
+              } else {
+                commentBodyText += `⚠️ **Jenkins build status: ${jenkinsStatus}**\n\n`;
+              }
+            }
+            
+            if (totalCiChecks && totalCiChecks !== '') {
+              commentBodyText += '### Overall CI Status\n';
+              commentBodyText += `**Total CI Checks:** ${totalCiChecks}\n`;
+            
+              if (ciPassed === 'true') {
+                commentBodyText += '✅ **All CI checks passed!** (GitHub Actions + Jenkins)\n\n';
+              } else {
+                commentBodyText += '❌ **CI checks failed or pending**\n';
+                if (failedChecks && failedChecks !== '') {
+                  commentBodyText += `**Failed Checks:** ${failedChecks}\n`;
+                }
+                if (pendingChecks && pendingChecks !== '') {
+                  commentBodyText += `**Pending Checks:** ${pendingChecks}\n`;
+                }
+                commentBodyText += '\n';
+              }
+            } else {
+              commentBodyText += '⚠️ **No CI checks found** (GitHub Actions or Jenkins)\n\n';
+            }
+            
+            if (coverageComplete === 'true') {
+              commentBodyText += '## Test Coverage\n\n';
+              commentBodyText += '✅ **SUCCESS**: All FR test cases are covered in spec files!\n\n';
+            
+              if (ciPassed === 'true' && epicValid === 'true') {
+                if (qaTag) {
+                  commentBodyText += `🏷️ **QA Tag Created:** \`${qaTag}\`\n\n`;
+                  commentBodyText += 'The QA tag has been successfully created from the current branch.';
+                } else {
+                  commentBodyText += '⚠️ **QA Tag not created** - Check workflow logs for details.';
+                }
+              } else {
+                if (epicValid === 'false') {
+                  commentBodyText += '❌ **QA Tag not created** - Epic validation failed.';
+                } else if (ciPassed !== 'true') {
+                  commentBodyText += '❌ **QA Tag not created** - CI checks must pass before creating QA tag.';
+                } else {
+                  commentBodyText += '❌ **QA Tag not created** - Check workflow logs for details.';
+                }
+              }
+            } else {
+              commentBodyText += '## Test Coverage\n\n';
+              commentBodyText += '❌ **FAILED**: Test coverage is incomplete\n\n';
+              if (missingCases) {
+                commentBodyText += `**Missing Test Cases:** ${missingCases}\n\n`;
+              }
+              commentBodyText += 'Please ensure all FR story test cases are covered in your spec files before requesting a QA tag.';
+            }
+            
+            await github.rest.issues.createComment({
+              issue_number: prNumber,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: commentBodyText
+            });
+
+      - name: Fail workflow if conditions not met
+        if: steps.validate_trigger.outputs.is_pr == 'true' && steps.validate_trigger.outputs.comment_valid == 'true' && (steps.check_prerequisites.outputs.prerequisites_ready != 'true' || steps.compare_coverage.outputs.coverage_complete != 'true' || steps.check_ci_status.outputs.ci_passed != 'true' || steps.validate_epics.outputs.epic_valid == 'false')
+        run: |
+          if [ "${{ steps.check_prerequisites.outputs.prerequisites_ready }}" != "true" ]; then
+            echo "Prerequisite CI checks are not ready. Unknown: ${{ steps.check_prerequisites.outputs.unknown_checks }}, Pending: ${{ steps.check_prerequisites.outputs.pending_checks }}, Failed: ${{ steps.check_prerequisites.outputs.failed_checks }}"
+          fi
+          if [ "${{ steps.compare_coverage.outputs.coverage_complete }}" != "true" ]; then
+            echo "Test coverage is incomplete. Missing cases: ${{ steps.compare_coverage.outputs.missing_cases }}"
+          fi
+          if [ "${{ steps.check_ci_status.outputs.ci_passed }}" != "true" ]; then
+            echo "CI checks failed or pending (GitHub Actions + Jenkins). Failed: ${{ steps.check_ci_status.outputs.failed_checks }}, Pending: ${{ steps.check_ci_status.outputs.pending_checks }}"
+          fi
+          if [ "${{ steps.validate_epics.outputs.epic_valid }}" = "false" ]; then
+            echo "Epic validation failed: ${{ steps.validate_epics.outputs.epic_validation_message }}"
+          fi
+          exit 1

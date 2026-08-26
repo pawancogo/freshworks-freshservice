@@ -1,0 +1,62 @@
+<% if current_account.portal_config?(:signup_link) && (preview? || !current_user) %>
+  <%= form_for @user, :url => support_signup_path, :html => { :class => "form-portal", :rel => "validate" } do |f|
+    -%>
+    <%= base_error_messages(@user) %>
+    <fieldset>
+      <ul class="profile-edit-form form-horizontal unstyled">
+        <% customer_signup_fields.each do |field| %>
+        <%= render_as_list f, field %>
+        <% end %>
+      </ul>
+      <div class="control-group">
+        <div class="controls recaptcha-control">
+        <% if current_account.legacy_recaptcha? %>
+          <%= recaptcha_tags display: { theme: "white" } %>
+        <% end %>
+        </div>
+      </div>
+    </fieldset>
+    <div class="form-actions">
+      <%= submit_tag t('register'), { :class => "btn btn-primary", :id => "submit-btn" } -%>
+      <%= link_to(t('cancel'), '/home', :class => "btn" ) -%>
+      <% unless current_account.legacy_recaptcha? %>
+        <%= invisible_recaptcha_tags ui: :invisible, site_key: current_account.recaptcha_site_key %>
+      <% end -%>
+    </div>
+  <% end -%>
+<% end %> 
+<%= javascript_tag do %>
+  jQuery(".controls input.date").attr('readonly',true)
+  jQuery(document).ready(function() {
+    PortalUtil.createPaginatedDropdownField();
+    <%# Handle form submission %>
+    <% unless current_account.legacy_recaptcha? %>
+      document.getElementById('submit-btn').addEventListener('click', function (e) {
+        e.preventDefault();
+
+        const form = e.target.closest('form');
+
+        // Use jQuery Validate for form validation
+        if (!jQuery(form).valid()) {
+          return; // Don't call captcha if invalid
+        }
+        <%# Prevent default form submission %>
+        e.preventDefault();
+          <%# Execute enterprise reCAPTCHA if available, fallback to standard reCAPTCHA execution otherwise. %>
+          (grecaptcha.enterprise ? grecaptcha.enterprise.execute() : grecaptcha.execute())
+            .then(function(token) {
+              if (token) {
+                document.getElementById('g-recaptcha-response').value = token;
+                e.target.closest('form').submit();
+              }
+            })
+          .catch(function(error) {
+            <%# Handle reCAPTCHA execution errors. %>
+            console.log('reCAPTCHA Error:', error);
+            toastr.error(I18n.t("js_translations.common.recaptch_execution_faild"));
+          });
+      });
+    <% end -%>
+    
+  });
+<% end %>

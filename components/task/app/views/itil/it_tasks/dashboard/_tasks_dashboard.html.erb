@@ -1,0 +1,479 @@
+<% @page_title = t('project_tasks.dashboard.page_title').to_s %>
+
+<% content_for :layoutType do -%>itil_task_dashboard<%- end %>
+
+<%= javascript_include_tag :'cdn/itil_task_template' %>
+<%= javascript_include_tag :'cdn/itil_project_template' %>
+<%= javascript_include_tag :'cdn/itil_tasks_dashboard' %>
+<% sub_filter = params[:on] %>
+
+<% content_for :header_title do -%>
+  <div class="filter_dropdown">
+		<div class="link-item">
+			<a href="#" class="nav-trigger selected" id="active_filter" menuid="#leftViewMenu">
+        <i class="ficon ficon-sr_paragraph"></i>
+        <h1 class="page-heading"><%= t('task_dashboard.title') %></h1> &nbsp;-&nbsp;
+        <span id="task-filter-name"><%= t("helpdesk.task_dashboard.filter.#{sub_filter}") %></span>
+      </a>
+		</div>
+		<div class="fd-menu task_dashboard_fitlers" id="leftViewMenu" data-active="<%= sub_filter %>">
+			<% Itil::ItTask::TASK_FILTERS.each do |filter| %>
+				<% unless  (filter.eql?(:allchangetasks) && !(current_account.features_included?(:itil_modules) && current_user.privilege?(:view_changes))) || 
+			       (filter.eql?(:mygrouptasks) && current_user.agent.group_ids.size == 0) || (filter.eql?(:allarchivedticketstasks) && !current_account.ticket_archival?) %>
+					<% if filter.eql?(:alltickettasks) %><span class="seperator"></span><%end%>
+			   	  <a href="#" class="" data-filter="<%= filter %>"><%= t("helpdesk.task_dashboard.filter.#{filter}") %></a>    
+			 	<%end%>
+			<% end %>
+		</div>
+	</div>
+<%- end %>
+
+<div id="sticky_header" rel="sticky" data-scroll-top="true" class="tkt-details-sticky" data-collapsed="true" data-sticky-bottom="true">
+	
+	<div class="filter_by_agents_groups pull-right">
+		<span><%= t('helpdesk.task_dashboard.filter_by') %></span>
+		<div class="multiselect_checkbox_wrapper group"></div>
+		<div class="multiselect_checkbox_wrapper agent"></div>
+	</div>
+</div>
+
+<div id="task_dashboard" class="">
+	<div class="task_dashboard_wrapper">
+		<ul id="task_dashboard_tabs" class="tabs" data-tabs="tabs">
+			<% Itil::ItTask::TASK_TABS.each do |tab| %>
+				<li class data-loaded-fs-tasks="" data-loaded-fr-tasks="">
+					<a href="#<%= tab[:key] %>" data-tab="<%= tab[:key] %>" id="<%= tab[:key] %>_tab"><%= t(tab[:name]) %></a>
+					<div class="indicator fadeIn"></div>
+				</li>
+			<% end %>
+		</ul>
+		
+		<div class="tab-content itil_task_tabs_content">
+			<% Itil::ItTask::TASK_TABS.each do |tab| %>
+				<div id="<%= tab[:key] %>">
+					<div class="loading-box"></div>
+				</div>
+			<% end %>
+		</div>
+	</div>
+	
+</div>
+
+<%# The following is a template used by multifile.js to create rows in the attachments table. %>
+<script id="file-list-template" type="text/x-jquery-tmpl">
+  <div class="item">
+  	<span class="{{if (!file_valid)}} invalid_attachment {{else}} valid_attachment {{/if}}" title="${name}{{if (size != '0' && size != '0.00 KB ') }} ( ${size} ){{/if}}">
+  		${name} {{if (size != '0' && size != '0.00 KB ') }} ( ${size} ){{/if}}
+    </span>
+    <span>
+      {{if (file_valid) }}
+        <a class="attachment-close" href="javascript:void(0)" onclick=";jQuery(this).closest('.item').trigger('attachment-closed'); Helpdesk.Multifile.remove(this); return false;" inputId="${inputId}"></a>
+      {{else}}
+        <span class="alert-text">
+        	{{if (invalid_file_extension) }}
+            <%= t('helpdesk.tickets.note.attachment_type.extension_not_allowed') %>
+          {{else}}
+            <%= t('helpdesk.tickets.note.attachment_size.exceed_limit', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+          {{/if}}
+        </span>
+      {{/if}}
+    </span>
+  </div>
+</script>
+
+<%= javascript_tag do %>
+	var task_dashboard_agents = <%= agent_list.to_json.html_safe %>;
+	var task_dashboard_groups = <%= group_list.to_json.html_safe %>;
+	var agents_in_group = <%= agent_groups_list.to_json.html_safe %>;
+	var agent_group_info = <%= agent_group_info.to_json.html_safe %>;
+<% end %>
+<script type="text/javascript">
+	var slide_obj = ItilUtil.isRTL ? {"left": "0"} : {"right": "0"};
+  var reOpenIcon = 'ficon-reopen-task';
+  var checkMarkIcon = 'ficon-checkmark-round';
+  var quickCloseUrl = "/api/_/freshrelease/settings/quick_close";
+
+	function fetch_side_pane_data(url) {
+		jQuery.ajax({
+			url: url,
+			type: 'GET',
+			dataType: 'script',
+			beforeSend: function () {
+				jQuery(".modal_task_container").html("<div class='sloading loading-small loading-block'></div>");
+				jQuery("#body-container").find("#modal_task_container").animate(slide_obj, 500);
+				jQuery("#SearchBar .ficon-close").click();
+			},
+			success: function () {
+				jQuery(".modal_task_container").find('.loading-small').remove();
+				jQuery("#modal_task_container").animate(slide_obj, 500, function () {
+					jQuery("#modal_task_container").addClass('active').trigger('slideopen');
+				});
+				jQuery('.nav_right').css('z-index', 0);
+				jQuery('.header-tabs li a').css('z-index', 1);
+			}
+		});
+	}
+
+	// update status icon for tasks in dashboard
+	function update_task_status_icon(context) {
+		
+		var root_el = context;
+		var el = root_el.parent();
+		
+		var updateSidePane = function (context) {
+			var slide_direction = ItilUtil.isRTL ? "left" : "right";
+			if(jQuery('.modal_task_container').css(slide_direction) === '0px') // update the side panel content if already open
+				context.parents('.task-holder').first().find('.task-content').click();
+		};
+		
+		if(el.hasClass('completed_task')) {
+			el.removeClass('completed_task');
+			root_el.children().removeClass(reOpenIcon).addClass(checkMarkIcon);
+			toastr.success("<%= t("project_tasks.sidepane_success.tasks.removed") %>");
+		} else {
+			el.addClass('completed_task');
+			root_el.children().addClass(reOpenIcon).removeClass(checkMarkIcon);
+			toastr.success("<%= t("project_tasks.sidepane_success.tasks.completed") %>");
+		}
+		el.toggleClass('completed_task');
+		updateSidePane(context);
+		el.fadeOut(500, function(){
+			el.remove();
+			checkForEmptyState();
+		});
+	}
+
+	function checkForEmptyState(){
+		var filter = getActiveFilter();
+		var $filterTabContent = jQuery('.task_dashboard_wrapper .itil_task_tabs_content div[id=' + filter +']');
+		var $filteredTasks = $filterTabContent.find('> .task-holder');
+		if($filteredTasks.length === 0){
+			$filterTabContent.find('.info_message_v2').removeClass('hide');
+		}else{
+			$filterTabContent.find('.info_message_v2').addClass('hide');
+		}
+	}
+
+	function updateStatus(type, url, dataType, successCb, failureCb) {
+		jQuery.ajax({
+			url: url,
+			type: type,
+			dataType: !dataType ? "html" : dataType,
+			success: function (res) { successCb && successCb(res); },
+			error: function (e) {
+				toastr.error("<%= t("project_tasks.sidepane.update_task_failure") %>");
+        failureCb && failureCb(e);
+			}
+		});
+	}
+
+	// update projects sidepane tasks status from dashboard
+	function update_project_task_status(project_id, task_id, context) {
+    var url = createURL('projects', project_id, 'tasks', task_id, 'mark_as_completed');
+    var onFailure = function(e){ context.removeClass('disabled'); };
+    var onSuccess = function(res) {
+    var res = JSON.parse(res);
+      if(res.status) {
+        update_task_status_icon(context);
+      } else if (res.errors) {
+        toastr.error("<%= t("project.error_txt") %>" + " : " + res.errors[0]);
+        context.removeClass('disabled');
+      }
+    };
+    updateStatus('PUT', url, null, onSuccess, onFailure);
+	}
+
+	// update itil tasks status from dashboard
+	function update_itil_task_status(id, module, task_id, context) {
+		var url = createURL('itil', 'it_tasks', id, 'mark_as_completed', '?').concat(jQuery.param({
+			module: module,
+			task_id: task_id
+		}));
+    var onFailure = function(e){ context.removeClass('disabled'); };
+    var onSuccess = function (data) {
+      if(data.status === "success"){
+        update_task_status_icon(context);
+        toastr.success("<%= t("project_tasks.sidepane_success.tasks.updated") %>");
+      } else {
+        var error = (data.error && data.error.length)?data.error:'<%= t("project_tasks.sidepane.update_task_failure") %>';
+        toastr.error(error);
+        context.removeClass('disabled');
+      }
+    };
+    updateStatus('PUT', url, 'json', onSuccess, onFailure);
+	}
+
+	function getActiveFilter(){
+		return jQuery('#task_dashboard ul#task_dashboard_tabs li.active a').attr('id').slice(0, -4);
+	}
+
+	function getOverdueDays(endDate){
+		if(!endDate) return -1;
+		var dateFormat = "YYYY-MM-DD";
+
+        var today = moment().utcOffset('<%= Time.zone.now.to_s %>').format(dateFormat);
+		    endDate = moment(endDate).utcOffset('<%= Time.zone.now.to_s %>').format(dateFormat);
+        
+        return moment(today).diff(endDate, 'days');
+	}
+
+	function genericAjaxHandler(_url, _type, _data, _headers) {
+	    var ajaxOpts = {
+	        url: _url,
+	        contentType: 'application/json',
+	        type: _type,
+	        data: _data,
+	        headers: _headers || {}
+	    };
+	    
+	    return new Promise(function(resolve, reject) {
+		    privateApiAjax(jQuery.extend({
+	        	success: function (data, status, xhr) {
+	        		resolve(data);
+	        	},
+	            error: function (err) {
+	                reject(err);
+	            }
+	    	}, ajaxOpts));
+	    });
+	}
+
+	jQuery(document).ready(function ($) {
+
+    var sub_filter = '<%= sub_filter %>';
+		jQuery('a[data-filter= "' + sub_filter + '"]').addClass('active disabled');
+
+		if(!sub_filter || sub_filter === "mytasks"){
+			jQuery('.multiselect_checkbox_wrapper.agent').find('.btn').addClass('disabled');
+		}
+
+		var tabs = '<%= params[:filter_name]%>';
+		var $taskDashboard = jQuery("#task_dashboard");
+		
+		$taskDashboard.find('[data-tab="'+tabs+'"]').trigger('click');
+		//$taskDashboard.find("#duetoday_tab").trigger('click');
+		
+		$taskDashboard.on('click', '.fs-task-content, .fs-task-status', function (e) {
+			//reload container with new data
+			jQuery('.total_modal_container, #delete_task.modal').remove();
+			
+			var $parent = jQuery(this).parent();
+			var url = ($parent.data('type') === "projects")
+					? ItilUtil.createUrl('projects', $parent.data('prj-id'), 'tasks', $parent.data('task-id'))
+					: ItilUtil.createUrl('itil', 'it_tasks', $parent.data('task-id'), 'edit_my_task');
+			fetch_side_pane_data(url);
+		});
+		
+		$taskDashboard.on('click', '.task-check:not(.disabled)', function (e) {
+			var context = jQuery(this);
+			context.addClass('disabled');
+			var $parent = context.parent();
+			var prj_id = $parent.data('prj-id');
+			var task_id = $parent.data('task-id');
+			var type = $parent.data('type');
+			var itil_id = $parent.data('itilid');
+			(type === "projects")
+					? update_project_task_status(prj_id, task_id, context)
+					: update_itil_task_status(itil_id, type, task_id, context);
+		});
+
+      // FR task quick close
+      $taskDashboard.on('click', '.fr-task-check:not(.disabled)', function (e) {
+          var context = jQuery(this);
+          context.addClass('disabled');
+          var $parent = context.parent();
+          var projectKey = $parent.data('frid');
+          var issueKey = $parent.data('task-id');
+
+          var params = {
+            placeholder: {
+                projectKey: projectKey,
+                issueKey: issueKey
+            },
+          };
+          privateApiAjax({
+              url: quickCloseUrl,
+              data: params,
+              success: function (response) {
+                  $parent.fadeOut(500, function(){
+                      $parent.remove();
+                      checkForEmptyState();
+                  });
+                  toastr.success("<%= t("project_tasks.sidepane_success.tasks.updated") %>");
+              },
+              error: function (error) {
+                  context.removeClass('disabled');
+                  err_msg = JSON.parse(error.responseText).error[0].message;
+                  toastr.error(err_msg);
+              }
+          });
+      });
+
+		$taskDashboard.on({
+			mouseenter: function () {
+				var root_el = jQuery(this);
+				var firstEle = root_el.children().first();
+				var check = firstEle.hasClass("disabled");
+				var el = firstEle.children();
+				// !check && root_el.hasClass('completed_task') && el.removeClass('ficon-checkmark-round').addClass('icon-undo');
+			},
+			mouseleave: function () {
+				var root_el = jQuery(this);
+				var firstEle = root_el.children().first();
+				var check = firstEle.hasClass("disabled");
+				var el = firstEle.children();
+				// !check && root_el.hasClass('completed_task') && el.addClass('ficon-checkmark-round').removeClass('icon-undo');
+			}
+		}, '.task-holder');
+
+		<% if (current_account.features_included?(:freshrelease) || current_account.features_included?(:fr_project)) && current_account.fr_app.present? %>
+      $taskDashboard
+          .off('click', '.task-holder .fr-task-content, .task-holder .fr-task-status')
+          .on('click', '.task-holder .fr-task-content, .task-holder .fr-task-status', function (event) {
+              var parentNode = jQuery(this).parent();
+              var frentityKey = parentNode.data("task-id");
+              var enableQuickClose = parentNode.data("enable-quick-close");
+              var workflowEnabled = parentNode.data("workflow-enabled");
+
+              var COLORS = {
+                  "Yet to start": "yetToStart",
+                  "Work in progress": "inProgress",
+                  "Completed": "completed",
+                  "In progress": "inProgress"
+              };
+
+              var frAccountDomain = '<%= fr_domain %>';
+              var fr_entity_base_url = '<%= fr_entity_base_url %>';
+
+              var projectKey = frentityKey.split('-')[0];
+              var dateDisplayFormat = window.getDateFormat('filter_format');
+
+              var projectsUrl = '/api/_/freshrelease/settings/fetch_projects';
+              var promiseIterable = [];
+
+              promiseIterable.push(genericAjaxHandler(projectsUrl, "GET", {exclude_user_scope: true}, {}));
+
+              var issueParams = {
+                  placeholder: {
+                      issueId: frentityKey,
+                      projectId: projectKey
+                  }
+              };
+              var issueUrl = '/api/_/freshrelease/settings/fetch_issue';
+              promiseIterable.push(genericAjaxHandler(issueUrl, "GET", issueParams, {}));
+
+              Promise.all(promiseIterable).then(function (results) {
+
+                  var projectUsers = results[0].body.users;
+                  var project = _.find(results[0].body.projects, function (project) {
+                      return project.key === projectKey;
+                  });
+
+                  var entity = {};
+
+                  if (results[1]) {
+                      var issueDetails = results[1].body;
+                      var issue = issueDetails.issue;
+                      var issueUsers = issueDetails.users;
+                      var issueProject = issueDetails.projects ? issueDetails.projects[0] : {};
+
+                      _.find(issueUsers, function (user) {
+                          if (user.id == issue.reporter_id) {
+                              entity.reporterValue = (user.email == "<%= current_user.email %>" ? "<%= current_user.name_with_suffix %>" : user.name);
+                              return true;
+                          }
+                      });
+
+                      entity.assigneeValue = "<%= current_user.name_with_suffix %>"
+
+                      if (!issue.start_date)
+                          entity.startDate = "-";
+                      else
+
+                        entity.startDate = moment(issue.start_date).utcOffset('<%= Time.zone.now.to_s %>').format(dateDisplayFormat);
+                            
+                      if (!issue.due_by)
+                          entity.endDate = "-";
+                      else
+                        entity.endDate = moment(issue.due_by).utcOffset('<%= Time.zone.now.to_s %>').format(dateDisplayFormat);
+                            
+                      entity.createdAt = moment(issue.created_at).format(dateDisplayFormat);
+                      entity.description = issue.description ? jQuery('<div>').html(issue.description.replace(/<[^>]+>/g, '')).text() : "";
+                      entity.projectName = project && project.name;
+                      entity.issueType = issue.issue_type;
+                      entity.idText = issue.title;
+                      entity.priority = issue.priority ? (issue.priority.charAt(0).toUpperCase() + issue.priority.slice(1)) : "-";
+                      entity.overdue = getOverdueDays(issue.due_by);
+                      entity.statusCategory = issue.status_category;
+                      entity.status = issue.status;
+                      entity.link = fr_entity_base_url + projectKey + '/tasks/' + frentityKey;
+                  }
+
+                  isCompletedEntity = jQuery('#task_dashboard_tabs li.active').find('a').attr('data-tab') == 'completed';
+
+                  var hasNewGenPm = <%= current_account.fr_pm_enabled? %>;
+                  var sliderContainer = jQuery("#frentity-details");
+                  var roModalOptions = {
+                      entity: entity,
+                      showDesc: entity.description ? true : false,
+                      statusClass: entity.statusCategory ? COLORS[entity.statusCategory] : "",
+                      showStatus: entity.status ? true : false,
+                      showOverdue: (entity.overdue >= 1 && entity.statusCategory != "Completed"),
+                      showOwner: !(entity.assigneeValue == "-"),
+                      entityIsIssue: true,
+                      adaptedTaskStatus: isCompletedEntity ? reOpenIcon : checkMarkIcon,
+                      disabledTooltipText: isCompletedEntity ?
+                          "<%= t('js_translations.task_dashboard.fr_task_disabled_tooltip', action: 'reopen') %>" :
+                          "<%= t('js_translations.task_dashboard.fr_task_disabled_tooltip', action: 'close') %>"
+                  };
+                  if (hasNewGenPm) {
+                      roModalOptions.disabledTooltipText = workflowEnabled === false ? I18n.t('js_translations.task_dashboard.fr_no_privilege_task_title') : roModalOptions.disabledTooltipText;
+                      roModalOptions.enableQuickClose = enableQuickClose
+                  }
+
+                  template = HBSUtils.getTemplate('freshrelease/fr_v2_task_readonly_modal_content');
+                  sliderContainer.find('.modal-body').html(template(roModalOptions));
+
+                  sliderContainer.off('click', '.task-quick-close').on('click', '.task-quick-close', function (event) {
+                      var context = jQuery(this);
+                      var projectKey = issueProject.key;
+                      var issueKey = issue.key;
+                      var params = {
+                          placeholder: {
+                              projectKey: projectKey,
+                              issueKey: issueKey
+                          },
+                      };
+
+                      context.addClass('disabled');
+                      privateApiAjax({
+                          url: quickCloseUrl,
+                          data: params,
+                          success: function (response) {
+                              context.removeClass('disabled');
+                              toastr.success("<%= t("project_tasks.sidepane_success.tasks.updated") %>");
+                              context.toggleClass(reOpenIcon);
+                              context.toggleClass(checkMarkIcon);
+                              sliderContainer.find('.issue-only-status-category').text(response.body.issue.status_category);
+                              // update Task Dashboard list
+                              var taskItem = jQuery('.task-holder[data-task-id="' + issueKey + '"]');
+                              taskItem.toggleClass('hide');
+                          },
+                          error: function (error) {
+                              context.removeClass('disabled');
+                              err_msg = JSON.parse(error.responseText).error[0].message;
+                              toastr.error(err_msg);
+                          }
+                      });
+                  })
+
+              }).catch(function (error) {
+                  var sliderContainer = jQuery("#frentity-details");
+                  sliderContainer.find('.modal-body').empty();
+                  sliderContainer.modal('hide');
+                  toastr.error("<%= t('common.something_went_wrong') %>");
+              });
+          });
+      <% end %>
+  });
+</script>

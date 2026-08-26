@@ -1,0 +1,221 @@
+<%= form_for :csv, 
+			:url=>{:controller=>"subscription_admin/imports/csv", :action=>"import_data"}, 
+			:html => { :multipart => true, :class =>"form-horizontal", :rel => 'validate' } do |f| -%>
+<div class="row-fluid cnt left-aligned" style="width: 50%;float: left;">
+
+	<h5 class="lead"><strong>Freshservice Account Details</strong></h5>
+
+	<div class="control-group">
+		<label class="control-label">Freshservice Domain without http:// and trailing slash Eg : mydomain.freshservice.com</label>
+		<div class="controls">
+			<%= f.text_field :fs_domain, :required => true, :class => "text email required", :id => 'fs_domain' %>
+		</div>
+	</div>
+
+	<div class="control-group">
+		<label class="control-label">CSV file</label>
+		<div class="controls">
+			<% max_file_size = Import::Constants::MAX_IMPORT_FILE_SIZE %>
+ 			<%= f.file_field :file, :onchange => "validate_file_size(this, #{max_file_size})", :required => true, :accept => '.csv', :class =>"required zip-file zendesk_size_validity"%>
+ 			<label class="muted"><%= t('backup_file_info', :source => "CSV", :attachment_limit => max_file_size) %></label>
+ 			<div class="hide error" id="file_size_limit" ><%= t('backup_error_msg').html_safe %></div>
+		</div>
+	</div>
+
+	<label class="control-label">Select Type of Import</label>
+	<div class="control-group">
+		<div class="controls" >
+ 			<%= f.radio_button :type , "ticket", name: "csv_type", onchange: "enable_creds(this, true, true)"%>
+ 			<%= f.label :type, " Ticket Import",:value => "ticket",:style =>"display:inline", id: 'ticket_button'%>
+		</div>
+	</div>
+	<div class="control-group">
+		<div class="controls">
+ 			<%= f.radio_button :type, "note", name: "csv_type", onchange: "enable_creds(this, true, true)" %>
+ 			<%= f.label :type, " Notes Import",:value => "note",:style =>"display:inline", id: 'note_button'%>
+		</div>
+	</div>
+	<div class="control-group">
+		<div class="controls">
+ 			<%= f.radio_button :type, "agent_group", name: "csv_type", onchange: "enable_creds(this, false, false)"  %>
+ 			<%= f.label :type, " Agent + Groups Import",:value => "agent_group",:style =>"display:inline"%>
+		</div>
+	</div>
+	<div class="control-group">
+		<div class="controls">
+ 			<%= f.radio_button :type, "solution", name: "csv_type", onchange: "enable_creds(this, false, false)"  %>
+ 			<%= f.label :type, " Solutions Import",:value => "solution",:style =>"display:inline"%>
+		</div>
+	</div>
+
+	<div class="control-group">
+		<div class="controls">
+ 			<%= f.radio_button :type, "problem", name: "csv_type", onchange: "enable_creds(this, false, true)" %>
+ 			<%= f.label :type, " Problem Import",:value => "problem",:style =>"display:inline"%>
+		</div>
+	</div>
+	
+	<div class="control-group">
+		<div class="controls">
+ 			<%= f.radio_button :type, "change", name: "csv_type", onchange: "enable_creds(this, false, true)"  %>
+ 			<%= f.label :type, " Change Import",:value => "change",:style =>"display:inline"%>
+		</div>
+	</div>
+
+	<div class="control-group">
+		<div class="controls">
+ 			<%= f.radio_button :type, "release", name: "csv_type", onchange: "enable_creds(this, false, true)"  %>
+ 			<%= f.label :type, " Release Import",:value => "release",:style =>"display:inline"%>
+		</div>
+	</div>
+
+	<div id="wserrordisplay" class="alert alert-block alert-warning hide"></div>
+
+	<label class="control-label hide" id="ws_select_label"><strong>Select the Workspace</strong></label>
+
+	<div class="control-group hide" id="workspace_dropdown">
+		<br><br>
+		<div class="controls">
+			<%= select_tag :selected_ws, options_for_select([]), include_blank: true, id: 'workspace_dropdown', class: 'dropdown', placeholder: 'Select the Workspace', style: "width: 230px; margin: 1%" %>
+		</div>
+		<br><br>
+	</div>
+
+	<div class="control-group">
+		<label class="control-label">Approximate Number of Items</label>
+		<div class="controls">
+			<%= f.text_field :no_of_items, :required => true, :class => "text number required" %>
+		</div>
+	</div>
+
+	<%= render partial: 'subscription_admin/imports/delta_migration_conditions', locals: {src: 'csv'} %>
+
+	<div class="control-group hide" id="creds_for_authentication">
+		<b><label><b><%= t('creds_for_authentication')%></b></label></b>
+		<i><p><%= t('auth_note')%></p><br></i>
+		<label class="control-label">Username</label>
+		<div class="controls">
+			<%= f.text_field :username, id: 'attachment_username'%>
+		</div><br>
+		<label class="control-label">Password</label>
+		<div class="controls">
+			<%= f.password_field :password, id: 'attachment_password'%>
+		</div>
+	</div>
+
+	
+	<h5 class="lead hide"><%= t('zendesk_import_files') %></h6>
+    <div class="pull-right">
+      <%= submit_tag "Next", :class => "btn btn-primary", :id => "submit_button", :disabled => true %>
+    </div>
+</div>
+<div class = 'warning-message-csv-sec'>
+	<h4> Make sure below points are validated before starting the import.</h4><br>
+	<li> Only tilde (~) character should be used to surround the fields, else the imported data will be inconsistent.</li>
+	<li> Do not use double quotes(") or any other character other than tilde(~) strictly, to surround any csv fields.</li>
+	<li> Do always the sample import (50-100 records), before proceeding with full import.</li>
+	<li> Please go through premigration document (http://salesops.freshservice.com/support/solutions/articles/1000029250#) before starting the import.</li>
+</div>
+
+<div class = 'import-message hide' id = "private_auth_instructions">
+	<h4><%= t('steps_to_follow')%></h4><br>
+	<li>Please specify the <b>global credentials</b> on the left. (These will be applied to all the attachment URLs)</li>
+	<li>Incase of multiple URLs with different credentials, please create two columns in your CSV (as specified below) and add the ticket/note specific credentials <b>(private credentials)</b> and map them to the corresponding fields in the next page.</li>
+	<br>
+	<table class="csv-table-details">
+	  <tr>
+	  	<th>...</th><th>...</th>
+	    <th>Attachment-URL</th><th>Attachment-Username</th><th>Attachment-Password</th>
+	    <th>...</th>
+	  </tr>
+	  <tr>
+	  	<td>...</td><td>...</td>
+	  	<td>myorg.com/attachments/1</td><td>Andrea</td><td>test_pwd</td>
+	  	<td>...</td>
+	  </tr>
+	  <tr>
+	  	<td>...</td><td>...</td>
+	  	<td>anotherorg.com/attachments/1</td><td></td><td></td>
+	  	<td>...</td>
+	  </tr>
+	</table>
+	<br>
+	<li>In this sample data, the first attachment is fetched using the <b>private credentials</b> specified whereas the second one is fetched using the <b>global credentials</b>.</li><br>
+
+</div>
+
+<% end -%>
+
+<script type="text/javascript">
+
+	function enable_creds(input, is_ticket_or_note = true, is_local_entity = false){
+		if(is_ticket_or_note) {
+			jQuery("#creds_for_authentication, #private_auth_instructions").removeClass("hide");
+		}
+		else {
+			jQuery("#creds_for_authentication, #private_auth_instructions").addClass("hide");
+			jQuery("#attachment_username, #attachment_password").val("");
+		}
+
+		if(is_local_entity) {
+			function display_workspaces() {
+				var fs_domain = jQuery('#fs_domain').val();
+				var import_type = input.value;
+				if(fs_domain != "") {
+					function makeAjaxCall() {
+						jQuery.ajax({
+							url: "/imports/fields_mapping/get_workspaces",
+							type: "GET",
+							dataType: "html",
+							data: {
+								fs_domain: fs_domain,
+								import_type: import_type,
+								source: "csv"
+							},
+							success: function (resultHtml) {
+								jQuery("#ws_select_label").removeClass("hide");
+								jQuery("#workspace_dropdown").removeClass("hide");
+								jQuery("#wserrordisplay").addClass("hide");
+								document.getElementById("workspace_dropdown").innerHTML = resultHtml;
+							},
+							failure: function(resultHtml){
+								alert("Issue in fetching workspaces, Please try again!");
+								jQuery("#ws_select_label").addClass("hide");
+								jQuery("#workspace_dropdown").addClass("hide");
+								window.location.reload();
+							},
+							error: function (resultHtml){
+								jQuery("#wserrordisplay").removeClass("hide");
+								jQuery("#ws_select_label").addClass("hide");
+								jQuery("#workspace_dropdown").addClass("hide");
+								document.getElementById("wserrordisplay").innerText = "Please check destination account details";
+							}
+						});
+					}
+					makeAjaxCall();
+				}
+				else {
+					selected_workspace.checked = false;
+					selected_workspace.value = false;
+					alert('Please fill the destination account details to display workspaces');
+				}
+			}
+			display_workspaces();
+		}
+		else {
+			jQuery("#ws_select_label").addClass("hide");
+			jQuery("#workspace_dropdown").addClass("hide");
+		}
+	}
+	function validate_file_size(input, max_file_size) {
+		document.getElementById("submit_button").disabled = true;
+	  var fileSize = input.files[0].size / 2**20; // in megabytes
+	  if (fileSize > max_file_size) {
+	    alert(`File size limit Exceeded.\nPlease attach a file less than ${max_file_size} MB.`);
+	    input.value="";
+	    return;
+	  }
+	  else
+	  	document.getElementById("submit_button").disabled = false;
+	}
+</script>

@@ -1,0 +1,175 @@
+
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :page_title => t(ci_type_to_asset_type("itil.ci_type.title")), :module_name => "admin", :show_button => false, :no_sticky_header => true) %>
+<% end %>
+<div class="citypes">
+	<%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t(ci_type_to_asset_type("itil.ci_type.title")), :show_button => false, :module_name => "admin", :extra_buttons_html =>
+	(link_to t(ci_type_to_asset_type("cmdb.ci_type.add_new")), new_cmdb_ci_type_path, :class => "btn btn-primary pull-right",
+                                                          :title => t(ci_type_to_asset_type("cmdb.ci_type.new_title")),
+                                                          :id => "add_new_itil_ci_type_dialog",
+                                                          "data-target" => "#new-ci-types",
+                                                          "data-submit-label" => t('cmdb.ci_type.save'),
+                                                          "data-close-label" => t('cmdb.ci_type.close'),
+                                                          :rel => "freshdialog"))%>
+	<div id="citype-tree" class="asset-types-fields"></div>
+</div>
+
+<%= javascript_include_tag :'cdn/jstree'  %>
+<%= stylesheet_link_tag_with_rtl :'cdn/jstree'  %>
+
+<%= javascript_tag do %>
+	var ci_types = <%= @ci_types %>
+	var dir = jQuery("html").attr("dir");
+	var isRtl,NoOfUlChildren,enableOrDisable,rowULSiblings,to_disable,selected_row,enableTooltip = "<%= I18n.t('cmdb.ci_type.enable')%>",disableTooltip = "<%= I18n.t('cmdb.ci_type.disable')%>";
+	if(dir=="ltr"){
+		isRtl = false;
+	}else{
+		isRtl = true;
+	}
+	jQuery(function () {
+		jQuery("#citype-tree").jstree({
+			"json_data" : {
+				"data" : [ci_types]
+			},
+			"plugins" : [ "themes", "json_data", "ui" ],
+			"core": { "rtl":isRtl }
+		}).bind("select_node.jstree", function (e, data) {
+			 jQuery("#citype-tree").jstree("toggle_node",data.rslt.obj);
+		}).bind("loaded.jstree", function () {
+        jQuery('#citype-tree ul:first').prepend('<li class="default_fields_li"><ins class="ficon-remove"></ins><a href="#" class=""><i data-name="default_fields" class="default_fields"></i><div class="citype-container "><%= I18n.t("cmdb.ci_type.default_fields") %></div><div class="links-container"><div class="edit-link icon-pencil-3 tooltip" onclick="editDefaultFieldLink()" title="<%= I18n.t("cmdb.ci_type.edit") %>"></div></div></a></li>');
+		});
+	});
+
+	function fnAddlink(event, obj,parent_id){
+		jQuery('.add-link, .edit-link, .enable-link').hide();
+		var parent = jQuery(obj).parent().parent();
+		var newNode = { state: "leaf", data: "<%= addNew %>", attr: {id: parent_id} };
+		jQuery('#citype-tree').jstree("create_node", parent, 'inside', newNode, false, false);
+		jQuery("#citype-tree").jstree("open_node",parent);
+	}
+  function deleteLinkCallBck(event, obj,parent_id){
+    var data = jQuery(obj).html();
+    jQuery(obj).html("<div class='sloading loading-small'></div>");
+    jQuery.ajax({
+    url: "/cmdb/ci_types/"+parent_id,
+    data: {'_method': 'delete'},
+    type: "POST",
+    datatype: "JSON",
+    success: function(result){
+      if(result.status)	{
+        jQuery(obj).trigger('mouseout');
+        jQuery(obj).html("");
+        jQuery(obj).parent().parent().parent().remove();
+      } else {
+        ItilUtil.createConfirmModal({
+            title: "<%= t("alert") %> ",
+            content: "<p>"+result.message+"</p>",
+            submit_label: I18n.t("js_translations.dynamic_section.ok"),
+            classes: "dynamic_sections_alert modal-medium"
+        });
+        jQuery(obj).html(data);
+      }
+    }
+    });
+  }
+	function fnDeletelink(event, obj,parent_id){   
+      ItilUtil.createConfirmModal({
+        content: "<p><%= t(ci_type_to_asset_type("itil.ci_type.ci_type_delete_asset_wf_with_assc")) %> </p>",
+        confirmCallback: function(){
+          deleteLinkCallBck(event, obj,parent_id);
+        }
+      });
+	}
+  
+
+	function fnEnableOrDisablelink(event, obj,parent_id){
+      //To recognise if the row has to be enabled or disabled
+      to_disable = jQuery(obj).hasClass("ficon-disable-new");
+      if (to_disable){
+        ItilUtil.createConfirmModal({
+          content: "<p><%= t(ci_type_to_asset_type("itil.ci_type.ci_type_disable_asset_wf_with_assc")) %></p>",
+          confirmCallback: function(){
+            callEnableDisableLink(event, obj,parent_id);
+          }
+        });
+      }else{
+        callEnableDisableLink(event, obj,parent_id);
+      }
+	}
+
+  function callEnableDisableLink(event, obj,parent_id){
+      //This gives the a tag of the entire row
+      selected_row = jQuery(obj).parent().parent();
+
+      rowULSiblings = jQuery(selected_row).siblings("ul");
+      
+      enableOrDisable = (to_disable ? 'disable' : 'enable');
+      //make AJAX call here 
+      jQuery.ajax({
+        url: "/cmdb/ci_types/"+parent_id+"/"+enableOrDisable+"/",
+            type: "PUT",
+            datatype: "JSON",
+          success: function(result){
+            if(result.status)	{
+
+              selected_row.children(".citype-container, i").toggleClass("greyed_out",to_disable);
+              selected_row.find(".add-link, .edit-link").toggleClass("hide",to_disable);
+              jQuery(obj).toggleClass("ficon-disable-new",!to_disable);
+              jQuery(obj).toggleClass("ficon-enable-new",to_disable);
+              jQuery(obj).attr('title',to_disable ? enableTooltip : disableTooltip);
+
+              NoOfUlChildren = selected_row.siblings("ul").length;
+              if(NoOfUlChildren){
+                rowULSiblings.find(".citype-container, i").toggleClass("greyed_out",to_disable);
+                rowULSiblings.find(".add-link, .edit-link, .enable-link").toggleClass("hide",to_disable);
+                rowULSiblings.find(".enable-link").toggleClass("ficon-disable-new",!to_disable);
+                rowULSiblings.find(".enable-link").toggleClass("ficon-enable-new",to_disable);
+                rowULSiblings.find(".enable-link").attr('title',to_disable ? enableTooltip : disableTooltip);
+              }
+            } else {
+              ItilUtil.createConfirmModal({
+									title: "<%= t("alert") %> ",
+                  content: "<p>"+result.msg+"</p>",
+									submit_label: I18n.t("js_translations.dynamic_section.ok"),
+									classes: "dynamic_sections_alert modal-medium"
+							});
+            }
+          }
+        });
+  }
+	function fnRemove(event, obj){
+		event.preventDefault();
+		jQuery('.add-link, .edit-link, .enable-link').show();
+		jQuery("#citype-tree").jstree("delete_node",jQuery(obj).parentsUntil('li'));
+	}
+
+	function editLink(event, id){
+		window.location.href = '/cmdb/ci_type_fields/'+id+'/edit';
+	}
+
+function editDefaultFieldLink(){
+    window.location.href = '/cmdb/ci_type_fields/edit_default_fields';
+}
+
+	function fnSubmit()
+	{
+		var _this = jQuery('#newNodeForm');
+		jQuery('#newNodeForm').children('#parent_id').val(jQuery('#newNodeForm').closest('li .jstree-leaf').attr('id'));
+		if (_this.valid()){
+			_this.submit();
+		} else {
+			jQuery(".btn-primary").button("reset");
+		}
+	}
+
+  jQuery(document).on('click', "#add_new_itil_ci_type_dialog", function(e){
+		jQuery("#add_new_itil_ci_type_dialog").data('freshdialog',null);
+		jQuery(".modal-body").html('<div class="modal-body"><div class="sloading loading-small loading-block"></div></div>');
+	});
+
+<% end %>
+
+
+<% content_for :sidebar do -%>
+	<%= render :partial => "helpnote" %>
+<%-end %>

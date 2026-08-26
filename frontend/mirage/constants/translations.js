@@ -1,0 +1,5 @@
+const translationsData = {};
+
+export {
+	translationsData
+}

@@ -1,0 +1,164 @@
+<div class="bulk-add-edit-choices modal hide fade side-modal <%= modalClass %>"  data-backdrop="static" id='bulkEditDropdownChoicesDialog' data-reset-on-close="false">
+	<div class='dialog_heading_wrapper clearfix' id="bulk_edit_title">
+ 		<span class="dp-back-btn">
+			<button id="dp-back-btn" type="button" class="semi-bold btn-link"> <i class="ficon-arrow-left delimiter mr8"></i> <%= translate.get('back') %></button>
+		</span>
+	</div>
+	<div class="modal-body custom-itil-modal">
+		<h2 class="bold"><%= I18n.t('js_translations.add_edit_choices')%></h2>
+		<div class="mt16">
+			<div class="dialog-description"><%= I18n.t('js_translations.bulk_edit_dropdown_choices_info')%></div>
+			<div class="mt8 bulk-edit-text-normal"><%= I18n.t('js_translations.bulk_edit_dependent_choices_note', { learnMoreUrlLink: learnMoreUrlLink })%></div>
+		</div>
+		<section class="nested-field-choices mt16">
+			<div class="froala-container">
+				<div class="froala-editor">
+					<div id="bulkDropdownEditor" class="froala-custom-editable" aria-label="choices Editor">
+					</div>
+					<div class="hide bulk-edit-error-message mt4"> <%= translate.get('maxItemsReached') %> </div>
+				</div>
+			</div>
+		</section>
+	</div>
+	<div class="alignright modal-footer">
+		<button id="dp-cancel-btn" type="button" class="btn"><%= translate.get('cancel') %></button>
+		<button id="updateNestedOptions" type="submit" class="btn btn-primary"><%= translate.get('update') %></button>
+	</div>
+</div>
+
+<!-- The `onload` and `document.ready` functions in the script are not working as expected because arguments are undefined when the script runs after parsing. Therefore, I used `setTimeout` here to ensure proper execution. -->
+<%
+	setTimeout(function(){
+		// Create a new instance of AgentPortalEditorFroala and assign it to the global window object
+		// The editor is initialized with an ID selector for the editor element and an onEditorInsert callback function
+
+		agentEditorFroalaInstance = new AgentPortalEditorFroala({ id: '#bulkDropdownEditor', onEditorInsert: onEditorInsert, options: { tabSpaces: 0 } });
+		var maxNoOfOptions = 1000;
+		var maxLimitErrorMsgEl = jQuery(".bulk-add-edit-choices .bulk-edit-error-message");
+
+		/**
+		 * Callback function to be executed when the editor inserts content.
+		 * Prepares the HTML data based on existing nested column data and populates the editor with it.
+		 */
+		function onEditorInsert() {
+			var htmlData = CustomNestedField.prototype.prePopulateDropdownChoicesInEditor(obj.admin_choices);
+			agentEditorFroalaInstance.prePopulateData(htmlData);
+		}
+
+		// Set up click event handlers for back and cancel buttons
+		jQuery(".bulk-add-edit-choices .dp-back-btn, #dp-cancel-btn" ).off('click').on('click',function(){
+			closeBulkEditDropdownModal();
+		})
+
+		// Set up click event handler for the close icon in the modal
+		modalElement.find('.ficon-close1').on('click',function(){
+			closeBulkEditDropdownModal();
+			// delete the modal element and destroy the editor instance on modal close
+			jQuery('#bulkEditDropdownChoicesDialog').remove();
+			if (agentEditorFroalaInstance) agentEditorFroalaInstance.destoryCurrentEditor();
+		})
+
+		function createOptionCb(existingChoice, textContent) {
+			var option = existingChoice
+				? Object.assign({}, existingChoice, { value: textContent, name: textContent })
+				: {
+					value: textContent,
+					name: textContent,
+					new_added_choice: true,
+					choice_enabled: true,
+					field_type: obj.admin_choices[0].field_type,
+					custom_form_type: obj.admin_choices[0].custom_form_type,
+					field_options: {},
+					defaultSectionVisible: false
+				};
+			return option;
+		};
+
+		// Set up click event handler for the "Update" button
+		jQuery("#updateNestedOptions").on('click',function(){
+			// Retrieve child nodes from the editor's content
+			var childNodes = jQuery('#bulkDropdownEditor .fr-wrapper .fr-element')[0].childNodes;
+			
+			maxLimitErrorMsgEl.hide(); // Clear the error message before parsing the editor data
+
+			// Parse the editor content to build a desired structure
+			var choicesObj = CustomNestedField.prototype.parseEditorContentToDropdownStructure(childNodes, obj.admin_choices, createOptionCb);
+
+			if (choicesObj.length > maxNoOfOptions) {
+				maxLimitErrorMsgEl.show();
+				return;
+			}
+			// Track updated changes by comparing existing data with newly parsed data
+			var aggregatedChoices = trackUpdatedChanges(obj.admin_choices, choicesObj);
+
+			// Update the custom dropdown choices in the UI with the aggregated choices
+			updateCustomDropdownChoices(aggregatedChoices, modalElement);
+			closeBulkEditDropdownModal(); // Close the bulk add/edit modal
+		})
+		
+		
+
+		/**
+		 * Updates the custom dropdown choices in a modal element based on the provided choices object.
+		 * 
+		 * - The function updates the choices by replacing the existing HTML with new content generated from a template.
+		 * 
+		 * @param {Object[]} choicesObj - An array of choice objects representing the hierarchical data.
+		 * @param {jQuery} modalElement - The jQuery object representing the modal element that contains the nested columns.
+		 */
+		function updateCustomDropdownChoices(choicesObj, modalElement) {
+			obj.admin_choices = choicesObj;
+			if (obj.field_type == 'custom_dropdown') {
+				jQuery(modalSelector).find('.section.colsets').replaceWith(
+					// Generate new HTML content using the provided template and data
+					JST['itil/custom-form/template/custom_dropdown']({ 
+						title: title,
+						obj: obj,
+						picklistIds: picklistIds,
+						shared_groups: sharedGroups,
+						shared_ownership_enabled: shared_ownership_enabled,
+						isSourceField: isSourceField,
+						type: obj.type,
+						learnMoreLink: learnMoreLink,
+						'modalSelector': modalSelector,
+						hideLookupWrapper: obj.id
+					})
+				);
+			} else if (obj.field_type == 'custom_multi_select_dropdown') {
+				jQuery(modalSelector).find('.section.colsets.ms-field').replaceWith(
+					// Generate new HTML content using the provided template and data
+					JST['itil/custom-form/template/custom_multi_select_dropdown']({ 
+						title: title, 
+						obj: obj,
+						picklistIds: picklistIds, 
+						isSourceField: isSourceField, 
+						type: type, 
+						'modalSelector': modalSelector,
+						hideLookupWrapper: obj.id
+					})
+				);
+			}
+		}
+
+		/**
+		 * Tracks changes between the original and updated arrays by merging them.
+		 * 
+		 * @param {Array} originalArray - The original array of items.
+		 * @param {Array} updatedArray - The updated array of items.
+		 * @return {Array} - The result array containing the merged items with changes tracked.
+		 */
+		function trackUpdatedChanges(originalArray, updatedArray) {
+			return CustomNestedField.prototype.deepMergeNestedFields(originalArray, updatedArray);
+		}
+
+		/**
+		 * Closes the bulk add edit dropdown modal dialog.
+		 * 
+		 * - This function uses jQuery to hide the modal with the ID 'bulkEditDropdownChoicesDialog'.
+		 */
+		function closeBulkEditDropdownModal() {
+			// Use jQuery to select the modal by its ID and hide it
+			jQuery('#bulkEditDropdownChoicesDialog').modal('hide');
+		}
+	});
+%>

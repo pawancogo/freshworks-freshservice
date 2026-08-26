@@ -1,0 +1,100 @@
+<% unless(items.length <= 1) -%>
+	<%
+		container_id = container_id || "sortable"
+		container_classes = "sortable hide mtminus36"
+	%>
+	<div class="<%= container_classes %>" id="<%= container_id %>">
+		<%= form_for items.first, :url => action_url, :html => { :method => :put } do |f| %>
+			<input name="reorderlist" type="hidden" value="" />
+      <% if container_id.include? "workflows_sort" %>
+        <input name="reorderedItems" type="hidden" value="" />
+        <input name="initialItemsPosition" type="hidden" value="" />
+      <% end %>
+			<div class="button-container">
+				<%= link_to  t("cancel"), "#", :id => "#{container_id}_cancel", :class => "btn"  %>
+				<input type="submit" class="btn btn-primary" value="<%= t("save") %>" />				
+			</div>
+			<ul class="sort-list" rel="sortlist">
+			  <% items.each do |item| %>
+			  	<% disabled ||= nil %>
+			  	<%class_name = "clearfix "%>
+			  	<% class_name += disabled_folder?(item) if defined? disabled_folder? %> <!-- Added for ITIL-->
+			  	<%= content_tag :li, :item_id => item.id, 
+			  	:class => class_name || (disabled && item.respond_to?(disabled) && item.send(disabled) && "disabled") do %>
+			  		<i class="ficon-rearrange fsize-13"></i>	
+			  		<div class="fsize-14">
+				  		<%= h(item.send(title)) %>
+				  	</div>
+			  		<div class="pull-right fsize-13">
+				  		<div class="muted mb7">
+			                <%=I18n.t("admin.workflow.activated_on")%> <%= formated_date(item.created_at, {:format => :short_day_separated, :include_year => true})%>
+						</div>
+						<!--
+						<div class="muted">
+						    by : <%=item.account.name%>
+						</div>
+						-->
+					</div>
+			  	<% end %>
+			  <% end %> 
+			</ul>
+		<% end %>
+	</div>
+<% end %>
+
+<%= javascript_tag do %>
+	jQuery(document).ready(function(){
+		var reorder_id = "<%=reorder_id%>",
+		    list_id = "<%=list_id%>",
+		    container_id = "<%=container_id%>",
+		    reorder_form = jQuery("#" + container_id + ' ul'),
+		    module_type = "<%= module_type %>";
+		reorder_form.sortable({
+	        	containment: "parent", 
+	        	tolerance: "pointer",
+	        	items: "li:not(.disabled)"
+	      	}).parents("form")
+			  .submit(function(ev){
+          this['reorderlist'].value = getItemsPosition();
+          <% if container_id.include? "workflows_sort"  %>
+            this['reorderedItems'].value = _.uniq(reoderedItems);
+            this['initialItemsPosition'].value = initialItemsPosition;
+          <% end %>
+          });
+          <% if container_id.include? "workflows_sort" %>
+            var reoderedItems = [];
+            var initialItemsPosition = getItemsPosition();
+            reorder_form.on("sortstop", function(event, ui) {
+            reoderedItems.push(ui.item.attr('item_id'));
+            });
+          <% end %>
+			jQuery("#"+reorder_id).click(function(ev){
+				ev.preventDefault();
+				showSortableForm(reorder_id, list_id, container_id);
+				jQuery(document).scrollTop(0);
+
+			});
+			jQuery("#"+container_id+"_cancel").click(function(ev){
+				ev.preventDefault();
+				var container_id = "<%=container_id%>"
+				var reorder_form = jQuery("#" + container_id + ' ul');
+				reorder_form.sortable("cancel");
+				hideSortableForm(reorder_id, list_id, container_id);
+				jQuery('.toggle-workspace-list.local-workspace').trigger('click');
+        jQuery('#' + module_type + '_workflows_list .toggle-workspace-list.local-workspace .reorder-btns').show();
+				jQuery(this).parents(".sortable").siblings(".reorder_button_div").show();
+				jQuery('.workflow-page .record_highlight').removeClass('record_highlight');
+			});
+    function getItemsPosition() {
+    var position_hash = $H();
+    var item_id;
+    jQuery.each(jQuery("#" + container_id + " ul li"), function(index, item){
+    item_id = item.getAttribute("item_id");
+    position_hash.set(item_id, index+1);
+    });
+    return position_hash.toJSON();
+    }
+
+	});
+		
+<% end %>

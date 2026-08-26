@@ -1,0 +1,172 @@
+<% content_for :layoutType do -%>cmdb_item_edit_form<%- end %>
+
+<% type = local_assigns[:type] || "renewal" %>
+<% is_renewal_form = type == "renewal" %>
+<% renewal_start_date = account_date_format((is_renewal_form ? (@contract.end_date.nil? ? nil : (@contract.end_date + 1.day).to_date): (@contract.end_date.nil? ? nil : @contract.end_date.to_date)), "date") %>
+<% req_class = is_renewal_form && !(@contract.software_contract? || @contract.warranty_contract?) ? "required" : "" %>
+<% req_class_approver = (is_renewal_form && @contract.type.approval_required) ? "required" : "" %>
+<% select_id = is_renewal_form ? "renewal" : "extend" %>
+<% renewal_form_end_date = account_date_format(@contract.end_date.nil? ? nil : (@contract.end_date + 1.year).to_date, "date")%>
+<% action = (type == "renewal" ? "renew" : "extend") %>
+
+<% content_for :header_title do-%>
+  <%= generate_breadcrumbs(params, nil, { page_title: I18n.t("cmdb.contract.#{action}_tooltip"), back_url: cmdb_contract_path(@contract), :show_button => false, :no_sticky_header => true, module_name: "contract"} ) %>
+<%- end %>
+
+<%= form_for @renewal, url: submit_for_renewal_cmdb_contract_path(@contract), html: { multipart: true, class: "#{action}_cmdb_contract" } do |f|%>
+  <%= generate_breadcrumbs(params, f, { page_title: I18n.t("cmdb.contract.#{action}_tooltip"), :ignore_path => true, back_url: cmdb_contract_path(@contract), cancel_url: cmdb_contract_path(@contract), submit_btn_additional_classes: "has_attachment_form", submit_text: "cmdb.contract.#{action}", module_name: "contract"} ) %>
+
+  <%= f.error_messages %>
+  <div class="form_wrapper ui-form contract-form">
+    <div id="sw_fields">
+      <div class="contract-form-container">
+        <h3 class="field_header"><%= I18n.t("cmdb.contract.contract_details") %></h3>
+        <%= f.hidden_field :renewal_type, :value => is_renewal_form ? Contract::ContractConstants::RENEWAL_TYPE_TOKEN_OPTIONS[:renewal] : Contract::ContractConstants::RENEWAL_TYPE_TOKEN_OPTIONS[:extension] %>
+        <div class="row-fluid">      
+          <div class="span5">
+            <div class="cntr-date-span">
+              <%= f.label :from, req_class == "" ? t("cmdb.contract.start_date") : required_star(t("cmdb.contract.start_date")) %>
+              <%= f.content_tag :div, construct_clear_option(renewal_start_date, type) + text_field("cmdb_contract_renewal", "start_date", {:class => "#{req_class} datepair date", :placeholder => placeholder_format, :disabled => is_renewal_form ? nil : "disabled", :id => "cmdb_contract_#{type}_start_date", :value => renewal_start_date }), :class => "date_time_box #{req_class}" %>
+          </div>
+          </div>              
+          <div class="span5">
+            <div class="cntr-date-span">
+              <%= f.label :to, req_class == "" ? t("cmdb.contract.end_date") : required_star(t("cmdb.contract.end_date"))%>
+              <%= f.content_tag :div, construct_clear_option(renewal_form_end_date) + text_field("cmdb_contract_renewal", "end_date", {:class => "#{req_class} datepair date", :placeholder => placeholder_format, :id => "cmdb_contract_#{type}_end_date", :value => renewal_form_end_date}), :class => "date_time_box #{req_class}"%>
+            </div>
+          </div>
+        </div>
+
+        <div class="row-fluid">
+          <div class="span5">
+            <%= f.label :approver_id, (is_renewal_form && @contract.type.approval_required) ? required_star(t("cmdb.contract.approver")) : t("cmdb.contract.approver") %>
+            <%= f.select :approver_id, "<option value="">...</option>".html_safe << options_for_select(current_account.agents_from_cache.collect { |p| [p.user.name_with_suffix,p.user.id] }, @contract.approver_id), {}, {:class => "select2 w100 #{req_class_approver} btn-status" , :placeholder => '-- Choose --', :id => "#{select_id}_approver_id"} %>
+          </div>
+          <div class="span5">
+            <%= f.label :cost, req_class == "" ? t("cmdb.contract.cost").concat(" (#{@currency_symbol})") : required_star(t("cmdb.contract.cost").concat(" (#{@currency_symbol})")) %>
+              <%= f.text_field :cost, {:class => "#{req_class} non_negative_number decimal_cost"} %>
+          </div>
+        </div>
+        <% if is_renewal_form %>
+          <div id="custom_renew_field">
+            <% new_row = true %>
+            <% count = 0 %>
+            <% @contract.type.contract_renewal_fields.each_with_index do |f, i| %>      
+              <% count+= 1 %>          
+              <% if new_row %>
+                <% new_row = false %>
+                <div class="row-fluid">
+              <% end %>
+              <%= render_as_list(f, "cmdb_contract_renewal") %>
+              <% if (count == 2) || f.dom_type == :paragraph%>
+                <% new_row = true %>
+                <% count = 0 %>
+                </div>
+              <% end %>
+            <% end %>
+            <% unless new_row %>
+              </div>
+            <% end %>
+          </div>
+        <% end %>
+        <% if Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software] == @contract.contract_type %>
+            <div class="cost-details-container">
+                <%= render :partial => "item_cost_details", locals: { source: :renewal_form } %>
+            </div> 
+        <% end %>
+        <h3 class="field_header"><%= I18n.t("attachments") %></h3>
+        <div class="control-group wrapper-attach-file">
+          <%= render :partial => "/cmdb/items/attachment_form", :locals => { :attach_id => "cmdb_contract" , :nsc_param => "cmdb_contract"} %>
+        </div>
+      </div>
+    </div>
+  </div>
+<% end %>
+
+<script>
+  jQuery(document).ready(function(){
+    jQuery('.attach_file label').addClass('ficon-attachment');
+    jQuery('.contract-form-container .attach_file label').on('click', function(){
+      jQuery('.contract-form-container .attach_file .uploader input[name="emptyfile"]').click();
+    });
+  });
+
+  function constructLineItemPayload() {
+    var renewal_items_attributes = [];
+
+    jQuery(".line-items-table tbody tr").each(function(index, val){
+      var item = jQuery(val);
+      var renewal_item = serializeLineItem(item);
+      if(!item.data("ignore") && !item.data("destroy")) {
+        renewal_items_attributes.push(renewal_item);
+      }
+    });
+    jQuery("#renewal_items").val(ItilUtil.jsonStringifyWrapper(renewal_items_attributes));
+    jQuery(".line-items-table .edit-value").remove();
+  };
+
+  function serializeLineItem(item) {
+    var payload = {
+      name: item.find(".service-name .input").val(),
+      pricing_model: item.find(".pricing-model select.input").val(),
+      cost: item.find(".cost .input").val() || 0, // send cost as zero if user empties the cell
+      item_count: item.find(".unlimited-pill").hasClass("hide") 
+        ? item.find(".count .input").val() || 1 // send count as one if user empties the cell
+        : null,
+      comments: item.find(".comments .input").val()
+    };
+    return payload;
+  };
+
+  function displayLineItemError() {
+    var errorFields = jQuery(".line-items-table label.error");
+    var showBox = errorFields.parents("td").find(".show-value");
+    var editBox = errorFields.parents("td").find(".edit-value");
+    errorFields.hide();
+    showBox.addClass('hide');
+    editBox.removeClass('hide');
+  };
+
+  function submitForm(element){
+    var ele = '#cmdb_contract_renewal_cost';
+    var ele = jQuery(ele);
+    var showBox = jQuery(".line-items-table").find(".show-value");
+    var editBox = jQuery(".line-items-table").find(".edit-value");
+
+    if(!ele.hasClass("required") && ele.val() == '')
+      ele.val(0);
+
+    jQuery(".buttons_container .btn").attr('disabled','disabled');
+    showBox.removeClass('hide');
+    editBox.addClass('hide');
+
+    if(!element.closest('form').valid()){
+      jQuery(".buttons_container .btn").removeAttr('disabled');
+      setTimeout(displayLineItemError, 0);
+      return false;
+    }
+    else {
+      if(jQuery(".line-items-table").is(":visible")) {
+        constructLineItemPayload();
+      }
+      element.closest('form').submit();
+    }
+  };
+
+  var cntr_min_date = "<%= renewal_start_date %>";
+  jQuery("#cmdb_contract_<%= type %>_start_date").datepicker({  
+      dateFormat: getDateFormat("form_datepicker"), 
+      minDate: cntr_min_date, 
+      onClose: function(date){ jQuery("#cmdb_contract_<%= type %>_end_date").datepicker("option","minDate",date); } 
+  }); 
+
+  jQuery("#cmdb_contract_<%= type %>_end_date").datepicker({  
+    dateFormat: getDateFormat("form_datepicker"), 
+    minDate: cntr_min_date, 
+    onClose: function(date){ jQuery("#cmdb_contract_<%= type %>_start_date").datepicker("option","maxDate",date); } 
+  });
+
+  jQuery("#cmdb_contract_renewal_submit").click(function(e){
+    submitForm(jQuery(this)); 
+  });
+</script>

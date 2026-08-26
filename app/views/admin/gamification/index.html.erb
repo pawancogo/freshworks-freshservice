@@ -1,0 +1,146 @@
+
+<% content_for :layoutType do %>leaderboard-page <% end %>
+<% content_for :header_title do %>
+	<%# Admin > Leaderboard Settings %>
+	<%= generate_breadcrumbs(params, nil, :show_button => false, :page_title => t('admin.gamification.index.title_new'), :no_sticky_header => true) %>
+	
+<% end %>
+
+<!--
+if nonesm || singlews || not globalws
+
+	if nonesm && multiws && no gamification
+	leaderboard off banner
+
+	leaderboard-settings
+	
+	if nonesm || singlews
+	check_box_tag
+
+else <global ws>
+
+	leaderboard-info
+	check_box_tag
+
+end
+-->
+
+<% if current_account.workspaces.single_workspace_mode || !Workspace.current.global_workspace? %>
+	<div id="scoreboard_elements" class="leaderboard-settings">
+
+		<% if current_account.workspaces.single_workspace_mode %>
+			<div class="header-area">
+				<span class="title"> <%= t('admin.gamification.index.title_new') %> </span>
+				<span class="vertical-divider"></span>
+				<%= check_box_tag :gamification_enable, 1, feature?(:gamification_enable), 
+					:rel => "toggle", 
+					"data-checked-label" => t('enabled'), 
+					"data-unchecked-label" => t('disabled'), 
+					:onchange => remote_function( 
+						:url => toggle_admin_gamification_index_path, 
+						:complete => "handleToggle(request)") %>
+			</div>
+		<% else %>
+			<h3 class="title"> <%= t('admin.gamification.index.title_new') %> </h3>
+		<% end %>
+
+		<ul data-tabs="tabs" class="tabs nav-tabs">
+			<li class="active first">
+				<a id="points-tab" href="#points"><%= t('admin.gamification.points') %></a>
+                <div class="active-indicator"></div>
+			</li>
+			<li>
+				<a id="quests-tab" href="#quests"><%= t('admin.gamification.quests') %></a>
+                <div class="active-indicator"></div>
+			</li>
+		</ul>
+
+		<div class="tab-content <%= 'disabled' if !feature?(:gamification_enable) %>">
+			<div id="points" class="tab-pane active">
+				<%= render :partial => "gamification_settings" %>
+			</div>			  
+			<div id="quests" class="tab-pane">
+				<%= render :partial => "/admin/quests/index" %>
+			</div>
+		</div>
+	</div>
+
+	<% content_for :helpcard do %>
+		<div id="gamification-help">	
+			<%= render :partial => "help_text", locals: { render_with_imgs: false } %>
+		</div>
+	<%end%>
+
+<% else %>
+
+	<div id="scoreboard_elements" class="leaderboard-info">
+
+		<div class="header-area">
+			<span class="title"> <%= t('admin.gamification.index.title_new') %> </span>
+			<span class="vertical-divider"></span>
+			<%= check_box_tag :gamification_enable, 1, feature?(:gamification_enable), 
+					:rel => "toggle", 
+					"data-checked-label" => t('enabled'), 
+					"data-unchecked-label" => t('disabled'), 
+					:onchange => remote_function( 
+						:url => toggle_admin_gamification_index_path, 
+						:complete => "handleToggle(request)") %>
+			<span class="disabled-msg <%= 'hide' if feature?(:gamification_enable) %>"> <%= t('admin.gamification.gamification_settings.toggle_disabled_message') %> </span>
+		</div>
+
+		<div id="gamification-help">	
+			<%= render :partial => "help_text", locals: { render_with_imgs: true } %>
+		</div>
+	</div>
+
+<% end %>
+
+<%= javascript_tag do %>
+	jQuery('#points-tab, #quests-tab').on("click", function(){
+		jQuery("#gamification-help .active").removeClass("active");
+		jQuery('#'+this.id+'-help').addClass('active');
+	});
+
+	if(<%= Workspace.multi_workspace_mode? && !feature?(:gamification_enable) %>) {
+		jQuery('#scoreboard_elements.leaderboard-settings').fsBanner({
+			content: '<%= t('admin.gamification.gamification_settings.turned_off_account_level') %>',
+			canClose: false,
+			type: 'warning'
+		});
+	}
+	
+<% end %>
+
+<script type="text/javascript">
+function handleToggle(request) {
+	var isEnabled = JSON.parse(request.responseText).is_enabled;
+	var isSingleWS = <%= current_account.workspaces.single_workspace_mode %>;
+
+	var toastrMsgContent = isSingleWS ? 
+	(isEnabled ? '<%= t('admin.gamification.gamification_settings.enabled') %>' : '<%= t('admin.gamification.gamification_settings.disabled') %>') :
+	(isEnabled ? '<%= t('admin.gamification.gamification_settings.enabled_for_all_workspaces') %>' : '<%= t('admin.gamification.gamification_settings.disabled_for_all_workspaces') %>');
+
+	jQuery('.leaderboard-settings .tab-content').toggleClass('disabled');
+	jQuery('.leaderboard-settings #points input.number').toggleClass('disabled');
+	jQuery('.leaderboard-settings #points input.btn').toggleClass('inactive');
+	jQuery('.leaderboard-settings #quests a.btn').toggleClass('inactive');
+
+	if(!isEnabled) {
+		toastr.warning(toastrMsgContent);
+		jQuery('.leaderboard-settings #quests td').addClass('inactive');
+		jQuery('.leaderboard-info .header-area .disabled-msg').show();
+	} else {
+		toastr.success(toastrMsgContent);
+		jQuery('.leaderboard-settings #quests td').removeClass('inactive');
+		jQuery('.leaderboard-info .header-area .disabled-msg').hide();
+		var quests = <%= raw @quests.to_json %>;
+		quests.forEach(function(quest) {
+			if(jQuery('#quest_toggle_' + quest.quest.id).val() === 'false') {	// inactive quests remain inactive
+					jQuery('.leaderboard-settings #quests tr#quest_' + quest.quest.id + ' td#quest-row').addClass('inactive');
+				}
+		});
+	}
+}
+</script>
+
+<% content_for :layoutType do %>antipattern<% end %>

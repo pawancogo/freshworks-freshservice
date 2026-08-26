@@ -1,0 +1,148 @@
+<% localeObj = inPreviewMode ? { locale: selectedLangForPreview.to_sym  } : {} %>
+<div class="category-sidebar-title">
+  <div class="title service-category-title"><%= t('catalog.categories_title', **localeObj) %></div>
+  <% unless inPreviewMode %>
+    <% if Workspace.current.global_workspace? || !Workspace.multi_workspace_mode? %>
+      <% selected_order = sort_order == 'az' ? 'a_to_z' : 'custom' %>
+      <div class='btn-group mr7 catalog-reorder-btn <%= @categories.blank? ? 'hide' : ''%>'>
+        <a href='#' data-toggle='dropdown' class='btn btn-primary dropdown-toggle'><span><%= t('catalog.category.order') %> :  <%= t("catalog.category.#{selected_order}") %></span> <span class='caret'></span></a>
+        <ul class='dropdown-menu'>
+          <li class="sort-az <%= sort_order == 'az' ? 'selected' : '' %>">
+            <% action_url = !Workspace.multi_workspace_mode? ? resource_locator(:catalog_categories, :categories_reorder) : resource_locator(:admin_catalog_categories, :categories_reorder) %>
+            <%= form_for :categories, :url => action_url, :html => { :method => :put } do |f| %>
+              <input name="order_by" type="hidden" value="az" />
+              <input class="btn btn-flat" type="submit" name="submit" value="<%= t("catalog.category.a_to_z") %>"/>
+            <% end %>
+          </li>
+          <li class="<%= sort_order == 'custom' ? 'selected' : '' %>">
+            <a data-backdrop="static"
+              data-keyboard="false"
+              href="<%= !Workspace.multi_workspace_mode? ? resource_locator(:catalog_items, :view_categories) : resource_locator(:admin_catalog_items, :view_categories) %>"
+              data-target="#reorder-categories-form"
+              data-title="<%= t('catalog.category.reorder_dialog_title') %>"
+              data-classes="side-modal"
+              data-submit-label="<%= t('project.save') %>"
+              data-close-label="<%= t('cancel') %>"
+              data-destroy-on-close="true"
+              rel="freshdialog">
+              <%= t("catalog.category.custom") %>
+              <% if sort_order == 'custom'%>
+                <span class='ficon-edit'></span>
+              <% end %>
+            </a>
+          </li>
+        </ul>
+      </div>
+    <% else %>
+      <div class="category-order-info">
+        <span class="ficon-info-small"></span>
+        <div id="category-info-popup">
+          <h4><%= t('catalog.category.service_category_reordering', **localeObj) %></h4>
+          <p><%= t('catalog.category.service_category_reordering_description', **localeObj).html_safe %></p>
+          <a href='https://support.freshservice.com/en/support/solutions/articles/50000010011-reordering-service-catalog-items' target='_blank'><%= t('catalog.category.learn_more', **localeObj) %></a>
+        </div>
+      </div>
+    <% end %>
+  <% end %>
+</div>
+<% if @categories.blank? %>
+  <!--Show empty state-->
+  <div class='no-category'>
+    <div class='category-icon'><i class="ficon-folder"></i></div>
+    <div class='category-text'>
+      <span><%= t('catalog.category.no_category') %></span>
+      <% if !Workspace.current.global_workspace? %>
+      <a class='service-category-new'
+         href='#'
+         data-target='#new-category-modal'
+         title="<%= t('catalog.category.new_service_category') %>"
+         data-submit-label="<%= t('create') %>"
+         data-close-label="<%= t('cancel') %>"
+         rel="freshdialog">
+        <%= t('catalog.category.add_new_category') %>
+      </a>
+      <% end %>
+    </div>
+  </div>
+<% else %>
+  <% catalog_url_path = Workspace.current.global_workspace? ? :admin_catalog_items : :catalog_items %>
+  <% if (Workspace.current.global_workspace? || !Workspace.multi_workspace_mode?)  && @new_categories_count > 0 && selected_order.eql?('custom') %>
+    <% edit_categories_order_url = !Workspace.multi_workspace_mode? ? resource_locator(:catalog_categories, :categories_reorder) : resource_locator(:admin_catalog_categories, :categories_reorder) %>
+    <%= form_for @categories.first, :class => "", :url => edit_categories_order_url, :html => { :method => :put, :id => 'category-reorder-info' } do |f| %>
+      <input name="reorderlist" type="hidden" value="" />
+      <input name="order_by" type="hidden" value="custom" />
+      <input name="reorder_slient" type="hidden" value="true" />
+      <div id="category-new-message">
+        <span class="ficon-info-small"></span>
+        <span class="category-seperator"></span>
+        <p><%= @new_categories_count === 1 ? t('catalog.category.one_category_new_addition') : t('catalog.category.category_new_addition', count: @new_categories_count) %></p>
+        <span class="ficon-close"></span>
+      </div>
+    <% end %>
+  <% end %>
+  <div class="category-list-wrapper">
+    <ul id="categories" class="categories-no-reorder">
+      <li data-id="all" id="category-all" class="active">
+        <span class="category-item">
+          <i class="ficon-folder"></i>
+          <a title="<%= t('catalog.list.all_items', **localeObj) %>" data-item="all" data-url="<%= resource_locator(catalog_url_path, :fetch_catalog_items, preview: inPreviewMode ? inPreviewMode : nil , language: inPreviewMode ? selectedLangForPreview : nil) %>"
+            href="#"> <%= t('catalog.list.all_items', **localeObj) %> </a>
+        </span>
+      </li>
+      <div class="category-splitter"></div>
+      <% @categories.each do |category| %>
+        <% categoryName = inPreviewMode ? (@category_context.translate(category_name: category.name) || category.name) : category.name %>
+        <li data-id="<%= category.id %>" id="category_<%= category.id %>">
+          <span class="category-item">
+            <i class="ficon-folder"></i>
+            <a data-item="<%= category.id %>"
+              <% if Workspace.current.global_workspace?  %>
+                <% workspace_name =  workspaces[category.workspace_id] %>
+                data-category-workspace-id="<%= category.workspace_id %>"
+                data-category-workspace="<%= workspace_name %>"
+                data-category-workspace-status="<%= category.workspace_state %>"
+              <% end %>
+              data-url="<%= resource_locator(catalog_url_path, :fetch_catalog_items, category_id: category.id, preview: inPreviewMode ? inPreviewMode: nil , language: inPreviewMode ? selectedLangForPreview : nil) %>"
+              href="#">
+                <span class="category-item-name" title="<%= CGI.unescapeHTML(categoryName) %>" data-placement="belowRight"><%= CGI.unescapeHTML(categoryName) %></span>
+                <% if (Workspace.current.global_workspace? || !Workspace.multi_workspace_mode?) && category.global_position.eql?(0) && selected_order.eql?('custom') %>
+                  <span class="category-new-icon" data-placement="right" title="<%= t('category.new') %>"></span>
+                <% end %>
+            </a>
+          </span>
+        </li>
+      <% end %>
+    </ul>
+  </div>
+  
+<% end %>
+
+<script type="text/javascript">
+    jQuery(document).ready(function(){
+        jQuery('.category-order-info').mouseover(function(ev) {
+          const popup = jQuery('#category-info-popup');
+
+        });
+
+        var reorder_form = jQuery("#category-reorder-info");
+        reorder_form.submit(function(ev){
+            this['reorderlist'].value = getItemsPosition();
+        });
+
+        var reorder_close_icon = jQuery("#category-reorder-info .ficon-close");
+        reorder_close_icon.click(function(ev) {
+            reorder_form.submit();
+        });
+
+        function getItemsPosition() {
+            var position_hash = $H();
+            jQuery.each(jQuery("#categories li"), function(index, item){
+                var item_id = jQuery(item).data("id");
+                if(item_id !== 'all') {
+                    position_hash.set(item_id, index);
+                }
+            });
+            return position_hash.fs_toJSON();
+        }
+    });
+</script>

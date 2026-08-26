@@ -1,0 +1,128 @@
+<% if !@is_purchase_order && !@is_approval_module_mapping %>
+	<%= render :partial => "/public/approvals/approval_enhancement" %>  
+<% else %>
+<% @is_ticket ||= @parent.is_a?(Helpdesk::Ticket)%>
+<% content_for :layoutType do -%>public_approval_page<%- end %>
+<% content_for :sidebar do -%>
+  <% if !@is_purchase_order%>
+    <%= render :partial => "/public/approvals/helpnote" %>  
+  <%end%>
+<%- end %>
+
+<% content_for :header_title do -%>
+  <div class="nav-logo-wrapper">
+      <%= link_to (portal_pref(current_portal, :logo_link).empty?) ? "/home" : portal_pref(current_portal, :logo_link), :"aria-label" => "logo" , :"tab-index" => "1" ,:class => "logo nav-logo-link" do %>
+        <%= image_tag logo_url, :alt => t('logo'), :onerror => "default_image_error(this)", :"data-type" => "logo" ,:"class" => "nav-logo-img" %>
+      <% end %>
+        <%= content_tag(:a,h(current_portal.name),"href"=>"/home","data-dynamic-trim-lines" =>"2","data-dynamic-ellipsis" =>"true"  ,"class"=>"ellipse-wrap logo_text large_title","title"=>h(current_portal.name)) %>
+  </div>
+<%- end %>
+
+  <%= render :partial => "sticky_public_approval"%>
+
+  <% if @is_purchase_order%>
+      <%= render :partial => "/public/approvals/po_approval" %>
+  <%else%>
+    <div class="blue-bg-container">
+        <%= content_tag(:h3, CGI.unescapeHTML(@parent.subject), :class => "approval_title pull-left")%>
+        <%= content_tag :div, :class => "approval_status_bar pull-right" do %>
+          <%= content_tag(:div, render(:partial => "/public/approvals/approval_status"), :id => "approval_status", :class => "approval_status")%>
+        <%end%>
+          <% unless @is_approval_module_mapping %>
+            <% if @parent.description != "Not given." %>
+              <%= content_tag :div, :class => "approval_text" do %>
+                <%= content_tag(:div, content_tag(:p, @parent.description_html.html_safe),:id =>"approval_description", :class => "approval_description")%>
+              <%end%>
+            <%end%>
+          <% end %>
+          <% if @is_ticket %>
+            <%= content_tag :div, :class => "approval_text" do %>
+              <%= content_tag(:div, render(:partial => "/public/approvals/approval_content"), :id => "approval_content", :class => "approval_description")%>
+            <%end%>
+          <% elsif @is_approval_module_mapping && @parent.actionable_type == 'Workspace' %>
+            <%= content_tag(:div, render(:partial => "/public/approvals/restricted_workspace_approval_content"), :id => "approval_content", :class => "approval_description")%>
+          <% elsif @is_approval_module_mapping %>
+            <%= content_tag(:div, render(:partial => "/public/approvals/restricted_group_approval_content"), :id => "approval_content", :class => "approval_description")%>
+          <%end%>
+        </div>
+
+    <%= content_tag(:div, render(:partial => "/public/approvals/approval_remark"), :id => "approval_remark") if @current_view.eql?(:public_view)%>
+
+    <% unless @is_ticket || @is_approval_module_mapping %>
+    <div id="approval-ci">
+      <div class="ci_container approvable_ci" id="tickets-expanded">
+        <%= content_tag(:h3, t(ci_type_to_asset_type('itil.shared.associated_ci')), :id => "ci_title")%>
+      <% if current_account.features_included?(:cmdb) %>
+        <%= content_tag(:div, render(:partial => "/itil/shared/user_cis", locals: {users_active_cis: @parent.config_items.includes([:ci_type, :agent]), :user => @parent.requester, :item_type => "change"}), :class=>"detailed_view")%>
+      <% end %>
+      </div>
+      <div class="ci_container approvable_ci" id="tickets-expanded">
+        <%= content_tag(:h3, t('itil.shared.associated_bi'), :id => "bi_title")%>
+        <% if current_account.features_included?(:cmdb) %>
+          <%= content_tag(:div, render(:partial => "/itil/shared/user_bis", locals: {users_active_bis: @parent.config_service_items.includes(:agent), :user => @parent.requester, :item_type => "change"}), :class=>"detailed_view")%>
+        <% end %>
+      </div>
+    </div>
+      <%= content_tag(:div, render(:partial => "/public/approvals/approval_planning"), :class => "approval_planning", :id=>"approval_planning") %>
+    <%end%>
+  <%end%>
+
+<%= javascript_tag do %>
+
+  ItilUtil.setViewMoreWithAutoHeight('#approval_description', { collapsedHeight: 200 });
+
+  jQuery(function($){
+    $('#cancel_approval').on('click', function(e){
+      $("#approval_form_container").hide();
+    });
+    
+    if($('[rel=plans]').children().size() === 0)
+      $('#approval_planning').hide();
+    
+    $('#sticky_header.tkt-details-sticky .remark_toggle').on('click', function(e){
+      e.preventDefault();
+      $("#approval_form_container").hide();
+      if($(this).data("status") == 1)
+      {
+        $(".remark_form .required_star").hide();
+        $("#itil_approval_remark-error").hide();
+        $("#itil_approval_remark").removeClass("required");
+        $("#approval_form_container").addClass("approval_posrel");
+        button_text = "<%= t('itil.approvals.approve') %>";
+      }
+      else
+      {
+        $(".remark_form .required_star").show();
+        $("#itil_approval_remark").addClass("required");
+        $("#approval_form_container").removeClass("approval_posrel");
+        button_text = "<%= t('itil.approvals.reject') %>";
+      }
+      $(".remark_form input[type='submit']").val(button_text);
+      $("#approval_form_container").show();
+      $('#itil_approval_approval_status').val($(this).data("status"));
+    });
+  });
+
+  <%unless @current_user%>
+    jQuery('.top_nav').html("&nbsp;");
+  <%end%>
+
+  jQuery(document).ready(function(){
+      //Fix for code being displayed on home button click due to pjax in requester login
+      jQuery('.header-tabs li:first a').removeAttr('data-pjax');
+
+      jQuery('#approval_form').on('ajax:before', function(){
+        if(!jQuery(this).valid()){ return false; } 
+      }).on('ajax:success', function(e,data){
+        <% if current_account.force_authn_for_public_url? %>
+          if(data.expired_key){
+            <% request_details = @parent.is_a?(Helpdesk::Ticket) ? helpdesk_ticket_path(@parent.display_id) : itil_change_path(@parent.display_id)%>
+            window.location.href= "<%= support_login_path %>" + "?request_details=" + "<%= request_details %>"
+          }
+        <% end %>
+        jQuery('div.buttons_container').remove();
+      });
+
+  });
+<% end %>
+<%end%>

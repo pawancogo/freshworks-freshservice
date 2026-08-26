@@ -1,0 +1,72 @@
+<% is_shared_catalog = WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields') %>
+<% if Account.current.itsm_category_hierarchy? %>
+  <p><%= t('js_translations.catalog.multi_level.reorder_categories_modal_content') %></p>
+<% else %>
+  <p><%= t('catalog.category.reorder_dialog_description') %></p>
+<% end %>
+<% unless(@categories.length < 1) -%>
+  <% path_scope =(Workspace.multi_workspace_mode? && !is_shared_catalog) ? :admin_catalog_category : :catalog_category
+    action_url =
+     if Account.current.itsm_category_hierarchy? && @parent_id.present?
+      resource_locator(path_scope, :child_categories_reorder, id: @parent_id)
+     else
+      (!Workspace.multi_workspace_mode? || is_shared_catalog) ? resource_locator(:catalog_categories, :categories_reorder) : resource_locator(:admin_catalog_categories, :categories_reorder)
+     end
+  %>
+  <div class="sortable" id="admin_catalog_category_reorder">
+      <%= form_for :categories, :url => action_url, :html => { :method => :put } do |f| %>
+        <input name="reorderlist" type="hidden" value="" />
+        <input name="order_by" type="hidden" value="custom" />
+        <% if Workspace.multi_workspace_mode? %>
+        <div class="sort-header">
+          <span class="category-name"><%= t('catalog.category.service_category') %></span>
+          <% unless is_shared_catalog %>
+            <span class="category-workspace-name"><%= t('catalog.category.category_workspace') %></span>
+          <% end %>
+        </div>
+        <% end %>
+        <ul class="sort-list" rel="sortlist">
+          <% @categories.each do |category| %>
+            <%= content_tag :li, :item_id => category.id do %>
+              <span class="category-details">
+                <span class="ficon-reorder1"></span>
+                <span class="category-name tooltip" title="<%= h(category.title) %>"><%= h(category.title) %></span>
+                <% if (Workspace.current.global_workspace? || !Workspace.multi_workspace_mode?) && category.global_position.eql?(0) && @sort_order.eql?('custom')%>
+                    <span class="category-new-icon tooltip" title="<%= t('category.new') %>"></span>
+                  <% end %>
+              </span>
+              <% if Workspace.multi_workspace_mode? && !is_shared_catalog %>
+              <span class="category-seperator"></span>
+              <span class="category-workspace-name tooltip" title="<%= h(category.workspace.name) %>"><%= h(category.workspace.name) %></span>
+              <% end %>
+            <% end %>
+          <% end %>
+        </ul>
+      <% end %>
+  </div>
+<% end %>
+
+<%= javascript_tag do %>
+  jQuery(document).ready(function(){
+    var reorder_form = jQuery("#admin_catalog_category_reorder ul");
+    reorder_form.sortable({
+        containment: "parent",
+        tolerance: "pointer",
+        items: "li:not(.disabled)",
+        zIndex: -1
+    })
+    .parents("form")
+    .submit(function(ev){
+        this['reorderlist'].value = getItemsPosition();
+    });
+
+    function getItemsPosition() {
+      var position_hash = $H();
+      jQuery.each(jQuery("#admin_catalog_category_reorder ul li"), function(index, item){
+        var item_id = item.getAttribute("item_id");
+        position_hash.set(item_id, index+1);
+      });
+      return position_hash.fs_toJSON();
+    }
+  });
+<% end %>

@@ -1,0 +1,115 @@
+<div id="import_ci_csv">
+  <%= javascript_tag do %>
+    jQuery(document).ready(function () {
+      sample_value = <%= raw @rows[1].to_json %>;
+      header = <%= get_csv_headers %>;
+      fields = <%= get_product_fields %>;
+
+      var select_arr = jQuery('.field_select').filter('select');
+
+      function enable_auto_map() {
+        var temp_header = jQuery.merge([], header);
+        jQuery.each(select_arr, function (i, dropdown) {
+          var field_text = fields[i];
+          var position = jQuery.inArray(field_text, temp_header);
+          if (position >= 0) {
+            var dropdown_row = jQuery(dropdown).closest('tr');
+            var is_nested = jQuery(dropdown_row).hasClass('nested_child');
+            if (!is_nested || (is_nested && !!jQuery(dropdown_row).prev().find('select').val())) {
+              jQuery(dropdown).val(position).trigger('change');
+              temp_header[position] = "";
+              jQuery("#" + dropdown.id + "-error").remove();
+            }
+          } else
+            jQuery(dropdown).select2('val', jQuery(this).find('option:first').val()).trigger('change');
+        });
+      }
+
+      jQuery(".field_select").change(function () {
+        var table_header_val = jQuery(this).val();
+        if (table_header_val != null && table_header_val != "") {
+          jQuery(this).parent().prev().find('.map-field-line').addClass('map-field-line-chosen');
+          jQuery(this).parent().prev().find('.map-field-circle').addClass('map-field-circle-chosen');
+        } else {
+          jQuery(this).parent().prev().find('.map-field-line').removeClass('map-field-line-chosen');
+          jQuery(this).parent().prev().find('.map-field-circle').removeClass('map-field-circle-chosen');
+        }
+        var display_text = sample_value ? sample_value[table_header_val] : "";
+        jQuery(this).parent().next().children().html(display_text);
+      });
+
+      jQuery('select').select2({
+        minimumResultsForSearch: 10
+      });
+
+      jQuery(".nested select, .nested_child select").on('change', function () {
+        if (jQuery(this).select2("val") == "") {
+          var data_type = jQuery(this).closest("tr").attr("data-type");
+          if (jQuery(this).closest("tr").hasClass("nested")) {
+            jQuery(".nested_child." + data_type + " select").select2("val", "");
+            jQuery(".nested_child." + data_type).find("div.sample_data").html("");
+            jQuery(".nested_child." + data_type).hide();
+          } else {
+            jQuery(this).closest("tr").next("tr.nested_child").find("select.field_select").select2("val", "");
+            jQuery(this).closest("tr").next("tr.nested_child").find("div.sample_data").html("");
+            jQuery(this).closest("tr").next("tr.nested_child").hide();
+          }
+        } else {
+          jQuery(this).parents("tr").next("tr.nested_child").show();
+        }
+      });
+      enable_auto_map();
+      jQuery(".import-items-form .sideModal").scrollTop(0);
+    });
+  <% end %>
+    <%= form_tag nil, :method => :post, id: "map-fields-form" do %>
+	  <% @parameters.each do |arr| -%>
+	    <%= hidden_field_tag arr[0], arr[1] %>
+	  <% end -%>
+	  <ul class="ui-form import_csv_2">
+	  	  <li>
+	  	  	<div class="mt10" >
+		      <label for="file" class="import-items-step"><%= t('step2') %>: <%= t('cmdb.import_step4_info') %></label>
+		    </div>
+		  </li>
+		  <li class="map_fields">
+			<div class="mt10">
+  	  			<label class="auto-map-note"><%= t('cmdb.auto_map_notification') %></label>
+  	  		</div>
+		 	<div class="field_header ci_type">
+			  	<h3 class="freshservice-fields"><%= t('cmdb.import.freshservice_fields') %></h3>
+			  	<h3 class="csv-fields"><%= t('cmdb.import.csv_fields') %></h3>
+		 	</div>
+		  	<table class="ci_details_table">
+
+		      	<thead>
+		      		<tr>
+		      			<td class="csv-section-header"><%= t('cmdb.import.default') %></td>
+		      		</tr>
+		      		<%  default_fields_hash = Cmdb::CmdbConstants::DEFAULT_MANDATORY_PRODUCT_FIELDS.map { |field| [Cmdb::CmdbConstants::PRODUCT_DEFAULT_FIELDS[field][:label].downcase.gsub(' ','_'),field] }.to_h %>
+		      		<% @default_fields.each do |default_field| %>
+		      		<tr class=" ">
+			      			<% field_name = (msp_enabled? && default_field.eql?("department") ? I18n.t("user.department_msp") : I18n.t("export_data.fields.products.#{default_field}")) %>
+			        		<td class="fs-field-section">
+			        			<div class="map-field-field">
+				        			<div class="map-field-name pull-left"><%= default_fields_hash[default_field] ? required_star(field_name) : field_name %></div>
+				        			<div class="map-field-line pull-left"></div>
+				        			<div class="map-field-circle"></div>
+				        		</div>
+			        		</td>
+			        		<% field_index = Cmdb::ProductsImport::DEFAULT_FIELDS[Cmdb::ProductsImport::LABEL_VS_COLUMN_NAMES[default_field]]%>
+							<td class="csv-field-section"><%= select_tag "fields[#{field_index}]",  options_for_select(to_hash(@rows.first)),  :class => ( default_fields_hash[default_field] ? "required field_select" : "field_select") %></td>
+							<td class="sample_data"><%= content_tag(:div, "", :title => t("itil.requester_import.sample_data"), :class => "italics muted tooltip " )%></td>
+						</tr>
+					<% end %>
+		      	</thead>
+			 </table>
+		  </li>
+	  </ul>
+	<% end -%>
+</div>
+<script type="text/javascript">
+	jQuery(".field_select").on('change',function(){
+			jQuery(this).valid();
+		});
+</script>

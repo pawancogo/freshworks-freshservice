@@ -1,0 +1,334 @@
+<%
+    var task_parent_entities = obj.task_parent_entities,
+        asset_type_id = obj.asset_type_id,
+        assets_options = obj.assets_options,
+        event_svg_path = obj.event_svg_path,
+        schedule_svg_path = obj.schedule_svg_path,
+        integrations = obj.integrations || false,
+        modules = obj.modules,
+        module_icon_map = obj.module_icon_map,
+        page_type = obj.page_type,
+        wf_workspace_id = obj.workspace_id || false
+%>
+
+<div id="create-workflow-modal">
+    <p class="mt6 mb24"><%= I18n.t('js_translations.wf_create_sidebar.new_workflow_caption') %></p>
+    <form class="workflow-service-form pb24" data-type="<%= obj.page_type %>">
+        <div class="control-group mb0">
+            <label class="bold fsize-12">
+                <%= I18n.t('js_translations.common.title') %>
+                <span class="required_star">*</span>
+            </label>
+            <div class="control-wrapper">
+                <input type="text" maxlength="255" name="name" id="workflow-name" class="automator-title required text control-input" tabindex="1" autocomplete="off" placeholder="<%= translate('new_example_title') %>" />
+                <span class="counter control-length">250</span>
+                <p class="hide workflow_name_error">
+                    <%= I18n.t("js_translations.wf_create_sidebar.name_taken") %>
+                </p>
+            </div>
+        </div>
+
+        <button type="button" class="btn-link add-description p0 mt24">
+            + <span class="bold"><%= I18n.t('js_translations.business_rules.add_description') %></span>
+        </button>
+
+        <div class="control-group description-field mt24 hide">
+            <label class="bold fsize-12">
+                <%= I18n.t('js_translations.business_rules.description') %>
+            </label>
+
+            <div class="control-wrapper">
+                <textarea maxlength="650" name="description" id="workflow-description" class="control-input" placeholder="<%= translate('new_example_description') %>"></textarea>
+                <span class="counter control-length">650</span>
+            </div>
+        </div>
+
+        <div class="control-group mt24">
+            <label class="bold fsize-12">
+                <%= I18n.t("js_translations.agent_dashboard.sidebar.edit.module") %>
+                <span class="required_star">*</span>
+            </label>
+            <select id="module-type">
+                <% jQuery.each(modules, function() { %>
+                    <option value="<%= this %>" data-icon="<%= module_icon_map[this] %>">
+                        <%= this == 'asset' && isWaasAssetWorkflowEnabled ? I18n.t('js_translations.modules.inventory') : I18n.t('js_translations.modules.' + this + 's') %>
+                    </option>
+                <% }); %>
+            </select>
+        </div>
+
+        <div class="control-group mt24" id="workflow-type-wrapper">
+            <label class="bold fsize-12">
+                <%= translate('workflow_type') %>
+                <span class="required_star">*</span>
+            </label>
+            <select id="workflow-type">
+                <% jQuery.each(workflowTypes, function(index, type) { %>
+                    <% if (type !== 'subflow') { %>
+                      <option value="<%= this %>" data-info="<%= translate(this + '_based_workflow_info') %>"><%= I18n.t('js_translations.wf_create_sidebar.' + (this == 'event' ? 'event_based' : 'scheduled') + '_workflow') %></option>
+                    <% } %> 
+                <% }); %>
+            </select>
+        </div>
+
+        <% if (!integrations) { %>
+            <div class="control-group mt24 module-dependent-field hide" id="task-dropdown">
+                <label class="bold fsize-12">
+                    <%= I18n.t('js_translations.wf_create_sidebar.parent_entity') %>
+                    <span class="required_star">*</span>
+                </label>
+                <select class="select2 workflow-parent-mod" name="task_parent_id" id="task_parent_id">
+                    <% jQuery.each(task_parent_entities, function(key, parent_mod) { %>
+                        <option value="<%= key %>">
+                            <%= I18n.t('js_translations.modules.' + parent_mod + 's') %>
+                        </option>
+                    <% }); %>
+                </select>
+            </div>
+
+            <div class="control-group mt24 module-dependent-field hide" id="asset-dropdown">
+                <label class="bold fsize-12">
+                    <%= window.isWaasAssetWorkflowEnabled ?I18n.t("js_translations.wf_create_sidebar.ci_type_label_inventory") : I18n.t("js_translations.wf_create_sidebar.ci_type_label_assets") %>
+                    <span class="required_star">*</span>
+                </label>
+                <select class="select2 workflow-ci-type" data-asset-type-id="<%= asset_type_id %>" id="asset_type_id_for_create">
+                </select>
+                <p class="asset-note fsize-12 bold mt5 mb0 <%= !window.isWaasAssetWorkflowEnabled ? "hide" : "" %>">
+                    <%= I18n.t('js_translations.wf_create_sidebar.new_asset_wf_note', {
+                        module_name:  window.isWaasAssetWorkflowEnabled ? I18n.t('js_translations.modules.inventory') : I18n.t('js_translations.modules.asset')
+                    }) %>
+                </p>
+            </div>
+        <% } %>
+    </form>
+</div>
+
+<script>
+    var modal = jQuery('#create-workflow-modal');
+    var form = modal.find('form');
+    jQuery(document).ready(function() {
+        var assetElement = jQuery('#asset-dropdown select');
+        assetElement.append("<%= assets_options %>");
+        assetElement.select2('destroy');
+        initializeAssetSourceSelect(assetElement);
+    });
+
+    jQuery(function() {
+        jQuery('#asset-dropdown #asset_type_id_for_create').off('change').on('change', function(event) {
+            if (jQuery(event.target).val() == 0) {
+                form.find('#asset-dropdown .asset-note').addClass('hide');
+            } else {
+                form.find('#asset-dropdown .asset-note').removeClass('hide');
+            }
+        });
+
+        jQuery('#create-workflow-modal .control-input').off('focus, input').on('focus, input', function(event) {
+            var valueLength = this.value.length;
+            jQuery(this)
+                .next('.control-length')
+                .text(valueLength ? this.maxLength - valueLength : this.maxLength);
+        });
+
+        var moduleFormatOption = function(option) {
+            return '<i class="module-icon mr4 ' + option.element[0].dataset.icon + '"></i>' + option.element[0].innerText;
+        };
+
+        var typeFormatOption = function(option) {
+            return '<img class="type-icon mr4" src="/images/itil/workflows/event-based-workflow.svg" alt="' + option.element[0].innerText + '">' + option.element[0].innerText;
+        }
+
+        var handleWorkflowTypeDropdown = function(module, value) {
+        var disableModules = ['alert'];
+        if(window.isWaasAssetWorkflowEnabled) disableModules.push('asset');
+        var onlyScheduledTypeModules = ['application_user', 'software users'];
+        var workflowTypeDropdown = form.find('#workflow-type');
+        workflowTypeDropdown.prop('disabled', false);
+
+        // Ensure the event option is present for modules that are not schedule-only
+        if (workflowTypeDropdown.find("option[value='event']").length === 0) {
+            var eventInfo = translate('event_based_workflow_info');
+            var eventLabel = I18n.t('js_translations.wf_create_sidebar.event_based_workflow');
+            workflowTypeDropdown.prepend(`<option value="event" data-info="${eventInfo}">${eventLabel}</option>`);
+        }
+
+        if (disableModules.includes(module)) {
+            workflowTypeDropdown.prop('disabled', true);
+                if (value) {
+                    workflowTypeDropdown.val(value).change();
+                }
+            } else {
+                var isScheduleOnlyModule = onlyScheduledTypeModules.includes(module);
+                if (isScheduleOnlyModule) {
+                    workflowTypeDropdown.find("option[value='event']").remove();
+                    workflowTypeDropdown.val('schedule').change();
+                } else {
+                    workflowTypeDropdown.find("option[value='event']").prop('disabled', false);
+                }
+            }
+        }
+        
+        var typeFormatOptionWithTooltip = function(option) {
+            return typeFormatOption(option) + '<span class="ficon-info-small tooltip text-center inline-block fsize-12 ml4" title="' + option.element[0].dataset.info + '" data-html="true"></span>';
+        }
+
+        form.find('#module-type').select2('destroy').select2({
+            minimumResultsForSearch: -1,
+            formatSelection: moduleFormatOption,
+            formatResult: moduleFormatOption,
+            escapeMarkup: function(m) { return m; }
+        });
+        form.find('#workflow-type').select2('destroy').select2({
+            minimumResultsForSearch: -1,
+            formatSelection: typeFormatOption,
+            formatResult: typeFormatOptionWithTooltip,
+            escapeMarkup: function(m) { return m; }
+        });
+        var assetElement = form.find('#asset-dropdown select');
+        assetElement.select2('destroy');
+        initializeAssetSourceSelect(assetElement);
+
+        jQuery('#module-type').change(function(event) {
+            var module = event.target.value;
+            form.find('.module-dependent-field').addClass('hide');
+            form.find('#' + event.target.value + '-dropdown').removeClass('hide');
+            handleWorkflowTypeDropdown(module, 'event');
+        });
+
+        jQuery('#workflow-type').change(function(event) {
+            form.attr('data-workflow-type', event.target.value);
+        });
+
+        jQuery('.add-description').click(function() {
+            jQuery(this)
+                .addClass('hide')
+                .next('.description-field').removeClass('hide');
+        });
+
+        form.submit(function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (form.valid()) {
+                var moduleType = form.find('#module-type').val();
+                var modalService = new WorkflowModalService();
+                var workflowType = form.find('#workflow-type').val();
+
+                var data = {
+                    name: form.find('#workflow-name').val(),
+                    description: form.find('#workflow-description').val(),
+                };
+                if(moduleType === 'alert' || moduleType === 'asset' && window.isWaasAssetWorkflowEnabled) {
+                    var meta = {
+                        workspaceId: <%= wf_workspace_id %>
+                    };
+                    WorkflowLifecycleService.checkName(moduleType, meta, data).then(function(res) {
+                        if (!res.status) {
+                            if(moduleType==='asset'){
+                                data.sub_type= form.find('#asset_type_id_for_create').val() || null
+                            }
+
+                            data.workflow_type = workflowType === 'event' ? WORKFLOW_TYPE_ENUM.EVENT : WORKFLOW_TYPE_ENUM.SCHEDULE;
+                            WorkflowLifecycleService.createWorkflow(moduleType, data, '<%= wf_workspace_id %>');
+                        } else {
+                            modal.find('label.error[for="name"]').addClass("hide");
+                            modal.find(".workflow_name_error").removeClass("hide");
+                        }
+                    })
+                }
+                else {
+                    paths = ['ws', <%= wf_workspace_id %>, 'admin', moduleType + '_automators', 'check_name', '?'];
+                    var URL = ItilUtil.createUrl.apply(this, paths).concat('q='+ data.name);
+
+                    jQuery.ajax({
+                        url: URL,
+                        type: 'GET',
+                        success: function(res){
+                            modalService.workflowActions(res, modal);
+                        }
+                    });
+                }
+            }
+
+            return false;
+        });
+
+        jQuery(document).on('show.bs.modal', '#new_workflow_sidemodal', function(e) {
+            var $workflowListWrapper = jQuery('.workflow-list-wrapper');
+            var $moduleType = form.find('#module-type');
+            var $workflowTypeWrapper = form.find('#workflow-type-wrapper');
+            var $workflowType = form.find('#workflow-type');
+            
+            // form reset
+            form.find('.add-description').removeClass('hide');
+            form.find('.description-field').addClass('hide');
+            $workflowTypeWrapper.removeClass('hide');
+            $moduleType.find('option[value="alert"], option[value="asset"]').removeClass('hide');
+            
+            if (isSubflowEnabled) {
+                var activeModule = $workflowListWrapper.find('.modules .toggle-list:not(.collapsed)').attr('data-module');
+                $moduleType.val(activeModule).trigger('change');
+                
+                var listFor = jQuery('#workflow-dropdown .dropdown-item.active').attr('data-value') === 'subflow'  ? 'subflow' : $workflowListWrapper.attr('data-list-for');
+                
+                if (listFor === 'subflow') {
+                    // hide workflow type and remove alert and asset options
+                    $workflowTypeWrapper.addClass('hide');
+                    form.attr('data-workflow-type', 'subflow');
+                    $moduleType.find('option[value="alert"], option[value="asset"]').addClass('hide');
+                } else {
+                    $workflowType.val(listFor).trigger('change');
+                }
+                
+                // modal title update
+                var el = jQuery(this);
+                var workflowText = I18n.t('js_translations.workflow_apps.wf_node_label.create_workflow');
+                var subflowText = I18n.t('js_translations.workflow_apps.wf_node_label.create_subflow');
+                
+                if (listFor === 'subflow' && subflowText) {
+                    el.find('.modal-title').text(subflowText);
+                    jQuery('#create-workflow-modal>p').text(I18n.t('js_translations.wf_create_sidebar.new_subflow_caption'));
+                } else if (workflowText) {
+                    el.find('.modal-title').text(workflowText);
+                    jQuery('#create-workflow-modal>p').text(I18n.t('js_translations.wf_create_sidebar.new_workflow_caption'));
+                }
+
+                // update the create modal text values based on the workflow type
+                updateCreateModalText(listFor);
+            } else {
+                var activeModule = $workflowListWrapper.find('.modules .active').attr('data-module');
+                var listFor = $workflowListWrapper.attr('data-list-for');
+                
+                $moduleType.val(activeModule).trigger('change');
+                $workflowType.val(listFor).trigger('change');
+            }
+        });
+    });
+
+    function updateCreateModalText(wfType) {
+        var modalEl = jQuery('#new_workflow_sidemodal');
+        var wfNameInput = modalEl.find('#workflow-name');
+        var wfAddDescription = modalEl.find('.add-description span');
+        var wfDescriptionInput = modalEl.find('#workflow-description');
+
+        var isSubflow = (wfType === 'subflow');
+        var inputPlaceholder = isSubflow ? I18n.t('js_translations.wf_create_sidebar.enter_title') : "<%= translate('new_example_title') %>";
+        var description = isSubflow ? I18n.t('js_translations.wf_create_sidebar.add_description') : "<%= I18n.t('js_translations.business_rules.add_description') %>";
+        var descriptionPlaceholder = isSubflow ? I18n.t('js_translations.wf_create_sidebar.subflow_description_placeholder') : "<%= translate('new_example_description') %>";
+
+        wfNameInput.attr('placeholder', inputPlaceholder);
+        wfAddDescription.html(description);
+        wfDescriptionInput.attr('placeholder', descriptionPlaceholder);
+    }
+
+    function initializeAssetSourceSelect(selectElement) {
+        selectElement.select2({
+            formatResult: function(opt) {
+                var path = jQuery(opt.element).attr('data-path') || '';
+                return '<div>' + opt.text + '</div><span class="path_info hide">' + path + '</span></div>';
+            }
+        });
+        selectElement.data('select2').dropdown.find('input').off('keyup').on('keyup', function() {
+            jQuery('.select2-results .path_info').toggleClass('hide', !jQuery(this).val());
+        });
+    }
+</script>

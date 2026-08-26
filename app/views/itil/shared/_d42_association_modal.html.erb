@@ -1,0 +1,96 @@
+<%
+# Shared D42 association modal partial for ITIL form templates
+# Rendered at page level (outside form) for proper z-index stacking
+# Used by both ticket and change templates when itam_powered_from_device42? is true
+#
+# Required locals:
+#   @item - The form template record
+#   entity - The ticket/change record (optional)
+#   entity_type - String: 'ticket' or 'change'
+#   selector_id - String: DOM selector ID for modal container
+#
+  
+  # Collect IDs of currently associated items grouped by type for selectedRecords
+  selected_records = {
+    devices: [],
+    assets: [],
+    resources: [],
+    services: []
+  }
+  
+  # On clone pages, @cmdb_requests is set; on edit pages, use @item.cmdb_requests
+  cmdb_requests_data = (defined?(@cmdb_requests) && @cmdb_requests.present?) ? @cmdb_requests : @item&.cmdb_requests
+  
+  if cmdb_requests_data&.present?
+    grouped_requests = cmdb_requests_data.group_by(&:item_type_name)
+    selected_records[:devices] = (grouped_requests[:devices] || []).map(&:item_id).compact
+    selected_records[:assets] = (grouped_requests[:assets] || []).map(&:item_id).compact
+    selected_records[:resources] = (grouped_requests[:resources] || []).map(&:item_id).compact
+    selected_records[:services] = (grouped_requests[:business_services] || []).map(&:item_id).compact
+  end
+  
+  props_for_vue = {
+    includeRequesterTab: false,
+    accountId: current_account&.id,
+    selectedRecords: selected_records,
+    tableConfig: {
+      sendSelectedAsRecord: true
+    }
+  }
+%>
+
+<%# Vue component container - rendered at page level for proper z-index stacking %>
+
+<!-- Vue MFE component for D42 vendor modal -->
+<div class="sideModal-wrapper hide associate-ci-form d42_entity_association_modal" id="sideModal-wrapper">
+		<a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+		<div class="sideModal">
+			<div class="associate-ci">
+        <div class="header-sideModal">
+					<h2 class="attach-heading"><%= t('itil.shared.d42_modal_title_associate_cmdb') %></h2>
+				</div>
+				<div id="itil-item-list">
+					<%= render partial: 'vue/d42_component', locals: {
+            componentName: 'AssociationModal',
+            domElementSelector: selector_id,
+            props: props_for_vue,
+            auto_render: false
+          } %>
+				</div>
+			</div>
+		</div>
+	</div>
+
+<%= javascript_include_tag :'cdn/itil_form_template_d42' %>
+
+<%# associate_ci_list is rendered once inside the form via _d42_association_form_content (via _list_cmdb_items_d42). Do not duplicate it here. %>
+
+<%= javascript_tag do %>
+  // Store props data for remounting with updated selectedRecords
+  if (!window.d42InitialProps) {
+    window.d42InitialProps = {};
+  }
+  window.d42InitialProps['<%= selector_id %>'] = {
+    includeRequesterTab: false,
+    accountId: <%= current_account&.id %>,
+    modalTitle: '<%= t("itil.shared.d42_modal_title_associate_cmdb") %>',
+    tableConfig: {
+      sendSelectedAsRecord: true
+    }
+  };
+  
+  // Initialize D42 Template Association with configuration
+  // Wait for document ready to ensure vue/d42_component script has executed and d42ComponentControls is set up
+  jQuery(document).ready(function() {
+    // Verify d42ComponentControls is available before initializing
+    if (typeof d42ComponentControls !== 'undefined' && d42ComponentControls['<%= selector_id %>']) {
+      window.D42TemplateAssociation.init({
+        selectorId: '<%= selector_id %>'
+      });
+    } else {
+      console.error('d42ComponentControls not initialized for selector: <%= selector_id %>. The vue/d42_component partial may not have rendered correctly.');
+    }
+  });
+  
+<% end %>
+

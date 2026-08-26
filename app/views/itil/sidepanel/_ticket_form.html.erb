@@ -1,0 +1,85 @@
+<%= ticket_form.error_messages %>
+<%= render partial: 'itil/shared/workspace_field', locals: { form: ticket_form, field_cls: 'Helpdesk::TicketField', mod: :helpdesk_ticket } %>
+<%= render :partial => "/helpdesk/tickets/show_requested_for_field" if params['format'] != 'widget' %>
+<%= hidden_field_tag  :topic_id,  params[:topic_id] %> 
+<% current_portal.optimised_ticket_fields_scoper(workspace: @item.workspace).each do |field|
+    next if field.section_field?
+    if is_edit or params[:template_form] || @action.eql?(:apply_workspace)
+      field_value = field.is_default_field? ? @item.safe_send(field.field_name) : @item.custom_field_value(field.field_name)
+      field_value = nested_ticket_field_value(@item, field) if Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type)
+    elsif field.is_default_field? or !params[:topic_id].blank?
+      field_value = @item[field.field_name]
+    end
+    field_label = ticket_field_label(field).html_safe
+    if field.field_type == "default_requester"
+      field_label = I18n.t("admin.freshcaller.ticket_fields.requester")
+    end
+  %>
+  <% field.field_options.stringify_keys! if field.field_options %>
+  <% if field.field_type.eql?("custom_content") && field.field_options["visible_to_agents"] || !(field.field_type.eql?("custom_content"))   %>
+  <%= construct_ticket_element f, :helpdesk_ticket, 
+                                  field, 
+                                  field_label, 
+                                  field.dom_type, 
+                                  field.required, 
+                                  field_value, 
+                                  "", 
+                                  false, 
+     
+                                 is_edit  %>
+  <% end %>
+  <% if field.has_section? 
+    section_container = construct_section_fields(f, field, is_edit, @item, false, :helpdesk_ticket, true) %>
+    <%=content_tag(:li, section_container.html_safe)%>
+  <% end %>
+<% end %>
+<input type="hidden" name="internal_api_call" value="true"/>
+<% if params[:template_form]
+   values = @template.template_data[:tags]
+   tag_item_value = values
+   templates_value = true
+ else
+   values = @item.tags.collect{|tag| tag.name}.join(',')
+   tag_item_value = @item
+   templates_value = false
+ end %>
+
+<li class = "text default_tags field" data-field-section="tags">
+    <%= fields_for :helpdesk  do |ticket| %>
+      <%= ticket.label(:tags, t('ticket_fields.fields.tags'), 'data-field-label' => 'tags') %>
+      <%= ticket.text_field :tags , :value => values, :class => "select2 input-xxlarge", 'data-field-name' => 'tags'%>
+      <%= render :partial => "/helpdesk/tickets/tag_scripts", :locals => {:tag_item => tag_item_value , :templates => templates_value, item: ticket } unless params['format'].eql?('widget') %>
+    <%end%>
+</li>
+
+<%if view_cmdb? && defined?(is_asset_form) %>
+  <li data-field-section="config_item_ids" class="child_ci_field">
+    <label data-field-label="config_item_ids"><%= t(ci_type_to_asset_type('itil.shared.add_ci_ticket')) %></label>
+    <input data-field-name="config_item_ids" class="input-xxlarge data" id="cmdb_config_item_user_id_asset" name="helpdesk_ticket[cmdb_requests_attributes][item_ids]">
+ </li>
+<%end%>
+
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+
+<script type="text/javascript">
+  jQuery(function(){
+    jQuery('#assetModalTicket #newTicketCreate input[data-field-name="config_item_ids"]').on("change", function(){
+      jQuery(this).valid();
+    });
+  });
+  var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+	jQuery(document).ready(function(){
+    ItilUtil.redefineWsSelect2("#helpdesk_ticket_workspace_id");
+		if (isWLMEnabled) {
+			if(jQuery('#helpdesk_ticket_planned_start_date_date').length && jQuery('#helpdesk_ticket_planned_end_date_date').length) {
+				datetime_pair_automation('#helpdesk_ticket_planned_start_date_date', '#helpdesk_ticket_planned_start_date_time', '#helpdesk_ticket_planned_end_date_date', '#helpdesk_ticket_planned_end_date_time');
+			}
+			if (jQuery('#helpdesk_ticket_planned_effort').length) {
+				jQuery('#helpdesk_ticket_planned_effort').attr('placeholder', '<%=t('workload-management.effort_placeholder')%>');
+			}
+		}
+    <% if Workspace.multi_workspace_mode? %>
+      ItilUtil.redefineWsSelect2("#helpdesk_ticket_workspace_id");
+    <% end %>
+  	});
+</script>

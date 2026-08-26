@@ -1,0 +1,309 @@
+<%
+ title = title || t('automations.available_placeholders')
+ desc = desc || t('admin.workflow.placeholders.helptext', liquid_link: "class='semibold' rel='noopener noreferrer' target='_blank' href='https://support.freshservice.com/en/support/solutions/articles/50000003382-powerful-placeholders-with-liquid-filters'").html_safe
+ tab_data = tab_data || {}
+ show_relative_day = show_relative_day || false
+%>
+<h3 class="title"><%= title %></h3>
+<div class="intro"><%= desc %></div>
+
+<div class="placeholder-list" id="<%= module_name %>-ph-container" >
+  
+  <ul class="nav nav-tabs">
+    <% placeholders.each do |category, subcategories| %>
+      <% if subcategories.length > 0 %>
+        <li>
+          <a href="#<%= module_name %>-ph-<%= category %>" data-toggle="tab" data-hash-url="false">
+            <span class="ellipsis"><%= CustomTranslate.by_strategy('admin.placeholders.' +category.to_s) %></span>
+            <% if (tab_data[:tooltip] && tab_data[:tooltip].include?(category.to_s)) %>
+              <span class="ficon-info-small tab-info tooltip ml4 mr4" data-offset="4" title="<%= t("js_translations.placeholder_popup.tab.tooltip.#{category.to_s}") %>"></span>
+            <% end %>
+          </a>
+        </li>
+      <% end %>
+    <% end %>
+  </ul>
+
+  <div class="tab-content">
+    <% placeholders.each do |category, subcategories| %>
+      <% if subcategories.length > 0 %>
+        <div class="tab-pane" id="<%= module_name %>-ph-<%= category %>">
+          <% if [:requester, :requested_for].include?(category) && subcategories.is_a?(Hash) %>
+            <% if category == :requested_for && module_name == "document" %>
+              <!-- This is Assets section which has Assigned assets table placeholder.
+                   This can be sent from backend as placeholder configuration. -->
+              <div class="user-fg-name">
+                <span> <%= t("js_translations.modules.assets") %> </span>
+              </div>
+              <ul class="ph-list">
+                <li class="ph-item table-placeholder" id="placeholder-btn-assigned_assets">
+                  <div class="btn-group">
+                    <button class="btn btn-mini fields-dropdown-toggle" data-fieldsfor="assets" data-toggle="dropdown"> <i class="ficon-table"></i> <span> <%= t("cmdb.assets.assigned") %> <i class="caret"></i> </span></button>
+                    <div class="dropdown-menu btn-block" style="display: none;">
+                      <div class="ph-fields-selector">
+                        <div class="content">
+                          <div class="field-select-info">
+                            <%= t("admin.placeholders.assets_fields_info", max: 4).html_safe %>
+                          </div>
+                          <input class="ph-fields-search" placeholder="<%= t('itil.search') %>" />
+                          <div class="fields-list">
+                            <div class="selected-count"> <%= t("js_translations.asset_associate.selected_column") %> (<span class="count"> </span>) </div>
+                            <ul class="selected-fields">
+                            </ul>
+                          </div>
+                        </div>
+                        <div class="footer">
+                          <button class="btn btn-secondary btn-mini"> <%= t("cancel") %> </button>
+                          <button class="btn btn-primary btn-mini" data-collection="ticket.actual_requester.assigned_assets"> <%= t("done") %> </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              </ul>
+            <% end %>
+            <% subcategories.each do |key, group| %>
+              <div class="user-fg-name <%= 'private-group' if (group[:visibility] === 2) %>">
+                <span><%= group[:label] %></span>
+                <% if group[:visibility] === 2 %>
+                  <span class="private-group-info-icon tooltip" data-offset="-7" title="<%= t('js_translations.user_field_groups.contain_restricted_info') %>">
+                    <i class="ficon-lock-3"></i>
+                  </span>
+                <% end %>
+              </div>
+              <%= render partial: 'shared/placeholder_list', locals: { fields: group[:placeholders], show_relative_day: show_relative_day } %>
+            <% end %>
+          <% else %>
+            <%= render partial: 'shared/placeholder_list', locals: { fields: subcategories, show_relative_day: show_relative_day } %>
+          <% end %>
+        </div>
+      <% end %>
+    <% end %>
+  </div>
+  <% if show_relative_day %>
+    <div class="relative-day-popup">
+      <p class="relative-day-popup-title"><%= t('js_translations.common.select_relative_day') %></p>
+      <div class="relative-day-popup-content">
+          <input type="number" class="relative-day-input" min="1" max="365" />
+          <span class="relative-day-input-unit"><%= t('js_translations.common.day') %></span>
+          <select class="relative-day-input-unit-select">
+            <option value="before"><%= t('js_translations.common.before') %></option>
+            <option value="after"><%= t('js_translations.common.after') %></option>
+          </select>
+          <span class="related-day-ph-name"></span>
+      </div>
+      <p class="relative-day-popup-error mt4 mb0 hide"><%= t('js_translations.relative_day_error') %></p>
+      <div class="relative-day-popup-footer">
+        <button class="btn btn-primary m0" id="relative-day-popup-save-btn"> <%= t("js_translations.common.save") %> </button>
+      </div>
+    </div>
+  <% end %>
+</div>
+
+<script>
+  jQuery(document).ready(function() {
+    <%# This script is to open the first tab by default %>
+    var moduleSelector = '#<%= module_name %>-ph-container';
+    var rtl = jQuery("html").attr("dir") === "rtl";
+    jQuery(moduleSelector).find('.nav-tabs a:first').tab('show');
+    jQuery(moduleSelector).find('.table-placeholder .selected-count .count').text(jQuery(moduleSelector).find('.selected-fields li').length);
+    var relativeDayPopup = jQuery(moduleSelector).find('.relative-day-popup');
+    
+    if(jQuery(moduleSelector).find('select.relative-day-input-unit-select').length) {
+      setTimeout(function() {
+        jQuery(moduleSelector).find('select.relative-day-input-unit-select').select2({
+          minimumResultsForSearch: -1,
+          dropdownOffset: true
+        });
+      });
+    }
+
+    // Show relative day popup when relative day trigger button is clicked
+    jQuery(moduleSelector).find('.relative-day-tigger-btn').on('click', function(e) {
+      var phBtn = jQuery(e.target).closest('li.ph-item')[0];
+      var relativeDayTriggerBtn = jQuery(e.currentTarget);
+      var relativeDayTriggerBtnData = relativeDayTriggerBtn.data();
+      var placeholderName = relativeDayTriggerBtnData.placeholderName;
+      var placeholder = relativeDayTriggerBtnData.placeholder;
+      var windowWidth = jQuery(window).width();
+      var phPopup = jQuery(moduleSelector).closest('.placeholder-info');
+
+      jQuery(moduleSelector)
+        .find('.related-day-ph-name')
+        .text(placeholderName)
+        .attr('data-placeholder', placeholder);
+
+      if(relativeDayPopup.is(':visible')) {
+        relativeDayPopup.hide();
+        resetRelativeDayPopup();
+      } else {
+        relativeDayPopup
+        .css({
+          top: phBtn.offsetTop + 28,
+          [rtl ? 'right' : 'left']: rtl ? (phPopup.outerWidth() - (phBtn.offsetLeft + phBtn.offsetWidth)) : phBtn.offsetLeft,
+          [rtl ? 'left' : 'right']: 'auto',
+          visibility: 'hidden',
+          display: 'block'
+        });
+
+        var popupRightOffset = rtl ?  jQuery(relativeDayPopup).offset().left : jQuery(relativeDayPopup).offset().left + jQuery(relativeDayPopup).outerWidth();
+    
+        if (popupRightOffset > windowWidth || popupRightOffset < 0) {
+          relativeDayPopup.css({
+            top: phBtn.offsetTop + 28,
+            [rtl ? 'left' : 'right']: rtl ? (phBtn.offsetLeft + 5): (phBtn.offsetLeft + phBtn.offsetWidth + 40),
+            [rtl ? 'right' : 'left']: 'auto'
+          });
+        }
+        relativeDayPopup.css('visibility', 'visible');
+        jQuery(e.target).closest('.btn-group').addClass('open');
+      }
+    });
+
+    // Hide relative day popup when clicked outside relative day popup or trigger button
+    jQuery(document).on('click', function(e) {
+      if (!relativeDayPopup.is(':visible')) return;
+
+      var $target = jQuery(e.target);
+      if (
+        $target.is('.relative-day-popup, .relative-day-tigger-btn') ||
+        $target.closest('.relative-day-popup, .relative-day-tigger-btn').length
+      ) {
+        return;
+      }
+
+      relativeDayPopup.hide();
+      resetRelativeDayPopup();
+    });
+
+    // Show relative day popup when mouse enters "Show relative day" choice
+    jQuery(moduleSelector).find('.relative-day-hover-tigger-btn')
+    .on('mouseenter', function(e) {
+      var relativeDayHoverTriggerBtn = jQuery(e.target);
+      var phBtn = relativeDayHoverTriggerBtn.closest('li.ph-item')[0];
+      var phBtnChoice = relativeDayHoverTriggerBtn.closest('li.placeholder-btn-relative-day')[0];
+      var phDrpDown = relativeDayHoverTriggerBtn.closest('ul.dropdown-menu')[0];
+      var relativeDayPopup = jQuery(moduleSelector).find('.relative-day-popup');
+      var offsetTop = phBtn.offsetTop + phDrpDown.offsetTop + phBtnChoice.offsetTop;
+      var windowWidth = jQuery(window).width();
+      var phPopup = jQuery(moduleSelector).closest('.placeholder-info');
+      var relativeDayTriggerBtnData = jQuery(e.currentTarget).data();
+      var placeholderName = relativeDayTriggerBtnData.placeholderName;
+      var placeholder = relativeDayTriggerBtnData.placeholder;
+
+      jQuery(moduleSelector)
+        .find('.related-day-ph-name')
+        .text(placeholderName)
+        .attr('data-placeholder', placeholder);
+
+      relativeDayPopup.css({
+        top: offsetTop,
+        [rtl ? 'right' : 'left']: rtl ? ((phPopup.outerWidth() - (phBtn.offsetLeft + phBtn.offsetWidth)) + phDrpDown.offsetWidth + 4) : phBtn.offsetLeft + phDrpDown.offsetWidth + 4,
+        [rtl ? 'left' : 'right']: 'auto',
+        visibility: 'hidden',
+        display: 'block'
+      });
+
+
+      var relativeDayPopupOffset = jQuery(relativeDayPopup).offset();
+      var popupRightOffset = rtl ? relativeDayPopupOffset.left : relativeDayPopupOffset.left + jQuery(relativeDayPopup)[0].offsetWidth;
+      
+      if (popupRightOffset > windowWidth || popupRightOffset < 0) {
+        relativeDayPopup.css({
+          top: offsetTop,
+          [rtl ? 'left' : 'right']: rtl ? (phBtn.offsetLeft + phBtn.offsetWidth) : phPopup.outerWidth() - phBtn.offsetLeft + 4,
+          [rtl ? 'right': 'left']: 'auto',
+          visibility: 'visible',
+        });
+      } else {
+        relativeDayPopup.css('visibility', 'visible');
+      }
+
+    })
+    .on('mouseleave', function(e) {
+      if(jQuery(e.relatedTarget).is('.relative-day-popup') || jQuery(e.relatedTarget).closest('.relative-day-popup').length || jQuery(e.relatedTarget).closest('.relative-day-hover-tigger-btn').length) {
+        return;
+      }
+      var relativeDayPopup = jQuery(moduleSelector).find('.relative-day-popup');
+      relativeDayPopup.hide();
+      resetRelativeDayPopup();
+    });
+
+    jQuery(moduleSelector).find('.relative-day-input').on('input', function(e) {
+      var value = Number(jQuery(this).val().trim());
+      var unitText = I18n.t('js_translations.common.' + (value <= 1 ? 'day' : 'days'));
+      jQuery(this).closest('.relative-day-popup-content').find('.relative-day-input-unit').text(unitText);
+    });
+
+    // Additionally, hide relative day popup when mouse leaves the popup itself, when relative day hover trigger button is visible
+    jQuery(moduleSelector).find('.relative-day-popup').on('mouseleave', function(e) {
+      if(jQuery(e.relatedTarget).closest('.relative-day-popup').length) return;
+      var isRelativeDayHoverTriggerBtnVisible = jQuery(moduleSelector).find('.relative-day-hover-tigger-btn').is(':visible');
+      if(!isRelativeDayHoverTriggerBtnVisible) return;
+      jQuery(this).hide();
+      resetRelativeDayPopup();
+    });
+
+    // Prevent click event propagation to parent elements on click inside relative day popup from closing the dropdown
+    jQuery(moduleSelector).find('.relative-day-popup').on('click', function(e) {
+      e.stopPropagation();
+    });
+
+    // Prevent the click event on "Select Relative day" button from closing the dropdown
+    jQuery(moduleSelector).find('.placeholder-btn-relative-day').on('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    jQuery(moduleSelector).find('.relative-day-dropdown-toggle').on('click', function(e) {
+      relativeDayPopup.hide();
+      resetRelativeDayPopup();
+    });
+
+    jQuery(moduleSelector).find('#relative-day-popup-save-btn').on('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      
+      var $relativeDayInput = jQuery(moduleSelector).find('.relative-day-input');
+      var $errorMessage = jQuery(moduleSelector).find('.relative-day-popup-error');
+      var value = $relativeDayInput.val().trim();
+      var relativeDayValue = parseInt(value, 10);
+      var $relativeDayUnitSelect = jQuery(moduleSelector).find('select.relative-day-input-unit-select');
+      // Check if value is a valid integer between 1 and 365
+      var isValid = /^\d+$/.test(value) && relativeDayValue >= 1 && relativeDayValue <= 365;
+      
+      if (isValid) {
+        var placeholderName = jQuery(moduleSelector).find('.related-day-ph-name').attr('data-placeholder');
+        $errorMessage.addClass('hide');
+        $relativeDayInput.removeClass('error');
+        var relativeDayData = {
+          days: value,
+          operator: $relativeDayUnitSelect.val(), // 'before' or 'after',
+          placeholderName: placeholderName
+        };
+        jQuery(moduleSelector)
+        .find(
+          '.btn-mini[data-placeholder = "'+placeholderName+'"]'
+        ).click();
+         // Trigger custom event so respective js can listen and save the data
+        jQuery(document).trigger('relativeDaySavedData', [relativeDayData]);
+        relativeDayPopup.hide();
+        // Reset the select and input values
+        resetRelativeDayPopup();
+        jQuery(moduleSelector).find('.relative-day-tigger-btn').closest('.btn-group').removeClass('open');
+      } else {
+        $errorMessage.removeClass('hide');
+        $relativeDayInput.addClass('error');
+        $relativeDayInput.focus();
+        return false;
+      }
+    });
+
+    function resetRelativeDayPopup() {
+      jQuery(moduleSelector).find('select.relative-day-input-unit-select').select2('val', 'before');
+      jQuery(moduleSelector).find('.relative-day-input').val('').removeClass('error');
+      jQuery(moduleSelector).find('.relative-day-popup-error').addClass('hide');
+      jQuery(moduleSelector).find('.relative-day-tigger-btn').closest('.btn-group').removeClass('open');
+    }
+  });
+</script>

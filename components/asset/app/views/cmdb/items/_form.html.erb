@@ -1,0 +1,391 @@
+<div id="cmdb_new_item">
+<% default_fields_hash = required_default_fields_name.map { |field| [ Cmdb::CmdbConstants::CI_DEFAULT_FIELDS[field][:column_name],field ] }.to_h %>
+  <div class="form_wrapper">
+    <% if Account.current.multi_workspace_mode? && !is_edit&.to_bool %>
+        <%= render partial: "esm_default_fields",  locals: { form_instance: f, config_item: @config_item, default_fields_hash: default_fields_hash } %>
+    <% else %>
+      <div class="row-fluid">
+        <span class="span6">
+          <%= f.label :name, default_fields_hash["name"] ? required_star(t("cmdb.items.new.display_name")) : t("cmdb.items.new.display_name"), :class => 'inline pull-left' %>
+          <%= f.text_field :name, :class => default_fields_hash["name"] ? "required txt-field" : "txt-field" %>
+        </span>
+        <span class="span6">
+          <%= f.label :asset_tag, default_fields_hash["asset_tag"] ? required_star(t("cmdb.items.new.asset_tag")) : t("cmdb.items.new.asset_tag"), :class => 'inline pull-left' %>
+          <%= f.text_field :asset_tag, :class => default_fields_hash["asset_tag"] ? "required" : "" %>
+        </span>
+      </div>
+      <div class="row-fluid">
+        <span class="span6">
+          <%= f.label :ci_type_id, required_star(t(ci_type_to_asset_type("cmdb.items.new.type"))), :class => 'inline pull-left required' %>
+          <%= f.select :ci_type_id, "<option></option>".html_safe<<get_select_options(current_account.ci_types.visible,@config_item.ci_type_id), {}, :class => "dropdown select2 w100 required" %>
+          <h5 class="ci_type_notify hide"><i class="ficon-info_icon"></i><%=t("cmdb.ci_type.software_will_not_be_in_SAM")%></h5>
+        </span>
+        <span class="span6">
+          <%= f.label :impact, default_fields_hash["impact"] ? required_star(t("cmdb.items.new.impact")) : t("cmdb.items.new.impact"), :class => 'inline pull-left' %>
+          <%= f.select :impact, options_for_select(Cmdb::ConfigItem.business_impact_values, @config_item.impact), {}, :class => default_fields_hash["impact"] ? "select2 w100 required" : "select2 w100", :placeholder => t('catalog.category.item.choose') %>
+        </span>
+      </div>
+    <% end %>
+		<div class="row-fluid usage_type">
+      <span>
+        <%= f.label :usage_type, t("cmdb.items.new.usage_type"), :class => 'inline pull-left required' %>
+        <%= f.select :usage_type, Catalog::ItemConstants::ITEM_TYPE.except(:software, :document).collect{|a,b| [I18n.t("cmdb.items.usage_type.#{a}"),b]}, {}, :class => "dropdown select2 required w100", :placeholder => t('catalog.category.item.choose') %>
+      </span>
+		</div>
+		<div class="row-fluid">
+			<span class="span12">
+				<%= f.label :description, default_fields_hash["description"] ? required_star(t("cmdb.items.new.description")) : t("cmdb.items.new.description"), :class => 'inline' %>
+        <%= f.text_area :description, :class => "redactor html_paragraph #{default_fields_hash["description"] ? "required" : ""}"%>
+			</span>
+    </div>
+    <div class="row-fluid">
+      <span class="span6">
+        <%= f.label :end_of_life, default_fields_hash["end_of_life"] ? required_star(t("ci_type_fields.default_end_of_life")) : t("ci_type_fields.default_end_of_life"), :class => 'inline pull-left' %>
+        <%= f.content_tag :div, construct_clear_option(@config_item.end_of_life) + text_field("cmdb_config_item", "end_of_life", :class => default_fields_hash["end_of_life"] ? "datepair date itil_default_date required " : "datepair date itil_default_date ",:placeholder => placeholder_format, :value =>
+          account_date_format(@config_item.end_of_life, "date")), :class => "date_time_box" %>
+      </span>
+    </div>
+		<div id="accordion">
+			<%= render :partial => "fetch_fields",  :config_item => @config_item%>
+		</div>
+		<div>
+		    <h3 class="field_header"><%= t("cmdb.items.new.assignment")%></h3>
+		    <div>
+				<div class="row-fluid">
+					<span class="span6">
+            <%= f.label :location_id, default_fields_hash["location_id"] ? required_star(t('cmdb.import.location')) : t('cmdb.import.location'), :class => 'inline pull-left' %>
+            <%= render(:partial => "/itil/location_dropdown", :locals => { :field_name => f.field_name(:location_id), :selected_location_id => @config_item.location_id, :class_names => (default_fields_hash["location_id"] ? "w100 required" : "w100"), :placeholder_value => t('catalog.category.item.choose') })%>
+					</span>
+          <span class="span6" id="cmdb_group">
+            <%= f.label :group_id, default_fields_hash["group_id"] ? required_star(t("cmdb.items.new.group")) : t("cmdb.items.new.group"), :class => 'inline pull-left' %>
+            <%= f.select :group_id, options_for_select(fetch_groups(@config_item).map { |group| [ CGI.unescapeHTML(group['name']), group['id'] ] }, :selected => @config_item.group_id), {:include_blank => "..."}, :class => default_fields_hash["group_id"] ? "select2 required" : "select2", :style => "width:100%", :placeholder => t('catalog.category.item.choose')  %>
+          </span> 
+				</div>
+ 				<div class="row-fluid">
+          <span class="span6" id="cmdb_department">
+            <%= f.label :department_id, default_fields_hash["department_id"] ? required_star(msp_content_change("user.department")) : msp_content_change("user.department"), :class => 'inline pull-left' %>
+            <%if department_search_enabled? %>
+              <%= f.text_field :department_id, :style => "width:100%", :class => default_fields_hash["department_id"] ? "required" : "" %>
+              <%= render(:partial => "/itil/departments/department_scripts", :locals => { :department => @config_item.try(:department), :id =>'cmdb_config_item_department_id'})  %>
+            <%else %>
+            <%= f.select :department_id, "<option value=''>...</option>".html_safe<<options_for_select(current_account.departments.collect { |p| [CGI.unescapeHTML(p.name),p.id] }, @config_item.department_id), {}, :class => default_fields_hash["department_id"] ? "select2 required" : "select2", :style => "width:100%", :placeholder => t('catalog.category.item.choose')  %>
+            <% end %>
+          </span>
+          <span class="span6" id="cmdb_Used_by">
+            <%= f.label :user_id, default_fields_hash["user_id"] ? required_star(t("cmdb.items.new.used_by")) : t("cmdb.items.new.used_by"), :class => 'inline pull-left' %>
+            <%= content_tag(:div,render(:partial => "helpdesk/shared/user_autocomplete_for_bulk", :locals => {
+            :url => search_autocomplete_requesters_path,
+            :container_name => "cmdb_config_item[user_id]",
+            :container_id => "cmdb_config_item_user_id",
+            :field_class => default_fields_hash["user_id"] ? "required field" : "field",
+            :max_limit => "1",
+            :placeholder_text => I18n.t('cmdb.items.bulk_update.search_users_label'),
+            :no_match_text => I18n.t('cmdb.items.bulk_update.no_user_label'),
+            :length_exceed_text => I18n.t('cmdb.items.bulk_update.user_limit_lable'),
+            :selected_values => ((@config_item && @config_item.user) ? {id: @config_item.user_id, value: @config_item.user.name, info: @config_item.user.name} : {}).to_json
+            }))  %>
+          </span>
+				</div>
+        <div class="row-fluid">
+          <span class="span6" id="cmdb_managed_by">
+            <%= f.label :agent_id, default_fields_hash["agent_id"] ? required_star(t("cmdb.items.new.managed_by")) : t("cmdb.items.new.managed_by"), :class => 'inline pull-left' %>
+            <%
+              options = {selected: @config_item.agent_id}
+              options[:disabled] = @config_item.agent_id if @config_item.agent&.deactivated_agent?
+            %>
+            <%= f.select :agent_id, "<option value=''>...</option>".html_safe<<options_for_select(group_agents(@config_item), options), {}, :class => default_fields_hash["agent_id"] ? "select2 required" : "select2", :style => "width:100%", :placeholder => t('catalog.category.item.choose')  %>
+          </span>
+          <span class="span6">
+          <%= f.label :assigned_on, default_fields_hash["assigned_on"] ? required_star(t("cmdb.items.new.assigned_on")) : t("cmdb.items.new.assigned_on") %>
+            <%= f.content_tag :div, construct_clear_option(@config_item.assigned_on) + text_field("cmdb_config_item", "assigned_on_date", :class => default_fields_hash["assigned_on"] ? "datepair date itil_default_date required " : "datepair date itil_default_date ",:placeholder => placeholder_format, :value => account_date_format(@config_item.assigned_on, "date")) +
+            text_field("cmdb_config_item", "assigned_on_time", :class => "datepair time", :placeholder => "HH:MM", :value => account_date_format(@config_item.assigned_on, "time")), :class => "date_time_box" %>
+          </span>
+        </div>
+			</div>
+		</div>
+</div>
+		<%= javascript_tag do %>
+    jQuery(document).ready(function() {
+      invokeRedactor('cmdb_config_item_description', 'task');
+    });
+  jQuery("#cmdb_config_item_ci_type_id").change(function(){
+    jQuery("#cmdb_config_item_submit").attr("disabled","disabled");
+    jQuery("#cmdb_config_item_ci_type_id").valid();
+    var ci = jQuery("#cmdb_config_item_ci_type_id").val();
+    var ci_id = '<%= @config_item.display_id %>';
+    var _data = {
+      ci_type_id : ci
+    };
+    if(ci_id)
+      _data.id = ci_id;
+    jQuery("#add_new_product").html("<div class='sloading loading-small'></div>");
+    jQuery("#accordion").html("<div class='sloading loading-small loading-block'></div>");
+      jQuery.ajax({
+        url: "/cmdb/items/fetch_fields",
+        data: _data,
+        type: "get",
+        complete: function(){
+          setTimeout(function(){
+            jQuery("#cmdb_config_item_level_field_attributes_warranty_expiry_date_2_date").datepicker("option", "minDate", jQuery('#cmdb_config_item_level_field_attributes_acquisition_date_2_date').datepicker("getDate"))}, 500);
+        }
+      });
+  });
+  var department = jQuery("#cmdb_config_item_department_id"),used_by = jQuery("#cmdb_Used_by");
+  jQuery(document).ready(function(){
+    if(department.val()){
+      used_by.addClass('add_nested_cmdb_create');
+    }
+
+    var placeholder = "<%= I18n.t('catalog.category.item.choose')%>";
+    var options = { width:"100%", placeholder:placeholder};
+    var select = jQuery("#cmdb_config_item_ci_type_id");
+    ItilUtil.addPathInfoToAssetTypeSelect2(select, options);
+
+  });
+
+  jQuery('body').on('change', "#cmdb_config_item_group_id", function(ev){
+    groupchange(jQuery(this).val());
+  });
+
+  function groupchange(value){
+    var $agentIdField = jQuery('#cmdb_config_item_agent_id');
+    $agentIdField.html("<option value=''>...</option>");
+    jQuery.ajax({
+      type: 'GET',
+      url: '/helpdesk/commons/group_agents/'+value,
+      contentType: 'application/text',
+      success: function(data){ 
+        $agentIdField.select2('val', ''); 
+        $agentIdField.html(data); 
+      }
+    });
+  }
+
+  department.change(function(){
+    jQuery("#cmdb_config_item_user_id").val('').trigger('change');
+    used_by.toggleClass('add_nested_cmdb_create',department.val() !== "");
+  });
+
+  jQuery(document).on("submit", "#new_itil_product", function(e){
+      var vendorSelectorType = '<%= Account.current.itam_vendor_component? ? 'input.vendor' : 'select.vendor' %>';
+      e.preventDefault();
+      var _this = jQuery(this);
+      if (_this.valid()){
+        jQuery.ajax({
+           url: "/itil/products/create_product",
+           data: _this.serialize(),
+           type: "POST",
+           dataType: "json",
+           success: function(result){
+           	  if(result.status)	{
+              	var _message =  "<p>"+I18n.t('js_translations.cmdb.item_success', {item_name: result.item.product.name}) + "</p>";
+              	_this.find("input[type=text], textarea").val("");
+              	jQuery("#add_product").modal('hide');
+								jQuery('input.new_product').select2('data', {id: result.item.product.id, value: result.item.product.name});
+              	jQuery(vendorSelectorType).select2().html('<option></option>');
+              	jQuery(vendorSelectorType).select2().html();
+              	jQuery("#new_vendor").show();
+                toastr.success(_message);
+                } else {
+                jQuery("#add_product-submit").button("reset");	
+                jQuery(".modal-body p").remove();
+                var _message = "";
+                for (name in result.errors)
+                  _message += name +" "+result.errors[name];
+                jQuery(".modal-body").prepend(jQuery("<p>").addClass("alert alert-error").html(_message));
+                setTimeout(function() {jQuery(".modal-body p").remove();},3000);
+          	}
+           }
+        });
+      }
+      return false;
+	});
+
+  jQuery(document).on("blur", ".cost", function(){
+      if(jQuery(".salvage").val().trim() && (+jQuery(".salvage").val() < +jQuery(".cost").val()))
+        jQuery("#cmdb_config_item_salvage-error").remove();
+  });
+
+  jQuery(document).on("submit", "#new_itil_vendor", function(e){
+	e.preventDefault();
+      var vendorSelectorType = '<%= Account.current.itam_vendor_component? ? 'input.vendor' : 'select.vendor' %>';
+      var _this = jQuery(this);
+      var cost = jQuery("#itil_vendor_product_vendor_price").val();
+      var warranty_years = +jQuery("#itil_vendor_product_vendor_warranty_years").val();
+      var warranty_months = +jQuery("#itil_vendor_product_vendor_warranty_months").val();
+      
+      if (_this.valid()){
+        jQuery.ajax({
+           url: _this.attr("action"),
+           data: _this.serialize(),
+           type: "POST",
+           dataType: "json",
+           success: function(result){
+              if(result.status) {
+                var _message = "<p>"+I18n.t('js_translations.cmdb.item_success', {item_name: result.item.vendor.name}) + "</p>";
+                _this.find("input[type=text], textarea").val("");
+                jQuery("#add_vendor").modal('hide');
+                if (vendorSelectorType === 'input.vendor'){
+                  jQuery(vendorSelectorType).select2('data',{ id: result.item.vendor.id, value: result.item.vendor.name });
+                } else {
+                  jQuery(vendorSelectorType).append("<option value='"+result.item.vendor.id+"'>"+result.item.vendor.name+"</option>");
+                  jQuery(vendorSelectorType).select2('val',result.item.vendor.id);
+                }
+                toastr.success(_message);
+                jQuery("#warranty_years").select2('val',warranty_years);
+                jQuery("#warranty_months").select2('val',warranty_months);
+                jQuery("#validity_years").select2('val',warranty_years);
+                jQuery("#validity_months").select2('val',warranty_months);
+                jQuery(".cost").val(cost);
+                if(jQuery(".acquisition").length > 0){
+                 updateExpiry(jQuery(".acquisition"), jQuery("select#warranty_years"), jQuery("select#warranty_months"), jQuery(".expiry"));
+                }
+                if(jQuery(".software_installation").length > 0){
+                  updateExpiry(jQuery(".software_installation"), jQuery("select#validity_years"), jQuery("select#validity_months"), jQuery(".software_expiry"));
+                }
+              } else {
+                jQuery("#add_vendor-submit").button("reset");
+                jQuery(".modal-body p").remove();
+                var _message = "";
+                for (name in result.errors)
+                  _message += name +" "+result.errors[name];
+                jQuery(".modal-body").prepend(jQuery("<p>").addClass("alert alert-error").html(_message));
+                setTimeout(function() {jQuery(".modal-body p").remove();},3000);
+              }
+           }
+        });
+      }
+      return false;
+	});
+
+  jQuery.validator.addMethod("required_cost", function(value, element) {
+    return(jQuery(element).val().trim() != "");
+  }, '<%= I18n.t('cmdb.items.new.sal_dep_field_required') %>');
+
+  jQuery.validator.addMethod("salvage", function(value, element) {
+    return(!(jQuery(".cost").val() != "" && (+value > +jQuery(".cost").val())));
+  }, '<%= I18n.t('cmdb.items.new.salvage_lesser_than_cost') %>' );
+
+  used_by.change(function(){
+    var assigned_on_time = jQuery('#cmdb_config_item_assigned_on_time'), assigned_on_date = jQuery('#cmdb_config_item_assigned_on_date'), user_id = jQuery('#cmdb_config_item_user_id');
+    if(user_id.val()) {
+      var date = moment().utcOffset('<%= Time.zone.now.to_s %>');
+      
+      assigned_on_date.val(date.format(getDateFormat('datetime_placeholder')));
+      assigned_on_time.val(date.format(current_user_time_format['moment']));
+    }
+    else if(assigned_on_time.val()) {
+      assigned_on_date.val('');
+      assigned_on_time.val('');
+    }
+    assigned_on_time.trigger('change');
+  });
+
+  jQuery("#new_cmdb_config_item, .edit_cmdb_config_item").submit(function(e){
+      disableButton(this.id);
+      jQuery("input[type='file'][id*='_file']").prop("disabled", true);
+
+      var description = jQuery("#cmdb_config_item_description");
+      description.val(description.val().trim());
+
+      if(jQuery("#cmdb_config_item_agent_id.dataLabel").val() == "")  {
+        jQuery("#cmdb_config_item_agent_id.data").val("");
+      }
+      if(jQuery("#cmdb_config_item_user_id.dataLabel").val() == "")  {
+        jQuery("#cmdb_config_item_user_id.data").val("");
+      }
+      
+      if(jQuery("#warranty_years").length > 0)  {
+        var warranty_yrs = +jQuery("#warranty_years").val() || 0;
+        var warranty_mths = +jQuery("#warranty_months").val() || 0;
+        var warranty = (warranty_yrs*12) + (warranty_mths);
+        jQuery("#warranty_years").parent().parent().next().val(warranty);
+      }
+      if(jQuery("#validity_years").length > 0)  {
+        var validity_yrs = +jQuery("#validity_years").val() || 0;
+        var validity_mths = +jQuery("#validity_months").val() || 0;
+        var validity = (validity_yrs*12) + (validity_mths);
+        jQuery("#validity_years").parent().parent().next().val(validity);
+      }
+
+      var salvage = jQuery(".salvage");
+      var cost = jQuery(".cost");
+      var depreciation = jQuery(".depreciation");
+      if(salvage.length > 0)  {
+        if(salvage.val() != "" || depreciation.select2('val') != "")  {
+          jQuery('.cost,.salvage,.depreciation,.install_acquisition.date,.install_acquisition.date+.time').addClass('required_cost');
+        }
+        if(salvage.val() == "" && depreciation.select2('val') == "")  {
+          jQuery('.cost,.salvage,.depreciation,.install_acquisition.date+.time').removeClass('required_cost');
+        }
+      }
+ 
+      if(!jQuery(".ui-form").valid()) {
+        enableButton(this.id);
+        jQuery("input[type='file'][id*='_file']").prop("disabled", false);
+        jQuery("#accordion .field_header").next("div").show();
+        return false;
+      }
+  });
+
+  jQuery(document).on('click', "#new_product", function(e){
+    jQuery("#new_itil_product").resetForm();
+    if (jQuery("#add_product .modal-header").length > 1) {
+      jQuery("#add_product .modal-header").first().remove();
+      jQuery("#add_product .modal-footer").last().remove();
+      if(jQuery("#add_product .modal-header").parent().hasClass("modal fade"))  {
+        jQuery("#add_product .modal-header").unwrap();
+        jQuery("#add_product .modal-header").unwrap();
+      }
+    jQuery("#add_product-content").children().first().removeClass('modal fade').addClass('dialog hide').removeAttr('role').removeAttr('aria-hidden').removeAttr('style').css('display','block');
+    }
+  });
+
+  jQuery(document).on('click', "#new_vendor", function(e){
+    jQuery("#new_itil_vendor").resetForm();
+    jQuery("#new_itil_vendor .select2-container").select2('data',null);
+    if (jQuery("#add_vendor .modal-header").length > 1) {
+      jQuery("#add_vendor .modal-header").first().remove();
+      jQuery("#add_vendor .modal-footer").last().remove();
+      if(jQuery("#add_vendor .modal-header").parent().hasClass("modal fade"))  {
+        jQuery("#add_vendor .modal-header").unwrap();
+        jQuery("#add_vendor .modal-header").unwrap();
+      }
+    }
+    jQuery("#add_vendor-content").children().first().removeClass('modal fade').addClass('dialog hide').removeAttr('role').removeAttr('aria-hidden').removeAttr('style').css('display','block');
+    if (isD42Enabled) {
+      jQuery('#add_vendor-cancel, #add_vendor-submit').hide();
+    } else {
+      jQuery("#add_vendor-cancel").text("<%= t('close') %>")
+    }
+  });
+
+  var form = jQuery("#new_cmdb_config_item, .edit_cmdb_config_item");
+    form.submit(function(){
+      if(!form.valid())  {
+        jQuery("#accordion .field_header").next("div").show();
+      }
+    });  
+
+  function disableButton(form_id){
+    jQuery("#cmdb_config_item_submit").attr("disabled","disabled");
+    if(form_id == "new_cmdb_config_item")
+      jQuery("#cmdb_config_item_submit").val('<%= t("general.saving") %>')
+    else
+      jQuery("#cmdb_config_item_submit").val('<%= t("general.updating") %>');
+  }
+
+  function enableButton(form_id){
+    jQuery("#cmdb_config_item_submit").removeAttr("disabled");
+    if(form_id == "new_cmdb_config_item")
+      jQuery("#cmdb_config_item_submit").val('<%= t("general.save") %>')
+    else
+      jQuery("#cmdb_config_item_submit").val('<%= t("general.update") %>'); 
+  }
+
+  jQuery("body").on("change", ".datepair", function(){
+    if(jQuery(this).val() && !jQuery(this).next().val())
+      jQuery(this).next().val(current_user_time_format['set_midnight'])
+  });
+
+<% end %>

@@ -1,0 +1,275 @@
+<% content_for :layoutType do %>nohelp-img agent_layout agent_view_page esm_ux<% end %>
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :page_title =>h(@user.display_name), :no_sticky_header => true, :show_button => false, :back_text => t('agent.title'), :back_url=> "/agents") %>
+<% end %>
+<%
+	only_leader_groups = only_leader_groups_across_workspaces(@agent)
+	show_restricted_info = current_account.secret_groups_enabled? && only_leader_groups.present?
+	show_restricted_ws_info = restricted_workspaces_hash(@agent).present?
+	show_forget_user_banner = (current_user.privilege?(:delete_agent) || privilege?(:delete_contact)) and @agent.user != current_user and !@agent.user.forgotten?
+	restricted_info_banner_type = 'error'
+	is_client_msp = Account.current.msp?
+%>
+
+<div class="contact-show-wrapper display-flex">
+	<%= render partial: "itil/users/profile_page", locals: {user: @user} %>
+	
+	<%# Agent Deactivate section %>
+	<div id="agent_others_sidebar_container" class="hide">
+		<div class='deactivate_modal'>
+			<p>
+				<%= image_tag "email/info_black.svg", :class => "info" %>
+				<strong><%= t("user.agent_deactivation.modal_message.header") %></strong>
+			</p><br> 
+			<ul>
+				<li><%= CustomTranslate.by_strategy("user.agent_deactivation.modal_message.cant_login") %></li><br>
+				<li>
+					<% if @agent.business_agent? || Account.current.esm_cloud_type? %>
+						<%= CustomTranslate.by_strategy("user.agent_deactivation.modal_message.business_agent_cant_assign") %>
+					<% else %>
+						<%= CustomTranslate.by_strategy("user.agent_deactivation.modal_message.cant_assign") %>
+					<% end %>
+				</li><br>
+				<li><%= CustomTranslate.by_strategy("user.agent_deactivation.modal_message.unassign") %></li><br>
+				<li><%= CustomTranslate.by_strategy("user.agent_deactivation.modal_message.reopen") %></li><br>
+				<li><%= CustomTranslate.by_strategy("user.agent_deactivation.modal_message.workflow_automator") %></li><br>
+				<%if current_account.features_included?(:oncall_scheduling) && !@agent.business_agent? && !is_client_msp %>
+					<li><%= t("user.agent_deactivation.modal_message.on_call") %></li>
+				<%end%><br>
+				<% if current_account.features_included?(:freshvisuals) %>
+					<li><%= CustomTranslate.by_strategy("user.agent_deactivation.modal_message.reports_sharing") %></li>
+				<% end %>
+				<li><%= CustomTranslate.by_strategy("user.agent_deactivation.modal_message.api_key_disabled") %></li>
+			</ul>
+		</div>
+		<% if show_restricted_info %>
+			<%= render partial: 'restricted_group_info', locals: {action: 'deactivate', agent_name: @agent.user.name, only_leader_groups: only_leader_groups, banner_type: restricted_info_banner_type } %>
+		<% end %>
+		<% if show_restricted_ws_info %>
+			<%= render partial: 'agents/restricted_workspace_info', locals: {action: 'deactivate', agent_name: @agent.user.name, restricted_workspaces: restricted_workspaces_hash(@agent), banner_type: restricted_info_banner_type} %>
+		<% end %>
+		<%= render :partial => 'transfer_owner', locals: { path: agent_path(@agent), method: :delete, key: 'deactivate_user', username: @agent.user.name } %>
+	</div>
+
+	<%# Convert to Requester section %>
+	<div id="convert_to_requester_sidebar_container" class="hide">
+		<% type = ((msp_enabled? || is_client_msp) ? t('contacts.contact') : t('common_js_translations.requester.singular')) %>		    
+		<div class='deactivate_modal'>
+			<p>
+				<%= image_tag "email/info_black.svg", :class => "info" %>
+				<strong><%= t("user.convert_to_requester.modal_message.header", type: type) %></strong>
+			</p><br>
+			<ul>
+				<li><%= CustomTranslate.by_strategy("user.convert_to_requester.modal_message.workspace_revoke") %></li><br>
+				<% if !is_client_msp %>
+					<li><%= t("user.convert_to_requester.modal_message.project_management") %></li><br>
+				<% end %>
+				<li>
+					<% if @agent.business_agent? || Account.current.esm_cloud_type?%>
+						<%= CustomTranslate.by_strategy("user.convert_to_requester.modal_message.business_agent_cant_assign") %>
+					<% else %>
+						<%= CustomTranslate.by_strategy("user.convert_to_requester.modal_message.cant_assign") %>
+					<% end %>
+				</li><br>
+				<li><%= t("user.convert_to_requester.modal_message.unassign") %></li><br>
+				<li><%= CustomTranslate.by_strategy("user.convert_to_requester.modal_message.workflow_automator") %></li><br>
+				<%if current_account.features_included?(:oncall_scheduling) && !@agent.business_agent?  && !is_client_msp%>
+					<li><%= t("user.convert_to_requester.modal_message.on_call") %></li>
+				<%end%><br>
+				<% if current_account.features_included?(:freshvisuals) %>
+					<li><%= t("user.agent_deactivation.modal_message.reports_sharing") %></li>
+				<% end %>
+				<li><%= CustomTranslate.by_strategy("user.agent_deactivation.modal_message.api_key_disabled") %></li>
+			</ul>
+		</div>
+		<% if show_restricted_info %>
+			<%= render partial: 'restricted_group_info', locals: {action: 'convert', agent_name: @agent.user.name, type: type, only_leader_groups: only_leader_groups, banner_type: restricted_info_banner_type } %>
+		<% end %>
+		<% if show_restricted_ws_info %>
+			<%= render partial: 'agents/restricted_workspace_info', locals: {action: 'convert', type: type, agent_name: @agent.user.name, restricted_workspaces: restricted_workspaces_hash(@agent), banner_type: restricted_info_banner_type} %>
+		<% end %>
+		<%= render :partial => 'transfer_owner', locals: { path: convert_to_contact_agent_path(@agent), method: :put, key: 'convert_to_contact', username: @agent.user.name } %>
+	</div>
+
+	<%# Agent Reactivate section %>
+	<div id="reactivate_user_container" class="hide">  
+		<%= form_tag helpdesk_agent? ? reactivate_agent_path(@user.agent) : restore_itil_requester_path(@user), :method => :put do %><%end%>
+		<div class='deactivate_modal'>
+			<p>
+				<%= image_tag "email/info_black.svg", :class => "info" %>
+				<strong><%= t("user.agent_deactivation.reactivate.modal_message_client_msp.header", type: t('common_js_translations.agents.singular')) %></strong>
+			</p><br>
+			<ul>
+				<li><%= t('user.agent_deactivation.reactivate.modal_message_client_msp.role_assign') %></li>
+				<li><%= t('user.agent_deactivation.reactivate.modal_message_client_msp.api_key_disabled') %></li>
+				<li><%= t('user.agent_deactivation.reactivate.modal_message_client_msp.license') %></li>
+			</ul>
+		</div>
+	</div>
+
+	<%# Agent forget section %>
+	<% if show_forget_user_banner %>
+		<div id="forget_user_sidebar_container" class="hide">
+			<div id='forget-user-alert'></div>
+			<% if show_restricted_info %>
+				<%= render partial: 'restricted_group_info', locals: {action: 'forget', agent_name: @agent.user.name, only_leader_groups: only_leader_groups, context: 'transfer_owner', banner_type: restricted_info_banner_type } %>
+			<% end %>
+			<% if show_restricted_ws_info %>
+				<%= render partial: 'agents/restricted_workspace_info', locals: {action: 'forget', type: type, agent_name: @agent.user.name, restricted_workspaces: restricted_workspaces_hash(@agent), context: 'transfer_owner', banner_type: restricted_info_banner_type} %>
+			<% end %>
+			<% if !is_client_msp %>
+				<h4 class='mt24 mb5'><strong><%= t('user.privacy.forget_modal.exception') %>:</strong></h4>
+			<% end %>
+			<p class='<%= is_client_msp ? 'mt24 mb5' :'mb12' %>' id='forget_modal_message_2'>
+				<% if is_client_msp %>
+					<strong><%= t('user.privacy.forget_modal.exception') %>:</strong>
+				<% end %>
+				<%= sanitize CustomTranslate.by_strategy('user.privacy.forget_modal.agent.message_2', user_name: @agent.name) %>
+			</p>
+			<%= render :partial => 'transfer_owner', locals: { path: forget_agent_path(@agent), method: :post, key: 'forget_user', username: @agent.user.name } %>
+		</div>
+	<% end %>
+</div>
+
+<script type="text/javascript">
+	jQuery(document).ready(function(){
+    
+		// Agents - Tickets Assigned and raised
+		jQuery(document).off('click', 'a.ticket_tab').on('click', 'a.ticket_tab', function() {
+			var $this = jQuery(this);
+			var $parentContainer = $this.closest('.fd-menu').find('a');
+			var section = $this.data('section');
+			$parentContainer.removeClass('active');
+			$this.addClass('active');
+			jQuery('.'+section).show().siblings('.agent_tabs').hide();
+			jQuery('#agents_ticket_tab .tickets-category').text($this.text());
+			jQuery('#user_ticketsTab').attr('title', $this.data('title'))
+		});
+		if (jQuery.trim( jQuery('div.info-highlight').text() ).length != 0) {
+			jQuery('div.info-highlight').show();
+		}
+		if(jQuery.trim( jQuery('#user-warning-banner').text() ).length != 0){
+			jQuery('#user-warning-banner').removeClass('hide');
+		}
+		if (jQuery.trim( jQuery('div.action_buttons').text() ).length != 0) {
+			jQuery('div.action_buttons').show();
+		}
+		jQuery("#reset_password_button").click(function() {
+			jQuery(this).addClass("disabled");
+		});
+
+    jQuery('#forget-user-alert').fsBanner({
+      content: "<%= CustomTranslate.by_strategy('user.forget_user.modal_warning',
+        username: @agent.name
+    ).html_safe %>",
+      canClose: false,
+      type: 'error',
+    });
+
+    var sidemodalLinks = ['agent_others_sidebar', 'convert_to_requester', 'forget_user_sidebar'];
+
+    function setTransferBoxVisibility(formId, show) {
+      jQuery(formId + ' .transfer_ownership_box').toggleClass('hide', !show);
+      jQuery(formId).toggleClass('null_transfer_note', !show);
+    }
+
+    function setBoxLoading(formId, show) {
+      jQuery(formId + ' .loading-box').toggleClass('hide', !show);
+      jQuery(formId + ' #agent_others_sidebar_container-submit').prop('disabled', show);
+    }
+
+    function setTransferLabel(count, formId) {
+      if(count >= 1) {
+        var statement = count == 1 ? 'transfer_one_statement' : 'transfer_statement';
+        var translations = {
+        		transfer_one_statement: "<%= CustomTranslate.by_strategy('js_translations.transfer_one_statement', user: @user.display_name, report_count: '#{count_placeholder}' ).html_safe %>",
+        		transfer_statement: "<%= CustomTranslate.by_strategy('js_translations.transfer_statement', user: @user.display_name, report_count: '#{count_placeholder}' ).html_safe %>"
+        };
+        var text = translations[statement].replace('#{count_placeholder}', count);
+        jQuery(formId + ' .transfer_ownership_box .to_statement').html(text);
+      }
+    }
+
+    function fetchReportsCountSuccess(count, key) {
+      var formId = 'form#transfer_ownership_form_' + key;
+      var hasData = count >= 1;
+      jQuery(formId + ' .transfer_ownership_box .report_count_failed_field').val(false)
+      hasData && setTransferLabel(count, formId);
+      setTransferBoxVisibility(formId, hasData);
+      setBoxLoading(formId, false);
+    }
+
+    function fetchReportsCountError(status, key) {
+      var formId = 'form#transfer_ownership_form_' + key;
+      setTransferBoxVisibility(formId, false);
+      jQuery(formId + ' .transfer_ownership_box .report_count_failed_field').val(status == 500);
+      setBoxLoading(formId, false);
+    }
+
+    function onSidebarClicked(e, formKey) {
+      setTransferBoxVisibility('form#transfer_ownership_form_' + formKey, false);
+      setBoxLoading('form#transfer_ownership_form_' + formKey, true);
+      privateApiAjax({
+        url: API_V2_PATH + '/agents/' + '<%= @agent.user.id %>' + '/analytics_reports?only=count',
+        type: 'GET',
+        success: (res) => fetchReportsCountSuccess(res.total, formKey),
+        error: (res) => fetchReportsCountError(res.status, formKey),
+      });
+    }
+
+    sidemodalLinks.forEach(
+      (sidebar, index) => jQuery('#' + sidebar).on('click', (e) => onSidebarClicked(e, keys[index])));
+
+    function handleFormSubmit(form) {
+      var key = form.id.slice('transfer_ownership_form_'.length);
+      var agent_idEl = form['analytics_users-' + key];
+      if (agent_idEl) {
+        agent_idEl.setAttribute('name', 'to_user_id');
+        if (!agent_idEl.value.length) {
+          agent_idEl.remove();
+        }
+      }
+      form.submit();
+    }
+
+    // transfer ownership stuff
+    var keys = ['deactivate_user', 'convert_to_contact', 'forget_user'];
+
+    function onFormReset(formId, select2Id) {
+      jQuery(`${formId} ${select2Id}`).select2("val", []);
+      jQuery(`${formId} ${select2Id}`).select2("enable", '<%= show_restricted_info || show_restricted_ws_info %>' === 'false');
+    }
+
+    keys.forEach(_key => {
+      // 3 instances, scope problem if declared out
+      var id = '#transfer_owner_' + _key;
+      var formId = 'form#transfer_ownership_form_' + _key;
+      var select2Id = '#s2id_analytics_users-' + _key + '_filter';
+
+      jQuery(formId + ' ' + select2Id).select2("enable", '<%= show_restricted_info || show_restricted_ws_info %>' === 'false');
+      jQuery(formId + ' .select2-search-field input').attr("name", 'search-field-' + id);
+
+      jQuery(select2Id + ' .select2-search-field').addClass('ficon-chevron-down');
+
+      jQuery("#analytics_users-" + _key + "_filter").on('select2-opening', function handleOnOpening() {
+        jQuery("#analytics_users-" + _key + "_filter").select2("val", []);
+      });
+
+      jQuery(formId).validate({
+        submitHandler: handleFormSubmit,
+      });
+
+      jQuery(formId).on('reset', () => {
+        onFormReset(formId, select2Id);
+      });
+    });
+	});
+	function confirm_password()
+	{
+	 	jQuery("#reset_password_template").dialog({
+	       position: "top",
+	       resizable: false,
+	       title: '<%= t('reset_password_title') %>',
+	    });
+	 }
+</script>

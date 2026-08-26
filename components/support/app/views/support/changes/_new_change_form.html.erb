@@ -1,0 +1,105 @@
+<div id="change-fields-wrapper"<% unless ::Portal.current_or_main.workspaces.exists? %> class="no-portal-change-empty"<% end %>>
+  <h3 class="heading"><%= t('support.changes.raise_new_change') %></h3>
+<% if Account.current.multiple_portals_itsm_enabled? && !::Portal.current_or_main.atleast_one_accessible_it_like_ws_mapped? %>
+  <%= render partial: 'support/shared/no_portal_workspaces_empty_state', locals: { message_key: 'support_portal.empty_states.changes' } %>
+<% else %>
+<%
+  esm_enabled = Workspace.multi_workspace_mode?
+  attach_assets = current_user && current_account.ham_enabled? && Itil::ChangeField.attach_assets?(current_account.id)
+%>
+<%= form_for @item, :url => send("support_changes_path"), :html => { :multipart => true, 
+:class => "form-portal change-form new_itil_change support-form", :rel => "validate" } do |f| %>
+  <% if esm_enabled %>
+    <%= render partial: 'itil/shared/workspace_field', locals: { form: f, field_cls: 'Itil::ChangeField', mod: :itil_change, portal: true } %>
+  <% end %>
+
+  <div id="itil-change-form-fields-wrapper">
+    <% generate_form_elements f %>
+  </div>
+
+    <% if attach_assets %>
+      <div data-field-section="config_item_ids">
+        <div class="item-list control-group controls" id="ci_list_drop">
+            <span class="no-data hide ">
+                <h3 class="title"></h3>
+            </span>
+            <div class="associate_ci_list"></div>
+            <div class="clear"></div>
+            <a data-field-label="config_item_ids" data-field-section="config_item_ids" href="javascript:void(0)" id="associate_ci_portal_btn" class="ficon-plus-0"><%= current_account.itam_powered_from_device42? ? t('cmdb.add_cis') : t(ci_type_to_asset_type('cmdb.add_ci')) %></a>
+        </div>
+        <%= render :partial => "support/shared/associate_ci_portal", :locals => { :module_type => "change", :requester_id => current_user.id, :requestor_name => current_user.name } %>
+        <% if current_account.itam_powered_from_device42? %>
+          <% device42_cmdb_fields.each do |field| %>
+            <input type="hidden" name="itil_change[device42_cmdb_requests_attributes][<%= field[:name] %>]" id="<%= field[:id] %>" />
+          <% end %>
+        <% else %>
+          <input type="hidden" type="text" name="itil_change[cmdb_requests_attributes][item_ids]" id="change_cmdb_requests_attributes_item_ids">
+        <% end %>
+      </div>
+    <% end %>
+
+    <% if params['action'] != 'apply_workspace' %>
+      <%= render :partial => "support/shared/attachment_form" ,:locals => { :mod => 'itil', :nsc_param => "itil_change", :attach_id => "change", :module_type => 'change' } %>
+    <% end %>
+
+    <div class="new_planning_section" data-domhelper-name="new_planning_section">
+        <%= render :partial => "new_change_planning_section", :locals => { :mod => "changes", :item => @item} %>
+    </div>
+    <div class="form-actions">
+        <%= f.submit t('portal.submit'), :class => "btn btn-primary has_attachment_form" %>
+        <%= link_to t("cancel"), support_home_path, :class => "btn" %>
+    </div>
+<% end%>
+<% if esm_enabled %>
+  <%= render partial: 'itil/shared/apply_workspace', locals: { mod: :change, portal: true, name_space: :itil_change } %>
+<% end %>
+<%= javascript_tag do %>
+jQuery(document).ready(function(){
+  $LAB.script("<%= asset_path('cdn/serialize_json.js') %>");
+  invokeRedactor('itil_change_change_body_attributes_description_html', 'portal-change');
+  jQuery(document).ready(function(){
+    var selectFields = jQuery('#new_itil_change select').select2({
+        minimumResultsForSearch: 10
+     });
+
+    PortalUtil.addAriaDescribedByForSelect(selectFields);
+    
+  });
+  PortalUtil.datetime_pair_automation('#itil_change_planned_start_date_date','#itil_change_planned_start_date_time','#itil_change_planned_end_date_date','#itil_change_planned_end_date_time');
+  
+  var options = {
+    error_msg: ['<%= I18n.t("itil.change.fields.start_if_end")%>' ],
+    button_id : '#itil_change_submit'
+  };
+  PortalUtil.datetime_pair_validation("#itil_change_planned_start_date_date","#itil_change_planned_start_date_time","#itil_change_planned_end_date_date","#itil_change_planned_end_date_time", options);
+  
+  <%# Only active workspace groups to be loaded when global form is loaded. %>
+  <% if esm_enabled && @item.workspace_id.to_i == Workspace::GLOBAL_WORKSPACE_DISPLAY_ID && params['action'] == 'new' %>
+    workspaceField = document.getElementById('itil_change_workspace_id');
+    PortalUtil.loadWsGroupForPortal('itil_change', workspaceField);
+  <% end %>
+})
+<% end %>
+
+<%# support/shared/associate_ci_portal loads handlebars; so loading handlebars conditionally %>
+<% if esm_enabled && !Account.current.support_v2_enabled? %>
+  <%= javascript_include_tag :'cdn/handlebars' unless attach_assets %>
+  <%= javascript_tag do %>
+    jQuery(document).ready(function(){
+      setTimeout(function() {
+        PortalUtil.redefineWsSelect2('#itil_change_workspace_id');
+      });
+    });
+  <% end %>
+<% end %>
+
+<% if @has_business_rules %>
+  <%
+    rules_filters = {form_type: :new_form, user_type: :requester}
+    form_options = {formSelector: '#new_itil_change', submitSelector: '#itil_change_submit', moduleName: 'itil_change', form_type: 'new_form'}
+  %>
+  <%= render partial: "support/shared/business_rules_validator", locals: {rules_filters: rules_filters, form_fields: (rfc_enabled_fields(@item.workspace) + @item.workspace.change_planning_fields_from_cache), form_options: form_options} %>
+<% end %>
+  <%= render :partial => "/helpdesk/tickets/render_lookup" %>
+<% end %>
+</div>

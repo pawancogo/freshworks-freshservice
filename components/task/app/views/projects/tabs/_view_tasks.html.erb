@@ -1,0 +1,641 @@
+<!-- Tasks tab content -->
+
+<%
+	all_tasks = results
+	tasks_size = all_tasks.nil? ? 0 : all_tasks.size
+	current_filter = @filter || 'all'
+	pagination = @pagination
+	can_show_filter = (current_filter == 'all' && tasks_size > 0)
+	member_ids = @project['member_ids'] || [];
+	members = member_ids.each_with_object([]) do |member_id,arr|
+		member = @users[member_id]
+		arr.push(member) if member && !member.deactivated_agent?
+	end
+	can_add_task = !@project['deleted'] && task_admin?(@project)
+%>
+
+<div class="itil-planning task-content-container">
+	<!-- Task filter -->
+	<div class="tasksFilter clearfix <%= 'hide' unless can_show_filter %>">
+		<div class="view_filters">
+			<div class="link-item">
+				<%= t('project.showing') %>&nbsp;
+				<a href="#" class="drop-right nav-trigger " id="active_filter" menuid="#taskFilterMenu">
+					<%= current_tasks_filter_text.to_s.html_safe %>
+				</a>
+			</div>
+			<div class="fd-menu dropdown-tasks-filters" id="taskFilterMenu">
+				<%= tasks_filter_list.join.html_safe %>
+			</div>
+		</div>
+		<% if can_show_filter && manage_all? %>
+			<div class="ganttToggle task pull-right btn-group">
+				<button class="pull-left  btn active" data-target="taskListView"><i class="ficon-prjListView"></i></button>
+				<button class="pull-right btn " data-target="taskGanttView"><i class="ficon-prjGanttView"></i></button>
+			</div>
+ 		<% end %>
+	</div>
+	<section id=projectTaskListView>
+		<!-- No tasks -->
+		<div id="task_list_description" class="itil-description no-tasks-row <%= 'hide' unless current_filter == 'all' && tasks_size == 0 %>">
+			<div id="empty_tasks" rel="empty">
+				<% if can_add_task %>
+						<a class="add-new-link">+ <%= t('itil.tabs.add_new') %></a>
+				<% end %>
+				<div class="info_message_v2 mt20">
+					<div class="projects-icon-empty_tasks">
+					</div>
+					<span>
+						<%= t('project.tasks_none') %>
+					</span>
+				</div>
+			</div>
+		</div>
+		
+
+		<div class="info_message_v2 mt20 no_task_category <%= 'hide' if current_filter == 'all' %>">
+			<div class="projects-icon-empty_tasks">
+			</div>
+			<span class="hide" id="overdue">
+				<%= t('project.tasks_overdue_filter') %>
+			</span>
+			<span class="hide" id="open">
+				<%= t('project.tasks_open_filter') %>
+			</span>
+			<span class="hide" id="inprogress">
+				<%= t('project.tasks_inprogress_filter') %>
+			</span>
+			<span class="hide" id="unassigned">
+				<%= t('project.tasks_unassigned_filter') %>
+			</span>
+			<span class="hide" id="completed">
+				<%= t('project.tasks_completed_filter') %>
+			</span>
+		</div>
+		
+		<!-- Add new task -->
+		<% if can_add_task && current_filter == 'all' %>
+				<div class="task-add-section">
+					<form id="task-addition-form" method="POST" action="<%= project_tasks_path @project['display_id'] %>">
+						<div class="prj-task-box">
+							<div class="left-section">
+								<div class="input-col">
+									<input type="text" class="no-style" id="task-title" maxlength="255" tabindex="0" autocomplete="off" placeholder="<%= t('project.add_task') %>" name="it_task[title]"/>
+								</div>
+							</div>
+							<div class="right-section">
+								<div class="calendar-col hide tooltip" tabindex="1" data-original-title="<%= t('project.set_duration') %>">
+									<div class="ficon-calendar" id="task-date-range">
+									</div>
+								</div>
+								<div class="avatar-col hide tooltip" tabindex="2" data-selected-owner-id="nil" data-original-title="<%= t('project.set_owner') %>" style="position: relative">
+									<%= user_avatar(nil) %>
+									<div id="add-task-member-list-holder" style="position: absolute" class="dropdown-menu custom-dropdown _hide">
+										<div class="list-wrapper">
+											<div class="select2-search">
+												<input type="text" autocomplete="off" class="select2-input" placeholder="<%= t('project.set_owner') %>">
+											</div>
+											<div id="member-list" class="row-fluid">
+												<ul>
+													<li class="member-list-item" data-member-id="0" data-member-name="<%= t('project.set_owner') %>">
+														<div class="task-avatar"><%= user_avatar(nil) %></div>
+														<div class="member-name"> ... </div>
+													</li>
+													<% members.each do |member| %>
+															<li class="member-list-item" data-member-id="<%= member && member.id %>" data-member-name="<%= member && member.name_with_suffix %>">
+																<div class="task-avatar"><%= user_avatar(member, :thumb) %></div>
+																<div class="ellipsis member-name" title="<%=h member && member.name_with_suffix %>"><%= member && member.name_with_suffix.html_safe %></div>
+															</li>
+													<% end %>
+												</ul>
+											</div>
+										</div>
+									</div>
+								</div>
+								<div class="add-btn-col hide">
+									<button id="add-task-btn" tabindex="3" class="btn btn-primary"><%= t('project.add') %></button>
+								</div>
+							</div>
+						</div>
+					</form>
+				</div>
+		<% end %>
+		
+		<div class="clear"></div>
+		
+		<!-- Tasks content -->
+		<div id="filter-list" class="tasks">
+			<%= render(:partial => "projects/tasks_content", :locals => {:tasks => all_tasks, :current_filter => current_filter, :pagination => pagination}) %>
+		</div>
+	</section>
+	<section class="tasksGanttContainer hide">
+		<div id='loaderGantt' class="fs-animation fs-animation-small">
+	    </div>
+		<div id='ganttInteractionBlocker'>
+	    </div>
+		<div id="taskGanttChart"></div>
+			<div class="ganttControls">
+		        <div class="dropdown pull-left">
+		            <a class="btn btn-mini dropdown-toggle" data-toggle="dropdown">
+		                <span class="text"><%= t("project_gantt.units.weeks") %></span>
+		                <span class="caret"></span>
+		            </a>
+		            <ul class="dropdown-menu" id="ganttViewOptions" role="menu" aria-labelledby="dLabel">
+		                <li>
+		                    <a href="#" class="active" data-target-view="week">
+		                        <%= t("project_gantt.units.weeks") %>
+		                    </a>
+		                </li>
+		                <li>
+		                    <a href="#" data-target-view="month">
+		                        <%= t("project_gantt.units.months") %>
+		                    </a>
+		                </li>
+		                <li>
+		                    <a href="#" data-target-view="quarter">
+		                        <%= t("project_gantt.units.quarters") %>
+		                    </a>
+		                </li>
+		                <li>
+		                    <a href="#" data-target-view="year">
+		                        <%= t("project_gantt.units.years") %>
+		                    </a>
+		                </li>
+		            </ul>
+		        </div>
+		        <div class="ganttMaximise pull-right">
+					<button class="pull-left maximiseGantt hide"><i class="ficon-maximise"></i><i class="ficon-minimise hide"></i></button>
+				</div>
+		    </div>
+	</section>
+</div>
+
+<div class="clear"></div>
+
+<script type="text/javascript">
+	$LAB.script(LAB_URL_LIST.itil_project_template);
+
+	var tasks = <%= all_tasks.to_json.html_safe %> || [];
+	var memberIds = <%= member_ids.to_json.html_safe %> || [];
+
+	var taskMembers = <%= members.to_json.html_safe %>;
+
+	var taskStartDate = null,
+		taskEndDate = null,
+		notifyBeforeData = {},
+		selectedOwnerId = '';
+	
+	jQuery(function () {
+		
+		var $tasksTree = jQuery('#tasks-tree'),
+				$addTaskRow = jQuery('div.task-add-section'),
+				$taskAdditionForm = jQuery('#task-addition-form'),
+				$addTaskBtn = jQuery('#task-addition-form #add-task-btn'),
+				$taskDateRangePicker = jQuery('#task-addition-form #task-date-range'),
+				$avatar = $taskAdditionForm.find('.avatar-col'),
+				defaultAvatarLink = $avatar.find('img').attr('src');
+
+		<% if tasks_size > 0 %>
+			jQuery('#filter-list').pageless({
+				totalPages: <%= pagination["total_pages"] %>,
+				url: "<%= ('/projects/' + @project['display_id'].to_s + '/tasks/filter/all') %>",
+				loaderMsg: '<%= t("project.loading.tasks") %>',
+				currentPage: 1,
+				dataType: "html",
+				params: {
+					paginate: true
+				}
+			});
+		<% end %>
+		
+		// Add task toggle for zero tasks
+		
+		if(tasks.length === 0) {
+			$addTaskRow.addClass('hide');
+		}
+		
+		jQuery('a.add-new-link').off('click').on('click', function (e) {
+			e.preventDefault();
+			$addTaskRow.removeClass('hide');
+			$addTaskRow.find('input#task-title').focus();
+			jQuery(this).parents('#task_list_description').addClass('hide');
+		});
+		
+		// Members list
+		
+		// Event raised from members_list page whenever members list change
+		$taskAdditionForm.on('update', function (e, arg) {
+			e.preventDefault();
+			prepareSetOwnerDropdown(arg && arg.memberIds || []);
+			return false;
+		});
+		
+		function prepareSetOwnerDropdown(memberIds) {
+			var $avatarCol = jQuery('#task-addition-form').find('.avatar-col');
+			if(memberIds.length > 0) {
+				
+				// update tooltip of avatar-col when the current selected owner is not in the members list now
+				if(!_.contains(memberIds, parseInt($avatarCol.attr('data-selected-owner-id')))) {
+					$avatarCol.attr({'data-original-title': '<%= t('project.set_owner') %>', 'data-selected-owner-id': 'nil'})
+				}
+				
+				$avatarCol.die('click').live('click', function (e) {
+					e.stopPropagation();
+					if(!jQuery(e.target).is('input')) {
+						$avatarCol.find('#add-task-member-list-holder').toggleClass('_hide');
+						setTimeout(function(){ jQuery(window).trigger('scroll'); },0); // fix : images were getting loaded only on page scroll / ui disturbance
+					}
+				});
+			}
+			else {
+				$avatarCol.die('click').attr('data-original-title', '<%= t('project.set_owner') %>');
+			}
+		}
+		
+		prepareSetOwnerDropdown(memberIds);
+		
+		$avatar.find('#add-task-member-list-holder').on('input', 'input[type="text"]', function () {
+			var $memberList = jQuery("#add-task-member-list-holder #member-list");
+			$memberList.find('.pl15').remove();
+			var term = jQuery(this).val();
+			var line_items = $memberList.find("li");
+			line_items.each(function (index, item) {
+				var item_text = jQuery(jQuery(item).find('.member-name').contents()[0]).text();
+				if(item_text.toUpperCase().indexOf(term.toUpperCase()) >= 0)
+					jQuery(item).show();
+				else
+					jQuery(item).hide();
+			});
+			if(line_items.find(":visible").length === 0 && term !== "") {
+				var first_ele = $memberList.find("li:first");
+				var div = jQuery('<div>').addClass("pl15").attr("id", "no_row").text("<%= I18n.t('project.no_match') %>");
+				first_ele.before(div);
+			}
+		});
+		
+		// select owner from members list
+		$avatar.find('#add-task-member-list-holder').on('click', '.member-list-item', function () {
+			var $this = jQuery(this);
+			selectedOwnerId = $this.data('member-id');
+			jQuery('.avatar-col').attr({
+				'data-original-title': $this.data('member-name'),
+				'data-selected-owner-id': selectedOwnerId
+			});
+			jQuery('.avatar-col > div.preview_pic').replaceWith($this.find('div.preview_pic').clone());
+		});
+		
+		// Date range picker initialization
+		
+		var initDateRangePicker = function () {
+
+			var calendarIcon = jQuery('.calendar-col .ficon-calendar');
+			calendarIcon.removeClass('calendar-active').addClass('calendar-inactive');
+
+			var range = JSON.parse('<%= get_available_task_range(@project['start_date'], @project['end_date']).to_json.html_safe %>');
+			var fsTimePicker12Hour = current_user_time_format['default'];
+			
+			$taskDateRangePicker.bootstrapDaterangepicker({
+				timePicker: true,
+				showDropdowns: true,
+				notify: true,
+				parentEl: '.calendar-col',
+				singleDatePicker: false,
+				timePickerIncrement: 15,
+				minDate: range['min'],
+				maxDate: range['max'],
+				format: window.getDateFormat('datetime_placeholder'),
+				startDate: range['start'],
+				endDate: range['due'],
+				buttonClasses: ['btn'],
+				applyClass: '',
+				cancelClass: '',
+				timePicker12Hour: fsTimePicker12Hour,
+				locale: {
+					applyLabel: '<%= t("project.add") %>',
+					cancelLabel: '<%= t("project.cancel") %>',
+					notifyBefore: '<%= t("project.notify_before") %>',
+					never: '<%= t("project.never") %>',
+					startDate: '<%= t("project.start_date") %>',
+					endDate: '<%= t("project.end_date") %>',
+					minutes: '<%= t("project.minute_s") %>',
+					hours: '<%= t("project.hour_s") %>',
+					days: '<%= t("project.day_s") %>',
+					weeks: '<%= t("project.week_s") %>'
+				}
+			});
+			
+			jQuery(".daterangepicker_start_input, .daterangepicker_end_input").hide();
+			
+			// Daterangepicker - cancel
+			$taskAdditionForm.off('cancel').on('cancel', '#task-date-range', function (ev, picker) {
+				ev.preventDefault();
+				isCalendarClicked = false;
+
+				// picker's date part & time part resets automatically, need to reset only 'notify_before' part manually
+				jQuery('#task-addition-form .calendar-col').find('.date_type').val(0).trigger('change');
+
+				jQuery('#task-addition-form .calendar-col').attr('data-original-title', '<%= t('project.set_duration') %>');
+				calendarIcon.removeClass('calendar-active calendar-error').addClass('calendar-inactive');
+				return false;
+			});
+			
+			var isCalendarClicked = false;
+			$taskAdditionForm.on('show.daterangepicker', '#task-date-range', function (ev, p) {
+				isCalendarClicked = true;
+				$taskAdditionForm.find('#add-task-member-list-holder').addClass('_hide');
+			});
+			
+			// Daterangepicker - apply
+			$taskAdditionForm.off('apply').on('apply', '#task-date-range', function (ev, picker) {
+				ev.preventDefault();
+				
+				if(!isCalendarClicked)
+					return;
+				
+				isCalendarClicked = false;
+				setTimeout(function () {
+					picker.hide();
+				}, 10);
+				
+				taskStartDate = picker.startDate.format(getDateFormat('datetime_placeholder') + ' ' + current_user_time_format['moment']);
+				taskEndDate = picker.endDate.format(getDateFormat('datetime_placeholder') + ' ' + current_user_time_format['moment']);
+				
+				var startShortDate = picker.startDate.format(window.getDateFormat('filter_format'));
+				var endShortDate = picker.endDate.format(window.getDateFormat('filter_format'));
+				var durationText;
+				if(startShortDate.split(', ')[1] !== endShortDate.split(', ')[1])
+					durationText = (startShortDate + ' - ' + endShortDate);
+				else
+					durationText = (startShortDate.slice(0, -6) + ' - ' + endShortDate);
+				jQuery('#task-addition-form .calendar-col').attr('data-original-title', durationText);
+				calendarIcon.removeClass('calendar-inactive calendar-error').addClass('calendar-active');
+				
+				var $notifyTmpl = jQuery('.daterangepicker .notify_template'),
+						selectedNotifyBefore = $notifyTmpl.find('select.date_type option:selected').val(),
+						selectedValue = $notifyTmpl.find('.timer_type .value_list').val(),
+						selectedUnit = $notifyTmpl.find('.timer_type select.units_list option:selected').val();
+				
+				switch (parseInt(selectedNotifyBefore)) {
+					case 0: // never
+						notifyBeforeData = {
+							'notify_before': 0
+						};
+						break;
+					case 1: // start date
+						notifyBeforeData = {
+							'notify_before': selectedValue,
+							'before_start': '1',
+							'time_unit': selectedUnit
+						};
+						break;
+					case 2: // end date
+						notifyBeforeData = {
+							'notify_before': selectedValue,
+							'before_start': '',
+							'time_unit': selectedUnit
+						};
+						break;
+				}
+				
+				return false;
+			});
+		};
+		
+		initDateRangePicker();
+		
+		
+		// --- add new task ---
+		var $calendar = $taskAdditionForm.find('.calendar-col'),
+				$owner = $taskAdditionForm.find('.avatar-col'),
+				$addBtn = $taskAdditionForm.find('.add-btn-col');
+		
+		// task title input events
+		jQuery('#task-addition-form').off('keyup focus blur', '#task-title').on({
+			keydown: function(e){
+				if((e.which || e.keyCode) == ItilUtil.KEYS.TAB) { // focus calendar next
+					jQuery(this).closest('.prj-task-box').find('#task-date-range').data('bootstrapdaterangepicker').show()
+				}
+			},
+			keyup: function (e) {
+				e.preventDefault();
+				if((e.which || e.keyCode) === ItilUtil.KEYS.ENTER && !e.shiftKey) { // save on enter
+					if(validateAddTask()) {
+						jQuery('.project_summary #add-task-btn').click();
+					}
+				}
+				return false;
+			},
+			focus: function (e) {
+				
+				closeTaskDetailSidePanel && closeTaskDetailSidePanel();
+				
+				var val = jQuery(this).val();
+				$calendar.removeClass('hide');
+				$owner.removeClass('hide');
+				$addBtn.removeClass('hide');
+				$taskAdditionForm.find('.prj-task-box').addClass('box-active');
+			},
+			blur: function (e) {
+				var val = jQuery(this).val();
+				if(val) {
+					$calendar.removeClass('hide');
+					$owner.removeClass('hide');
+					$addBtn.removeClass('hide');
+				} else {
+					$calendar.addClass('hide');
+					$owner.addClass('hide');
+					$addBtn.addClass('hide');
+				}
+				$taskAdditionForm.find('.prj-task-box').removeClass('box-active');
+			}
+		}, '#task-title');
+		
+		var isAddClicked = false;
+		
+		function validateAddTask() {
+			var taskTitle = jQuery('#task-addition-form #task-title').val();
+			if(!_.isEmpty(taskTitle)) {
+				return true;
+			}
+			else {
+				ItilUtil.showToastr('<%= t('project.task_addition_no_title') %>', 'error');
+				return false;	
+			}
+		}
+		
+		// add task 
+		jQuery('.project_summary').on("click", "#add-task-btn", function (e) {
+			if(validateAddTask()) {
+				isAddClicked = true;
+				$taskAdditionForm.submit();
+			}
+		});
+		
+		// add task submit
+		$taskAdditionForm.die('submit').live('submit', function (e) {
+			e.preventDefault();
+			
+			// To prevent auto-submit triggered internally by the
+			// bootstrapdaterangepicker date selection
+			if(!isAddClicked)
+				return;
+			
+			isAddClicked = false;
+			$addTaskBtn.attr('disabled', 'disabled');
+			
+			var $this = jQuery(this);
+			var start = taskStartDate ? taskStartDate.split(' ') : null;
+			var end = taskEndDate ? taskEndDate.split(' ') : null;
+			var ganttJson;
+			
+			var payload = {
+				'it_task[start_date]': start ? start[0] : null,
+				'it_task[start_time]': start ? start[1] : null,
+				'it_task[due_date]': end ? end[0] : null,
+				'it_task[due_time]': end ? end[1] : null
+			};
+			
+			if(selectedOwnerId > 0) { // 0 - meant for unassign
+				_.extend(payload, {'it_task[owner_id]': selectedOwnerId});
+			}
+			
+			_.each(notifyBeforeData, function (v, k) {
+				payload['it_task[' + k + ']'] = v;
+			});
+			
+			$this.ajaxSubmit({
+				type: 'POST',
+				url: $this.attr('action'),
+				dataType: 'script',
+				data: payload,
+				success: function (rjsTmpl, status, xhr) {
+					$addTaskBtn.removeAttr('disabled');
+					if(!taskAdditionErrorMsg) { // from rjsTmpl
+
+						var title = jQuery("#task-addition-form input#task-title").val().trim();
+						xhr['handle_events_from_external_files'] = { 
+							eventName: "Project - New Task Created", 
+							payload: { module: "Project Management", taskName: title }, 
+							additional_event_info: true 
+						};
+
+						ganttJson = {
+							"text": task[0].metadata.name+ ' (#TSK-' + task[0].metadata.display_id + ')',
+							"status_name": 'open',
+							"owner_name": jQuery('#task-addition-form').find('.avatar-col').attr('data-original-title'),
+							"id": task[0].metadata.id,
+							"o_start_date": moment(task[0].metadata.start_date).format("DD-MM-YYYY HH:mm"),
+							"o_end_date": moment(task[0].metadata.end_date).format("DD-MM-YYYY HH:mm")
+						};
+
+    					ganttJson.start_date = new Date(moment(task[0].metadata.start_date).utcOffset(task[0].metadata.start_date).format('YYYY-MM-DD HH:mm'));//using new Date as toDate does not take zone into consideration
+              ganttJson.end_date = new Date(moment(task[0].metadata.end_date).utcOffset(task[0].metadata.end_date).format('YYYY-MM-DD HH:mm'));//using new Date as toDate does not take zone into consideration
+
+						taskStartDate = taskEndDate = selectedOwnerId = void 0;
+						$taskAdditionForm.resetForm();
+
+						var $previewPic = jQuery('#task-addition-form .avatar-col > .preview_pic');
+
+						$previewPic.removeClass(function(index, className){
+							return (className.match(/(^|\s)profile-bg-\S+/g) || []).join(' ');
+						});
+						$previewPic.removeClass('thumb avatar-text text-center').text('');
+
+						var $previewImage = $previewPic.find('>img').length > 0 ? $previewPic.find('>img') : ($previewPic.append(jQuery('<img/>').addClass('thumb'))).find('img')
+						$previewImage.attr({'src': defaultAvatarLink, 'alt': ''});
+
+						var $cal = jQuery('#task-addition-form .calendar-col');
+						$cal.find('.ficon-calendar').addClass('calendar-inactive');
+						$cal.attr('data-original-title', '<%= t('project.set_duration') %>');
+						jQuery('#task-addition-form .avatar-col').attr('data-original-title', '<%= t('project.set_owner') %>');
+						
+						initDateRangePicker();
+						
+						var newTask = $tasksTree.find('ul').first().find('li').first().data(); // new task gets added as the first child in the tree
+						
+						// update progress bar in sidebar of Show page.
+						if(!newTask['owner_id'])
+							App.Projects.Summary.tasksCount['unassigned'] += 1;
+						App.Projects.Summary.tasksCount['open'] += 1;
+						App.Projects.Summary.tasksCount['total_roots'] += 1;
+						App.Projects.util.updateTaskProgressBars();
+						jQuery('.tasksFilter').removeClass('hide');
+						(typeof(ganttView) !== "undefined") && ganttView.updateGanttTaskFromModal("addTasks",ganttJson);
+
+					}
+					else {
+						// task addition error message already displayed from the rjs template
+					}
+
+					// show 'show gantt view' button if task count is greater than 0 
+					<% if (current_filter == 'all') && manage_all? %>
+						if(!jQuery('.tasksFilter').children('.ganttToggle.task').length) {
+							jQuery('.tasksFilter').append(
+							'<div class="ganttToggle task pull-right btn-group">' +
+								'<button class="pull-left btn btn-primary" data-target="taskListView"><i class="ficon-prjListView"></i></button>' +
+								'<button class="pull-right btn " data-target="taskGanttView"><i class="ficon-prjGanttView"></i></button>' +
+							'</div>');
+						}
+					<% end %>
+				},
+				error: function (err) {
+					$addTaskBtn.removeAttr('disabled');	
+					showError(err);
+				}
+			});
+			return false;
+		});
+		
+		// --- helpers ---
+		
+		var showUpdateError = function (errors) {
+			var updateFailed = '<%= t("project.task_update_failure")%>';
+			showError(errors, updateFailed);
+		};
+		
+		var showError = function (errors, defErrMsg) {
+			var errorMsg = defErrMsg || '<%= t("project.task_addition_failure")%>';
+			if(_.isArray(errors) && !_.isEmpty(errors))
+				errorMsg = '<%= t("project.error_txt")%>' + " : " + errors.join(', ');
+			else if(_.isString(errors))
+				errorMsg = '<%= t("project.error_txt")%>' + " : " + errors;
+			
+			toastr.error(errorMsg);
+		};
+		
+	});
+	
+	<% if (current_filter == 'all') && manage_all? %>
+		$LAB.script(LAB_URL_LIST.itilGanttView).wait(function(){
+			jQuery(document).ready(function() {
+			    ganttView = new ProjectGantt({
+			        ganttViewType: "taskGantt",
+			        enableInteractions: false,
+			        project: <%= @project.to_json.html_safe %>,
+			        enableEvents : false,
+			        I18n: {
+			            openLabel: "<%= t('project.open') %>",
+			            inProgressLabel: "<%= t('project.progress') %>",
+			            completedLabel: "<%= t('project.completed') %>",
+			            searchText: "<%= t('project_tasks.sidepane.assign_member') %>",
+			            emptyText: "<%= t('project_tasks.sidepane.none') %>",
+			            noMatchText: "<%= t('project.no_match') %>",
+			            exceedsParentsStartDate: "<%= t('project_tasks.gantt_view.exceeds_parents_start_date') %>",
+			            exceedsParentsEndDate: "<%= t('project_tasks.gantt_view.exceeds_parents_end_date') %>",
+			            exceedsProjectsStartDate: "<%= t('project_tasks.gantt_view.exceeds_projects_start_date') %>",
+			            exceedsProjectsEndDate: "<%= t('project_tasks.gantt_view.exceeds_projects_end_date') %>",
+			            exceedsSuccessorsStartDate: "<%= t('project_tasks.gantt_view.exceeds_successors_start_date') %>",
+			            exceedsPredecessorsEndDate: "<%= t('project_tasks.gantt_view.exceeds_predecessors_end_date') %>",
+			            taskUpdateSuccessText: "<%= t('project_tasks.sidepane_success.tasks.updated') %>",
+			            somethingWentWrong: "<%= t('project_tasks.gantt_view.something_went_wrong') %>",
+			            unAssigned: "<%= t('project.unassigned') %>"
+			        },
+			        taskMembers: taskMembers
+			    });
+				if(getParameterByName("view")== "ganttView")
+					jQuery("[data-target='taskGanttView']").trigger("click");
+			});
+		});
+ 	<% end %>
+
+</script>

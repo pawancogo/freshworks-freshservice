@@ -1,0 +1,255 @@
+<div class="mt15">
+    <label class="expr-output-label"><%= I18n.t('js_translations.wf_expression.output_type') %></label>
+    <select class="select2" name="output_type">
+        <% jQuery.each(EXP_BUILDER_CONSTANTS.EXPR_OUTPUT_TYPES, function(key, name){%>
+            <option value="<%=key%>"><%= I18n.t('js_translations.wf_expression.output_types.'+name) %></option>
+        <% }); %>
+    </select>
+</div>
+
+ <div class="mt20">
+    <div class="pb10 expr-body-content-label">
+        <%= I18n.t('js_translations.wf_expression.write_formula') %><span class="required_star">*</span>       
+    </div>
+    <div class="expr-body">
+        <div class="expr-head clearfix p10">
+            <button id="functions-btn" type="button" data-type="functions" class="btn pull-left">
+                <img class="mr3" src="/images/itil/workflows/sigma.svg">
+                <%= I18n.t('js_translations.wf_expression.functions') %> <span class="caret"></span></button>
+            <button id="operators-btn" type="button" data-type="operators" class="btn pull-left ml16">
+                <img class="pull-left mr5 mt4" src="/images/itil/workflows/math.svg">
+                <%= I18n.t('js_translations.wf_expression.operators') %> <span class="caret"></span></button>
+            <a class="l_placeholder btn pull-right" data-target="#exp_body">{+}</a>
+            <input type="hidden" name="eval_version" value="2">
+        </div>
+        <div class="expr-content">
+            <textarea id="exp_body" name="exp_body" placeholder="<%= I18n.t('js_translations.wf_expression.body_placeholder') %>"><%= (node_data && node_data.exp_body) || "" %></textarea>
+        </div>
+    </div>
+</div>
+
+<div class="test-expr-error-result hide">
+    <span><%= I18n.t('js_translations.wf_expression.invalid_syntax')%></span>
+    <span class='error_message'></span>
+    <a href="<%= Kbase.fetchLink('workflows', ['expression_builder', 'troubleshoot_validation']) %>" class="btn-hyperlink ml3" target="_blank"><%= I18n.t('js_translations.wf_expression.learn_more_resolve') %><span class="ficon-new_window1 ml5"></span></a>
+</div>
+ <%= JST['itil/custom-form/template/expr_builder/templates/forms/exp_sample_values']()%>
+<div class="test-exp-container mb20">
+  <div id="test-exp-wrap">
+    <%= JST['itil/custom-form/template/expr_builder/templates/forms/test_params']({node_type: 'expression' })%>
+
+    <div class="test-exp-btn hide">
+        <button id="test-exp-node" class="btn pull-right disabled" node_type="<%=node_type%>" type="button"><%=I18n.t('js_translations.wf_expression.test_expr')%></button>
+        <div id="test-exp-loader" class="wf-loader inline mt8 mr10 pull-right hide"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+function handleExpressionModal(){
+    var expr_store = catalogGlobalData.exprOperations,
+        expr_dropdowns = {functions: [], operators: []}, 
+        expr_data, obj, type,
+        page_type = '<%= page_type %>',
+        node_type = '<%= node_type %>',
+        node_data = <%= JSON.stringify(node_data) %>,
+        is_saved_field = <%= typeof is_saved_field !== 'undefined' && is_saved_field ? true : false %>,
+        $expBody = jQuery('#exp_body'),
+        exp_value = '';
+        mentionyHelpers = jQuery.mentionyHelpers || {};
+
+    // Format functions data
+    for(key in expr_store.functions){
+        obj = expr_store.functions[key];
+        type = EXP_BUILDER_CONSTANTS.EXPR_FUNC_TYPES[obj.type];
+        expr_dropdowns.functions.push({
+            'id': key,
+            'name' : key,
+            'info' : obj,
+            'type' : type
+        });
+    }
+
+    // Format operators data
+    for(key in expr_store.operators){
+        obj = expr_store.operators[key];
+        type = EXP_BUILDER_CONSTANTS.EXPR_FUNC_TYPES[obj.type];
+        expr_dropdowns.operators.push({
+            'id': key,
+            'name' : obj.operator,
+            'info' : obj,
+            'alias': '(' + key + ')',
+            'type' : type
+        });
+    }
+
+    // Expression suggestion plugin
+    $expBody.mentiony({
+        onDataRequest: function (list_data, keyword, onDataRequestCompleteCallback) {
+            var expr_data;
+
+            if(keyword === "::"){ // functions dropdown
+                expr_data = jQuery.grep(list_data, function( item ) {
+                    return item.name;
+                });
+            }
+            else{
+                expr_data = keyword.length >= 1 && jQuery.grep(expr_dropdowns.functions, function( item ) {
+                    return item.name.toLowerCase().indexOf(keyword.toLowerCase()) > -1;
+                });
+            }  
+
+            onDataRequestCompleteCallback.call(this, expr_data);
+        },
+        itemInfoTemplate: JST['itil/custom-form/template/expr_builder/templates/expression_item_info'],
+        applyInitialSize: false
+    });
+
+    function purifyExprContent(options) {
+        options = options || {};
+        var source = options.source || 'mentiony';
+
+        setTimeout(function () {
+            var $expField = jQuery('#exp_body');
+            var $mentionyContent = jQuery('.mentiony-content');
+            var mentionyEl = $mentionyContent[0];
+            if (!mentionyEl) { return; }
+
+            var content, currentPos, rawValue;
+
+            //When the user is inserting placeholder text from placeholder dialog
+            if (source === 'textarea') {
+                rawValue = $expField.val() || '';;
+                currentPos = $expField.get(0).selectionEnd;
+            } else { 
+                //When the user copy paste the content from the mentiony content to the textarea
+                var currentMentionyPos = mentionyHelpers.getCaretOffsetWithinContainer(mentionyEl) || 0;
+                rawValue = mentionyEl.textContent || '';
+                currentPos = currentMentionyPos;
+            }
+
+            content = unescapeHtml(
+                DOMPurify.sanitize(rawValue, { ALLOWED_TAGS: [] })
+            );
+
+            if (typeof currentPos !== 'number' || isNaN(currentPos) || currentPos > content.length) {
+                currentPos = content.length;
+            }
+
+            $expField.val(content);
+            $mentionyContent.text(content);
+            $expField.attr('cursor-position', currentPos);
+            mentionyHelpers.setCaretPositionInMentiony(currentPos);
+        }, 100);
+    }
+
+    // Disable output type for saved formula fields
+    if(node_type == 'expression' && is_saved_field){
+        jQuery('.expr-form select[name="output_type"]').prop("disabled", true);
+    }
+
+    if(page_type === 'edit'){
+        exp_value = unescapeHtml(DOMPurify.sanitize($expBody.val(), { ALLOWED_TAGS: [] }));
+        $expBody.val(exp_value);
+        jQuery('.mentiony-content').text(exp_value);
+        
+        if(node_type == 'expression' || node_type == 'condition'){
+            jQuery('.expr-form select[name="output_type"] option[value="'+(node_data && node_data.output_type) || ' '+'"]').attr('selected', 'selected');
+        }
+
+        var modal = jQuery('.expression-builder-modal');
+        if(!modal.hasClass('uneditable')){
+            var expr_form = jQuery('#exp_body').parents('.workflow-form');
+            ExpressionDialogService.addPlaceholderInExpTestParams(exp_value, expr_form, 'expression');
+            modal.find('#test-exp-node').removeClass('disabled');
+            modal.find('.empty-exp').addClass('hide');
+            modal.find('.test-exp-btn').removeClass('hide');
+        }
+    }
+
+    // Handle placeholder content
+    jQuery(document).off('click.expr-form').on('click.expr-form', '#place-dialog [data-placeholder]', function() {
+        purifyExprContent({ source: 'textarea' });
+    });
+
+    // Restrict pasting HTML content
+    jQuery('.mentiony-content').off('paste.expr').on('paste.expr', function() {
+        requestAnimationFrame(function(){
+            purifyExprContent({ source: 'mentiony' });
+        });
+    });
+    
+    // To add test params on blur event
+    jQuery('#exp_body').off('blur.expr').on('blur.expr',function(){
+        var value = jQuery(this).val(),
+            expr_form = jQuery(this).parents('.workflow-form');
+        if(value){
+            jQuery('.exp-body-error').remove();
+            jQuery('.empty-exp').addClass('hide');
+            jQuery('.test-exp-btn').removeClass('hide');
+            ExpressionDialogService.addPlaceholderInExpTestParams(value, expr_form, 'expression');
+            exp_value = value;
+            jQuery('#test-exp-node').removeClass('disabled');
+        }
+        else{
+            jQuery('#test-exp-node').addClass('disabled');
+            jQuery('.empty-exp').removeClass('hide');
+            jQuery('.test-exp-btn').addClass('hide');
+            jQuery('#formula-expression-container #test-params').addClass('hide');
+
+        }
+        
+        jQuery('.test-expr-error-result').addClass('hide');
+    });
+
+    // Test Expression Node
+    var modal = jQuery('.expression-builder-modal');
+    modal.find('#test-exp-node').off('click.exp').on('click.exp',function(e){
+        e.preventDefault();
+        var $testBtn = jQuery(this),
+            node_type = $testBtn.attr('node_type'),
+            $testInputs = jQuery('#formula-expression-container #test-params .test_specific_value');
+        
+        if($testInputs.length){
+            $testInputs.each(function(){
+                var elm = jQuery(this);
+                if(!elm.val())
+                    elm.addClass('error')
+                else
+                    elm.removeClass('error');
+            });
+
+            if(!$testInputs.filter('.error').length)
+                ExpressionDialogService.testExppression(node_type, $testBtn);
+        }
+        else
+            ExpressionDialogService.testExppression(node_type, $testBtn);
+    });
+
+    // Toggle functions dropdown
+    jQuery('#functions-btn, #operators-btn').off('click.expr').on('click.expr',function(){
+        var dropdown_type = jQuery(this).attr('data-type');
+        if(jQuery('.mentiony-popover').is(':visible'))
+            jQuery('.mentiony-popover').hide();
+        else
+            jQuery('.mentiony-content').trigger('click', {data: expr_dropdowns[dropdown_type] }); // populate all data
+    });
+
+    // click event of sample values info
+    jQuery('#exp-sample-info').off('click.expr').on('click.expr',function(){
+        var expWrapElm = jQuery('#formula-expression-container #test-exp-wrap').get(0),
+            scrollheight = expWrapElm.scrollHeight,
+            offsetheight = expWrapElm.offsetHeight;
+        if(scrollheight > offsetheight)
+            jQuery('.params-samples').addClass('move-info-modal');
+        else
+          jQuery('.params-samples').removeClass('move-info-modal');
+        jQuery('.params-samples').toggleClass('hide');
+    });
+
+     // close event of sample values info
+    jQuery('.params-samples .info_close').off('click.expr').on('click.expr',function(){
+        jQuery('.params-samples').addClass('hide');
+    });
+}
+</script>

@@ -1,0 +1,459 @@
+<% cannot_add_requester = current_account.agent_cannot_add_requester? %>
+
+<div class="place_request_page">
+<div id="service_request_form">
+
+<div class="catalog-request clearfix">
+  <% bundle_items = @item.bundled_items(user: current_user)
+     bundle_size = bundle_items.count("catalog_items.id")
+     additional_items = (bundle_size > Catalog::ItemConstants::BUNDLE_SEARCH_LIMIT)  ? bundle_items.paginate(page: 1, per_page: Catalog::ItemConstants.bundle_page_size, total_entries: bundle_size) : bundle_items
+     is_attachment_mandatory = @item.attachment_mandatory 
+    %>
+	<%= fields_for "requested_item_values[]", @item do |v|%>
+		<div class="main pull-left">
+			<div class="clearfix">
+				<div class="pull-left img-div">
+						<%= view_icon(@item, :medium, "profile_pic")%>
+				</div>
+				<div class="pull-left content-div">
+						<h3><%= @item.name.html_safe%></h3>
+						<%= content_tag(:span, "#{@currency_symbol} #{@item.cost_in_dollars}", :class => "preview_hide_cost item-price") unless @item.cost.blank?%>
+						<% unless @item.delivery_time.blank? %>
+								<span class="preview_hide_delivery_time availability"><i class="icon-clock"></i>
+									<span><%= t('catalog.shared.availability', :hour => @item.delivery_time)%></span>
+								</span>
+						<%end%>
+						<div class="item-desc reset-colors-in-dark-theme">
+							<%= @item.description.html_safe%>
+						</div>
+				</div>
+			</div>
+
+			<%= hidden_field_tag "requested_item_values[#{@item.display_id}][item_id]", @item.id %>
+			<%= hidden_field_tag "requested_item_values[#{@item.display_id}][selected]", true %>
+
+			<div class="hide_for_preview mt6">
+				<div id='requester_container' class="mkp-parent-helper">
+					<%= label_tag :requester_email, required_star(t('catalog.service_request.form.requester'))%>
+					<%= text_field_tag :requester_email, current_user.email, :class => "required #{cannot_add_requester ? 'onlySuggestedRequester' : 'requester'}", "data-domhelper-name" => "requester-email", "data-field-name" => "requester" %>
+					<%= hidden_field_tag :requester_email_id%>
+				</div>
+				<div id="show_request_for" class="mkp-parent-helper">
+					<%= check_box :requested_for_someone, current_user.email, :class => "requester", :id => "requested_for_someone", "data-domhelper-name" => "request-for-someone" %>
+					<%= label_tag :requested_for_someone, t('catalog.service_request.form.others'), :class => "inline" %>
+				</div>
+        <form>
+          <div class="sc_cc_field">
+            <%= render(:partial => "/shared/cc_email_all") %>
+          </div>
+        </form>
+				<div id='requested_for_container' class="hide mkp-parent-helper" >
+					<%= label_tag :requested_for, required_star(t('catalog.service_request.form.requested_for'))%>
+					<%= text_field_tag :requested_for, current_user.email, :class => "required", "data-domhelper-name" => "requested-for-email", "data-field-name" => "requested_for", "data-field-value" => "", 'data-email-value' => '' %>
+				</div>
+				<%= hidden_field_tag :requested_for_id%>
+				<%= hidden_field_tag :is_parent%>
+			</div>
+
+			<%if @item.loaned?%>
+				<%= hidden_field_tag "requested_item_values[#{@item.display_id}][item_type]", Catalog::ItemConstants::ITEM_TYPE[:loaner]%>
+				<ul id='loaner_info' class='clearfix'>
+					<%= hidden_field_tag "requested_item_values[#{@item.display_id}][avail_asset]", nil%>
+					<% if @locations.present? %>
+						<li class="dropdown custom_dropdown field" data-field-section=<%="#{@item.id}~location_id"%>>
+						  <%= label_tag :Location, t('general.location'), :class =>"control-label", 'data-field-label': "#{@item.id}~location_id" %>
+						  <% element = select("requested_item_values[#{@item.display_id}]", 'location_id', @locations, {
+								:selected => nil},{:class => "select2 #{@element_class}",:id => "loc_id",:placeholder => '-- Choose --', 'data-field-name': "#{@item.id}~location_id"})%>
+							  <%=element.html_safe%>
+						</li>
+					<%end%>
+					<li class="date custom_date field" data-field-section=<%="#{@item.id}~from_date"%>>
+						<%= label_tag :From, required_star(t('general.from')), :class =>"control-label", 'data-field-label': "#{@item.id}~from_date"%>
+							<%element = content_tag(:div, text_field("requested_item_values[#{@item.display_id}]", "from_date_date", :class   => "datepair required date",:id => "from_date", :placeholder => placeholder_format,
+						        :value => account_date_format(nil, "date"), 'data-field-name': "#{@item.id}~from_date_date") + text_field("requested_item_values[#{@item.display_id}]", "from_date_time",
+						        :class => "datepair required time",:id => "from_time", "data-step" => 30,:placeholder => "HH:MM", :value => account_date_format(nil, "time"), 'data-field-name': "#{@item.id}~from_date_time"),
+						         :class => "date_time_box", 'data-field-name': "#{@item.id}~from_date")%>
+						  	<%=element.html_safe%>
+						<div class='slots_link hide'>
+							<div class='muted'>
+							</div>
+							<div class="slot_link_drop">
+								<%= link_to  t("catalog.service_request.check_slot"), '#' ,:id => "check_slot","data-item-id"=> @item.display_id,"data-toggle" => "dropdown"%>
+								<ul id="other_slots" class='hide dropdown-menu' >
+									<p class="ml20"><%=I18n.t("catalog.service_request.other_available_slots")%> <b><%= @item.name.html_safe%></b></p>
+									<div id='other_slots_div' >
+									</div>
+								</ul>
+							</div>
+						</div>
+						</li>
+						<li class="date custom_date field" data-field-section=<%="#{@item.id}~to_date"%>>
+					  	<%= label_tag :To, required_star(t('general.to')), :class =>"control-label", 'data-field-label': "#{@item.id}~to_date"%>
+					  	<%element = content_tag(:div, text_field("requested_item_values[#{@item.display_id}]", "to_date_date", :class => "datepair  date required",:id => "to_date", :placeholder => placeholder_format,
+						  :value => account_date_format(nil, "date"), 'data-field-name': "#{@item.id}~to_date_date") + text_field("requested_item_values[#{@item.display_id}]", "to_date_time", 
+						  :class => "datepair  time required",:id => "to_time","data-step" => 30, :placeholder => "HH:MM", :value => account_date_format(nil, "time"), 'data-field-name': "#{@item.id}~to_date_time"), 
+								:class => "date_time_box", 'data-field-name': "#{@item.id}~to_date")%>
+							<%=element.html_safe%>
+					</li>
+				</ul>
+			<% end %>
+
+			<ul class="custom-fields">
+				<% @item.fs_visible_fields.each do |field|%>
+				   <% next if field.skip_field_type? %>
+				   <% if !field.content_field?  || (field.field_options["visible_in_agent_portal"] == "true" && field.content_field?)%>
+					<%= construct_fields(field, "requested_item_values[#{@item.display_id}][requested_item_value_attributes]", item_id: @item.id).html_safe%>
+					 <% end %>
+						<% if field.has_section? %>
+							<%= construct_section_fields(field, "requested_item_values[#{@item.display_id}][requested_item_value_attributes]", item_id: @item.id).html_safe %>
+						<% end %>	
+				<% end %>
+			</ul>
+			<div id='attachment-section' data-field-section="attachment_ids" class="mb20">
+				<% if @item.is_attachment_visible?%>
+					<%= render(:partial => "/helpdesk/shared/attachment_form" ,:locals => {:nsc_param => "request_item" , :attach_id => "request_item", mandatory_attachment: is_attachment_mandatory } ) %>
+				<%end%>
+			</div>
+			<%= render :partial => "/catalog/shared/additional_items", :locals => {additional_items: additional_items, bundle_size: bundle_size, requester_portal: false}%>
+		</div>
+		<div class="sidebar pull-left catalog-req-sidebar">
+			<% if ((request.referrer && request.referrer.include?("/catalog/request_items")) || request.referrer == nil) %>
+				<script type='text/javascript'>
+			      	var page_type = "newServiceRequest",
+			        context = "0";
+							window.sidebarLoaded = true;
+			    </script>
+				<% if can_render_mkp_apps_on_dev? %>
+			      <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "new_service_request_sidebar"} %>
+						<%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "new_service_request_background"} %>
+			    <% end %>
+			<% end %>
+			<div>
+				<%= render :partial => "/catalog/shared/quantity", :locals => {:additional_items => additional_items}%>
+			</div>
+		</div>
+	<%end%>
+</div>
+
+<script id="populate-loaner-slots-template" type="text/x-jquery-tmpl">
+	<div data-from_date=${data_from_date} data-from_time=${data_from_time} data-to_date=${data_to_date} data-to_time=${data_to_time} data-temp_id = ${data_temp_id}>
+		<span class='muted'>${from_date}</span>
+		<span>${from_time}&nbsp;&nbsp;&nbsp;&nbsp; - &nbsp;&nbsp;&nbsp;&nbsp;</span>
+		<span class='muted'>${to_date}</span>
+		<span>${to_time}</span>
+	</div>
+</script>
+
+<%= javascript_tag do %>
+	window.fcSidePanelValidationContext = {
+		fieldValidationDependencyMap: {},
+		fields: <%= @validation_expression_placeholders.to_json.html_safe %> || []
+	};
+
+	if(jQuery('body').hasClass('ticket_details') && !SERVICE_REQUEST.IS_CHILD_TICKET){
+		jQuery("#requester_container").hide();
+		jQuery("#requested_for_container").hide();
+		jQuery("#attachment-section").hide();
+		jQuery("#show_request_for").hide();
+		<!-- hack to handle freshcaller and add item in a single page -->
+		if(jQuery('.sc_cc_field:last').closest('.modal').attr('id') === 'new_service_request'){
+			jQuery(".sc_cc_field").hide();
+		}
+	}
+
+	jQuery(document).ready(function(){
+
+   function initLookupSearchEvents(DynamicDoms){
+	formatLookupOption = function(entity) {
+		return "<div class='select2-result-lookup clearfix'>" + "<span class='select2-result-agent-meta'></span>" + "<span class='option-lookup-email'>" +  ItilUtil.escapeSpecialChars(entity.value)  + "</span></div>";
+  }
+  formatLookupOptionResult = function(entity) {
+    if(entity.asset_tag || entity.serial_number){
+      return "<div class='select2-result-lookup clearfix'>" + "<span class='select2-result-agent-meta'></span>" + "<span class='option-lookup-email'>" +  ItilUtil.escapeSpecialChars(entity.value)  + "</span> <div><span class=''><%= t('cmdb.import.asset_tag')%></span>: <span class='option-lookup-email'>" +  ItilUtil.escapeSpecialChars(entity.asset_tag || '-')  +"</span> <span class=''><%= t('cmdb.import.serial_number')%></span>: <span class='option-lookup-email'>" +  ItilUtil.escapeSpecialChars(entity.serial_number || '-')  +"</span> </div></div>";
+    }else{        
+      return "<div class='select2-result-lookup clearfix'>" + "<span class='select2-result-agent-meta'></span>" + "<span class='option-lookup-email'>" +  ItilUtil.escapeSpecialChars(entity.value)  + "</span></div>";
+    }
+  }
+	
+
+	var lookupAutoSearchUrl='/lookup_choices';
+    var $elem = jQuery(DynamicDoms), placeholder = "...", multiple = false;
+    if($elem.hasClass("multiple")) {
+    	placeholder = "";
+        multiple = true;
+    }
+
+	fieldsValuesForCondition = function(field_name, item_id) {
+		var condfields = [],
+			fieldValueHash = {};
+
+		if (field_name !== undefined) {
+			condfields = jQuery("[data-field-name *= '"+item_id+"~']:not([type=hidden])");
+
+			var fieldName;
+			condfields.each(
+				function() {
+					fieldName = jQuery(this).attr('data-domhelper-name');
+					if (fieldName !== undefined) {
+						fieldValueHash[fieldName] = jQuery(this).val();
+					}
+				}
+			);
+		}
+
+		return fieldValueHash;
+	}
+
+	$elem.each(
+		function (index, element) {
+			var elementRef = jQuery(element),
+				item_id = elementRef.attr('data_object_id'),
+				minimumLength = 2;
+
+			if (elementRef.attr('data_bo_lookup') !== 'false') {
+				minimumLength = 0;
+			}
+
+			elementRef.select2(
+				{
+					dropdownCssClass: 'lookup-search',
+					containerCssClass: 'lookup-search-container',
+					placeholder: placeholder,
+					multiple: multiple,
+					ajax: {
+						url: lookupAutoSearchUrl,
+						dataType: 'json',
+						data: function(params) {
+							var fieldValueHash =
+								fieldsValuesForCondition(
+									this.attr('data_field_name'),
+									this.attr('data_object_id')
+								);
+							return {
+								q: params, // search term
+								field_name: this.attr('data_field_name'),
+								item_id: this.attr('data_object_id'),
+								module: 'service_catalog',
+								field_hash: fieldValueHash
+							};
+						},
+						results: function(data, params) {
+							var filteredData = data.results;
+							
+							if (!_.isEmpty(window.serviceRequestBRFormValidator)) {
+								var fieldIdAndName = elementRef.attr("data-field-name"),
+									itemId = fieldIdAndName.split("~")[0],
+									fieldName = fieldIdAndName.split("~")[1];
+
+								filteredData = window.serviceRequestBRFormValidator.applyPopulateRemoveOnAjaxResponse(itemId, fieldName, data.results);
+							}
+							
+							return { results: filteredData };
+						}
+					},
+					allowClear: true,
+					closeOnSelect: true,
+					triggerChange: true,
+					escapeMarkup: function(markup) {
+						return markup;
+					},
+					minimumInputLength: minimumLength,
+					formatSelection: formatLookupOption,
+					formatResult: formatLookupOptionResult,
+				}
+			);
+		}
+	);
+
+   	}
+
+ initLookupSearchEvents('input.lookup-autocomplete');
+ initLookupSearchEvents('input.lookup-autocomplete-multiple');
+
+		jQuery(".catalog-header").stick_in_parent({
+			offset_top: jQuery('#header-top-bar').outerHeight()
+		});
+
+		if(jQuery('#loaner_info').length){
+			setTimeout(function(){
+				datetime_pair_automation("#from_date", "#from_time", "#to_date", "#to_time",{"minStart": true,"step":30,"clearStartDateTime":true});
+			},200);
+			jQuery('#new_service_request-submit').attr("disabled","disabled");
+
+			jQuery('#loaner_info .date input,#loc_id').on('change',function(event,slot_clicked){
+				if(jQuery(this).attr("id") == "from_time"){
+					jQuery("#to_time").trigger("change",false);
+				}
+				var item_id  =jQuery("#check_slot").data('item-id');
+				var json_data = {};
+				var obj = {"location_id" : "#loc_id", "from_date_date": "#from_date", "from_date_time": "#from_time", "to_date_date": "#to_date","to_date_time":"#to_time"};
+				jQuery.each(obj,function(name,value){
+	  				json_data[name] = jQuery(value).attr("value");
+	  			});
+	  			if(slot_clicked == true){
+	  				jQuery('#new_service_request-submit').removeAttr('disabled');
+			  		jQuery(".slots_link").addClass('hide');
+	  			}
+				if(slot_clicked != true && json_data["from_date_date"]!="" && json_data["from_date_time"]!="" && json_data["to_date_date"]!="" && json_data["to_date_time"]!=""){
+					let canHitAvailability = <%= @item.ci_type_id? && feature?(:cmdb)%>;
+					if(<%= itam_powered_from_d42? %>) {
+						canHitAvailability = <%= @item.configs.present? && (@item.configs["device_type_id"].present? || @item.configs["physicalsubtype_id"].present? || @item.configs["hardware_model_id"].present?) %>;
+					}
+					if(canHitAvailability){
+						jQuery.ajax({
+					      	type: 'POST',
+					      	url : "/catalog/request_items/"+item_id+"/find_availability",
+					      	data: {	check_slot: json_data},
+					      	datatype:'json',
+					      	success: function(data){
+					          	//Display the data
+					          	jQuery('#new_service_request-submit').attr("disabled","disabled");
+					          	if(!data.availability){
+					          		jQuery('#new_service_request-submit').attr("disabled","disabled");
+					          		jQuery('.slots_link > .muted').html('<%=t("catalog.service_request.asset_unavailable",:name => @item.name)%>');
+					          		jQuery(".slots_link").removeClass('hide');
+					          		jQuery("#check_slot").addClass('hide');
+					          	}
+					          	else{
+					          		var table=jQuery("#other_slots_div");
+									table.html("");
+					          		if(data.values == null){
+					          			jQuery("#requested_item_values_"+<%=@item.display_id%>+"_avail_asset").val(data.temp_id);
+					          			jQuery('#new_service_request-submit').removeAttr('disabled');
+								  		jQuery(".slots_link").addClass('hide');
+					          		}
+					          		else{
+										var values=data.values;
+										var times=[];
+										for(var i=0;i<values.length;i++){
+											var regex=/(([0-9]|[1][0-2]):[0-5][0-9]\s(AM|PM))/;
+											var from_values = values[i][0];
+											var to_values = values[i][1];
+											var from_exp= from_values[0].split(regex);
+											var from_date=from_exp[0];
+											var from_time=from_exp[1];
+											var to_exp=to_values[0].split(regex);
+											var to_date=to_exp[0];
+											var to_time=to_exp[1];
+											var data_from_date=from_values[1];
+											var data_from_time=from_values[2];
+											var data_to_date=to_values[1];
+											var data_to_time=to_values[2];
+											var data_temp_id=values[i][2][0];
+											times.push({"from_date" : from_date,"to_date" : to_date , "from_time": from_time , "to_time": to_time, "data_from_date" : data_from_date , "data_to_date" : data_to_date ,"data_from_time": data_from_time, "data_to_time" :data_to_time,"data_temp_id" : data_temp_id});
+										}
+										table.append(jQuery("#populate-loaner-slots-template").tmpl(times));
+										jQuery(".slots_link,#check_slot").removeClass('hide');
+										jQuery(".slots_link > .muted").html("<%=t('catalog.service_request.asset_available_in_slots',:name => @item.name )%>");
+
+							          	// Loaner item time slots
+									  	jQuery("#other_slots_div div").click(function(event){
+									  		var _this=jQuery(this);
+									  		var obj = {"from_date" : _this.data('from_date'), "from_time": _this.data("from_time"), "to_date": _this.data("to_date"), "to_time": _this.data("to_time"),<%= "requested_item_values_#{@item.display_id}_avail_asset"%>: _this.data("temp_id")};
+								  			jQuery.each(obj,function(name,value){
+								  				jQuery("#loaner_info #"+name).val(value).trigger("change",true);
+								  			});
+									  	});
+					          		}
+					          	}
+					        }
+					    });
+					}
+					else{
+						jQuery('#new_service_request-submit').removeAttr('disabled');
+					}
+				}
+			});
+		}
+		else{
+			jQuery('#new_service_request-submit').removeAttr('disabled');
+		}
+
+		var validationClass = <%= cannot_add_requester %> ? "onlySuggestedRequester" : "requester";
+		if(jQuery("#sidepanel-serivcereq-content").length>0){
+				if(jQuery('#sidepanel-serivcereq-content #requester_email').length>0){
+					jQuery('#sidepanel-serivcereq-content #requester_email').val('');
+				}
+				jQuery("#sidepanel-serivcereq-content #requester_container").show();
+ 				jQuery("#sidepanel-serivcereq-content #show_request_for").show();
+				jQuery('#sidepanel-serivcereq-content #requested_for_someone').off('click').on("click", function(){
+						var save_req = jQuery('#sidepanel-serivcereq-content #requester_email').val();
+						if(jQuery("#sidepanel-serivcereq-content #requested_for_someone").prop('checked')){
+							jQuery('#sidepanel-serivcereq-content #requested_for_container').show();
+							jQuery('#sidepanel-serivcereq-content #requested_for').val("").addClass(validationClass);
+						}
+						else{
+							jQuery('#sidepanel-serivcereq-content #requested_for_container').hide();
+							jQuery('#sidepanel-serivcereq-content #requested_for').val(save_req).removeClass(validationClass);
+							jQuery("#sidepanel-serivcereq-content #requested_for_id").val(jQuery('#sidepanel-serivcereq-content #requester_email_id').val())
+						}
+				});
+
+						jQuery('#sidepanel-serivcereq-content #requester_email').off("focusout").on("focusout", function(){
+								if(!jQuery('#sidepanel-serivcereq-content #requested_for_someone').prop('checked'))
+								jQuery('#sidepanel-serivcereq-content #requested_for').val(jQuery(this).val());
+								jQuery("#sidepanel-serivcereq-content #requested_for_id").val(jQuery('#sidepanel-serivcereq-content #requester_email_id').val())
+						})
+			}
+			else
+			{
+				jQuery('#requested_for_someone').off('change').on("change", function(){
+						var save_req = jQuery('#requester_email').val();
+							if(jQuery(this).prop('checked')){
+								jQuery('#requested_for_container').show();
+								jQuery('#requested_for').val("").addClass(validationClass);
+							}
+							else{
+								jQuery('#requested_for_container').hide();
+								jQuery('#requested_for').val(save_req).removeClass(validationClass);
+								jQuery("#requested_for_id").val(jQuery('#requester_email_id').val());
+							}
+				});
+
+				jQuery('#requester_email').off("focusout").on("focusout", function(){
+						if(!jQuery('#requested_for_someone').prop('checked')){
+							jQuery('#requested_for').val(jQuery(this).val());
+							jQuery("#requested_for_id").val(jQuery('#requester_email_id').val());
+						}
+				});
+			}
+			jQuery(document).on("change",".dynamic_section", function(e){
+				var id;
+				var selected = jQuery(this).val();
+				selected = selected.replace(/\s/g, '_');
+				var selector = '#catalog_section'+jQuery(this).attr("id").split("requested_item_value_attributes")[1]+'_'+(selected.replace(/[!"#$%&'()*+,\\./:;<=>?@[\]^`{|}~]/g, '\\$&'));
+				var section = jQuery(this).parent().next();
+				if(section.hasClass('catalog_section')){
+					section.remove();
+				}
+				var element = jQuery(this).parents(".custom-fields").find(selector);
+				if(element.length != 0) {
+				  jQuery(element.val()
+				        .replace(new RegExp('&lt;/textarea&gt;', 'g'), '</textarea>')
+					      .replace(new RegExp('&lt;', 'g'), '&#60;')
+					      .replace(new RegExp('&gt;', 'g'), '&#62;'))
+					    .insertAfter(jQuery("#"+this.id).parents('li.field'));
+
+				if(jQuery('.catalog_section').find('select').length){
+				  jQuery('.catalog_section').find('select').select2({minimumResultsForSearch: 10});
+				}
+				}
+				field_name = jQuery(this).parent().next().data('parent-section');
+				initLookupSearchEvents(".catalog_section[data-parent-section='" + field_name + "'] input.lookup-autocomplete");
+				initLookupSearchEvents(".catalog_section[data-parent-section='" + field_name + "'] input.lookup-autocomplete-multiple");
+				if(!_.isEmpty(window.serviceRequestBRFormValidator)) {
+					var brFieldName = jQuery(this).attr("data-field-name");
+					if (brFieldName) jQuery(document).trigger("SECTION_TRIGGER_SR_BUSINESS_RULES", [brFieldName]);
+				}
+				
+				if(!jQuery(this).parents('#additional-items-section').length) {
+					jQuery(document).trigger('dynamicSectionAutopopulate')
+				}
+			});
+
+
+	});
+
+<%end%>
+	</div>
+</div>

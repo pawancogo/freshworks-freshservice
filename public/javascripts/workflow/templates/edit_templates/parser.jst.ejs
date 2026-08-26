@@ -1,0 +1,418 @@
+<%var show_page_class = (workflow_state == "uneditable") ? 'disabled' : '';%>
+<% var moduleClass = context.module === 'alert' ? 'alert-module' : context.module %>
+<form class='form-horizontal workflow-form <%= context.ruletype %> <%= moduleClass %> '>
+    <h3 id='workflow-title' class='ellipsis modal-title'></h3>
+    <div class ='parser-desc'><h5><%= I18n.t("js_translations.workflow_parser.parser_desc") %></h5></div>  
+    
+    <label>
+        <%= I18n.t("js_translations.workflow_apps.source")%>
+        <span class="required_star">*</span>
+        <span class="ficon-info_icon tooltip" title="<%= I18n.t('js_translations.workflow_parser.source_info') %>"></span>
+    </label>
+    <div class="ph-input-wrapper">
+        <textarea type="text" name="source" data-param="source" class="row-fluid resize-ph-input source required <%=show_page_class%>" rows="1"><%= data.item && data.item.data && data.item.data.source %></textarea>
+        <a class="l_placeholder ph-input-btn" data-src="custom-app-payload"> {+} </a>
+    </div>
+    <div class="clearfix">
+        <div class="pull-right mb4">
+            <a id="show-json-table" href="javascript:void(0)" class="fsize-14"><%= I18n.t("js_translations.workflow_parser.structure_view") %></a>
+            <a id="show-json-input" href="javascript:void(0)" class="fsize-14 hide"><%= I18n.t("js_translations.workflow_parser.json_script") %></a>
+        </div>
+    </div>
+    <div class="json-text-area mb15">
+        <p class="json-header"><b><%= I18n.t("js_translations.workflow_parser.json") %></b></p>
+        <textarea type="text" name="json_payload" class="json-input" rows="20"  placeholder="<%= I18n.t('js_translations.workflow_parser.paste_json')%>"><%= data.item && data.item.data && ItilUtil.jsonStringifyWrapper(data.item.data.json_payload) %></textarea>
+    </div>
+  
+    <div id="sample_json_table" class="json-table mb15 hide">
+    </div>
+
+    <div class="text-right mb15">
+        <a id="gen_parser_output" class="btn"><%= I18n.t("js_translations.workflow_parser.generate_output") %> <span class="ficon-info_icon tooltip" title="<%= I18n.t('js_translations.workflow_parser.generate_output_info') %>"></span></a>
+    </div>
+    <div class='control-group workflow-label-group'>
+        <div class='controls'>
+            <input id="workflow-label" maxlength="255" class="required workflow-label" type='text' name="title" value='<%- WF_UTILS.normalizeValueForTemplates((data.item && data.item.label)) %>' autocomplete="off" placeholder='<%= translate('label_placeholder') %>'>
+        </div>
+    </div>
+    <div id='workflow-footer' class='modal-footer'>
+        <input type="submit" class='btn btn-primary' id='workflow-submit' value="<%= translate('done') %>" />
+        <% if(context.state != 'uneditable' && context.show_delete_node){ %>
+            <a href='#' id='workflow-delete' class="btn btn-danger"><%= translate('delete') %></a>
+        <% } %>
+    </div>
+</form>
+
+<div id="json_output_wrapper" class="p20">
+    <h4><%= I18n.t("js_translations.workflow_apps.test_app_action.output")%></h4>
+    <p class="mt15 mb20 pb20"><%= I18n.t("js_translations.workflow_parser.output_desc")%></p>
+
+    <form id="output_json_table" class="json-table hide"></form>
+
+    <div class="no-output text-center">
+        <img src="/images/itil/workflows/output.svg" alt="">
+        <p><%= I18n.t("js_translations.workflow_parser.no_outputs")%></p>
+        <p><%= I18n.t("js_translations.workflow_parser.no_outputs_info")%> <a id="add-json-output" href="#"><%= I18n.t("js_translations.workflow_parser.add_output")%></a></p>
+    </div>
+</div>
+
+<script type='text/javascript'>
+var edit_page = <%= page_type === "edit" %>,
+    parser_saved_counter = 0;
+
+window.output_updated = false;
+window.output_counter = 0;
+
+jQuery(function($){
+    jQuery('#workflow-modal').addClass('expand');
+
+    if(edit_page){
+        setTimeout(function(){
+            var output_data = <%= ItilUtil.jsonStringifyWrapper((data && data.item && data.item.data && data.item.data.output_data) || []) %>;
+            var output_table = $('#output_json_table');
+            
+            // Populate output table using edit data
+            if(output_data.length){
+                $('#add-json-output').trigger('click', true);
+                var table_body = output_table.find('tbody'),
+                    space = 0;
+                
+                function populateOuputTable(output_data){
+                    for(var k = 0; k < output_data.length; k++){
+                        var output_row = output_data[k];
+                        var row_data = {
+                            id: output_row.id,
+                            key: output_row.n,
+                            type: WORKFLOW_CONSTANTS.PARSER_DATA_TYPES[output_row.t],
+                            path_expression: output_row.p,
+                            indent_value: space,
+                            toggle_icon: PARSER_TABLE.toggleIcon(output_row.c.length, space)
+                        };
+                        table_body.append(PARSER_TABLE.render({row_data: row_data, is_output: true}));
+                        
+                        if(output_row.c.length){ // iterate all the child levels
+                            space++;
+                            populateOuputTable(output_row.c);
+                            space--;
+                        }
+                        if(output_row.id > window.output_counter){
+                            window.output_counter = output_row.id;
+                        }
+                    }
+                }
+                populateOuputTable(output_data);
+                
+                parser_saved_counter = window.output_counter;
+                window.output_counter++;
+                setTimeout(function(){
+                    PARSER_TABLE.readMoreContent(output_table.find('tr:nth-child(-n+60) .path-content'));
+                    PARSER_TABLE.attachScroll(output_table, 60, true);
+                }, 1000);
+                output_table.find('tbody tr').eq(0).addClass('root-row');
+            }
+            $('textarea.json-input').trigger('blur');
+        });
+    }
+
+    WF_UTILS.resizableTextArea();
+
+    $('.parser textarea.resize-ph-input').change(function(e, is_trigger){
+        var elm = $(this),
+        place_dialog = $('#place-dialog');
+
+        // Reposition placeholder dialog
+        if($('#workflow-modal').hasClass('expand') && (is_trigger || place_dialog.hasClass('open'))){
+            place_dialog.css('top', elm.offset().top + elm.outerHeight());
+        }
+    });
+
+    $('.parser .l_placeholder').click(function(e){
+        $('.parser textarea.resize-ph-input').trigger('change', true);
+    });
+
+    // Pretiffy JSON on blur
+    $('textarea.json-input').blur(function(){
+        var jsonInput = $('textarea.json-input').val();
+        if (WF_UTILS.isValidJSON(jsonInput)){
+            var jsonPretty = WF_UTILS.prettifyJSON(jsonInput);
+            $('textarea.json-input').val(jsonPretty);
+        }
+    });
+  
+    // Show 'Structed view'
+    $('#show-json-table').click(function(){
+        var input_json = $('.json-input').val();
+        PARSER_TABLE.json_input = input_json;
+        PARSER_TABLE.checkMaliciousContent = true;
+        var table_data = PARSER_TABLE.getAllRowsFromJSON(input_json);
+
+        if(table_data){
+            var sample_table = $('#sample_json_table');
+            sample_table.html(PARSER_TABLE.render({insert_table: true })).show();
+            sample_table.find('tbody').html(table_data);
+            $(this).hide().next().show();
+            $('.json-text-area').hide();
+            PARSER_TABLE.readMoreContent(sample_table.find('tr:nth-child(-n+60) .path-content'));
+            PARSER_TABLE.attachScroll(sample_table, 60);
+        }
+        else{
+            toastr.error(I18n.t('js_translations.workflow_parser.enter_valid_json'));
+        }
+    });
+
+    // Show 'JSON script view'
+    $('#show-json-input').click(function(){
+        $('.json-text-area').show();
+        $('#sample_json_table').hide();
+        $(this).hide().prev().show();
+    });
+
+    // Generate Output
+    $('#gen_parser_output').click(function(){
+        var output_table = $('#output_json_table');
+        if(output_table.find('tr').length){
+            var regen_confirm = confirm(I18n.t('js_translations.workflow_parser.regenerate_warning'));
+            if(!regen_confirm)
+                return true;
+        }
+        output_counter = 0;
+        var input_json = $('.json-input').val();
+        PARSER_TABLE.json_input = input_json;
+        PARSER_TABLE.checkMaliciousContent = true;
+
+        var table_data = PARSER_TABLE.getAllRowsFromJSON(input_json, true);
+
+        if(table_data){
+            output_table.html(PARSER_TABLE.render({insert_table: true, is_output: true })).show();
+            output_table.find('tbody').html(table_data);
+            $('.no-output').hide();
+            $('#show-parser-output').trigger('click');
+            
+            PARSER_TABLE.readMoreContent(output_table.find('tr:nth-child(-n+60) .path-content'));
+            PARSER_TABLE.attachScroll(output_table, 60, true);
+
+            if(edit_page){
+                window.output_updated = true;
+            }
+            output_table.find('tbody tr').eq(0).addClass('root-row');
+        }
+        else{
+            toastr.error(I18n.t('js_translations.workflow_parser.enter_valid_json'));
+            output_table.hide();
+            $('.no-output').show();
+        }
+    });
+
+    // Show Output
+    $('#show-parser-output').click(function(){
+        $(this).hide().next('#hide-parser-output').show();
+        $('#workflow-modal').addClass('expand');
+    });
+
+    // Hide Output
+    $('#hide-parser-output').click(function(){
+        $(this).hide().prev('#show-parser-output').show();
+        $('#workflow-modal').removeClass('expand');
+    });
+
+    // Add Output
+    $('#add-json-output').click(function(e, is_edit_data){
+        e.preventDefault();
+        PARSER_TABLE.json_input = $('.json-input').val();
+        var output_table = $('#output_json_table');
+
+        // Add empty output row
+        output_table.html(PARSER_TABLE.render({insert_table: true, is_output: true})).show();
+        $('.no-output').hide();
+        $('#show-parser-output').trigger('click');
+
+        if(!is_edit_data){
+            PARSER_TABLE.addNewOutputTable(output_table);
+        }
+    });
+
+    $(document).off('.parser_table');
+
+    // Expand or Collpase Table rows
+    $(document).on('click.parser_table','.toggle-table-rows', function(){
+        var elm = $(this);
+        elm.toggleClass('active');
+        var is_open = elm.hasClass('active'),
+            row_count = +elm.closest('tr').attr('id'),
+            pattern = elm.closest('tr').data('pattern');
+
+        elm.closest('tr').nextAll('tr[data-pattern^="'+pattern+'"]').each(function(){
+            var table_row = $(this);
+            if(table_row.data('pattern') == pattern){
+                return false;
+            }
+            table_row[is_open ? 'hide': 'show']();
+        });
+        
+        // when current rows are collapsed, apply readmore to new bottom rows
+        if(is_open){
+            PARSER_TABLE.attachScroll(elm.closest('.json-table'), row_count, true);
+        }
+    });
+
+    // Reposition row action button when toggled
+    $(document).on('click.parser_table','#output_json_table .toggle-table-rows', function(){
+        $('#output_json_table').trigger('scroll');
+    });
+
+    // Table row actions
+    $(document).on('click.parser_table','#output_json_table .dropdown-menu a', function(e){
+        e.preventDefault();
+        var action_type = $(this).data('action'),
+            current_row = $(this).closest('tr'),
+            name_cell = current_row.find('.cell-name'),
+            output_table = $('#output_json_table'),
+            type = current_row.find('select').attr('data-value'),
+            is_nested = _.include(WORKFLOW_CONSTANTS.PARSER_COLLECTION_TYPES, type);
+
+        if(action_type == 'edit'){
+            // Prevent editing "name" input in edit mode
+            if(edit_page && parseInt(current_row.attr('id')) <= parser_saved_counter){
+                current_row.find('td:not(.cell-name)').find('.cell-text').addClass('hide');
+                current_row.find('td:not(.cell-name)').find('.cell-input').removeClass('hide'); // for inline edit
+            }
+            else{
+                current_row.find('.cell-text').addClass('hide');
+                current_row.find('.cell-input').removeClass('hide'); // for inline edit
+            }
+            setTimeout(function(){
+                current_row.find('select').val(current_row.find('select').attr('data-value')).select2({minimumResultsForSearch: -1});
+            });
+            // Prevent editing "name" input in edit mode
+            if(edit_page && parseInt(current_row.attr('id')) <= parser_saved_counter){
+                current_row.find('.cell-input input:not([data-cell="name"])').val(function(){ return $(this).closest('td').text().trim() });
+            }
+            else{
+                current_row.find('.cell-input input').val(function(){ return $(this).closest('td').text().trim() });
+                current_row.find('input').eq(0).focus();
+                name_cell.find('.cell-input').css('margin-left', name_cell.find('.cell-text > span').css('margin-left'));
+            }
+
+            if(current_row.hasClass('root-row')){
+                current_row.find('[data-cell="name"]').trigger('blur');
+                current_row.find('select').val('object').trigger('change');
+                current_row.find('input').last().focus();
+            }
+        }
+        else if(action_type == 'delete'){
+            if(is_nested){
+                // Prevent deleting root row
+                if(current_row.data('pattern') == '0_' || current_row.data('pattern') == '0'){
+                    var delete_all = confirm(I18n.t('js_translations.workflow_parser.delete_root_warning'));
+                    if(!delete_all)
+                        return true;
+                }
+                current_row.nextAll('tr[data-pattern^="'+current_row.data('pattern')+'"]').each(function(){
+                    var table_row = $(this);
+                    if(table_row.data('pattern') == current_row.data('pattern')){
+                        return false;
+                    }
+                    table_row.remove();
+                });
+            }
+            current_row.remove();
+            // Add new empty row
+            if(output_table.find('tbody tr').length == 0){
+                PARSER_TABLE.addNewOutputTable(output_table);
+            }
+        }
+        else if(action_type == 'add'){
+            var toggle_icon_class = is_nested ? 'toggle-table-rows ficon-arrow-down' : '';
+            var parent_toggle = name_cell.find('.cell-text > span').addClass(toggle_icon_class);
+            var indent_value = parseInt(parent_toggle.css('margin-left') || 0) + (is_nested ? 20 : 0);
+            var loop_count = indent_value/20;
+            var row_data = {
+                id: output_counter++,
+                key: '',
+                value: '',
+                path_expression: '',
+                indent_value: loop_count,
+                toggle_icon: PARSER_TABLE.toggleIcon(false, loop_count)
+            }
+            current_row.after(PARSER_TABLE.render({add_new_row: true, is_output: true, row_data: row_data}));
+            var added_row = current_row.next();
+            added_row.find('select').select2({minimumResultsForSearch: -1});
+            added_row.find('a[data-action="edit"]').trigger('click');
+            added_row.find('.cell-name .cell-input').css('margin-left', indent_value);
+        }
+        output_table.trigger('scroll');
+    });
+
+    // Click to Copy path expression from sample table row
+    $(document).on('click.parser_table','.json-table .ficon-copy', function(e){
+        var elm = $(this), target = elm.closest('td');
+        WF_UTILS.getCopyTarget(elm, target);
+    });
+
+    // Output table inline edit
+    $(document).on('blur.parser_table','#output_json_table .cell-input input', function(e){
+        var elm = $(this),
+            val = elm.val().trim(),
+            current_cell = elm.closest('td'),
+            current_row = current_cell.closest('tr'),
+            current_pattern = current_row.attr('data-pattern');
+
+        if(val){
+            var cell_indent = current_cell.find('.cell-text span').clone();
+
+            current_cell.find('.cell-text').removeClass('hide').text(val);
+            current_cell.find('.cell-input').addClass('hide');
+
+            if(cell_indent.length){
+                current_cell.find('.cell-text').prepend(cell_indent);
+            }
+
+            if(elm.attr('data-cell') == 'path'){ // evaluate jsonpath
+                var path_value = PARSER_TABLE.getJSONPathValue(val, true),
+                    type = PARSER_TABLE.getCollectionName(val),
+                    path_value = (path_value === '') ? '' : WF_UTILS.prettifyJSON(ItilUtil.jsonStringifyWrapper(path_value));
+                current_row.find('.cell-preview').html('<div class="path-content" data-value-type="'+type+'">'+escapeHtml(path_value)+'</div>');
+                PARSER_TABLE.readMoreContent(current_row.find('.path-content'));
+            }
+            // detect duplicate keys in same level
+            else if(elm.attr('data-cell') == 'name'){
+                current_row.siblings('tr').each(function(){
+                    var row = jQuery(this);
+                    var name = row.find('.cell-name .cell-text').text().trim();
+                    if(name == val && current_pattern == row.attr('data-pattern')){
+                        current_cell.find('.cell-text').addClass('hide');
+                        current_cell.find('.cell-input').removeClass('hide').find('input').val('').focus();
+                        toastr.error(I18n.t('js_translations.workflow_parser.name_taken', {'name': name }));
+                    }
+                });
+            }
+        }
+    });
+
+    // Prevent scroll to top on when Enter key is pressed
+    $(document).on('keydown.parser_table','#output_json_table .cell-input input', function(e){
+        if(e.which == workflowModal.keys.ENTER || e.keyCode == workflowModal.keys.ENTER){
+            $(this).trigger('blur');
+            return false;
+        }
+        // Prevent typing dot(.) character in name column
+        if($(this).attr('data-cell') === "name" && e.which === 190 || e.keyCode === 110){
+            return false;
+        }
+    });
+
+    // Output table row "Type" change
+    $(document).on('change.parser_table','#output_json_table select', function(e){
+        var elm = $(this),
+            val = elm.find('option:selected').text(),
+            current_cell = elm.closest('td');
+
+        if(val){
+            current_cell.find('.cell-text').removeClass('hide').text(val);
+            current_cell.find('.cell-input').addClass('hide');
+        }
+        elm.attr('data-value', elm.val());
+        $('#output_json_table').trigger('scroll');
+    });
+});
+</script>

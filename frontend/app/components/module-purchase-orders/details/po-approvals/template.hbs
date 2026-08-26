@@ -1,0 +1,253 @@
+<div class="add-approvals purhcase-order-approvals">
+	{{#if (and this.noApprovalsFound (not this.requestApprovalsTrigger))}}
+		<div class="no-approvals-wrap">
+			<div class="no-approvals-found"></div>
+			<div class="no-approvals-desc" data-test-id="no-approvals-desc">
+				{{t "fs.purchase_orders.details.approvals_tab.approval_desc"}}
+			</div>
+			<button type="button" disabled={{not (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.statusActions.addApproval)}} class="link-btn {{if (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.statusActions.addApproval) "" "disabled-btn"}}" data-test-id="request-approvals-btn" {{on "click" (fn (mut this.requestApprovalsTrigger) true) }}>
+				{{ svg-jar "plus-blue" }}
+				<span>{{t "fs.purchase_orders.details.approvals_tab.request_approval"}}</span>
+			</button>
+		</div>
+	{{else}}
+
+		{{#if this.requestApprovalsTrigger}}
+			<div class="requestApprovalsWrap" data-test-id="po-approval-form">
+				<p class="bold-cont-ttl" data-test-id="po-request-approval-title">{{t "fs.purchase_orders.details.approvals_tab.request_approval"}}</p>
+				<div class="clear"></div>
+				<div class="po-approvals-create-wrap">
+					<div class="ember-form">
+						<div class="form-fields search-users">
+							<form aria-label={{t "fs.purchase_orders.details.approvals_tab.request_approval"}}>
+								<FormFields::AutoComplete
+								    @propertyName="approvers"
+									@object = {{this.approvalModel}}
+									@required 					= {{true}}
+									@searchEnabled 				= {{true}}
+									@url 						= {{concat this.hosturl "search/autocomplete/requesters"}}
+									@searchPlaceholder 			= {{t "fs.applications.select2.input_too_short" minCharacter="2"}}
+									@minSearchCharLength 		= {{2}}
+									@creatable 					= {{false}}
+									@allowClear 					= {{true}}
+									@multiple 					= {{true}}
+									@optionTargetPath 			= "results"
+									@optionLabelPath 			= "value"
+									@renderInPlace 				= {{true}}
+									@label 						= {{t "fs.common.approval.config.approvers"}}
+									@placeholder 				= {{t "fs.common.placeholders.select_a_user"}}
+									@fieldOptions  =   {{hash searchMessage = (t 'fs.form.dropdown.type_to_search')}}/>
+
+							</form>
+
+						</div>
+
+						<div class="po-approvals-dd pull-right">
+							{{#if (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.statusActions.addApproval this.requestApprovalsTrigger)}}
+								<BasicDropdown
+									data-test-id="po-approval-dd"
+									class="{{if this.disableApprovalTypeSelect 'disabled'}}"
+									@renderInPlace={{true}}
+									@horizontalPosition="right"
+									@verticalPosition="below" as |dropdown|>
+									<dropdown.trigger class="po-approvals-dd-trigger">
+										{{t this.currentApprovalType}}
+										{{svg-jar "chevron-down" class="chevron-down" }}
+									</dropdown.trigger>
+									<dropdown.content>
+										<ul>
+											{{#each-in this.approvalTypes as |approvalType approvalObj|}}
+												<li data-test-id="po-approval-dd-item" role="button" active="{{eq this.currentApprovalType approvalObj.value}}"
+												{{on "click" (fn this.updateApprovalType approvalType dropdown)}}
+												class="basic-dropdown-item approval-type-text">
+													{{t approvalObj.value}}
+												</li>
+											{{/each-in}}
+										</ul>
+									</dropdown.content>
+								</BasicDropdown>
+							{{/if}}
+						</div>
+					</div>
+					<div class="po-approval-btns-wrap">
+						<button type="button" class="btn btn-secondary" {{on 'click' this.cancelApproval}} data-test-id="po-cancel-approval-btn">{{t "fs.common.cancel"}}</button>
+						<button type="button" class="btn btn-primary" {{on 'click' this.requestApproval}} disabled={{this.disableAddApproval}} data-test-id="po-request-approval-btn">
+							{{t "fs.common.request"}}
+						</button>
+
+					</div>
+				</div>
+			</div>
+		{{else}}
+			{{#if (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.statusActions.addApproval)}}
+				<button type="button" class="link-btn request-approval-btn" data-test-id="request-approvals-btn" {{on "click" (fn (mut this.requestApprovalsTrigger) true) }}>
+					{{svg-jar "plus-blue"}}
+					<span class="add-approval-link">{{t "fs.purchase_orders.details.approvals_tab.request_approval"}}</span>
+				</button>
+			{{/if}}
+		{{/if}}
+
+		<div class="approval-cards-wrap">
+			{{#each this.purchaseOrder.approvals.levels as |level|}}
+				<div class="approval-level">
+					<label class="approval-type-note">
+						{{#if (eq level.approval_status (get this.approvalKeyByStatus 'requested'))}}
+							{{svg-jar "time" class="requested"}}
+						{{/if}}
+						{{t "fs.common.approval.has_to_approve_note" approvalType = (t (concat "fs.common.approval." level.approval_type_note))}}
+						<ModulePurchaseOrders::ApprovalIndicator @approvalStatus = {{level.approval_status}}/>
+
+					</label>
+					<div class="approval-cards">
+						{{#each level.approvals as |approvalObj index|}}
+							<UiComponents::Card @class="approval-card" data-test-id="po-approval-card-{{approvalObj.id}}">
+								<div class="dp approval-person">
+									{{#if approvalObj.member.member_name}}
+										<AppComponents::AvatarUser
+										@size     = 'xsmall'
+										@name     = {{approvalObj.member.member_name}}
+										@imageUrl = {{approvalObj.member.avatar_url}} />
+									{{/if}}
+									<span class="approver-name">
+										<button
+											type="button"
+											class="link-btn"
+											data-test-id="po-approver-name-{{approvalObj.id}}"
+											{{on "click" (fn this.openUserDetailPage approvalObj.member.member_id)}}
+										>
+											{{approvalObj.member.member_name}}
+										</button>
+									</span>
+								</div>
+								<div class="approval-message">
+									{{#if (and (and (not-eq level.approval_status (get this.approvalKeyByStatus 'requested')) (not-eq level.approval_status (get this.approvalKeyByStatus 'cancelled'))) (and (and (not-eq approvalObj.approval_status.name 'approved') (not-eq approvalObj.approval_status.name 'rejected')) (not-eq approvalObj.approval_status.name 'cancelled')) )}}
+										<span>
+											<span>{{svg-jar (compute this.getStatusIcon (get this.approvalStatusByKey level.approval_status)) class="already-approve-reject"}}</span>
+											{{compute this.getApprovalStatusText level approvalObj}}
+										</span>
+									{{else}}
+										<span>
+											{{svg-jar (compute this.getStatusIcon approvalObj.approval_status.name)
+											class=(compute this.getStatusClass approvalObj.approval_status.name) }}
+											{{compute this.getStatusText approvalObj.approval_status.name}}
+											{{t "fs.common.on"}} {{get-date-time approvalObj.updated_at 'dateTimeAtWithoutSecsAt'}}
+										</span>
+										{{#if approvalObj.latest_remark}}
+											<span class="approval-remark">
+												{{add-default-dash approvalObj.latest_remark}}
+											</span>
+										{{/if}}
+									{{/if}}
+								</div>
+
+								{{#if (and (eq level.approval_status (get this.approvalKeyByStatus 'requested')) (eq approvalObj.approval_status.name "requested"))}}
+									<div class="approval-actions {{if (and (or this.approveModal this.rejectModal) (eq this.currentApproval.id approvalObj.id)) 'active'}}">
+										{{#if (eq this.currentUser.userId approvalObj.member.member_id)}}
+											<div class="approver">
+												<span
+													data-test-id="po-approve-btn-{{approvalObj.id}}"
+													role="button"
+													{{on "click" (fn this.approve approvalObj)}}
+												>
+													{{svg-jar "checkmark-circle" class="approve" }} {{t "fs.common.approve"}}
+												</span>
+												<span
+													data-test-id="po-reject-btn-{{approvalObj.id}}"
+													role="button"
+													{{on "click" (fn this.reject approvalObj)}}
+												>
+													{{svg-jar "cross-red-bg" class="reject" }} {{t "fs.common.reject"}}
+												</span>
+												{{#if this.approveModal}}
+													<ModulePurchaseOrders::CustomPopup class="approve-reject-popup"
+														data-test-id="po-approve-popup"
+														@top={{35}}
+														@left={{10}}
+														@showActionBtns={{true}}
+														@togglePopup={{this.approveModal}}
+														@cancelText={{t "fs.common.cancel"}}
+														@submitText={{t "fs.common.approve"}}
+														@closeAction={{this.closeApprovalModal}}
+														@submitAction={{perform this.approveAction}}>
+														<div class="content">
+															<div class="ember-form">
+																<form aria-label={{t "fs.common.approve"}}>
+																	<FormFields::TextareaField
+																		@propertyName	= "approvalRemark"
+																		@object					= {{this}}
+																		@label					= {{t "fs.purchase_orders.details.approvals_tab.approval_note"}}
+																		@placeholder    = {{t "fs.purchase_orders.details.approvals_tab.approval_note_placeholder"}}
+																	/>
+																</form>
+															</div>
+														</div>
+													</ModulePurchaseOrders::CustomPopup>
+												{{/if}}
+												{{#if this.rejectModal}}
+													<ModulePurchaseOrders::CustomPopup class="approve-reject-popup"
+														data-test-id="po-reject-popup"
+														@top={{35}}
+														@right={{"0"}}
+														@showActionBtns={{false}}
+														@togglePopup={{this.rejectModal}}>
+														<div class="content">
+															<div class="ember-form">
+																{{#form-for this.rejectionModel submit=(perform this.rejectAction this.rejectionModel ) as |f|}}
+																	<div class="form-fields">
+																		{{f.textarea-field "remarks"
+																			required = "true"
+																			label=(t "fs.purchase_orders.details.approvals_tab.reject_note")
+																			placeholder = (t "fs.purchase_orders.details.approvals_tab.reject_note_placeholder")
+																		}}
+																	</div>
+																	<EmberWormhole @to="reject-modal-footer">
+																		{{f.submit (t "fs.common.reject") class=(concat (if this.disableRejectButton "disabled " "") "article-action btn btn-primary") data-test-id="po-submit-reject"}}
+																	</EmberWormhole>
+																{{/form-for}}
+															</div>
+															<div class="action-btns">
+																<button type="button" data-test-id="cancel-btn" class="btn" {{on 'click' (fn (mut this.rejectModal) false)}}>{{t "fs.common.cancel"}}</button>
+																<div id="reject-modal-footer"></div>
+															</div>
+														</div>
+													</ModulePurchaseOrders::CustomPopup>
+												{{/if}}
+											</div>
+
+										{{else}}
+											{{#unless level.approval_status}}
+												<div class="requester">
+													{{#if (and (hasabilities "create_and_edit_purchase_orders" this.purchaseOrder.workspaceId) this.statusActions.addApproval)}}
+														{{#if approvalObj.reminderSent}}
+															<span class="reminder-sent" >
+																{{svg-jar "checkmark-green" }} {{t
+																"fs.purchase_orders.details.approvals_tab.reminder_sent"}}
+															</span>
+														{{else }}
+															<span role="button" {{on "click" (fn this.remind approvalObj)}} data-test-id="po-send-reminder-{{approvalObj.id}}">
+																{{svg-jar "send-email" }} {{t
+																"fs.purchase_orders.details.approvals_tab.send_reminder"}}
+															</span>
+														{{/if}}
+														{{#if this.statusActions.deleteApproval}}
+															<span role="button" {{on "click" (fn this.cancel approvalObj)}} data-test-id="po-delete-approval-{{approvalObj.id}}">
+																{{svg-jar "cross-red-bg" }} {{t "fs.form.button.cancel"}}
+															</span>
+														{{/if}}
+													{{/if}}
+												</div>
+											{{/unless}}
+										{{/if}}
+									</div>
+								{{/if}}
+							</UiComponents::Card>
+							{{#if (lt index (sub level.approvals.length 1))}}
+								<hr>
+							{{/if}}
+						{{/each}}
+					</div>
+				</div>
+			{{/each}}
+		</div>
+	{{/if}}
+</div>

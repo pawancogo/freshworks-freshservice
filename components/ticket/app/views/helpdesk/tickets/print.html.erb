@@ -1,0 +1,244 @@
+<div class="change_print_custom">
+  <div class="header_change">
+    <%= h(@ticket.subject).html_safe + "##{@ticket.human_display_id}"%>
+  </div>
+  <div class="content_change_print">
+    <div class="top_section">
+      <h1 class="topic1-size mg-bt-0"><%= "#{h(@ticket.subject)}".html_safe%> <span class="rel-space-left"><%="##{@ticket.human_display_id}"%> </span>
+      <% if TicketConstants.request_ticket_type?(@ticket.ticket_type) %>
+        <span class="status_field"><%= @ticket.approval_status.nil? ? t('itil.ticket.not_requested') : Itil::Approval.translate_status_by_key(@ticket.approval_status) %></span>
+      <% end %>
+      </h1>
+      <div>
+       by <strong><%= h(@ticket.requester.display_name) %></strong> (<%= @ticket.requester.email %>) on <strong><%= formated_date(@ticket.created_at)%></strong> via <strong><%= h(@ticket.source_name) %></strong>
+       <div>
+       <%= t('itil.ticket.requested_for')%> : <%= @ticket.requested_for_user.name.eql?(current_user.name) ? "<strong>Self</strong>".html_safe : "<strong>#{@ticket.requested_for_user.name}</strong> (#{@ticket.requested_for_user.email})".html_safe %>
+       </div>
+     </div> 
+   </div>
+    
+
+<div class="change_properties">
+      <h3 class="topic3-size"><%= t('itil.ticket.ticket_properties')%></h3>
+<div class="properties">
+  <% if Workspace.multi_workspace_mode? %>
+    <span data-field-name="workspace">
+      <b><%= Helpdesk::TicketField.find_by(name: 'workspace_id').label %></b>
+      <%= h(@ticket.workspace.name) %>
+    </span>
+  <% end %>
+  <% default_fields_custom_label = Helpdesk::TicketField.customised_labels_for_default_fields %>
+  <% if current_account.urgency_impact_present? %>
+    <% TicketConstants::URGENCY_IMPACT.each do |ticket_field|%>
+      <span data-field-name="<%= ticket_field %>">
+        <b><%= default_fields_custom_label[ticket_field.to_sym] %></b>
+        <%= @ticket.send("#{ticket_field}_name").nil? ? "--" : h(@ticket.send("#{ticket_field}_name")) %>
+      </span>
+    <% end %>
+  <% end %>
+  <span data-field-name="priority">
+    <b><%= default_fields_custom_label[:priority] %></b>
+    <%= @ticket.priority_name.nil? ? "--" : h(@ticket.priority_name) %>
+  </span>
+  <span data-field-name="status">
+    <b><%= default_fields_custom_label[:status] %></b>
+    <%= @ticket.status_name.nil? ? "--" : CGI.unescapeHTML(@ticket.status_name) %>
+  </span>
+  <span data-field-name="source">
+    <b><%= default_fields_custom_label[:source] %></b>
+    <%= @ticket.source_name.nil? ? "--" : h(@ticket.source_name) %>
+  </span>
+  <span data-field-name="ticket_type">
+    <b><%= t('itil.problem.fields.ticket_type') %></b>
+    <%= @ticket.ticket_type.nil? ? "--" : h(@ticket.ticket_type) %>
+  </span> 
+  <span data-field-name="group_id">
+    <b><%= t('itil.problem.fields.group') %></b>
+    <%= @ticket.group.nil? ? "--" : CGI.unescapeHTML(@ticket.group.name) %>
+  </span>
+  <span data-field-name="responder_id">
+    <b><%= t('itil.problem.fields.agent') %></b>
+      <%= @ticket.responder.nil? ? "--" : CGI.unescapeHTML(@ticket.responder.name) %>
+  </span> 
+  <span data-field-name="department_id">
+    <b><%= msp_enabled? ? t('user.department_msp') : t('user.department') %></b>
+      <%= @ticket.department.nil? ? "--" : CGI.unescapeHTML(@ticket.department.name) %>
+  </span> 
+<% current_portal.optimised_ticket_fields_scoper(workspace: @ticket.workspace).each do |field| %>
+ <% next if field.field_type == "custom_content" %>
+  <% if field.visible_in_view_form? && (!field.is_default_field? || field.field_type == "default_category") %>
+        <span data-field-name="<%= field.field_name %>">
+          <b><%= CustomTranslate.label(CGI.unescapeHTML(field.label)) %></b>
+          <%
+            value = @ticket.field_value(field.field_name, :value_as_str)
+            if field.field_type.include?("custom_date")
+              options = {include_year: true}
+              options[:format] = :short_day_with_week if field.date_only?
+              value = h(formated_date(value,options))
+            else
+              value = value.blank? ? "--" : CGI.unescapeHTML("#{value}")
+            end
+          %>
+          <span class="align-text"><%= value%></span> 
+        </span>
+        <% if Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type) %>
+          <% field.nested_levels.each do |ff| %>
+            <% nested_level_value = @ticket.field_value(ff[:name]) %>
+            <span data-field-name="<%= ff[:name] %>">
+              <b><%= CustomTranslate.label(CGI.unescapeHTML(ff[:label])) %></b>
+              <%= nested_level_value.blank? ? "--" : CGI.unescapeHTML(nested_level_value) %>
+            </span>
+            <%break if nested_level_value.blank? %>
+          <% end %>
+        <% end %>
+  <% end %>
+<% end %>  
+  <span>
+      <b><%= t('itil.problem.fields.due_by') %></b>
+      <%= h(formated_date(@ticket.due_by)) %>
+  </span>
+</div>
+</div>
+
+<%if @ticket.source.to_i == TicketConstants::SOURCE_KEYS_BY_NAME["onboarding"]%>
+<% @eob_detail = @ticket.onboarding_data&.field_info(transform_entity_attachments: true) %>
+<% if @eob_detail.present? %>
+<% larger_fields = [] %>
+<div class="change_properties">
+  <h3 class="topic3-size eob-heading"><%= t('itil.ticket.eob_properties')%></h3>
+  <div class="properties">
+  <% @eob_detail.each do |data| %>
+    <% larger_fields << data and next if ((data[:value].kind_of? String) && data[:value].length > 100) %>
+    <span>
+      <b><%= data[:label] %></b>
+      <% if data[:type] == ServiceFormField::LEGACY_FIELD_TYPE_KEYS_BY_TOKEN[:custom_attachment] %>
+        <% if data[:value].present? %>
+          <% data[:value].each_with_index do |attachment, index| %>
+            <%= attachment[:name].html_safe %>
+            <% unless index == data[:value].size - 1 %><br><% end %>
+          <% end %>    
+        <% else %>
+          --
+        <% end %>
+      <% else %>
+        <%= h(data[:value]) %>
+      <% end %>
+    </span>
+  <% end %>
+  </div>
+  <div>
+  <% larger_fields.each do |data| %>
+    <div>
+      <div><b><%= data[:label] %></b></div>
+      <div class="description"><%= h(data[:value]) %></div>
+    </div>
+  <% end %>
+  </div>
+</div>
+<% end %>
+<% end %>
+    
+<div class="bd-bt-1 brk-all">
+      <% @requested_items = @ticket.requested_catalog_items.includes({:item => :visible_fields}, :requested_item_value).order(is_parent: :desc).all%>
+        <div data-field-name="description_html">
+          <h3 class="topic3-size mg-bt-0"> <%= t('itil.ticket.description')%> </h3>
+          <div class="description pd-bt-10">
+            <%= @ticket.description_html.to_s.html_safe%>
+          </div>
+        </div>
+      <% if TicketConstants.request_ticket_type?(@ticket.ticket_type) && @requested_items.length > 0 %>
+      <h3 class="topic3-size mg-bt-0"><%= t('itil.ticket.requested_items')%> (<%= @requested_items.length %>)</h3>
+      <% @requested_items.each do |requested_item| %>
+        <%= render :partial => 'print_service_request', :locals => {:requested_item => requested_item, :fields => requested_item.item.agent_fields} %>
+      <% end %>
+      <% end %>
+      <% if current_account.features_included?(:cmdb)%>
+<% c_items = @ticket.config_items
+ if (c_items.length > 0) %>
+      <div class="description bd-bt-1" data-field-name="config_item_ids">
+        <h3 class="topic3-size">ASSETS</h3>
+        <ul>
+          <% c_items.each do |asset| %>
+          <li><%= asset.name %><strong class="rel-space-left">Used by: </strong> <%= (asset.used_by.nil? ? "--" : asset.used_by) %></li>
+          <% end %>
+        </ul>
+      </div>
+      <% end %>
+      <% end %>      
+    </div>  
+
+   <% if @ticket.service_request? %>
+    <div class="bd-bt-1">
+      <h3 class="topic3-size mg-bt-0"> <%= t('itil.approvals.approval_logs') %> </h3>
+      <%= build_approval_section(@ticket, true, '/itil/shared/approval_details').html_safe %>
+    </div>
+  <% end %>
+ <% @ticket_notes = @ticket.notes.visible.exclude_source('meta').includes(:user,:note_body).all %>
+  <% if @ticket_notes.length > 0 %>
+  <div class="bd-bt-1">
+    <h3 class="topic3-size mg-bt-0"> COMMENTS </h3>
+    <% @ticket_notes.each do |note| %>
+      <div class="bd-bt-dash pd-bt-10 last-child-bd">
+        <div>
+          From <strong><%= h(note.user.display_name) %></strong> (<%= h(note.user.email) %>) on <strong><%= formated_date(note.created_at)  %></strong> as 
+          <strong>
+          <% if note.private_note? %>  
+            <%= t("helpdesk.tickets.note.private_note") %>
+          <% elsif note.public_note? %>
+            <%= t("helpdesk.tickets.note.public_note") %>
+          <% elsif note.inbound_email? %>
+            <%= t("helpdesk.tickets.note.inbound_email") %>
+          <% elsif note.outbound_email? %>
+            <%= t("helpdesk.tickets.note.outbound_email") %>
+          <% elsif note.tweet? %>
+            tweet
+          <% elsif note.document? %>
+            <%= I18n.t('portal.tickets.requested_document') %>
+          <% end %>  
+          </strong>
+        </div>
+        <div class="description"> 
+          <%= note.body_html.html_safe %>
+        </div>
+      </div>
+    <% end %>
+  </div>
+  <% end %>
+</div>
+</div>
+<div class="footer_change">
+    <%= "#{h(@ticket.subject)} ##{@ticket.human_display_id}"%> <span><%= (Itil::Approval::APPROVAL_TOKEN_BY_KEY[@ticket.approval_status].to_s) %></span>
+</div>
+</div>
+
+<% if @has_business_rules.present? %>
+  <!-- hide ticketfields based on business rules -->
+  <%= javascript_include_tag :'cdn/ticket_print_business_rules_executor' %>
+  <%
+    @current_entity = @ticket
+    rules_filters = {form_type: :edit_form, user_type: :agent}
+    ticket_fields = current_portal.optimised_ticket_fields_scoper
+    options = RailsFullSanitizer.sanitize((fetch_business_rules_options ticket_fields, rules_filters).to_json)
+    businessRules = RailsFullSanitizer.sanitize((@business_rules.to_json))
+  %>
+  <%= javascript_tag do %>
+    <!-- BusinessRules overrides specific to print page -->
+    BusinessRules.prototype.getFormJson = function() { return this.currentTicket };
+    BusinessRules.prototype.updateFieldStates = function (requiredState) {
+      for (var fieldName in requiredState) {
+          var isVisible = requiredState[fieldName]["visible"];
+          if (!isVisible) {
+              var fieldElm = jQuery('[data-field-name="' + fieldName + '"]');
+              if(fieldElm) fieldElm.hide();
+          }
+      }
+    };
+    <!-- Initialize & call the ticket fields validator with business rules -->
+    var businessRulesValidator = new BusinessRules(<%= businessRules %>, <%= options %>);
+    businessRulesValidator.executeBusinessRules();
+  <% end %>
+<% end %>
+
+<%= javascript_tag do %>
+  setTimeout("window.print()",1);
+<% end %>

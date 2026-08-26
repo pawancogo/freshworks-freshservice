@@ -1,0 +1,149 @@
+<% @item_type = demodulize_item @item %>
+<div class="widget custom-dropdown" id="TicketProperties">
+	<h3 data-ellipsis="true" class="title"><%=t("itil.#{@item_type}.properties")%></h3>
+	<%= form_for @item, :url => {:action => :update, :id => @item.display_id}, :html => { :id => 'custom_ticket_form', :class => "ui-form content" } do |f| %>
+		<% if Workspace.multi_workspace_mode? %>
+			<input type="hidden" name="<%= "itil_#{@item_type}[workspace_id]" %>" value="<%= @item.workspace.display_id %>">
+		<% end %>
+	  	<ul class="cnt">
+		   	<!--form values starts here-->
+		    <li class="button-container button-position">
+				<%if edit_privilege?(@item)%>
+				<%= f.submit t('update'), :class => "btn btn-primary", :id => "#{@item_type}_ticket_submit_dup",
+						"data-loading-text" => "#{t('ticket.updating')}...",
+						"data-saved-text" => "✔ #{t('ticket.update_done')}",
+						"data-domhelper-name" => "propertiesUpdated",
+						"data-default-text" => t('update') %>
+				<%end%>
+			</li>
+			<% 	@item.workspace.send("#{@item_type}_fields_from_cache").each do |field|
+					if field.visible_in_view_form?
+						if(Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type))
+				          	field_value = {}
+				          	field.nested_levels.each do |ff|
+				          		field_value[(ff[:level] == 2) ? :subcategory_val : :item_val] = @item.send(ff[:name])
+				        end
+				          	field_value.merge!({:category_val => @item.send(field.field_name)})
+				          else
+						field_value = @item_type.eql?("change") ? @item.field_value(field.field_name) : @item.safe_send(field.field_name)
+						dom_type    = (field.field_type == "default_source") ? "dropdown" : field.dom_type
+					end
+            field_label = field.get_label_name(field,@item_type.to_sym)
+            itil_object_name = "itil_#{@item_type}"
+
+				  		concat construct_itil_field_element f, itil_object_name.to_sym, field, field_label, dom_type, field.required, field_value
+      			end
+	    		end %>
+			<li class="button-container">
+				<%if edit_privilege?(@item)%>
+				<%= f.submit t('update'), :class => "btn btn-primary", :id => "#{@item_type}_ticket_submit",
+						"data-loading-text" => "#{t('ticket.updating')}...",
+						"data-saved-text" => "✔ #{t('ticket.update_done')}",
+						"data-domhelper-name" => "propertiesUpdated",
+						"data-default-text" => t('update') %>
+				<%end%>
+			</li>
+			<input type="hidden" id ="control" value= "<%= @item.status %>">
+	   	</ul>
+	<% end %>
+</div>
+
+<% if @item_type == "change".freeze && @item.freeze_enabled? %>
+  <script type="text/javascript" id="disable_script">
+    <%= render :partial => "/itil/templates/field_disable"%>
+  </script>
+<% end %>
+
+<% if @has_business_rules.present? %>
+  <%
+    rules_filters = {form_type: :edit_form, user_type: :agent}
+    form_options = {formSelector: '#custom_ticket_form', submitSelector: '#change_ticket_submit, #change_ticket_submit_dup', moduleName: 'itil_change', form_type: 'edit_form'}
+    @current_entity = @change
+  %>
+  <%= render partial: "helpdesk/shared/business_rules_validator", locals: {rules_filters: rules_filters, form_fields: (@item.workspace.change_fields_from_cache + @item.workspace.change_planning_fields_from_cache), form_options: form_options} %>
+<% end %>
+
+<% agent_placeholder = @item.workspace.safe_send("#{@item_type}_fields_from_cache").detect{|f| f.field_type.eql?("default_agent")}.try(:placeholder) %>
+<% if current_account.workload_management_enabled? %>
+  <% change_effort_placeholder = @item.workspace.change_fields.find_by(field_type: "default_planned_effort").placeholder %>
+<% end %>
+<%= javascript_tag do %>
+  (function($) {
+	    $('#itil_<%= @item_type %>_group_id').bind("change", function(e){
+	      	$('#TicketProperties .default_agent').addClass('sloading loading-small loading-right');
+	        $.ajax({
+                type:        'GET',
+                url:         '/helpdesk/commons/group_agents/'+this.value+"?blank_value=<%=agent_placeholder %>",
+                contentType: 'application/text',
+                success:     function(data){
+                              $('#itil_<%= @item_type %>_owner_id').html(data);
+                              $('#TicketProperties .default_agent select').html(data).trigger('change');
+                              $('#TicketProperties .default_agent').removeClass('sloading loading-small loading-right');
+                           }
+	        });
+	    });
+
+	    // Functions for Select2
+		var formatPriority = function(item) {
+			return "<i class='priority_block priority_color_" + item.id + "'></i>" + item.text;
+		}
+
+		var escapePriority = function (markup) {
+			if (markup && typeof(markup) === "string") {
+				return markup.replace(/&/g, "&amp;");
+			}
+			return markup;
+		}
+		var defaultSelect2Format = function(item) {
+			return item.text.fs_escapeHTML();
+		}
+
+		var formatTag = function(item) {
+			return item.value;
+		}
+
+		$("#add-itil-form, #cab_groups").livequery(function(){
+      $(this).select2({ minimumResultsForSearch: 10 });
+    });
+
+	})(jQuery);
+
+	<% unless edit_privilege?(@item) %>
+		jQuery('#custom_ticket_form').find('select, input').attr('disabled', 'disabled');
+		jQuery('.clear_date_time.active').removeClass('active');
+	<% end %>
+
+	var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+	jQuery(document).ready(function(){
+		if (isWLMEnabled) {
+			if (jQuery('#itil_problem_planned_start_date_date').length && jQuery('#itil_problem_planned_end_date_date').length){
+				datetime_pair_automation('#itil_problem_planned_start_date_date','#itil_problem_planned_start_date_time','#itil_problem_planned_end_date_date','#itil_problem_planned_end_date_time');
+			}
+			if (jQuery('#itil_<%= @item_type %>_planned_effort').val().length === 0) {
+				jQuery('#itil_<%= @item_type %>_planned_effort').attr('placeholder', '--');
+			}
+		}
+  	});
+
+	if (isWLMEnabled) {
+		var plannedEffort = jQuery('#itil_<%= @item_type %>_planned_effort');
+		plannedEffort.on('focus', function() {
+			if ("<%= @item_type %>" === "change") {
+				if ("<%= change_effort_placeholder %>") {
+					plannedEffort.attr('placeholder', "<%= change_effort_placeholder %>");
+				} else {
+					plannedEffort.attr('placeholder', '<%=t('workload-management.effort_placeholder')%>');
+				}
+			} else {
+				plannedEffort.attr('placeholder', '<%=t('workload-management.effort_placeholder')%>');
+			}
+		}).on('blur', function() {
+			if (_.isEmpty(plannedEffort.value)){
+				plannedEffort.attr('placeholder', '--');
+			}
+		})
+	}
+<% end %>
+<% if @item_type == "change"%>
+	<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+<% end %>

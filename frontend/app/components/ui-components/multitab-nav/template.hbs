@@ -1,0 +1,134 @@
+{{!--
+	Usage :
+	------
+	<UiComponents::MultitabNav @tabs=tabs  (an array of tabs with the structure {"name": "child_tickets", "count": 70})
+		@renderInPlace="true or false" (for unwormhole set to true)
+		@destination="ticket-tabs-container" (for emberwormhole's property "to")
+		@isStaticPaneRender=true or false (if true, need explicit definition of pane and its inner components, else add the pane component name in constants/common/components-for-tabs.js follow the module-wise definition)
+		@module="module_name" (needed when @isStaticPaneRender is false)
+		@maxNavCount="number" (7 by default, used to enable more dropdown for tabs past max count)
+		@onTabSelect callback for changing current tab (setCurrentTab)
+		@isVertical="true or false" (By default nav bar will be horizontal, send true to make it vertical)
+		@responsiveTabNav = "true or false" (if true, multi tab navbar become responsive based on screen size )
+		@responsiveTabNavConfig = object (In order to calculate actual width of the tabs, we need configurations about tab fonts & padding width etc.. if we didn't send any config argument, default RESPONSIVE_TAB_NAV_CONFIG will apply)
+		as |parentNav|> 
+			<UiComponents::MultitabPane @setPaneReference=parentNav.setPaneReference @contextFor="tasks" @paneId=parentNav.id>
+				<respectivepanecontent @updateTabCount=parentNav.updateTabCount/>  (updateTabCount hook is used for tabs with count to update count on crud)
+			</UiComponents::MultitabPane> (i.e if @isStaticPaneRender true define like this)
+			(for @isStaticPaneRender false check module-tickets/details/template)
+	</UiComponents::MultitabNav>
+--}}
+<div class="multitab-navbar-wrapper {{this.navbarDirectionClass}}"
+	{{did-update this.applyTabs @hideTabs}} 
+	{{did-update this.setTabPaneWithCurrentRoute this.currentRouteTabName}}
+>
+	<EmberWormhole @to="{{this.destination}}" @renderInPlace={{this.renderInPlace}}>
+		<nav class="multitab-navbar" data-test-multitab-navbar {{did-insert this.addResizeObserverOnTabNav}} {{will-destroy this.removeResizeObserverOnTabNav}}>
+			<div role="tablist" class="multitab-navlist">
+				{{#each this.navTabs as |tab|}}
+					{{#if tab.render}}
+						{{#let (eq this.currentTab.name tab.name) as |isTabActive|}}
+							<button id="tab_{{tab.name}}"
+								type="button"
+								role="tab"
+								class="multitab-navitem {{if isTabActive 'active ' ''}}"
+								aria-selected="{{isTabActive}}"
+								tabindex="{{if isTabActive '0' '-1'}}"
+								aria-controls="panel_{{tab.name}}"
+								{{on "click" (fn this.setCurrentTab this.currentTab tab '')}}
+								{{on "keyup" this.onKeyDownHandler}}
+								data-test-multitab-navitem
+								data-test-id={{tab.name}}
+							>
+								<span class="multitab-navlink" data-test-multitab-nav-title>
+									<span class="tab-title">
+										{{t tab.titleKey}}
+									</span>
+									{{#if tab.count}}
+										<span class="content-wrapper">
+											<span class="content-count" data-test-multitab-nav-count>
+												{{tab.count}}
+											</span>
+											{{#if (compute (fn this.pendingNotification tab.name))}}
+												<span class="pending-notification"></span>
+											{{/if}}
+										</span>
+									{{else}}
+										{{#if (compute (fn this.pendingNotification tab.name))}}
+											<span class="pending-notification without-count"></span>
+										{{/if}}
+									{{/if}}
+									{{#if (and @isVertical isTabActive)}}
+										{{svg-jar "chevron-right" class="chevron-right svg-16"}}
+									{{/if}}
+								</span>
+								{{#unless @isVertical}}
+									<div class="active-indicator {{if isTabActive 'active'}}"/>
+								{{/unless}}
+							</button>
+						{{/let}}
+					{{/if}}
+				{{/each}}
+				{{#if this.moreTabs.length }}
+					<div class="multitab-navitem multitab-more-container {{if @responsiveTabNav "responsive-more-tab-wrapper"}}">
+						<button id="more-tabs-btn" 
+							role="tab"
+							type="button"
+							class="multitab-more-btn multitab-navlink {{unless this.hideMoreList 'active'}}" 
+							aria-haspopup="true"
+							aria-expanded="{{not this.hideMoreList}}"
+							{{on "click" this.toggleMoreDropdown}} 
+							{{on "focusout" this.onFocusOutHandler}}
+							{{on "keyup" this.onKeyDownHandler}} 
+							tabindex={{if (or (not this.hideMoreList) this.isActiveTabInMore) '0' '-1'}}
+							data-test-multitab-morebtn
+						>
+							<div class="more-tabs-text">
+								{{t "fs.common.more"}}{{svg-jar "chevron-down" class="chevron-down"}}
+							</div>
+						</button>
+						<ul 
+							id="more-list-menu" role="tablist" 
+							class="multitab-morelist {{if this.hideMoreList 'hide'}}" aria-hidden="{{if this.hideMoreList 'true' 'false'}}"
+							{{on "focusout" this.onFocusOutHandler}} data-test-multitab-moremenu
+						>
+							{{#each this.moreTabs as |moreTab|}}
+								{{#let (eq this.currentTab.name moreTab.name) as |isMoreTabActive|}}
+									<li 
+										role="tab" id="tab_{{moreTab.name}}" class="multitab-moreitem" aria-controls="panel_{{moreTab.name}}" 
+										aria-selected="{{isMoreTabActive}}" tabindex="{{if isMoreTabActive '0' '-1'}}"
+										{{on "click" (fn this.setCurrentTab this.currentTab moreTab '')}} {{on "keyup" this.onKeyDownHandler}}
+										data-test-multitab-navitem data-test-multitab-moreitem
+									>
+										<span class="multitab-morelink">
+											<span class="tab-title">
+												{{t moreTab.titleKey}}
+											</span>
+											{{#if moreTab.count}}
+												<span class="content-wrapper">
+													<span class="content-count">
+														{{moreTab.count}}
+													</span>
+													{{#if (compute (fn this.pendingNotification moreTab.name))}}
+														<span class="pending-notification"></span>
+													{{/if}}
+												</span>
+											{{else}}
+												{{#if (compute (fn this.pendingNotification moreTab.name))}}
+													<span class="pending-notification without-count"></span>
+												{{/if}}
+											{{/if}}
+										</span>
+									</li>
+								{{/let}}
+							{{/each}}
+						</ul>
+					</div>
+				{{/if}}
+			</div>
+		</nav>
+	</EmberWormhole>
+	<div class="pane-content" role="region" data-test-multitab-pane-content>
+		{{yield this}}
+	</div>
+</div>

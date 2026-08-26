@@ -1,0 +1,27 @@
+const DEFAULT_FIELDS = ['urgency', 'impact', 'priority', 'status', 'source', 'type', 'group_id', 'responder_id', 'department_id', 'category', 'tags', 'planned_effort'];
+const TYPE = DEFAULT_FIELDS[5];
+const GROUP = DEFAULT_FIELDS[6];
+const RESPONDER = DEFAULT_FIELDS[7];
+const DEPARTMENT = DEFAULT_FIELDS[8];
+const CATEGORY = DEFAULT_FIELDS[9];
+const TAGS = DEFAULT_FIELDS[10];
+const PLANNED_EFFORT = DEFAULT_FIELDS[11];
+
+const TICKET_NOTE_ID = 2;
+const TICKET_CONVERSATIONS_LIMITS = {
+	CONVERSATIONS_LIMIT: 350,
+	CONVERSATIONS_OFFSET: 100
+};
+
+export {
+	DEFAULT_FIELDS,
+	TYPE,
+	GROUP,
+	RESPONDER,
+	DEPARTMENT,
+	TAGS,
+	TICKET_NOTE_ID,
+	TICKET_CONVERSATIONS_LIMITS,
+	CATEGORY,
+	PLANNED_EFFORT
+};

@@ -1,0 +1,82 @@
+<li><%= child_ticket_form.error_messages %></li>
+<% @item = @ticket %>
+<%= render partial: 'itil/shared/workspace_field', locals: { form: child_ticket_form, field_cls: 'Helpdesk::TicketField', mod: :child_ticket } %>
+<% current_portal.optimised_ticket_fields_scoper(workspace: @item.workspace).each do |field|
+   next if field.section_field?
+   @item = @ticket
+    if is_edit || @action.eql?(:apply_workspace)
+      field_value = field.is_default_field? ? @item.safe_send(field.field_name) : @item.custom_field_value(field.field_name)
+      field_value = nested_ticket_field_value(@item, field) if Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type)
+    elsif field.is_default_field? or !params[:topic_id].blank?
+      field_value = @ticket[field.field_name]
+    end
+    field_label = ticket_field_label(field).html_safe
+  %>
+  <% field.field_options.stringify_keys! if field.field_options %>
+  <% if field.field_type.eql?("custom_content") && field.field_options["visible_to_agents"] || !(field.field_type.eql?("custom_content"))   %>
+  <%= (construct_ticket_element f, :child_ticket, field, field_label, field.dom_type, field.required, field_value , "" , false , false) %>
+  <% end %>
+  <% if field.has_section?
+    section_container = construct_section_fields(f, field, is_edit, @item, false, :child_ticket, true) %>
+    <%=content_tag(:li, section_container.html_safe)%>
+  <% end %>
+<% end %>
+
+<li class = "text default_tags field" data-field-section="tags">
+    <label data-field-label='tags'><%= t('ticket_fields.fields.tags') %> </label>
+    <input class="input-xxlarge" id="helpdesk_tags" name="helpdesk[tags]" size="30" data-field-name='tags'>
+</li>
+
+<%if view_cmdb? %>
+  <li data-field-section="config_item_ids" class="child_ci_field">
+    <label data-field-label="config_item_ids"><%= t(ci_type_to_asset_type('itil.shared.add_ci_ticket')) %></label>
+    <input data-field-name="config_item_ids" class="input-xxlarge data" id="cmdb_config_item_user_id" name="child_ticket[cmdb_requests_attributes][item_ids]">
+ </li>
+<%end%>
+<%= javascript_tag do %> 
+  var ajax_url = '<%= copy_parent_data_itil_related_ticket_path(params[:id])%>';
+  var del_error = '<%= t('ticket.deleted_requester') %>';
+  var cmdb_request_items = [];
+  <% if @action.eql?(:apply_workspace) %>
+    cmdb_request_items = asset_vals;
+  <%end%>
+  var child_ticket = new childTicket({
+    ajax_url: ajax_url,
+    req_del_msg : del_error,
+    cached_child_ci: cmdb_request_items,
+    workspace_id: <%= @item.workspace_id %>,
+    detach_events: <%= @action.eql?(:apply_workspace) %>
+  });
+  child_ticket.create();
+
+jQuery('.child_helpdesk_ticket select').select2({
+      minimumResultsForSearch: 10
+}); 
+jQuery('#helpdesk_ticket_group_id').on("change", function(e){
+  load_agent_for_group("helpdesk_ticket", this);
+});
+jQuery(document).ready(function(){
+  invokeRedactor('child_ticket_ticket_body_attributes_description_html', 'ticket');
+  var today = new Date();
+  setTimeout(function(){
+    jQuery("#helpdesk_ticket_due_by_date").datepicker("option", "minDate", today)
+  },50);
+});
+<% end %>
+ <%= render :partial => "/helpdesk/tickets/render_lookup" %>
+<script type="text/javascript">
+  jQuery(function(){
+    //child ticket form
+    jQuery('#NewChildTicket .dynamic_sections').on("change", function(){
+      change_dynamic_sections(this);
+    });
+    jQuery('#NewChildTicket input[data-field-name="config_item_ids"]').on("change", function(){
+      jQuery(this).valid();
+    });
+    <!-- Open dropdown on click of label -->
+    jQuery('#NewChildTicket').find('.field.nested_field, .field.dropdown_blank, .field.dropdown').find('label').on('click', function(e) {
+      e.preventDefault();
+      jQuery(this).parent().children('.select2').select2('open');
+    });
+  });
+</script>

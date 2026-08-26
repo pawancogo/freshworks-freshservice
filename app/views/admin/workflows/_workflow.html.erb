@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="<%= I18n.locale.to_s%>" class="<%= root_theme_class %>">
+	<head>
+		<%= csrf_meta_tag %>
+		<title><%= h(page_title) %></title>
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+  	<meta charset="utf-8">
+		<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+		<meta name="description" content="<%= page_description %>">
+		<meta name="author" content="">
+		<meta name="keywords" content="<%= page_keywords %>">
+
+		<%# TODO [CLEANUP_CLASSIC_UI]: Remove the condition and keep only the modern-ui css imports once Classic UI is sunset %>
+		<% if classic_ui_enabled? == false %>
+
+			<%# ---- Contains common reset.css ---- %>
+			<link rel="stylesheet" href="<%= "#{dew_assets_path('fs-ui-common')}/assets/styles/fs-reset.css" %>" id="fs-reset-css" media="all">
+
+			<%# ---- Contains Dew 2.0 color tokens from central repo ---- %>
+			<link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/colors.css" %>"  id="dew-colors-css" media="all">
+
+			<%# ---- Contains FS specific styles in Dew 2.0 styles ---- %>
+			<link rel="stylesheet" href="<%= "#{dew_assets_path('fs-ui-common')}/assets/styles/dew/fs-dew-components.css" %>"  id="fs-dew-components-css" media="all">
+
+			<%# ---- Contains Dew 2.0 fonts & number tokens from central repo  ---- %>
+			<link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/fonts.css" %>"  id="dew-fonts-css" media="all">
+			<link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/numbers.css" %>"  id="dew-numbers-css" media="all">
+
+			<%= stylesheet_link_tag_with_rtl :'cdn/modern_ui', :media => "screen, print, projection"  %>
+			<%= stylesheet_link_tag_with_rtl :'cdn/bootstrap1' %>
+		<% else %>
+			<%= stylesheet_link_tag_with_rtl :'cdn/classic_ui', :media => "screen, print, projection" %>
+			<%= stylesheet_link_tag_with_rtl :'cdn/bootstrap1_old' %>
+		<% end %>
+
+		<link rel="canonical shortcut icon" href="<%= fav_icon_url %>" />
+		<%= stylesheet_link_tag_with_rtl :'cdn/common' %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/plugins' %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/pattern', :media => "screen, print, projection" %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/sprites' %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/non_pattern' %>
+
+		<%= stylesheet_link_tag_with_rtl :'cdn/itil_workflow' %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/fresh_icons/style' %>
+		<link href="<%= helpdesk_theme_url %>" media="screen" rel="stylesheet" type="text/css">
+		<%= stylesheet_link_tag_with_rtl :'cdn/filter-component' %>
+
+		<%= render :partial => "layouts/shared/analytics_collector" %>
+
+		<% ui_mode = classic_ui_enabled? ? 'classic-ui' : 'modern-ui'%>
+		<script>
+			window.mode = "<%= ui_mode %>";
+			if(window.FW_RUM_SSR_ADAPTER) {
+				window.FW_RUM_SSR_ADAPTER.resolveFirstTransition(window.location.href, window.location.pathname);
+				window.FW_RUM.setContext({
+					type : "legacy",
+					appVersion: "<%= ENV['APP_VERSION'] %>",
+					podRegion: "<%= PodConfig['CURRENT_REGION'] %>",
+					accountId: "<%= current_account.present? ? current_account.id : '' %>",
+					userId: "<%= current_user.present? ? current_user.id : '' %>"
+				});
+			}
+			window.subflowNodeLimit = <%= Workflow::WF_NODE_LIMIT[:subflow] %>;
+			window.subflowGridNodeLimit = <%= Workflow::SUBFLOW_NODE_LIMIT %>;
+			window.loopGridNodeLimit = <%= Workflow::Constants::NODE_TYPE_LIMITS[:loop_block][:limit] %>;
+		</script>
+
+		<script type="text/javascript">
+			window.hasUpdatedPlugins = <%= load_updated_jquery_plugins? %>;
+		</script>
+		<% if sentry_enabled? %>
+			<%= render :partial => "layouts/shared/sentry" %>
+		<% end %>
+		<%= render :partial => 'layouts/shared/i18n' %>
+
+		<script type="text/javascript">
+			// TODO: Fallback to legacy way of inheriting methods on Array.prototype, since subflow module is broken for Location filter due to fixes in prototype-1.6.js
+			// Need to clean up this once subflows module issue is fixed.
+			window.ARRAY_PROTO_LEGACY_FALLBACK = true;
+		</script>
+		<%= javascript_include_tag :"cdn/workflow.js#{script_params}", script_attrs %>
+		<%= javascript_include_tag :'cdn/modern_tooltip' %>
+
+		<%= javascript_include_tag :'cdn/pattern.js' %>
+		<%= javascript_include_tag :'cdn/redactor.js' %>
+		<%= javascript_include_tag :'cdn/handlebars', :defer => 'defer' %>
+		<%= javascript_include_tag :"cdn/workflow_modal_service.js#{script_params}", script_attrs %>
+		<%= javascript_include_tag :'cdn/app/support-utils' %>
+	</head>
+
+	<%= render :partial => "translations" %>
+	<%= render :partial => 'layouts/shared/app_analytics' if current_user.present? && Account.current.is_analytics_enabled? %>
+	<% date_format = AccountConstants::DATA_DATEFORMATS[AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format]][:datepicker].to_json %>
+	<% va_performers = RuleEngine::VaConfig::get_performer_list_by_value.inject([]) {|arr, (k,v)| arr.push([k, CustomTranslate.by_strategy("admin.observer_rules.#{v}").html_safe]) }.reverse.to_json %>
+	<% task_data = 'task' == @module_type ? { task_parent_id: @workflow.additional_config[:task_parent_id] || "" } : {} %>
+	<% is_soft_deleted = !@module_type.eql?("alert") && @workflow.deleted %>
+	<%
+		href = @module_type.dup.concat('_automators')
+		back_url = resource_locator("admin_automators", :index, workflow_type: @workflow_type) + "##{href}"
+	%>
+
+	<% alert_user_edit_access = User.current.privilege?(:manage_alert_workflows, nil, options: {workspace_id: @workflow.workspace_id}) %>
+	<% user_edit_access = @module_type == 'alert' ? alert_user_edit_access : User.current.privilege?(:manage_dispatch_rules, nil, options: {workspace_id: @workflow.workspace_id}) %>
+	<% has_v1_api_enabled = Account.current.api_v1_restricted? %>
+	<% api_v1_deprecated = Account.current.deprecate_api_v1? %>
+	<% api_v1_deprecated_wf_feature = Account.current.api_v1_deprecated_wf_feature? %>
+	<% workflow_has_v1 = @workflow.additional_config[:has_v1_api]%>
+	<% show_api_v1_deprecated_in_pop_up = api_v1_deprecated && has_v1_api_enabled && workflow_has_v1%>
+	<%
+		is_subflow_enabled = Account.current.er_subflows?
+		is_subflow = is_subflow_enabled && @workflow_type == Workflow::Constants::SUBFLOW_TYPE
+		subflows_meta = {}
+		is_loop_node_enabled = Account.current.er_wf_loop_node?
+		subflow_feature_enabled = Account.current.subflows_feature?
+		subflow_edit_disabled = is_subflow && Account.current.subflows_in_grace_period? ? 'subflow-edit-disabled' : ''
+		is_loop_blocks_enabled = is_loop_node_enabled && Account.current.loop_blocks_enabled?
+	%>
+	
+	<% ui_color_mode = apply_accessible_contrast? ? '' : 'override-accessible-color' %>
+	<% unescaped_workflow_name = CGI.unescapeHTML(@workflow.name || '') %>
+	<% unescaped_workflow_description = CGI.unescapeHTML(@workflow.description || '') %>
+
+	<body id="body-container" class="workflow-canvas workflow-page enhanced-menu <%= 'hide-redactor_btn_image' if current_account.is_sandbox?%><%= ' workflow-show-page ' if @show_page %><%= ui_mode %> <%= subflow_edit_disabled %> <%= ui_color_mode %>" <%= action_state_attributes %>>
+
+		<div class="header">
+			<div class="brand">
+				<% url = if personalized_onboarding_enabled?
+						"/a/onboarding"
+					else
+						logo_link = portal_pref(current_portal, :logo_link)
+						logo_link.empty? ? "/home" : logo_link
+				end %>
+				<div class="brand">
+				<%= link_to url, class: "logo" do %>
+					<span class="logo-image">
+					<i></i>
+					<%= image_tag logo_url, alt: t('logo'), onerror: "default_image_error(this)", "data-type" => "logo" %>
+					</span>
+				<% end %>
+				</div>
+			</div>
+			<div id="header-page-title-container">
+				  <div class="header_title" >
+				  	<%=
+				  		generate_breadcrumbs(
+				  			params,
+				  			nil,
+			  				back_url: back_url,
+			  				back_text: t('admin.workflow.workflow_breadcrumb', module: CustomTranslate.module_name_or_self(@module_type.capitalize)),
+			  				page_title: unescaped_workflow_name,
+			  				show_button: false,
+			  				no_sticky_header: true
+				  		)
+				  	%>
+				  </div>
+			</div>
+		</div>
+		<%= show_flash %>
+
+		<!-- Freshid v2 force migration warning popup -->
+		<%= render(:partial => '/layouts/shared/fid_migration_popup') %>
+
+		<!-- Freshplug deprecation warning popup -->
+		<%= render(:partial => '/layouts/shared/freshplug_deprecation_popup') %>
+
+		<!-- AWS Native App deprecation warning popup -->
+		<%= render(:partial => '/layouts/shared/aws_native_app_deprecation_popup') %>
+
+		<% archive_hide = @workflow.archive? ? "button-hide" : "" %>
+
+		<div class="tkt-details-sticky flex-center" data-collapsed="true" data-scroll-top="true" data-sticky-bottom="true" id="sticky_header" rel="sticky">
+
+			<div class="workflow-header">
+				<!-- TITLE -->
+				<%=
+					generate_breadcrumbs(
+						params,
+						nil,
+						ignore_path: true,
+						back_url: back_url,
+						back_text: t('admin.workflow.workflow_breadcrumb', module: CustomTranslate.module_name_or_self(@module_type.capitalize)),
+						page_title: unescaped_workflow_name,
+						show_button: false,
+						no_sticky_header: true
+					)
+				%>
+
+				<!-- LABEL -->
+				<% if is_soft_deleted %>
+					<span class="status deleted ml8"><%= t("admin.workflow.trash") %></span>
+				<% else %>
+					<% workflow_status = Workflow::STATES_INVERTED[@workflow.status] %>
+					<span class="status <%= workflow_status %>">
+						<% if is_subflow && workflow_status.eql?(:active) %>
+							<%= t("js_translations.workflows.states.published") %>
+						<% else %>
+							<%= t("admin.workflow.#{workflow_status}") %>
+						<% end %>
+					</span>
+
+					<!-- EDIT DESCRIPTION BUTTON -->
+					<% unless edit_access_disabled?(@workflow) || !user_edit_access %>
+						<a id="edit_workflow_btn" data-modal="#edit_workflow_modal" class="btn btn-mini tooltip ml10 <%= archive_hide %>" title="<%= t("admin.workflow.edit_workflow_properties") %>" data-backdrop="static" data-target="#edit_workflow_modal" data-reset-on-close="false" data-submit-label="<%= t("admin.workflow.update") %>" data-submit="false" data-close-label="<%= t("admin.workflow.cancel") %>" data-classes="itil_new_dialog custom_modal has_name_check" rel="freshdialog"><i class="ficon-edit"></i>
+						</a>
+					<% end %>
+				<% end %>
+			</div>
+
+			<div class="buttons_container wf-header-btns <%= archive_hide %>">
+				<% if is_soft_deleted %>
+					<% btn_disable_attr = user_edit_access ? '' : 'disabled' %>
+					<button class="btn <%= btn_disable_attr %>" id="restore-btn" <%= btn_disable_attr %>>
+						<%= t("admin.workflow.restore") %>
+					</button>
+					<button
+						class="btn <%= btn_disable_attr %>" <%= btn_disable_attr %>
+						title="<%= t("admin.workflow.delete_workflow_configuration") %>"
+						data-backdrop="static"
+						data-target="#delete-forever-modal"
+						data-reset-on-close="false"
+						data-submit-label="<%= t("delete") %>"
+						data-submit-class="btn btn-danger"
+						data-close-label="<%= t('cancel') %>"
+						data-classes="itil_new_dialog custom_modal"
+						rel="freshdialog">
+						<%=t("admin.workflow.delete_forever")%>
+					</button>
+				<% else %>
+					<p class="ficon-exclamation canvas_error mt5 hide">
+						<%= t("admin.workflow.invalid_canvas") %>
+						<% if @common_params_hsh[:orchestration_feature] %>
+							<span><%=t("admin.workflow.invalid_canvas_msg_app_action")%></span>
+						<% else %>
+							<span><%=t("admin.workflow.invalid_canvas_msg")%></span>
+						<% end %>
+					</p>
+
+					<button
+						id="activate_workflow"
+						class="btn btn-primary hide"
+						title="<%= t("admin.workflow.activate_workflow") %>"
+						data-backdrop="static"
+						data-target="#activate_workflow_modal"
+						data-reset-on-close="false"
+						data-submit-label="<%= t("confirm") %>"
+						data-close-label="<%= t(show_api_v1_deprecated_in_pop_up ? "close" : "cancel") %>"
+						data-classes="itil_new_dialog custom_modal"
+						<% if show_api_v1_deprecated_in_pop_up %>
+							data-submit-class="hide"
+							data-close-class="btn-primary"
+						<% end %>
+						rel="freshdialog">
+						<%=t("activate")%>
+					</button>
+
+					<%# link to execution logs %>
+					<% ref_wf_type = get_ref_wf_type(@module_type)%>
+
+					<% if (!is_subflow && !@workflow.draft?) %>
+						<div id="execution-logs-link">
+							<a class="btn-hyperlink" href='<%= url_generator("/admin/workflow_execution_logs?ref_wf_title=#{URI.encode_www_form_component(@workflow.name)}&ref_wf_type=#{ref_wf_type}") %>' target="_blank">
+								<%= t("admin.workflow.view_execution_logs") %>
+								<i class="ficon-new_window1 pl5"></i>
+							</a>
+						</div>
+					<% end %>
+
+					<%# Activate / Deactivate Button %>
+					<% if(@workflow.draft? || @workflow.inactive?) && user_edit_access %>
+						<% if is_subflow %>
+							<button id="referenced-workflows-btn" class="btn btn-link hide" type="button">
+								<i class="ficon-new_window1 ml5 mr4 fsize-13"></i>
+								<span class="referenced-wf-link-text"></span>
+							</button>
+							<% unless @edit_workflow_disabled %>
+								<button class="btn btn-primary workflow_activate_btn">
+									<%= t("admin.workflow.publish") %>
+								</button>
+							<% end %>	
+						<% else %>
+							<button class="btn btn-primary workflow_activate_btn">
+								<%= t("admin.workflow.activate") %>
+							</button>
+						<% end %>
+					<% elsif @workflow.active? && user_edit_access %>
+						<% if is_subflow %>
+							<% unless @edit_workflow_disabled %>
+								<button id="referenced-workflows-btn" class="btn btn-link hide" type="button">
+									<i class="ficon-new_window1 ml5 mr4 fsize-13"></i>
+									<span class="referenced-wf-link-text"></span>
+								</button>
+								<button 
+									id="subflow-edit-prompt-trigger"
+									class="btn"
+									title="<%= t('js_translations.workflows.subflows.edit_draft_mode_title') %>"
+									data-backdrop="static"
+									data-target="#subflow-edit-prompt"
+									data-reset-on-close="false"
+									data-submit-label="<%= t('js_translations.workflows.subflows.create_draft') %>"
+									data-close-label="Cancel"
+									data-classes="itil_new_dialog custom_modal"
+									rel="freshdialog">
+									<%= t('js_translations.workflows.subflows.edit_subflow') %>
+								</button>
+								<%= link_to t("admin.workflow.edit"), resource_locator("admin_#{@module_type}_automator", :edit, id: @workflow), id: 'subflow-edit-link', class: 'hide' %>
+							<% end %>
+						<% else %>
+							<button class="btn" id='deactivate_workflow_btn'><%= t("admin.workflow.deactivate") %></button>
+						<% end %>
+
+						<%= form_for @workflow, :url => resource_locator("admin_#{@module_type}_automator", :activate_deactivate, id: @workflow),:html => { :class => 'activate_deactivate_form hide'} do |f| %>
+							<input type="hidden" name="show" value="true">
+							<input type="hidden" name="wf_base[status]" value="<%= Workflow::STATES[:inactive] %>">
+						<% end %>
+					<% end %>
+
+					<%# Edit, Clone and Delete actions as dropdown options %>
+					<% unless edit_access_disabled?(@workflow) || !user_edit_access %>
+						<div class="btn-group inline-block" id="more-wf-actions-button">
+							<a href="#" class="btn ficon-more" data-toggle="dropdown"></a>
+							<ul class="dropdown-menu pull-right">
+								<% if(!is_subflow && @show_page) %>
+									<li>
+										<%= link_to t("admin.workflow.edit"), resource_locator("admin_#{@module_type}_automator", :edit, id: @workflow), id: 'edit_button' %>
+									</li>
+								<% end %>
+
+								<li>
+									<a
+										id="clone_workflow_btn"
+										data-modal="#clone_workflow_modal"
+										title="<%= t('admin.workflow.clone_workflow') %>"
+										data-backdrop="static"
+										data-target="#clone_workflow_modal"
+										data-reset-on-close="false"
+										data-submit-label="<%= t('admin.workflow.clone') %>"
+										data-close-label="<%= t('admin.workflow.cancel') %>"
+										data-classes="itil_new_dialog custom_modal has_name_check"
+										rel="freshdialog">
+										<%= t("admin.workflow.clone") %>
+									</a>
+								</li>
+								<li>
+									<% if(is_subflow && @workflow.active?) %>
+										<button class="btn btn-link" id="delete-active-subflow-btn" type="button">
+											<%= t("delete") %>
+										</button>
+										<button
+											type="button"
+											id="delete_workflow_btn"
+											class="hide"
+											title="<%= t('js_translations.workflows.subflows.delete_subflow_title') %>"
+											data-backdrop="static"
+											data-target="#delete_workflow_modal"
+											data-reset-on-close="false"
+											data-submit-label="<%= t('delete') %>"
+											data-close-label="<%= t('cancel') %>"
+											data-classes="itil_new_dialog custom_modal"
+											data-soft-delete="true"
+											data-submit-class="btn btn-danger"
+											rel="freshdialog">
+											<%= t("delete") %>
+										</button>
+									<% else %>
+										<a
+											id="delete_workflow_btn"
+											title="<%= is_subflow ? t('js_translations.workflows.subflows.delete_subflow_title') : t('admin.workflow.delete_workflow') %>"
+											data-backdrop="static"
+											data-target="#delete_workflow_modal"
+											data-reset-on-close="false"
+											data-submit-label="<%= t('delete') %>"
+											data-close-label="<%= t('cancel') %>"
+											data-classes="itil_new_dialog custom_modal"
+											data-soft-delete="true"
+											rel="freshdialog">
+											<%= t("delete") %>
+										</a>
+									<% end %>
+								</li>
+							</ul>
+						</div>
+					<% end %>
+				<% end %>
+			</div>
+		</div>
+
+		<header class="workflow-header clearfix" data-worfklow-id="<%= @workflow.id %>">
+        <!-- Asset type -->
+        <% if @module_type == "asset" %>
+				<p class="workflow-asset-type">
+					<span class="bold">
+            <%= I18n.t('cmdb.items.filters.ci_type_label_assets') %>:
+          </span>
+          <span class="asset-type-value">
+           <%=( @workflow.additional_config[:asset_type_id] == Admin::WorkflowsHelper::ALL_ASSETS_ID ? I18n.t('cmdb.items.filters.default.all_assets') : Cmdb::CiType.find_from_cache(id: @workflow.additional_config[:asset_type_id]).label ) %>
+          </span>
+				</p>
+        <%end%>
+
+				<!-- DESCRIPTION -->
+				<p class="workflow-description">
+					<span><%= unescaped_workflow_description %></span>
+          <% unless edit_access_disabled?(@workflow) || !user_edit_access || is_soft_deleted %>
+            <a href="#" data-modal="#edit_workflow_modal" id="edit_wf_description" class="trigger_edit_description <%= archive_hide %> <%= unescaped_workflow_description != '' ? 'hide' : '' %>"><%= t("admin.workflow.add_desc") %></a>
+          <% end %>
+				</p>
+		</header>
+
+		<div class="workflow-container" data-module-id="<%= @workflow.module_id %>">
+			<%= render partial: "loop_canvas",
+				locals: {
+					show_edit: Account.current.loop_blocks_feature? && !(edit_access_disabled?(@workflow) || !user_edit_access || is_soft_deleted) && (@show_page || @workflow.active?)
+				} if is_loop_node_enabled && !is_subflow
+			%>
+
+			<div id="drag-clone-node"></div>
+			<% @module_specific_nodes.each do |node_type| %>
+			   <div id="drag-<%=node_type%>-img" class="drag-node-type">
+			   	<span class="wf-icon ficon-wf-<%=node_type%>"></span>
+			   </div>
+			<% end %>
+			<aside class="workflow-sidebar">
+		 		<div class="workflow-nodes">
+		 				<!-- TO BE ENABLED IF SEARCH IS INTRODUCED IN NODES -->
+			 			<!-- <div class="search-nodes">
+			 				<i class="ficon-search"></i>
+			 				<input id="search-node" placeholder="<%= t('portal.search.title') %>" type="text">
+						</div> -->
+		 		</div>
+		 	</aside>
+			<div class="stage">
+        <div id="reader-warning" class="workflow-reader-warning"> </div>
+				<div id="canvas-container" data-layout-for="<%= @workflow_type %>">
+			 		<div class="dummy-link" id="new-node-edge">
+		 				<svg width="87" height="70">
+		 					<g>
+		 						<path class="connection" d="M0,35 L37.5,35M49.5,35 L87,35"></path>
+		 					</g>
+		 				</svg>
+		 				<div>
+		 					<span class="hide add-img rounded-add-icon" ></span>
+			 				<span class="hide reject-img rounded-minus-icon"></span>
+			 				<span class="circle"></span>
+		 				</div>
+		 				<span class="ficon-arrow-right-3 arrow arr-right"></span>
+		 				<span class="label-type plain"><%= t("plain_yes") %></span>
+		 				<span class="label-type appr-label"><%= t('itil.ticket.approvals.approved') %></span>
+            			<span class="label-type status-label"><%= t("plain_success") %></span>
+			 		</div>
+			 		<div class="dummy-link down" id="new-node-down-edge">
+			 			<svg width="199" height="87">
+			 				<g>
+		 				      <path class="connection" d="M109.5,0 L109.5,37.5M109.5,49.5 L109.5,87"></path>
+		 					</g>
+		 				</svg>
+		 				<div>
+		 					<span class="hide add-img rounded-add-icon"></span>
+			 				<span class="hide reject-img rounded-minus-icon"></span>
+			 				<span class="circle"></span>
+		 				</div>
+		 				<span class="ficon-arrow-right-3 arrow"></span>
+		 				<span class="label-type plain"><%= t("plain_no") %></span>
+		 				<span class="label-type appr-label"><%= t('itil.ticket.approvals.rejected') %></span>
+            			<span class="label-type status-label"><%= t("plain_failure") %></span>
+			 		</div>
+			 	</div>
+			 </div>
+		</div>
+
+		<% unless Account.current.msp? %>
+			<%= render :partial => "video_modal" %>
+		 <% end %>
+
+		<%= render :partial => "workflow_feedback_form", :locals => { :page => "workflow", :url => "/admin/automator/feedback" } %>
+
+		<div id="workflow_modal_container"></div>
+		<div id="delete_workflow_modal" class="hide">
+			<p>
+				<% if is_subflow %>
+					<%= t('js_translations.workflows.subflows.delete_confirmation') %>
+				<% else %>
+					<%= t("admin.workflow.delete_workflow_msg") %>
+				<% end %>
+			</p>
+		</div>
+		<div id="activate_workflow_modal" class="hide"> <p>
+			<% if api_v1_deprecated_wf_feature && show_api_v1_deprecated_in_pop_up%>
+				<%= t("api_v1_deprecation.workflow.activate_workflow_warning").html_safe()%>
+			<%elsif @workflow.draft? && @workflow.parent_id.present? %>
+				<%= t("admin.workflow.draft_activate_message", mod: I18n.t("header.tabs.#{@module_type.pluralize}")) %>
+			<% else %>
+				<%= t("admin.workflow.activate_workflow_msg") %>
+			<% end %>
+			</p>
+		</div>
+
+
+
+		<div id="inactive_workflow_modal" class="hide"><p><%= t("admin.workflow.edit_workflow_msg", :module => @module_type.to_s) %></p></div>
+		<div id="delete-forever-modal" class="hide">
+			<div class="fs-banner error mt0">
+				<div class="banner-content">
+					<%= t("delete_confirm.hard_delete") %>
+				</div>
+			</div>
+			<p><%= t("admin.workflow.delete_workflow_confirmation") %></p>
+		</div>
+
+		<%=
+			render partial: "workflow_common_form",
+				locals: {
+					id: "clone_workflow_modal",
+					data_type: "clone",
+					data_url: resource_locator("admin_#{@module_type}_automator", :clone_workflow, id: @workflow),
+					data_module: @module_type,
+					name: t('admin.workflow.copy_of').concat(unescaped_workflow_name),
+					description: unescaped_workflow_description,
+					asset_type_id: @workflow.additional_config[:asset_type_id] || '',
+					workflow_type: @workflow_type
+				}.merge(task_data)
+		%>
+
+		<%=
+			render partial: "subflow_modals",
+				locals: {
+					name: unescaped_workflow_name,
+					referenceId: @workflow.draft? && @workflow.parent_id.present? ? @workflow.parent_id : @workflow.id,
+					moduleId: @workflow.module_id,
+					workspaceId: @workflow.workspace_id
+				} if is_subflow && !@workflow.archive?
+		%>
+
+		<%=
+			render partial: "select_subflow_modal",
+			locals: {
+				subflows_meta: subflows_meta,
+				href: href
+			} if is_subflow_enabled && !is_subflow
+		%>
+
+		<%=
+			render partial: "loop_modals" if is_loop_node_enabled && !is_subflow
+		%>
+
+		<%=
+			render partial: "workflow_common_form",
+				locals: {
+					id: "edit_workflow_modal",
+					data_type: "edit",
+					data_url: "",
+					data_module: @module_type,
+					name: unescaped_workflow_name,
+					description: unescaped_workflow_description,
+					asset_type_id: @workflow.additional_config[:asset_type_id] || '',
+					workflow_type: @workflow_type
+				}.merge(task_data)
+		%>
+
+	<% if Account.current.workflow_apps? || Account.current.workflow_orchestration? %>
+		<%= render :partial => "wf_mkp_app_modal" %>
+	<% end %>
+
+	<script type="text/javascript">
+		  // Date formats
+		  var DATE_FORMATS = <%= AccountConstants::DATA_DATEFORMATS.to_json.html_safe %>,
+			  placeholder_format= '<%=placeholder_format%>',
+			  olaPolicyEnabled = <%= Account.current.ola_policy_enabled?(task_data.present? ? Va::TaskWfAutomationDefinition::TASK_PARENT[task_data[:task_parent_id]].to_s : @module_type)%>;
+
+		  // 12/24 hr format setting
+		  jQuery.fn.timepickerinput.defaults.timeFormat = '<%=FsTimeFormat::FORMAT_MAPPINGS[:timepicker][FsTimeFormat.find_time_format]%>';
+
+    	  var exclude_agents = JSON.parse('<%= escape_javascript(@workspace_agents.to_json.html_safe) %>');
+		  var agents = JSON.parse('<%= escape_javascript(@workspace_agents.push(["--","Any"]).to_json.html_safe) %>');
+		  var date_format = JSON.parse('<%= date_format.html_safe %>');
+		  var va_performers = JSON.parse( unescapeHtml('<%= va_performers %>') );
+		  var workflow_state = '<%= (@show_page || (is_subflow_enabled && @edit_workflow_disabled)) ? 'uneditable' : '' %>';
+		  var wfStatus = <%= @workflow.status %>;
+		  var workflow_id = '<%= @workflow.id %>';
+		  var workflow_type = '<%= @workflow_type %>';
+		  var APP_ENV = '<%= Rails.env %>';
+		  var API_V2_PATH = '<%= API_V2_PATH %>';
+		  var workflowStatusList= JSON.parse(unescapeHtml('<%= Workflow::STATES.to_json %>'));
+		  var asset_host_url = '<%= asset_host_url %>';
+		  var subconditions_hash = new WF_UTILS.JSHashMap();
+		  var workflow_token = '<%= @workflow.updated_at.to_i %>';
+		  var workflow_module = '<%= @module_type %>';
+		  var isOnboardingFeatureEnabled = <%= Account.current.employee_onboarding_enabled? %> || false;
+		  var department_search_enabled = <%= Account.current.features_included?(:department_search) || false %>;
+		  var business_object_enabled = <%= Account.current.business_object_enabled? || false %>;
+		  var isEsmCloudTypeAccount = <%= Account.current.esm_cloud_type? || false %>;
+		  var time_format = '<%= User.current.time_format %>';
+		  var task_parent_module = '<%= task_data.present? ? Va::TaskWfAutomationDefinition::TASK_PARENT[task_data[:task_parent_id]].to_s : '' %>';
+		  var isSideLoadStoreEnabled = <%= Account.current.workflow_store_sideload? %> || false;
+		  var isStoreDataFetched = !isSideLoadStoreEnabled || false;
+		  var has_v1_api_enabled = <%= Account.current.api_v1_restricted? || false %>;
+		  var api_v1_deprecated = <%= Account.current.deprecate_api_v1? || false %>;
+		  var api_v1_deprecated_wf_feature = <%= Account.current.api_v1_deprecated_wf_feature? || false %>;
+		  var workflows_has_v1 = '<%= BaseRedis.smembers(Redis::RedisKeys::API_V1_WF_IDS % {:account_id => Account.current.id}) %>';
+		  var IS_WORKFLOW_CLIENT_RENDER = false;
+		  var isSingleWorkspace = <%= Account.current.workspaces.single_workspace_mode %>;
+		  var isWFCredFieldsEnabled = <%= Account.current.er_wf_orc_cred_fields? %>;
+		  var isSideLoadReaderStoreEnabled = <%= Account.current.workflow_store_reader_sideloaded? %> || false;
+		  var notOldSandbox = <%= !Account.current.old_sandbox? %>;
+		  var hasServiceCatalogPrivilege = <%= current_user.privilege?(:admin_tasks, options: {account_level_access: true}) || (current_account.features_included?(:service_catalog) && (privilege?(:edit_service_catalog))) %>;
+		  var feWorkflowLogsEnabled = true;
+		  var isWfBlankFixEnabled = true;
+		  var nodeInsertionValidatorEnabled = <%= Account.current.er_wf_node_rule_validator? || false %>;
+		  var statusIdMap = <%= Workflow::STATES.to_json.html_safe %>;
+		  var workspaceIdNameMap = <%= Hash[Account.current.workspaces.map { |ws| [ws.display_id, ws.name] }].to_json.html_safe %>;
+		  window.isWFTimezoneUIRepresentationEnabled = <%= Account.current.er_timezone_message? %>;
+		  window.preOpenedNode = null; // used for first node creation or eagerly opened node while store data is being fetched
+		  window.isSoftDeleted = <%= is_soft_deleted %>;
+		  window.approvalMailGroupEnabled = <%= Account.current.parallel_approvals? || false %>;
+		  window.devopsPlatformEnabled = <%= Account.current.devops_platform_enabled? || false %>;
+		  window.approvalGroupMigrationEnabled = <%= Account.current.er_wf_approval_group_ui_migration? || false %>;
+		  window.approvalMailGroupLimit = <%= Workflow::Constants::SEND_APPROVAL_MAIL_GROUP_LIMIT %>;
+		  window.erSystemEventsEnabled = <%= Account.current.er_system_events? || false %>;
+		  window.subflowEnabled = <%= is_subflow_enabled %>;
+		  window.subflowFeatureEnabled = <%= subflow_feature_enabled %>;
+		  window.isSubflow = <%= is_subflow %>;
+		  window.loopNodeEnabled = <%= is_loop_node_enabled %>;
+		  window.loopBlocksFeatureEnabled = <%= is_loop_blocks_enabled %>;
+		  window.loopBlocksInGracePeriod = <%= is_loop_node_enabled && Account.current.loop_blocks_in_grace_period? %>;
+		  window.isLoop = false;
+		  window.moduleIdMap = <%= Workflow::WF_MODULES_LIST.to_json.html_safe %>;
+		  var loopFeatureEnabled = <%= Account.current.loop_blocks_feature? %>;
+		  var isMspModule = <%= Account.current.msp? && ["ticket", "task"].include?(@module_type) %>;
+		  window.isWaasBasedAssetWorkflow = false;
+		  window.isWaasAssetWorkflowEnabled = <%= Account.current.itam_powered_from_device42? || false %>;
+		  window.isSharedCatalog = <%= WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields') %>;
+		  window.docListViewEnabled = <%= Account.current.esm_doc_list_view? %>;
+		  window.agentChecklistEnabled = <%= Account.current.esm_agent_checklist? %>;
+		  window.isD42Enabled = <%= current_account.itam_powered_from_device42? || false %>;
+		  var esmJourneyLookupSupport = <%= Account.current.esm_jr_lookup_support? %>;
+
+		  function readMoreWorkFlowDescriptionInit(){
+		  	var description = jQuery('.workflow-description');
+				description.find('span').readmore({
+					selector: '.workflow-description span',
+					collapsedHeight: 28,
+					moreLink: '<a href="#">'+translate('show_more_description')+'</a>',
+					lessLink: '<a href="#">'+translate('show_less_description')+'</a>'
+				});
+
+				if(description.find('span').outerHeight() < 15){
+					description.css({'height': description.find('span').outerHeight() + 15});
+				}else{
+					description.css({'height': description.find('span').outerHeight()});
+				}
+		  }
+
+			function workflowStore(){
+				if(isSideLoadStoreEnabled){
+					return JSON.parse(JSON.stringify(jQuery('body.workflow-canvas').data('store') || {}));
+				}
+				var wf_params =  JSON.parse('<%= escape_javascript(@wf_params_hash.to_json.html_safe) %>');
+				wf_params['module'] = '<%= @module_type %>';
+				return jQuery.extend(true, {}, wf_params);
+			};
+
+			function initializeModel() {
+				jQuery.ajax({
+					url: '/admin/' + '<%= @module_type %>' +  '_automators/' + workflow_id + '/store_data',
+					type: 'get',
+					dataType: 'json',
+					success: function(resp){
+						var storeData = resp.workflow_data;
+						storeData['module'] = '<%= @module_type %>';
+						jQuery('body.workflow-canvas').data('store', storeData);
+						window.workflowPristineData = workflowStore();
+						window.workflowModal = new WorkFlowFilter(workflow_state, workflow_id, '<%= @workflow_type %>');
+						workflowModal.init();
+						<% if is_subflow_enabled %>
+							window.wfSubflow.init({
+							    mode: '<%= is_subflow ? 'grid' : 'node' %>',
+							    filter: workflowModal,
+							    editor: workflowEditor
+							});
+						<% end %>
+						<% if is_loop_node_enabled && !is_subflow %>
+							window.wfLoop.init({
+							    filter: workflowModal,
+							    editor: workflowEditor
+							});
+						<% end %>
+
+						if(preOpenedNode != null) {
+							workflowModal.populateNodeDetails(preOpenedNode, '<%= @workflow_type %>');
+						}
+
+						window.isStoreDataFetched = true;
+					},
+					error: function(){
+						toastr.error(I18n.t('js_translations.something_went_wrong_msg'), '', {extendedTimeOut : 0, timeOut : 0 });
+					}
+				});
+			}
+
+			<%# workflow for freshrelease is only for new gen pm (FS-FR V3) %>
+			<% if current_account.fr_pm_enabled? %>
+		 		var frAccountDomain = '<%= current_account.installed_app_data('freshrelease')[:configs][:inputs][:domain] %>';
+		 			frAccountDomain = 'https://' + frAccountDomain + '/';
+		 		var fr_options = {
+					frAccountDomain: frAccountDomain,
+					I18N:{
+						unableToLoadData: "<%= t('freshrelease.unable_to_load_data')%>"
+					}
+		 		}
+			<% end %>
+
+			if(isSideLoadStoreEnabled){
+				initializeModel();
+			}
+
+			jQuery(document).ready(function() {
+				// Add account mode as class for handling mode specific css changes
+				if(window.account_attributes && window.account_attributes.mode) {
+					jQuery('html').addClass(window.account_attributes.mode + '-application');
+				}
+				jQuery('html').data('dateFormat',  '<%= AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format] %>');
+		  	var modal_service = new WorkflowModalService(workflow_id, '<%= @module_type %>', '<%= @workflow_type %>');
+		  	modal_service.bindEvents();
+
+		    var common_params = JSON.parse('<%= escape_javascript(@common_params_hsh.to_json.html_safe) %>');
+			window.workflowEditor.init({
+				init_data: JSON.parse('<%= escape_javascript(@edit_data.to_json.html_safe) %>'),
+				workflow_status: workflow_state,
+				workflow_type: '<%= @workflow_type %>',
+				common_params,
+				subflowsMeta: <%= subflows_meta.to_json.html_safe %>
+			});
+
+			if(!isSideLoadStoreEnabled){
+				window.workflowPristineData = workflowStore();
+				window.workflowModal = new WorkFlowFilter(workflow_state, workflow_id, '<%= @workflow_type %>');
+				workflowModal.init();
+				<% if is_subflow_enabled %>
+					window.wfSubflow.init({
+					    mode: '<%= is_subflow ? 'grid' : 'node' %>',
+					    filter: workflowModal,
+					    editor: workflowEditor
+					});
+				<% end %>
+				<% if is_loop_node_enabled && !is_subflow %>
+					window.wfLoop.init({
+					    filter: workflowModal,
+					    editor: workflowEditor
+					});
+				<% end %>
+			}
+
+			jQuery('.webhook_static_content').html('<%= escape_javascript(render(:partial => "webhook_usecase")) %>');
+
+			<% unless is_subflow %>
+				if(jQuery('#C1R1').attr('data-new') == 'true'){ setTimeout(function(){ jQuery('#C1R1 div').click() }, 100) }
+			<% end %>
+
+				readMoreWorkFlowDescriptionInit();
+        resizeStageHeight();
+
+        jQuery("#asset_type_id_for_edit").on("change", function (e) {
+          jQuery('#edit_workflow_modal .workflow_asset_type_error').addClass('hide');
+        });
+				<%
+					downgrade_warning_message = get_downgrade_warning_message(@workflow)
+					unless downgrade_warning_message.blank?
+				%>
+					jQuery('#reader-warning').fsBanner({
+						content: '<%= downgrade_warning_message %>',
+						canClose: false,
+						type: 'warning',
+						multiple: false
+					});
+				<% end %>
+        		// Handle title text
+        		workflowEditor.workflow_title_elm = jQuery('.workflow-header .title');
+        		workflowEditor.workflow_title_text = workflowEditor.workflow_title_elm.text();
+				workflowEditor.adjustHeaderTitle();
+
+				if(isSideLoadStoreEnabled){
+					jQuery("#workflow_modal_container").html(JST['workflow/templates/modal']({state: workflow_state, workflow_type: '<%= @workflow_type %>' })).appendTo('body');
+					if(!window.isStoreDataFetched) {
+						FilterEvents.openModalWithLoader();
+					}
+				}
+				if(window.FW_RUM_SSR_ADAPTER) {
+					window.FW_RUM_SSR_ADAPTER.resolveHeroRendered();
+				}
+			});
+
+			function editWorkflow(){
+				var workflowId = workflow_id;
+				<% if is_loop_node_enabled && !is_subflow %>
+					if (window.isLoop) {
+						workflowId = workflowModal.wfLoopConfig.canvas._parentState.id;
+					}
+				<% end %>
+
+				var paths = ESM_UTILS.workspacePathArray(['admin', workflow_module+'_automators', workflowId, 'create_version'], workflowModal);
+				jQuery.ajax({
+		            url: ItilUtil.createUrl.apply(this,paths),
+		            type: 'post',
+		            dataType: 'json',
+		            data: {},
+		            success: function(res){
+									if(res.status)
+										paths = ESM_UTILS.workspacePathArray(['admin', workflow_module+'_automators', res.item.id, 'edit'], workflowModal);
+										window.location = ItilUtil.createUrl.apply(this, paths);
+		            },
+							  error: function(res){
+									var error = JSON.parse(res.responseText)
+									if(error && error['message'])
+										toastr.error(error['message']);
+									else
+										toastr.error(I18n.t('js_translations.something_went_wrong_msg'));
+		            }
+		        });
+			}
+			// Resize stage height
+			jQuery(window).resize(resizeStageHeight);
+
+			function resizeStageHeight(){
+				jQuery('.stage').height(jQuery(window).height() - jQuery('.stage').offset().top);
+				if(window.workflowEditor){
+					workflowEditor.adjustHeaderTitle();
+				}
+			}
+
+		</script>
+
+		<%= render :partial => 'layouts/shared/product_tour' %>
+	</body>
+</html>

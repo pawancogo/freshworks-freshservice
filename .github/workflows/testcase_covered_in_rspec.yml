@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - prestaging
+    paths:
+      - 'spec/**/*_spec.rb'
+
+env:
+  BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+  FR_TOKEN: ${{ secrets.FR_SECRET }}
+  FR_TC_URL: "https://freshworks.freshrelease.com/FS/test_cases/TC-"
+
+
+concurrency:
+  group: Testcase-covered-in-rspec-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  Testcase-covered-in-rspec:
+    runs-on: [fs-shared]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 0
+
+      - name: Debug commit and branch details
+        run: |
+          echo "Current commit SHA: ${{ github.sha }}"
+          echo "Base branch: $BASE_BRANCH"
+
+      - name: Update the value of Rspec field in Freshrelease for new test cases
+        id: collect-tc-ids
+        run: |
+          # Initializing an array to store test case IDs
+          TCS=()
+          changedlines=()
+
+          # Get the changed files from the merge commit
+          files=$(git --no-pager show --name-only --diff-filter='ACMR' ${{ github.sha }} | grep '^spec/.*_spec\.rb$')
+          echo "Rspec files fetched: $files"
+          if [ -n "$files" ]; then
+            for file in $files; do
+              # Get the list of changed lines from the file and fetch the tc ids from it if present
+              mapfile -t changedlines < <(git show ${{ github.sha }} -- $file | grep '^[+]' | grep -Ev '^(--- a/|\+\+\+ b/)')
+              for line in "${changedlines[@]}"; do
+                IDS=$(echo "$line" | grep -Po "testID: '(\\d+)'|testID: %w\(\K[0-9 ]+" | tr ' ' '\n' | sort -u || true)
+                for id in $IDS; do
+                  TCS+=("$id")
+                done
+              done  
+            done
+          fi
+
+          # Changing the value of Covered in Rspec to Yes in Freshrelease for new test cases
+          if [ ${#TCS[@]} -gt 0 ]; then
+            echo "Test case IDs present in this PR: ${TCS[@]}"
+            echo "============================================"
+            for tc in "${TCS[@]}"; do
+              tcvalues=$(curl --location "$FR_TC_URL$tc" \
+              --header "authorization: Token $FR_TOKEN" \
+              --header "content-type: application/json")
+              
+              rspec_field_value=$(echo "$tcvalues" | jq -r '.test_case.custom_field.cf_covered_in_rspec')
+              echo "Covered in Rspec value for ${tc} : ${rspec_field_value}"
+              if [[ "$rspec_field_value" != "Yes" ]]; then
+                echo "Covered in Rspec Value is not Yes for ${tc}, hence marking Covered in Rspec value to Yes"
+                  curl --location --request PUT "$FR_TC_URL$tc" \
+                  --header "authorization: Token $FR_TOKEN" \
+                  --header "content-type: application/json" \
+                  --data '{
+                      "test_case": {
+                          "custom_field" : {
+                              "cf_covered_in_rspec": "Yes"
+                          }
+                      }
+                  }'
+              fi
+              echo "============================================="
+            done
+          else
+            echo "No test case IDs are present in this PR"
+          fi

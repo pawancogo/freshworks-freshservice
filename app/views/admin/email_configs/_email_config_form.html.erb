@@ -1,0 +1,117 @@
+<%= form_for @email_config, :url => new_form ? resource_locator('admin_email_configs', :index) : resource_locator('admin_email_config', :index, id: @email_config, workspace_id: @email_config.workspace_id) , :html => { :method => new_form ? :post : :put, :rel=> "validate" } do |f| %>
+<%= f.error_messages unless current_account.custom_mailbox_enhancements? %>
+<% if new_form %>
+  <% content_for :header_title do %>
+    <%= generate_breadcrumbs(params, nil, :back_text => t('email_configs.title'), :page_title => t('email_configs.new_email_settings_v2'), :show_button => false, :no_sticky_header => true, back_url: resource_locator('admin_email_configs', :index)) %>
+  <% end %>
+  <%= generate_breadcrumbs(params, f, :back_text => t('email_configs.title'), :page_title => t('email_configs.new_email_settings_v2'),  cancel_url: resource_locator('admin_email_configs', :index)) %>
+<% else %>
+  <% content_for :header_title do %>
+    <%= generate_breadcrumbs(params, nil,:page_title => t('email_configs.title'), :show_button => false, :no_sticky_header => true,  back_url: resource_locator('admin_email_configs', :index)) %>
+  <% end %>
+  <%= generate_breadcrumbs(params, f,:page_title => t('email_configs.title'), :extra_buttons_html => "#{link_to(t('remove'), resource_locator('admin_email_config', :index, id: @email_config, workspace_id: @email_config.workspace_id), :method => 'delete', data: { :confirm => t('email_configs.remove_msg') }, :class => 'btn left_margin', cancel_url: resource_locator('admin_email_configs', :index)) if @email_config.can_delete_mailbox? }".html_safe) %>
+<% end %>
+<div class="email-config">
+  <h3 class="lead"><%=t('email_configs.title')%></h3>
+  <ul class="unstyled row-fluid">
+    <li class="control-group">
+            <label class="control-label" ><%= t('email_configs.name_v2') %></label>
+            <div class="controls">
+                <%= f.text_field :name, :class => "text input-xxlarge" %>
+                <div class="muted"><%= t('email_configs.name_info_msg_v2') %> </div>
+            </div>
+    </li>
+    <li class="control-group">
+            <label class="control-label" ><%=t('email_configs.reply_email')%><span class="required_star">*</span></label>
+            <div class="controls">
+                <%= f.text_field :reply_email, :class => "required email text input-xxlarge", :id => "reply_to_id" %>
+                <div class="muted"><%= t('email_configs.info7') %> </div>
+            </div>
+            <% if current_account.custom_mailbox_enhancements? %>
+              <%	
+                email_config_reply_email_error = @email_config.errors.messages[:reply_email].present?	
+                email_config_base_error = @email_config.errors.messages[:base].present? 	
+              %>
+              <% if (email_config_reply_email_error || email_config_base_error) %>
+                <div class="duplicate-email-error">
+                  <% if email_config_base_error  %>
+                    <%= @email_config.errors.messages[:base].first %>
+                  <% elsif email_config_reply_email_error %>
+                    <%= I18n.t('js_translations.mailbox.common.username_used') %>
+                    <button 
+                      id="dup-email-error-info-button" 
+                      class="review-button"
+                      title="<%= I18n.t('js_translations.mailbox.mailbox_errors.duplicate_username_error.title') %>"
+                      data-backdrop="static"
+                      data-target="#duplicate-email-error"
+                      data-template-footer=""
+                      data-template-header="<div class='modal-header'><i class='ficon ficon-alert'></i><h3><%=I18n.t('js_translations.mailbox.mailbox_errors.duplicate_username_error.title')%></h3></div>"
+                      data-show-close="true"
+                      href="#" 
+                      rel="freshdialog" 
+                      data-reset-on-close="true"
+                      data-classes="side-modal"
+                      data-show-close="true"
+                      rel="freshdialog"> <%= t("support.changes.review")%>
+                    </button>
+                  <% end %>
+                </div>
+              <% end %>
+            <% end %>
+    </li>
+    <li class="control-group">
+            <label class="control-label" ><%=t('email_configs.info9_v2')%></label>
+            <div class="controls">
+                <%= collection_select(:email_config, :group_id, @groups, :id, :name, options = {:include_blank => "..."},:class =>"select2 input-xlarge") %>
+                <div class="muted input-xxlarge assign-to-agent-group-info"><%=t('email_configs.info10_v2')%> </div>
+            </div>
+    </li> 
+    <%= render partial: "select_product_itil" %>
+    <li class="control-group">
+        <label class="control-label" ><%=t('email_configs.info8')%></label>
+        <div class="controls">
+            <%= f.hidden_field :to_email, :id => "hidden_reply_to"%>
+            <%= content_tag(:div, @email_config.to_email, :id => "div_reply_email", :class =>"highlight-textbox-info input-xxlarge" )  %>
+            <a target="_blank" title="Learn how to configure your support email" href="https://support.freshservice.com/support/solutions/articles/154123-setting-up-your-support-email"><%= t('email_configs.solution_link') %></a>
+        </div>
+    </li>
+    <%= render(:partial => "dkim_info")  %>
+  </ul>
+  <hr>
+  <div class="pull-right itil-hide">
+      <%= link_to(t('cancel'), resource_locator('admin_email_configs', :index), :class => "btn", :id => "email-form-cancel" )  %>
+      <%= f.submit t('save'), :class => "btn btn-primary"  %>
+  </div>
+</div>
+<% end %>
+<% if current_account.custom_mailbox_enhancements? %>
+  <div id="duplicate-email-error" class="hide"></div>
+<% end %>
+
+<% content_for :pagefixed do -%>
+  <%= javascript_tag do %>
+    jQuery(document).ready(function(){
+      if(<%= current_account.custom_mailbox_enhancements? %>) {
+        var dupEmailErrTemplate = HBSUtils.getTemplate('email_configs/custom_mailbox_error_modal')({
+          error_type:"setup_mailbox_error",
+            key: "duplicate_username_error",
+            error_reason: true,
+            next_steps: true,
+        });
+        jQuery("#duplicate-email-error").html(dupEmailErrTemplate);
+      }
+
+      jQuery("#reply_to_id")
+        .bind("change keyup",
+          function(ev){
+            reply_email = this.value;
+            if(this.value != ''){
+              reply_email = construct_reply_url(this.value, "<%= current_account.full_domain %>");
+            }
+            jQuery("#div_reply_email").text(reply_email);
+            jQuery("#hidden_reply_to").val(reply_email);
+        })
+        .trigger("change");
+    });
+  <% end %>
+<%- end %>

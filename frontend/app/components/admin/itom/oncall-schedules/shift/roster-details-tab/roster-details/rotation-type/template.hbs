@@ -1,0 +1,217 @@
+{{!-- 
+USAGE
+--------
+<Admin::Itom::OncallSchedules::Shift::RosterDetailsTab::RosterDetails::RotationType 
+				@f									= 'form' form object 
+				@rosterModel				= 'object' individual roster model
+				@handOff						= 'date'	date for roster member hand off time
+				@businessCalender		= 'object'	business calender object from schedule model
+				@onUpdate 					= 'function'	callback function to call preview calender
+				@disableTimezoneCB = 'function'	callback function to disable timezone field 
+										for shift restriction type business/non business hour
+		/>
+--}}
+
+{{@f.power-select-field "rotationType"
+	object 						= @rosterModel
+	options 					= this.rotationTypeOptions
+	fieldClasses			=	'rotation-type-field'
+	optionLabelPath 	= "name"
+	optionValuePath		= "code"
+	renderInPlace 		= true
+	required 					= true
+	label 						= (t "fs.oncall_schedule.shift.roster.rotation_type_label")
+	onFieldChange 		= @onUpdate
+}}
+
+{{#if (eq this.selectedRotationType "DAILY")}}
+	<div class="hint-text hint">
+		<span>{{this.handOffMsg}}</span>
+		<UiComponents::TippyTooltip @text={{t "fs.oncall_schedule.shift.roster.rotation_type_hint_text"}} @wrapperClass="cursor-pointer">
+			{{ svg-jar "info-circle" class='ember-svg size-14' }}
+		</UiComponents::TippyTooltip>
+	</div>
+{{/if}}
+
+{{#unless this.showSubRotationTypeFields}}
+	<div class="rotation-details" data-test-id="sub-rotation-fields">
+		{{#if (eq this.selectedRotationType "WEEKLY")}}
+			{{@f.power-select-field "handOffDay"
+				object 						= @rosterModel
+				options 					= this.rotationDayOptions
+				fieldClasses 			= "roster-detail-field"
+				optionValuePath 	= "code"
+				optionLabelPath 	= "name"
+				renderInPlace 		= true
+				label 						= (t "fs.oncall_schedule.shift.roster.rotation_starts")
+				placeholder 			= (t "fs.oncall_schedule.shift.roster.rotation_starts")
+				onFieldChange 		= @onUpdate
+			}}
+		{{/if}}
+		{{#if (eq this.selectedRotationType "CUSTOM")}}
+			<label class="form-field--label roster-custom-label">
+				{{t "fs.oncall_schedule.shift.roster.rotate_every"}}
+			</label>
+			<div class="custom-rotation roster-detail-field">
+				{{@f.number-field "customRotationLength"
+					object 						= @rosterModel
+					min 							= 1
+					labelClasses			= "hide"
+					fieldClasses 			= "roster-custom-rotation-length"
+					update						= this.validateAndUpdateCustomRotation
+				}}
+						
+				{{@f.power-select-field "customRotationType"
+					object 						= @rosterModel
+					options 					= this.rotationCustomOptions
+					labelClasses			= "hide"
+					fieldClasses 			= "roster-custom-rotation-type"
+					renderInPlace 		= true
+					optionValuePath 	= "code"
+					optionLabelPath 	= "name"
+					onFieldChange 		= this.validateAndUpdateCustomRotation
+				}}
+			</div>
+		{{/if}}
+		{{#if (eq this.selectedRotationType "MONTHLY")}}
+			<span class="roster-custom-label">{{this.monthlyRotationTranslatedText.prefix}}</span>
+			{{@f.power-select-field "handOffDate"
+				object 						= @rosterModel
+				options 					= this.rotationMonthDateOptions
+				labelClasses			= "hide"
+				fieldClasses 			= "roster-monthly-rotation-type"
+				renderInPlace 		= true
+				searchPlaceholder = ""
+				onFieldChange 		= @onUpdate
+			}}
+			<span class="roster-custom-label">{{this.monthlyRotationTranslatedText.suffix}}</span>
+		{{/if}}
+		<div class="hint-text hint">
+			<span>{{this.handOffMsg}}</span>
+			<UiComponents::TippyTooltip @text={{t "fs.oncall_schedule.shift.roster.rotation_type_hint_text"}} @wrapperClass="cursor-pointer">
+				{{ svg-jar "info-circle" class='ember-svg size-14' }}
+			</UiComponents::TippyTooltip>
+		</div>
+	</div>
+{{/unless}}
+		
+{{@f.power-select-field "shiftRestrictionType"
+	object 						= @rosterModel
+	options 					= this.shiftRestrictionTypeOptions
+	hintFieldName			= "shiftRestrictionType"
+	hint							= (t "fs.oncall_schedule.shift.roster.shift_restriction_type.hint_text")
+	fieldNameToHintComponentMap = this.hintConfig
+	optionLabelPath 	= "value"
+	optionValuePath		= "id"
+	renderInPlace 		= true
+	required 					= true
+	label 						= (t "fs.oncall_schedule.shift.roster.restrict_time_intervals")
+	fieldClasses 			= "roster-shift-restriction-type"
+	onFieldChange 		= this.onChangeShiftRestrictionType
+}}
+<div class="rotation-details">
+	{{#if this.isShiftRestrictionTypeWeekOrDay}}
+		<div class="shift-times shift-times-label-container">
+			<div class="shift-time {{if (eq this.rosterModel.shiftRestrictionType "DAY") 'shift-time-day'}} {{if (gt @rosterModel.shiftTimes.length 1) 'ml28'}}">
+				<label class="shift-time-label">{{t "fs.oncall_schedule.shift.roster.shift_restriction_type.from"}}</label>
+			</div>
+			<div class="shift-time">
+				<label class="shift-time-label">{{t "fs.oncall_schedule.shift.roster.shift_restriction_type.to"}}</label>
+			</div>
+		</div>
+		{{#each @rosterModel.shiftTimes as |shiftTime index|}}
+			<div class="shift-times" data-test-item="shift-time">
+				{{#if this.showDeleteShiftTimesBtn}}
+					<span class="shift-time-delete-btn">
+						<button class="btn btn-transparent" type="button" {{on "click" (fn this.removeShiftTime shiftTime)}}>
+							{{svg-jar "minus-red" class="ember-svg size-14"}}
+						</button>
+					</span>
+				{{/if}}
+				<div class="shift-time {{if (eq this.rosterModel.shiftRestrictionType "DAY") 'shift-time-day'}}">
+					{{#if (eq this.rosterModel.shiftRestrictionType "WEEK")}}
+						{{@f.power-select-field "startDay"
+							object 						= shiftTime
+							options 					= this.rotationDayOptions
+							labelClasses			= "hide"
+							fieldClasses 			= "shift-day-select (if shiftTime.showError 'shift-red-border')"
+							optionValuePath 	= "code"
+							optionLabelPath 	= "name"
+							renderInPlace 		= true
+							onFieldChange 		= (fn this.customShiftRestrictionUpdate shiftTime index)
+						}}
+					{{/if}}
+					{{@f.time-picker-field "startTime"
+						object 						= shiftTime
+						renderInPlace 		= true
+						editable 					= true
+						disabled 					= false
+						labelClasses			= "hide"
+						fieldClasses 			= "shift-time-select (if shiftTime.showError 'shift-red-border')"
+						value 						= shiftTime.startTime
+						fieldOptions 			= this.timeFieldOptions
+						onFieldChange 		= (fn this.customShiftRestrictionUpdate shiftTime index)
+					}}
+				</div>
+				<div class="shift-time {{if (eq this.rosterModel.shiftRestrictionType "DAY") 'shift-time-day'}}">
+					{{#if (eq this.rosterModel.shiftRestrictionType "WEEK")}}
+						{{@f.power-select-field "endDay"
+							object 						= shiftTime
+							options 					= this.rotationDayOptions
+							labelClasses			= "hide"
+							fieldClasses 			= "shift-day-select (if shiftTime.showError 'shift-red-border')"
+							optionValuePath 	= "code"
+							optionLabelPath 	= "name"
+							renderInPlace 		= true
+							onFieldChange 		= (fn this.customShiftRestrictionUpdate shiftTime index)
+						}}
+					{{/if}}
+					{{@f.time-picker-field "endTime"
+						object 						= shiftTime
+						renderInPlace 		= true
+						editable 					= true
+						disabled 					= false
+						labelClasses			= "hide"
+						fieldClasses 			= "shift-time-select (if shiftTime.showError 'shift-red-border')"
+						value 						= shiftTime.endTime
+						fieldOptions 			= this.timeFieldOptions
+						onFieldChange 		= (fn this.customShiftRestrictionUpdate shiftTime index)
+					}}
+				</div>
+			</div>
+			{{#if shiftTime.showError}}
+				<span class="custom-shift-error {{if (gt @rosterModel.shiftTimes.length 1) 'ml28'}}">{{t "fs.oncall_schedule.shift.roster.shift_restriction_type.error"}}</span>
+			{{/if}}
+		{{/each}}
+		<UiComponents::TippyTooltip 
+			@text={{t "fs.oncall_schedule.shift.roster.rotation_limit_max_hint_text"}}
+			@disabled={{not (eq @rosterModel.shiftTimes.length 10)}}>
+			<div class="add-new-shift-time">
+				<button data-test-id="add-shift-time-btn" class="btn-link btn-link-icon-text {{if (eq @rosterModel.shiftTimes.length 10) 'disabled'}}" type="button" {{on "click" this.addNewShiftTime}}>
+					{{svg-jar "plus-green" class="ember-svg size-14 mr8"}}
+					<span>
+						{{#if (eq this.rosterModel.shiftRestrictionType "WEEK")}}
+							{{t "fs.oncall_schedule.shift.roster.shift_restriction_type.add_days"}}
+						{{else}}
+							{{t "fs.oncall_schedule.shift.roster.shift_restriction_type.add_time"}}
+						{{/if}}
+					</span>
+				</button>
+			</div>
+		</UiComponents::TippyTooltip>
+	{{else if this.isShiftRestrictionTypeBusinessHour}}
+		{{@f.text-field "name"
+			object 		= @businessCalender
+			disabled	= true
+			required 	= true
+			hintFieldName = "name"
+			hint = (t "fs.oncall_schedule.shift.roster.shift_restriction_type.business_hour_hint_text")
+			fieldNameToHintComponentMap = this.hintConfig
+			fieldClasses = "business-hour-restriction-type"
+			label			= (if (eq @rosterModel.shiftRestrictionType "BUSINESS_HOUR") 
+			(t "fs.oncall_schedule.shift.roster.shift_restriction_type.available_business_hour") 
+			(t "fs.oncall_schedule.shift.roster.shift_restriction_type.available_non_business_hour") 
+			)
+		}}
+	{{/if}}
+</div>

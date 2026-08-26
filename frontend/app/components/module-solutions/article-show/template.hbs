@@ -1,0 +1,342 @@
+<ModuleSolutions::Shared::WsSetupProgress />
+<AppLayout::PageWrapper class="module-solutions article-show-page {{if this.model.deleted "trashed-article"}}" as |section|>
+	<section.appTitle>
+		<ModuleSolutions::ArticleShow::Breadcrumb @model={{this.model}} />
+	</section.appTitle>
+	{{#if this.model.deleted}}
+		<section.title>
+			<ModuleSolutions::ArticleShow::TrashedArticleHeader
+				@article={{this.model}}
+				@canPermanentDelete={{this.showArticleDelete}}
+				@onAfterRestore={{this.getUpdatedArticle}}
+				@onAfterPermanentDelete={{this.transitionToTrashAfterDelete}}
+			/>
+		</section.title>
+	{{else}}
+		<section.title>
+			{{!-- show only if approval feature in enabled --}}
+			{{#if (and (hasfeature "solution_approvals") showSendForApproval)}}
+				<button onclick={{ perform sendForApproval model}} class="btn btn-primary btn-send-for-approval" type="button">
+					{{t "fs.common.approval.process.send_for_approval"}}
+				</button>
+			{{/if}}
+
+			{{!-- show only if approval feature in enabled --}}
+			{{#if (and (hasfeature "solution_approvals") showApprovalActions)}}
+				<BasicDropdown
+					data-test-id="article-approval-actions"
+					@class="solution-modules-dropdown article-approval-actions"
+					@horizontalPosition="right"
+					@renderInPlace={{true}} as |dropdown|>
+
+					<dropdown.trigger>
+						<button data-test-id="article-approval-actions-btn" class="btn btn-primary" type="button">
+							{{t "fs.common.approval.status.approve"}}
+							{{svg-jar "chevron-down" class="dropdown-down-arrow" }}
+						</button>
+					</dropdown.trigger>
+
+					<dropdown.content>
+						<ul>
+							<li>
+								<a class="basic-dropdown-item" onclick={{ action "approveArticle" model }} data-test-id="approve-article-btn">
+									{{t "fs.common.approval.status.approve"}}
+								</a>
+							</li>
+
+							{{#if (and solutions.agentHasPermission (hasabilities "publish_solution") showApproveAndPublish)}}
+								<li>
+									<a class="basic-dropdown-item" onclick={{ action "approveAndPublish" model }} data-test-id="approve-and-publish-article-btn">
+										{{t "fs.common.approval.status.approve_and_publish"}}
+									</a>
+								</li>
+							{{/if}}
+
+							<li {{ action "closeDropdown" dropdown }}>
+								<a class="basic-dropdown-item" onclick={{ action (mut this.editsRequiredModal) true }} data-test-id="edits-required-btn">
+									{{t "fs.common.approval.process.edits_required"}}
+								</a>
+							</li>
+						</ul>
+					</dropdown.content>
+
+				</BasicDropdown>
+			{{/if}}
+
+			{{#if showPublish}}
+				{{#if (and solutions.agentHasPermission solutions.hasEditPrivilege) }}
+					{{#if this.disablePublishButton}}
+						<UiComponents::TippyTooltip @text={{ t "fs.solutions.article.disabled_publish_btn_info"}}>
+							<button class="disabled btn btn-primary btn-article-publish" type="button">{{ t "fs.common.publish" }}</button>
+						</UiComponents::TippyTooltip>
+					{{else if this.isDefaultFolder}}
+						<button class="btn btn-primary btn-article-publish" data-test-id="show-change-folder-modal" {{action (mut this.showChangeFolderModal) true}} type="button">{{ t "fs.common.publish" }}</button>
+					{{else}}
+						<button class="btn btn-primary btn-article-publish" onclick={{ perform publishArticle model }} type="button">
+							{{ t "fs.common.publish" }}
+						</button>
+					{{/if}}
+				{{else if (and (not isPublished) (hasabilities "publish_solution"))}}
+					{{#if this.isDefaultFolder}}
+						<button class="btn btn-primary btn-article-publish" {{action (mut this.showChangeFolderModal) true}} type="button">{{ t "fs.common.publish"}}</button>
+					{{else if this.disablePublishButton}}
+						<UiComponents::TippyTooltip @text={{ t "fs.solutions.article.disabled_publish_btn_info"}}>
+							<button class="disabled btn btn-primary btn-article-publish" type="button">{{ t "fs.common.publish" }}</button>
+						</UiComponents::TippyTooltip>
+					{{/if}}
+				{{/if}}
+			{{/if}}
+
+			{{#if isPublished}}
+				<UiComponents::UiCopyButton
+					@dataTestId="article-show-copy-url"
+					@clipboardText={{articleFullLink}}
+					@disabled={{this.disablePreviewButton}}
+					@tooltipWrapper="tooltip-fullwidth-wrapper"
+					@textPath={{this.copyUrlTooltip}} />
+			{{/if}}
+
+			<div class="article-actions">
+				{{#if this.canCloneArticle}}
+					<button class="btn btn-icon" data-test-id="clone-article-btn" type="button" onclick={{this.onCloneArticleClick}}>
+						{{t 'fs.common.clone'}}
+					</button>
+				{{/if}}
+
+				{{#if this.showArticleActionsSection}}
+					<BasicDropdown
+						data-test-id="article-actions"
+						@horizontalPosition="right"
+						@renderInPlace={{true}} as |dropdown|>
+
+						<dropdown.trigger>
+							<button class="btn btn-icon" type="button">
+								{{svg-jar "more-dots-filled" }}
+							</button>
+						</dropdown.trigger>
+
+						<dropdown.content>
+							<ul>
+								{{#if this.showArticleEdit}}
+									<li {{ action "closeDropdown" dropdown }}>
+										<LinkTo
+												data-test-id="article-edit-button"
+												class="basic-dropdown-item"
+												@route="solutions.articles.edit"
+												@model={{this.model.id}}>
+											{{t "fs.common.edit"}}
+										</LinkTo>
+									</li>
+								{{/if}}
+
+								{{#if this.showArticleDelete}}
+									<li {{ action "closeDropdown" dropdown }}>
+										<a data-test-id={{if this.hasDataRecovery "article-move-to-trash-button" "article-delete-button"}}
+												class="basic-dropdown-item nowrap"
+												onclick={{ action (mut moveArticleToTrashModal) true }}>
+											{{t (if this.hasDataRecovery "fs.form.button.move_to_trash" "fs.form.button.delete")}}
+										</a>
+									</li>
+								{{/if}}
+							</ul>
+						</dropdown.content>
+
+					</BasicDropdown>
+
+					<UiComponents::UiModal
+							@toggleModal={{moveArticleToTrashModal}}
+							@submitAction={{ perform moveArticleToTrash model }}
+							@defaultModal={{false}}
+							@confirmModal={{true}}
+							@submitText={{t (if this.hasDataRecovery "fs.form.button.move_to_trash" "fs.form.button.delete")}}
+							@submitButtonClassBindings="{{if this.hasDataRecovery "btn-info" "btn-danger"}}"
+							@modalClassBindings={{if this.hasDataRecovery "solution-article-move-to-trash-confirm-modal" "article-delete-confirm-modal"}} as |modal|>
+
+						<modal.header>
+							<h3 class="title">
+								{{#if this.hasDataRecovery}}
+									{{t "fs.solutions.trash.move_to_trash.titles.article"}}
+								{{else}}
+									{{t "fs.common.delete_confirmation" module=(t "fs.common.article")}}
+								{{/if}}
+							</h3>
+						</modal.header>
+
+						<modal.body>
+							{{#if this.hasDataRecovery}}
+								{{#if this.isParent}}
+									<p class="warning_info">{{t "fs.common.primary_language_article_destroy"}}</p>
+								{{/if}}
+								<p>
+									{{t "fs.solutions.trash.move_to_trash.article_info_single"}}
+								</p>
+								<p class="mt20 mb0">{{html-safe (t "fs.solutions.trash.move_to_trash.info")}}</p>
+							{{else}}
+								<div class="ember-alert ember-alert-warning">
+									{{svg-jar "circle-warning"}}
+									<p class="alert-content">{{t "fs.form.delete_warning"}}</p>
+								</div>
+								{{#if this.isParent}}
+									<p class="warning_info">{{t "fs.common.primary_language_article_destroy"}}</p>
+								{{/if}}
+								<p class="warning-info">{{t "fs.common.confirm_delete" }}</p>
+							{{/if}}
+						</modal.body>
+
+						<modal.footer />
+					</UiComponents::UiModal>
+				{{/if}}
+			</div>
+
+			{{#if this.showChangeFolderModal}}
+				<UiComponents::UiModal data-test-id="solution-change-folder-modal"
+					@toggleModal        = {{this.showChangeFolderModal}}
+					@modalTitle         = {{t 'fs.solutions.article.publish_article'}}
+					@defaultModal       = {{false}}
+					@modalClassBindings = "solution-change-folder-modal solutions-modal"
+					@closeAction		= {{action "hideChangeFolderModal"}}
+					@showSubmit         = {{false}} as |modal|>
+					<modal.header/>
+					<modal.body>
+						<div class="ember-form">
+							{{#form-for folderModel submit=(perform publishArticle model folderModel ) update=(action "folderChange") as |f|}}
+								<div class="form-fields">
+									<p class="note">{{t 'fs.solutions.article.publish_drafts_article_note'}}</p>
+									{{f.auto-complete "folderId"
+										searchEnabled       = true
+										allowClear          = false
+										url                 = folderAutocomplete
+										searchPlaceholder   = (t "fs.applications.select2.input_too_short" minCharacter="2")
+										optionValuePath     = "id"
+										optionLabelPath     = "name"
+										optionTargetPath    = "folders"
+										renderInPlace       = true
+										required            = true
+										label               = (t "fs.solutions.article.publish_drafts_article_label")
+										placeholder         = (t "fs.form.dropdown.select")
+										optionsComponent = (if (is-multi-workspace-mode) 'ui-components/dropdown/workspace/group-option')
+										selectedItemComponent=(if (is-multi-workspace-mode) 'ui-components/dropdown/with-workspace/selected-option')
+										fieldActions		= this.folderFieldActions
+										fieldOptions 		= (if (is-multi-workspace-mode) (hash hasGroupOptions=true))
+									}}
+								</div>
+								<EmberWormhole @to="change-folder-footer">
+									{{f.submit (t "fs.form.button.confirm") class=(concat (if disableFolderConfirmButton "disabled " "") "article-action btn btn-primary") data-test-id="change-folder-button"}}
+								</EmberWormhole>
+							{{/form-for}}
+						</div>
+					</modal.body>
+					<modal.footer>
+						<div id="change-folder-footer"></div>
+					</modal.footer>
+				</UiComponents::UiModal>
+			{{/if}}
+		</section.title>
+	{{/if}}
+
+	<section.content class={{unless this.model.deleted "page-content-with-sidebar"}}>
+		{{#if this.model.deleted}}
+			<UiComponents::InlineMessage @type="info" @cssClass="ml8 mr8">
+				{{t 'fs.solutions.viewing_trashed_article' }}
+			</UiComponents::InlineMessage>
+		{{else}}
+			{{#if (and solutions.hasMultiLingual showParent hasParent)}}
+				<ModuleSolutions::Shared::ShowParent @model={{parentArticle}} @hideParent={{ action "toggleShowParent" false }}/>
+			{{/if}}
+
+			{{#if (and (hasfeature "solution_approvals" showApprovalActions))}}
+				<UiComponents::UiModal
+						@modalTitle={{ t "fs.common.approval.process.edits_required"}}
+						@toggleModal={{editsRequiredModal}}
+						@submitAction={{ perform rejectArticle model rejectArticleModel }}
+						@submitText={{t "fs.form.button.submit"}}
+						@closeAction={{ action "cancelAction" rejectArticleModel}}
+						@modalClassBindings="article-reject-modal">
+
+					<div class="ember-form">
+						<div class="form-wrapper">
+							<div class="form-field {{ if rejectArticleModel.hasErrors 'form-field--has-errors' '' }}">
+								<Textarea data-test-id="remark-field" id="remark-field" name="remark" @value={{rejectArticleModel.remark}} />
+								{{#if rejectArticleModel.hasErrors}}
+									<p class="form-field--errors">{{rejectArticleModel.validations.attrs.remark.messages}}</p>
+								{{/if}}
+							</div>
+						</div>
+					</div>
+
+				</UiComponents::UiModal>
+			{{/if}}
+
+			<div class="ember-alert view-on-portal">
+				{{#if this.solutions.hasMultiLingual}}
+					<div class="current-language">
+						<div class="language-flags {{this.solutions.currentLang}}"></div>
+						<span class="language-code">{{uppercase this.solutions.currentLang}}</span>
+					</div>
+				{{/if}}
+
+				<p class="{{unless this.solutions.hasMultiLingual 'remove-alert-divider'}}">
+					{{ if this.isPublished (t "fs.solutions.viewing_published_article") (t "fs.solutions.viewing_draft_article")}}
+				</p>
+
+				<div class="article-actions">
+					{{#if (and this.solutions.hasMultiLingual this.hasParent)}}
+						<button data-test-id="show-parent-btn" class="btn-link show-parent-block" type="button" {{action 'toggleShowParent'}}>
+							{{ if showParent (t 'fs.solutions.article.hide_parent') (t 'fs.solutions.article.show_parent')}}
+						</button>
+					{{/if}}
+					<UiComponents::TippyTooltip @text={{this.previewLinkTooltip}}>
+						{{#if this.disablePreviewButton}}
+							<span
+								class="disabled"
+								data-test-id="article-show-preview-disabled"
+								aria-label={{this.previewLinkTooltip}}
+							>
+								{{t "fs.common.preview"}}
+							</span>
+						{{else}}
+							<a
+								data-test-id="article-show-preview-link"
+								href={{articleLink}}
+								target="_blank" rel="noopener noreferrer"
+								aria-label={{this.previewLinkTooltip}}
+							>
+								{{t "fs.common.preview"}}
+							</a>
+						{{/if}}
+					</UiComponents::TippyTooltip>
+				</div>
+			</div>
+		{{/if}}
+
+		<ModuleSolutions::ArticleShow::ArticleContent @article={{model}} />
+
+	</section.content>
+	<InteractivityBeacon/>
+
+	{{#unless this.model.deleted}}
+		<section.sidebar>
+			<ModuleSolutions::ArticleShow::ArticleProperties @model={{model}} @parentArticle={{parentArticle}} @hasApprovalConfig={{hasApprovalConfig}} @breadcrumbs = {{this.breadcrumbs}} @showExpiredReviewBanner={{this.showExpiredReviewBanner}}/>
+		</section.sidebar>
+	{{/unless}}
+
+</AppLayout::PageWrapper>
+
+{{#if this.showCloneConfirmationModal}}
+	<ModuleSolutions::Clone::ConfirmationModal
+		@toggleModal={{this.showCloneConfirmationModal}}
+		@onCloneConfirm={{this.onCloneConfirm}}
+		@translatedArticlesCount={{this.model.childArticlesCount}}
+		@isPrimaryArticle={{this.isPrimaryArticle}}
+		@parentArticleId={{this.model.parentId}}
+	/>
+{{/if}}
+
+{{#if this.showCloneLocationModal}}
+	<ModuleSolutions::Clone::LocationModal
+		@toggleModal={{this.showCloneLocationModal}}
+		@model={{this.model}}
+		@toggleCloneLocationModal={{this.toggleCloneLocationModal}}
+		@includeTranslated={{true}}
+	/>
+{{/if}}

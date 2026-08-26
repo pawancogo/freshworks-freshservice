@@ -1,0 +1,171 @@
+<% if current_account.freshid_org_v2_enabled? %>
+  <script type="text/javascript">
+    //check following view loaded inside frame.then will load marketplace gallery view.Loaded outside frame will redirect
+    //to marketplace view
+    const redirectUrl = window.location.href.split('redirect_url=')[1];
+    if (inIframe() && redirectUrl) {
+        window.parent.postMessage({action: "redirect", url: redirectUrl});
+    } else if (inIframe()) {
+      window.parent.postMessage({action: "load_marketplace_gallery", adminFlashes: <%= marketplace_flash.to_json.html_safe %>});
+    } else {
+      window.location.href = '/a/admin/marketplace/gallery';
+    }
+  </script>
+<%else%>
+
+  <% more_apps_params = { type: Marketplace::Constants::DEFAULT_EXTENSION_TYPES,sort_by: Marketplace::Constants::EXTENSION_SORT_TYPES }.to_query %>
+  <% content_for :helpcard do %>
+    <%= render :partial => "helpnote" %>
+    <%= render :partial => "mkp_feedback" %>
+  <% end %>
+  <% content_for :header_title do %>
+    <%= generate_breadcrumbs(params, nil, :page_title => t('marketplace.apps'), :show_button => false,  :no_sticky_header => true) %> 
+  <% end %>
+
+
+  <div id="integrations-list">
+  <%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t('marketplace.apps'), :show_button => false) %>
+  <!-- TITLE -->
+
+  <% active_account = current_account.active? %>
+
+    <div>
+      <ul class="tabs nav-tabs sleek-tab" id="myTab" data-offset-top="103" rel="sticky">
+        <li class="active">
+          <a href="#apps" class="mkt-apps" data-toggle="tab"><%= t('marketplace.apps').html_safe %></a>
+        </li>
+        <li>
+          <a href="#custom_apps" class="cla-plugs" data-toggle="tab"><%= t('marketplace.custom_apps') %></a>
+        </li>
+        <li class="tab-actions">
+          <ul>
+            <li>
+              <div class="button-bar browse-apps pull-right <%= active_account ? '' : 'tooltip' %>" 
+                <% unless active_account %> title="<%=t('marketplace.tooltip.suspended')%>" <% end %> >
+                <a class="browse-btn btn btn-flat browse-apps-btn <%= active_account ? '' : 'disabled' %> " 
+                  href="#" data-url="<%= active_account ? "#{admin_marketplace_extensions_path}?#{more_apps_params}" : '' %>">
+                  <%= t('marketplace.get_more_apps') %>
+                </a>
+              </div>
+              <div class="button-bar create-new pull-right" style="display:none;">
+                <a class="browse-btn btn btn-flat get-custom-apps <%= active_account ? '' : 'disabled' %>" href="#" data-url="<%= active_account ? "#{custom_apps_admin_marketplace_extensions_path}" : '' %>"><%= t('integrations.custom_application.get_custom_apps') %></a>
+              </div>
+            </li>
+          </ul>
+        </li>
+      </ul>
+
+      <div id="myTabContent" class="tab-content">
+        <%= render :partial => '/admin/marketplace/marketplace_apps', :locals => { 
+                  :installed_mkp_apps => @installed_mkp_apps, :more_apps_params => more_apps_params } %>
+        <%= render :partial => '/admin/marketplace/installed_custom_applications', :locals => { 
+                  :custom_applications => @custom_applications, :installed_custom_apps => @installed_custom_apps,
+                  :type =>  Marketplace::Constants::EXTENSION_TYPE[:custom_app]} %>
+      </div>
+
+      <div id="toggle-confirm" style="display:none;">
+      </div>
+
+      <ul class="tabs nav-tabs sleek-tab hide" id="appTab">
+        <li>
+          <a href="#app-dtl" class="app-dtl moreinfo-lnk show_btn hide" data-toggle="tab"></a>
+        </li>
+      </ul>
+    </div>    
+  </div>
+
+  <%= javascript_include_tag :'cdn/marketplace/fa_marketplace_browser' %>
+  <script type="text/javascript">
+      var settingsLinks = { appBrowser: ".app-browser",
+                  appBrowserClose: ".appbrowser-close, .closable",
+                  browseBtn: ".browse-btn, .moreinfo-lnk, .update, .update-iframe-settings",
+                  activationSwitch: ".switch",
+                  deleteBtn: ".delete-btn",
+                  reauthorizeBtn: ".reauthorize-btn",
+                  updateOAuth: ".update-oauth",
+                  accApiPollInterval: "<%= MarketplaceConfig::ACCOUNT_API_POLL_INTERVAL %>",
+                  accApiPollRetryLimit: "<%= MarketplaceConfig::ACCOUNT_API_POLL_RETRY_LIMIT %>"
+                }
+
+      var mkpBrowserLoaded = setInterval(function() {
+        if (window.MarketplaceBrowser) {
+          clearInterval(mkpBrowserLoaded);
+          var customMessages  = {
+            delete_success: "<%= I18n.t('marketplace.delete_action.success') %>",
+            delete_error: "<%= I18n.t('marketplace.delete_action.error') %>",
+            api_error : "<%= I18n.t('marketplace.api_error') %>",
+            no_connection: "<%= I18n.t('marketplace.no_connection') %>"
+          };
+          marketplaceBrowser = new MarketplaceBrowser(settingsLinks, customMessages);
+          var hash = window.location.hash
+          var selectedTab = jQuery('a[href="' + hash + '"]', jQuery("#myTab,#appTab"));
+          if(selectedTab.length > 0) 
+            jQuery(selectedTab).click();
+        }
+      }, 500);
+      
+      Fjax.afterNextPage = function () {
+        marketplaceBrowser.destroy();
+      }
+
+      jQuery(document).ready(function(){
+        jQuery(jQuery('#myTab > li.active > a').attr('href')).addClass('active');
+        var hash = window.location.hash,
+            app_id = window.location.hash.substring(1);
+
+        var app_info = app_id.split('_');
+        app_id = app_info[0];
+        if (hash.match('^#[0-9]')) { 
+          jQuery('.app-dtl').attr('href',hash);
+          jQuery('.app-dtl').attr('data-url','/admin/marketplace/extensions/' + app_id + '?type=1,4,5');
+        };
+        var selectedTab = jQuery('a[href="' + hash + '"]', jQuery("#myTab,#appTab"));
+        if(selectedTab.length > 0) 
+          jQuery(selectedTab).click();
+
+        jQuery(".modal").livequery(".modal", function(){
+          jQuery(this).on('shown', function(e) {
+            jQuery(".twipsy").hide();
+          });
+        });
+      });
+
+      jQuery(document).on("click", "a[href='#toggle-confirm']", function(ev) {
+        ev.preventDefault();
+        var target = jQuery(this).attr("data-confirm-content");
+        jQuery("#toggle-confirm .modal-body").addClass("mkp_uninstall_confirm").empty().append("<p>"+ target + "</p>");
+      });
+
+      jQuery(document).on('hide.bs.modal','#toggle-confirm', function () {
+        jQuery("#toggle-confirm .modal-body").empty();
+      });
+
+      jQuery('.help_text').on("click",function(){
+        jQuery(this).addClass("hide");
+        jQuery(".feedback_field").removeClass("hide").focus();
+        jQuery("#submit_feedback").removeClass("hide");
+      });
+
+      jQuery('#mkp_feedback #features_container').on("keyup",function(){
+        if(jQuery(this).val())
+        jQuery("#submit_feedback").removeClass("disabled");
+        else
+          jQuery("#submit_feedback").addClass("disabled");
+      }).on("blur",function(){
+        setTimeout(resetFeedbackForm,150);
+      });
+
+      jQuery('#mkp_feedback').on('ajax:success',function(){
+        ItilUtil.flashMsg('<%= t("marketplace.feedback_submit_success") %>');
+      });
+      
+      function resetFeedbackForm(){
+        jQuery(".feedback_field,#submit_feedback").addClass("hide");
+        jQuery("#submit_feedback").addClass("disabled");
+        jQuery("textarea.feedback_field").val('');
+        jQuery(".help_text").removeClass("hide");
+      }
+
+  </script>
+<%end%>
+

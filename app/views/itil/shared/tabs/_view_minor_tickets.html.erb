@@ -1,0 +1,155 @@
+<% 
+	ticket = @ticket || @current_ticket
+	child_ticket_br_configured = defined?(child_ticket_action_exist) ?  child_ticket_action_exist : false
+	minor_archived_tickets_list = defined?(minor_archived_tickets) ?  minor_archived_tickets : []
+
+	read_only_sr = !ticket.nil? && ticket.service_request? && (ticket.is_closed_or_deleted? || ticket.spam? || ticket.resolved? || (ticket.approval_requested_or_approved? && !child_ticket_br_configured) )
+  
+	can_search_child_tickets = privilege?(:edit_ticket_properties,@ticket) && !read_only_sr
+%>
+<p class="ticket-title"><%= I18n.t('itil.related_tickets.child_tickets') %></p>
+<div id="minor-ticket" class="<%= can_search_child_tickets ? 'search-ticket-wrapper' : '' %>">
+	<div class="over-hidden <%= 'approval-pending-tickets' if !can_search_child_tickets %>">
+		<div id="minor_incidents_list" class="pull-left"> 
+			<div id="related_incident_view">
+			<%if parent_ticket.service_request? && fetch_child_tickets_from_redis(parent_ticket).present?%>
+				<p class="no_data"><%= I18n.t('itil.related_tickets.child_creation_in_progress')%></p>
+			<% elsif  minor_tickets.empty? && minor_archived_tickets_list.empty? %>
+				<p class="no_data"><%= I18n.t('itil.related_tickets.no_child_tickets') %> </p>
+			<% else %>
+				<div id="major-ticket" class="approval-ticket-info">
+					<%= render :partial => "/itil/shared/tabs/view_minor_tickets_list", :locals => {minor_tickets: minor_tickets, minor_archived_tickets: minor_archived_tickets_list, status_hash: status_hash, parent_ticket: parent_ticket } %>
+				</div>
+			<% end %>
+			</div>
+		</div>
+	<%if can_search_child_tickets %>
+	
+		<div id="search_and_suggestions" class="partition-cls" data-field-section="add_child_ticket">
+			<div class="pull-left mr15 pt8">
+				<div id="child_tkt_opt">
+					<%= render(partial: "/itil/shared/tabs/child_tkt_options", locals: {parent_ticket: parent_ticket}) %>
+				</div>
+			</div>
+			<div class="suggestion-input">
+				<i class="ficon-search"></i>
+				<input type="text" placeholder="<%= t("itil.related_tickets.search") %>" id="es_search">
+				<i class="icon-close2 hide" id="clear_search"></i>
+			</div>
+
+			<div id="suggested_incidents_view">
+				<%= render :partial => "/itil/shared/tabs/view_related_search_results", :locals => {:suggested_tickets => suggested_tickets} %>
+			</div>
+		</div>
+	<%end%>
+	</div>
+</div>
+<%= javascript_tag do -%> 
+jQuery('.suggestion-input input').focus(function(){ 
+	jQuery('.suggestion-input').addClass("active"); 
+}).blur(function(){
+	jQuery('.suggestion-input').removeClass("active"); 
+});
+
+function update_related_ticket_count(){
+  var str = jQuery("#related_ticketsCount").text();
+  count = str.match(/\s\((\d+)\)/);
+  count = parseInt(count[1]) + 1;
+  if (count == 0)
+  {
+    count = 1;
+  }
+  if (count >= 1){
+    jQuery("#related_ticketsCount").removeClass("hide");
+    jQuery("#add_notes_to_related_tickets").attr('checked',false)
+    jQuery("#add_notes_to_related_ticket").removeClass('hide')
+  }
+  jQuery("#related_ticketsCount").text(" ("+count+")");
+}
+
+function detach_ticket(detach_button){
+  if(jQuery('#minor_incidents_list .remove_minor_incident').length == 1){
+    var ptag = jQuery('<p>').addClass("no_data").text("There are no child tickets linked");
+    jQuery('#related_incident_view').append(ptag);
+  }
+  detach_button.parents('.attach_incident').remove();
+  decrement_counter();
+}
+
+function empty_search_term(){
+	jQuery('#clear_search').hide();
+	if(jQuery("#es_search").val().length == 0){
+		jQuery.ajax({
+			url: "<%= search_tickets_itil_related_ticket_path%>",
+			data: {
+				search_term: "<%= ticket_subject %>",
+			},
+			beforeSend:function(request){
+				loading_box('#suggested_incidents_view')
+			},
+			success: function(data) {
+				jQuery("#suggested_incidents_view").html(data);
+			}
+		});
+	} 
+}
+
+jQuery("#es_search").on('input',function(){
+	empty_search_term();
+});
+jQuery("#es_search").autocomplete({
+	source: function(request, response)	{
+		jQuery.ajax({
+			url: "<%= search_tickets_itil_related_ticket_path%>",
+			data: {
+				search_term: request.term
+			},
+			beforeSend:function(request){
+				loading_box('#suggested_incidents_view');
+				jQuery('.suggestion-input .icon-close2').hide();
+			},
+			success: function(data) {
+				var res = '<%= t("itil.related_tickets.matching") %> "' + jQuery('#es_search').val() + '"';
+				jQuery("#suggested_incidents_view").html(data);
+				if(data.indexOf("no_data") != -1){
+					res = '<%= t("itil.related_tickets.no_matching") %> "' + jQuery('#es_search').val() + '"';
+					var no_data = jQuery('<p>').addClass("no_data").text(res);
+					jQuery("#suggested_incidents_view").html(no_data);
+				}
+				else{
+					jQuery('#suggested_incidents_view .matching-title').text(res);
+				}
+				jQuery('.suggestion-input .icon-close2').show();
+			}
+		});
+	},
+	search: function() {
+		if ( this.value.length <= 2 ) {	return false;	}
+	}
+});
+
+jQuery(document).ready(function(){
+	jQuery('#clear_search').click(function(){
+		jQuery('#es_search').val('');
+		empty_search_term();
+	});
+
+	if(jQuery('#related_incident_view .no_data').length == 1 && jQuery('#suggested_incidents_view .no_data').length == 1)
+	{
+		jQuery('#search_and_suggestions #es_search').focus();
+	}
+
+	jQuery(document).on('hidden','#child_ticket', function(){
+		var childTicketModal = jQuery(this);
+
+		jQuery('.hide_cc').trigger('click');
+		childTicketModal.find('.para-count .current-count').text('0');
+		childTicketModal.find('.para-mini').removeClass('error').attr('aria-invalid', false);
+	});
+  <% if child_ticket_br_configured %>
+    window.businessRulesFormValidator && window.businessRulesFormValidator.executeBusinessRules();
+  <% end %>
+});
+
+
+<% end %>

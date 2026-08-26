@@ -1,0 +1,308 @@
+<% cannot_add_requester = current_account.agent_cannot_add_requester? %>
+<% requested_for_cond =  (@item.requested_for.dig("conditions").present? && JSON.parse(@item.requested_for.dig("conditions")).length != 0)%>
+<% api_requested_for_cond = @item.requested_for.dig('api_config').present? %>
+<% content_for :layoutType do %>place_request_page<% end %>
+
+<% content_for :header_title do -%>
+	<!-- redirection code with Pjax - when clicking ticket link on breadcrumb -->
+	<div class="non-sticky">
+	<div class="ticket_header breadcrumbs_header">
+		<a data-pjax="#ember-body-content" 
+		data-ember-transition="<%= Ember::Constants::ROUTES[:tickets].to_json %>" 
+		data-parallel-placeholder="#ticket-leftFilter" rel="link_ticket_list" 
+		href="<%= Ticket::PathHelper.ember_ticket_list_path %>"
+		class="lightgrey">
+			<%= t('breadcrumb.ticket') %>
+		</a>
+		<i class="ficon-arrow-right delimiter"></i>
+		<a href="/catalog/request_items"><%= t("itil.new_service_request") %></a>
+		<i class="ficon-arrow-right delimiter"></i>
+		<span><%= sanitize @item.name.html_safe %></span>
+	</div>
+	<div class="pull-right buttons_container"></div><div class="clear"></div>
+	</div>  
+<%- end %>
+<%= javascript_include_tag :'cdn/api_lookup.js' %>
+
+	<%= form_for :requested_additional_items, :url => purchase_order_catalog_request_item_path(:id => @item.display_id), :html => {:multipart => true, :class => "ui-form", :rel => "validate", :id => "service_request_form", :autocomplete => "off"} do |f|%>
+		<div class="catalog-header clearfix">
+			<% @service = capture do %>
+				<%= render :partial => "itil/shared/integrations", :locals => {:mod => "helpdesk_service_request"}%>
+			<% end %>
+			<%= @service %>
+			<div class="pull-left hide_on_fullpage">
+					<span>
+						<%= link_to_remote t("catalog.index.select_item"), :url => catalog_request_items_path(:category_id => @item.category.id, :view => 'sidepanel'), :update => "new_service_request-content", :before => "loading_box('#new_service_request-content')", :method => :get, :html => {:class=>"hide_on_fullpage"} %>
+					</span>
+					<i class="icon-arrow-right2"></i>
+					<span class="active"><%=t("catalog.index.place_request")%></span>
+			</div>
+			<div class="hide_on_popup"><%= generate_breadcrumbs(params, nil, :page_title => @item.name.html_safe, :ignore_path => true, :show_button => false, :no_sticky_header => true, :module_name => :ticket) %></div>
+			<div class="pull-right">
+				<%= link_to  t("cancel"), catalog_request_items_path, :class=>"btn" %>
+				<input type="submit" class="btn btn-primary has_attachment_form" value="<%=t("support.catalog.place_request")%>" />
+			</div>
+		</div>
+		<%= render :partial=>'item_view' %>
+	<%end%>
+<%= javascript_tag do %>
+	jQuery(document).ready(function() { jQuery('.custom_multi_lookup input').removeAttr('maxlength');})
+	var fsMapAttr = '<%= @item.requested_for.dig("api_config", "fs_map_attr", "id") %>';
+	ItilUtil.setViewMoreWithAutoHeight('#new_service_request-content .item-desc,#sidepanel-serivcereq-content .item-desc', { collapsedHeight: 20 });
+	jQuery('#new_service_request div.modal-footer a').css('visibility', 'visible');
+
+	jQuery("form#place_request_agent").live('submit', function(e){
+		e.preventDefault();
+		var _this = jQuery(this);
+		_this.ajaxSubmit({
+			url: _this.attr('action'),
+			dataType: 'json',
+			type: 'post',
+			success: function(data){
+				if(data['status'] == true){
+					window.location.href = "/helpdesk/tickets/"+data['service_request_id'];
+				}
+				else{
+					jQuery('#dialog-error').remove();
+					var errorsdiv = jQuery('<div>').addClass('alert-error').attr('id', 'dialog-error');
+					jQuery(data['errors']).each(function(index, item){
+							var errordiv = jQuery('<div>').append(item);
+							errorsdiv.append(errordiv);
+					});
+					jQuery('#place_request_agent').prepend(errorsdiv);
+					jQuery("#new_service_request-submit").html('Submit').removeClass('disabled').removeAttr('disabled');
+				}
+			}
+		})
+	})
+	var suggestedRequester = [],
+			delayTime = 300;
+			requestedCond = <%= (requested_for_cond || api_requested_for_cond) %>;
+	<% if api_requested_for_cond %>
+		delayTime = 1000;
+	<%end%>
+	jQuery("#requested_for,#requester_email").autocomplete({
+		minLength: 2,
+		source: function (request, response) {
+			var searchText = getSearchText(request.term).trim(),
+				  url = "/search/autocomplete/requesters",
+				  data = {q: searchText};
+			if (this.element.attr('id') == 'requested_for'){
+				url = "/requested_for_choices";
+				data['item_id'] = <%= @item.id %>;
+				var target = 'requested_for'
+			}
+			if (this.element.attr('id') == 'requested_for'){
+				jQuery("#requested_for_id").val("");
+			}
+	        jQuery.ajax({
+	            url: url,
+	            data: data,
+	            success: function (data) {
+	                suggestedRequester = jQuery.map(data.results,
+	                    function (item) {
+	                    return API_LOOKUP_UTILS.requestedForResponse(item);
+						});
+						if(<%= cannot_add_requester%> || (requestedCond && target == 'requested_for')) {
+							jQuery('#requester_email').data("suggestedRequester", suggestedRequester);
+							jQuery('#requested_for').data("suggestedRequester", suggestedRequester);
+							response(suggestedRequester.length > 0 ? suggestedRequester : [{value: "<%= t('no_results') %>"}]);
+						} else {
+							response(suggestedRequester);
+						}
+	            }
+	        });
+	    },
+	    select: function (event, ui) {
+			var elementId = "#"+ jQuery(event.target).attr("id");
+			if(<%= cannot_add_requester %> || (requestedCond && elementId == '#requested_for')) {
+				if(suggestedRequester.length > 0){
+					onSelectRequester(event, ui);
+					jQuery(elementId).val(ui.item.label);
+					jQuery(elementId+"-error").remove();
+        			jQuery("#service_request_form").validate().element(elementId);
+				} else {
+					event.preventDefault();
+				}
+			} else {
+				onSelectRequester(event, ui);
+			}
+		},
+    		close: function(event, ui) {
+      			event.target && jQuery(event.target).valid();
+    		}
+		});
+		jQuery("#requested_for").autocomplete( "option", "delay", delayTime );
+		function onSelectRequester(event, ui) {
+			API_LOOKUP_UTILS.requestedForOnSelect(event, ui);
+		}
+
+		jQuery("#requested_for, #requester_email")
+			.off("blur.SR_BUSINESS_RULES_USER")
+			.on("blur.SR_BUSINESS_RULES_USER", function(event) {
+				if (_.isEmpty(window.serviceRequestBRFormValidator)) return null;
+
+				var element = jQuery(event.target);
+				var userEmail = element.val();
+
+				// matching email in formatted email strings like "User Name <user.email@email.com>"
+				var parsedEmail = userEmail.match(/<(.*)>/);
+				if (parsedEmail){
+					userEmail = parsedEmail[1];
+				}else if (jQuery(element).attr('data-email-value')){
+					userEmail = jQuery(element).attr('data-email-value');
+				}else if (jQuery(element).attr('data-field-value')){
+					userEmail = jQuery(element).attr('data-field-value').match(/<(.*)>/)[1];
+				}
+
+				brLoadUserDetails(userEmail, element.attr("data-field-name"));
+			});
+
+		function brLoadUserDetails(userEmail, fieldName) {
+			jQuery.ajax({
+				url: "/users/business_rules_user_details",
+				type: "get",
+				data: { "user_email": userEmail },
+				success: function (data) {
+					var userData = data.user ? data.user : { "email": userEmail }
+
+					window.serviceRequestBRFormValidator.currentTicket[fieldName] = userData;
+					window.serviceRequestBRFormValidator.executeBusinessRules();
+				},
+				error: function() {
+					window.serviceRequestBRFormValidator.currentTicket[fieldName] = { "email": userEmail };
+					window.serviceRequestBRFormValidator.executeBusinessRules();
+				}
+			});
+		}
+		if(<%= cannot_add_requester %> || requestedCond) {
+			jQuery('#requester_email').data({
+				"requester": "<%= current_user.email %>",
+				"suggestedRequester": [],
+				"mspEnabled": <%= msp_enabled? %>
+			})
+			jQuery('#requested_for').data({
+				"requester": "",
+				"suggestedRequester": [],
+				"mspEnabled": <%= msp_enabled? %>
+			})
+		}
+		jQuery.each(jQuery("#requested_for,#requester_email"),function(){
+			jQuery(this).data("autocomplete")._renderItem = function (ul, item) {
+				jQuery(ul).addClass("itil_requester_email_search_list")
+		        return jQuery("<li class='itil_requester_email_search'></li>")
+		            .data("item.autocomplete", item)
+		            .append("<a>" + escape_tags(item.value) + "</a>")
+		            .appendTo(ul);
+			}
+		});
+		function getSearchText(searchText) {
+			if(searchText.indexOf('<') >= 0) {
+				return searchText.match(/\<(.*)\>/) ? searchText.match(/\<(.*)\>/)[1] : searchText;
+			} else {
+				return searchText;
+			}
+		}
+
+	validateOptions = {
+    	onkeyup: false,
+    	focusCleanup: false,
+    	focusInvalid: false,
+    	ignore:"select.nested_field:has(option[value='']:only-child), li:not(.validation_mandatory) li .required",
+    	errorPlacement: function(error, element) {
+		  if (element.prop("type") == "checkbox" || element.hasClass("portal-logo") || element.hasClass("portal-fav-icon")){
+            error.insertAfter(element.parent());
+          } 
+          else if(element.hasClass("datepair")) {
+            if(element.parent().parent().find(".error").not("input").length > 0) {
+              element.parent().parent().find(".error").not("input").remove();
+            }
+            error.insertAfter(element.parent());
+          }
+          else if(element.prop('type') === "file")
+          {
+          	jQuery("#attachment-section #request_item_file-error").remove();
+          	error.insertAfter(jQuery(".attach_wrapper, .attach-wrapper"));
+          	jQuery(error).addClass("attachment-error");
+          }
+          else {
+            error.insertAfter(element);
+          }
+        },
+        onfocusout: function( element ) {
+          if ( !element.classList.contains("datepair") && !this.checkable( element ) && ( element.name in this.submitted || !this.optional( element ) ) ) {
+            this.element( element );
+          }
+          if( jQuery(element).parents("li").find("label.error").length > 0 && element.classList.contains("datepair") ) {
+            jQuery(element).valid();
+          }
+        }
+    };
+
+	  jQuery('#service_request_form').validate(validateOptions);
+		jQuery("#service_request_form").on("submit", function(e){
+			<% if (requested_for_cond || api_requested_for_cond) %>
+				if (jQuery('#requested_for_someone').prop('checked')){
+			    jQuery("#requested_for").blur();
+			  }
+			<% end %>
+			if(jQuery("#service_request_form").valid())
+			{
+				jQuery('.custom-fields .number :input').each(function(){
+					$(this).value = $(this).value.replaceAll(/,/g , '')
+				});
+				jQuery("#service_request_form input[type='submit']").prop('disabled', true);
+			}
+			else
+			{
+				<% if (requested_for_cond || api_requested_for_cond) %>
+			    if (jQuery("#requested_for").hasClass('error')) return false;
+			  <% end %>
+				jQuery("#additional-items-section ul li.validation_mandatory").each(function(){
+				if(jQuery(this).find('.error').length != 0)
+				{
+					jQuery(this).find(".ficon-arrow-down").click();
+				}
+		});
+	}
+  });
+	restrictCharLimitTextBox("#service_request_form");
+	<% if (requested_for_cond || api_requested_for_cond) %>
+	  jQuery("#requested_for").on('blur', function(e){
+		  var requested_for_val = jQuery(this).attr('data-field-value');
+		  if (requested_for_val == '' || requested_for_val == undefined || requested_for_val !== jQuery(this).val()){
+		  	jQuery(this).val('').trigger('change');
+			}
+		});
+	<% end %>
+<%end%>
+
+<% if @has_business_rules.present? %>
+  <%
+    rules_filters = { form_type: :new_form, user_type: :agent }
+
+    items_data = {costs: {}, delivery_times: {}, display_ids: {}}
+    @br_item_list.each do |item|
+			items_data[:costs][item.id.to_s] = item.cost.to_s
+			items_data[:delivery_times][item.id.to_s] = item.delivery_time.to_s
+			items_data[:display_ids][item.id.to_s] = item.display_id.to_s
+    end
+
+    form_options = {
+    	formSelector: '#service_request_form',
+    	submitSelector: '#service_request_form input[type="submit"], #new_service_request-submit[data-submit="modal"]',
+    	formType: 'new_form',
+    	itemCosts: items_data[:costs],
+    	deliveryTimes: items_data[:delivery_times],
+    	displayIds: items_data[:display_ids],
+    	timeZone: Time.zone.now.to_s
+    }
+  %>
+
+  <%= 
+  	render(
+  		partial: "/helpdesk/shared/service_request_business_rules_validator",
+			locals: { rules_filters: rules_filters, form_options: form_options }
+		)
+  %>
+<% end %>

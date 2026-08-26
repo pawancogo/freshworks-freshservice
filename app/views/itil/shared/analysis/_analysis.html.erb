@@ -1,0 +1,109 @@
+<div class="itil-content-title">
+  <%= t("itil.release.planning.#{name.downcase}") %>
+</div>
+
+  <div id="itil_analysis_options" data-domhelper-name="planning-fields">
+    <% partial = mod.eql?("changes") ? "change_analysis_options" : "analysis_options" %>
+    <%= render :partial=>"itil/shared/analysis/#{partial}", :locals => { :mod => mod } %>
+  </div>
+
+
+<script type="text/javascript">
+  
+function get_data(element, append_to) {
+      var value = {}
+      value["type"] = append_to;
+      value[append_to + "[description_html]"] = get_redactor_html(element);
+      return value;
+  }
+
+  function get_redactor_html(ele){
+    return jQuery(ele).children().find('.analysis_text').getCode();
+  }
+
+jQuery('.itil-analysis-form').live('submit', function (ev) {
+  var _this = jQuery(this);
+  var _type = _this.attr("id").fs_gsub("analysis_type_","");
+    _this.find('img[rel="cursor"]').remove(); // IE image upload fix
+    if (jQuery(this).children().find('.analysis_text').getCode().replace(/ +/g, "").replace(/(<([^>]+)>)/ig, "").replace(/\&nbsp;/g, "").replace(/<br>/g, "").length > 0 || _this.find('.redactor_editor img').length) {
+      _this.find('input[type=submit]').attr("disabled", true).val("<%= I18n.t('freshchat.loading') %>");
+      if (jQuery.browser.msie || jQuery.browser.msedge) {
+        _this.prepend("<input type='hidden' name='type' value='"+_type+"' />");
+        _this.prepend("<input id='analysis_description_html' type='hidden' name='"+_type+"[description_html]' />");
+        jQuery('#analysis_description_html').val(get_redactor_html(this));
+
+        _this.after('<iframe id="ie_ajax_iframe" class="hide" name="ie_ajax_iframe"></iframe>');
+        _this.attr('target', 'ie_ajax_iframe');
+        
+        jQuery('#ie_ajax_iframe').load(function(){
+          var res = jQuery('#ie_ajax_iframe').contents().find('#itil_analysis_options').html();
+          if(res != undefined){
+            analysisSuccessCallback(_this);
+            jQuery('#itil_analysis_options').html(res).find('.redactor_box > .redactor_box').removeClass('redactor_box').siblings().remove();
+          }
+        });
+      } else {
+        ev.preventDefault();
+        var _data = get_data(_this, _type);
+          _this.ajaxSubmit({
+            type: "post",
+            url: _this.attr("action"),
+            data: _data,
+            dataType: 'script',
+            iframe: false,
+            beforeSubmit: function (values, _this) {
+              var format = jQuery('<input type="hidden" rel="ajax_params" name="format" value="js" />');
+              _this.append(format);
+            },
+            success: function (data) {
+              if(!data.include('removeVirusAttachments')){
+                analysisSuccessCallback(_this);
+                if (jQuery.trim(data).length) {
+                  jQuery("[rel=analysis_form]").hide();
+                  jQuery(".size_exceeded").hide();
+                } else {
+                  jQuery(".size_exceeded").show();
+                }
+              }
+            }
+          });
+      }
+    } else {
+      return false;
+    }
+});
+
+function analysisSuccessCallback(_this){
+  _this.find('input[type=submit]').attr("disabled", false).val(_this.find('input[type=submit]').attr('defaultText'));
+  jQuery('.itil-analysis-form').hide('normal',function(){
+    if(_this.find('.add_option').size() > 0){
+      jQuery('#itil_add_analysis').show();
+    } 
+  });
+}
+
+  jQuery("[rel=edit_analysis_form]").live('click', function (e) {
+    e.preventDefault();
+    var _this = jQuery(this);
+    jQuery('#edit_analysis_form').hide();
+    jQuery('.itil_analysis_options_table .itil-description').show();
+    jQuery("#"+_this.data("type")+" .itil-description").hide().after("<div id='planning-loader' class='loading-box'></div>");
+    jQuery.ajax({
+      url: "<%= itil_edit_analysis_path(:mod => mod, :id => params[:id]) %>",
+      data: {
+        type: _this.data("type")
+      },
+      success: function (data) {
+        jQuery("#planning-loader").remove();
+        jQuery.scrollTo('.itil-content-title');
+      }
+    });
+  });
+
+  function loader_on_delete(element){
+      close_element = element.closest('.itil-sub-title');
+      close_element.hide();
+      close_element.siblings('.itil_desc_html').hide();
+      close_element.siblings('.loading-box').show();
+  }
+</script> 

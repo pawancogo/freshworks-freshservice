@@ -1,0 +1,173 @@
+<div class="item-list mt15" id="attach_asset">
+  <h3 class="title main-title <%unless @contract.associated_cis? %> hide <%end%>"> <%= t(ci_type_to_asset_type('itil.shared.associated_ci')) %></h3>
+  <% translation_key = t(contract_nomenclature(current_account.itam_powered_from_device42? ? 'cmdb.add_item' : 'cmdb.add_ci', @contract)) %>
+  <span class="no-data <%if @contract.associated_cis? %> hide <%end%>">
+      <h3 class="title">
+        <% associate_ci_path = list_ci_items_for_module_cmdb_items_path%>
+          <button id="itil_item_pmy" class="itil_item ficon-plus-0 lightgrey itil-add-link tooltip" title="<%= translation_key.html_safe %>" data-link="<%= associate_ci_path %>"><%= translation_key.html_safe %> </button>
+          </h3>
+         <%= render :partial => "itil/shared/associate_ci", :locals => { :triggerBtnId => "#itil_item_pmy, #itil_item_sec", :moduleName => "contract", :entityId => @contract.display_id, :associationInputVal => "cmdb_contract_contract_items_attributes_item_ids" }%>
+  </span>
+  <div class="associate_ci_list">
+    <% if current_account.itam_powered_from_device42? %>
+      <% contract_items = fetch_d42_contract_items(@contract) %>
+      <% contract_items.each do |item, record|%>
+        <div class="associate_ci_item" id="row_<%= record[:id]%>">
+          <span><%= record[:name] %></span>
+          <span><%= link_to_remote "", :url => detach_item_from_module_cmdb_contract_path(:request_id => item.id), :before => "var cmdb_row = jQuery(this);", :success => "after_delete(cmdb_row);", :method => :delete, :html => { :class  => "icon-remove delete_btn" }%></span>
+        </div>
+      <%end%>
+    <% else %>
+      <%@contract.contract_items.includes(:item).exclude_archived_ws({ join_table: :item, association_name: 'cmdb_config_items' }).each do |request|%>
+      <% next unless request.item.is_active? %>
+        <div class="associate_ci_item" id="row_<%= request.item.id%>">
+          <span><%= request.item.name%></span>
+          <span><%= link_to_remote "", :url => detach_item_from_module_cmdb_contract_path(:request_id => request.id), :before => "var cmdb_row = jQuery(this);", :success => "after_delete(cmdb_row);", :method => :delete, :html => { :class  => "icon-remove delete_btn" }%></span>
+        </div>
+      <%end%>
+    <% end %>
+    <div class="clear"></div>
+  </div>
+
+</div>
+<button id="itil_item_sec" class="itil_item second_add_link ficon-plus-0 lightgrey <%= "hide" unless (@contract.associated_cis?) %>" title="<%= translation_key.html_safe %>" data-link="<%= associate_ci_path %>"><%= translation_key %> </button>
+
+<%= javascript_tag do %>
+     var model_name = "<%= @contract.class.name.demodulize.downcase%>"
+     var itil_class_name = "<%= @contract.class.name.split('::').join('_').downcase%>"
+
+    if(model_name == "ticket"){
+      if(jQuery(".item-list").find('div.associate_ci_list').find('div.associate_ci_item').length > 0){
+        jQuery("#itil_item_sec").hide();
+      }
+    }
+	jQuery(document).on('change', '#ci_type_id', function(){
+    var data = { "type" : jQuery("#cmdb_contract_contract_type").val(), "status" : jQuery("#cmdb_contract_status").val() };
+    if(jQuery("#s2id_cmdb_contract_product_id").is(":visible")) {
+      data["product_id"] = jQuery("#cmdb_contract_product_id").val();
+    }
+    data["ci_type"] = jQuery(this).val();
+		jQuery.ajax({
+			url: "<%= fetch_selected_ci_items_cmdb_items_path%>",
+			data: data,
+      beforeSend: function(){
+        jQuery("#ci_items_table, #ci_items_table_filter").hide();
+        jQuery(".ci-loading").show();
+        jQuery('.modal-footer #itil_item_attach').addClass('disabled');
+        jQuery('#associate-ci-submit').addClass('disabled');
+      },
+			success: function(data){
+        jQuery('#ci-container').html(data);
+	      jQuery('#ci_items_table_filter').show();
+        jQuery("#search_filter").val("");			
+        var item_table = jQuery("#itil-item-list .modal-body").find(".items_of_ci").find('table tbody');
+        jQuery(".ci-loading").hide();
+        add_no_ci_row(item_table);
+      }
+	  })
+  })
+
+  function add_no_ci_row(item_table){
+    item_table.find('tr.no-ci').remove();
+    if(item_table.find('tr:visible').length == 0)
+      item_table.append("<tr class='no-ci'><td colspan='4' style='text-align:center'><div class='no-assets'></div><div class='pagination-centered no-assets-text'><b><%= t(ci_type_to_asset_type('cmdb.no_assets_msg_1')) %></b></div><div class='pagination-centered no-assets-text'><%= t('cmdb.no_assets_msg_2') %></div></td></tr>")
+  }
+
+  jQuery("body").off("click","input:checkbox[name=config_items]").on("click","input:checkbox[name=config_items]", function(){
+		var checkedCount;
+		checkedCount = jQuery("input:checkbox[name=config_items]:checked").length;
+      if(checkedCount > 0){
+        jQuery("#associate-ci-submit").removeClass("disabled");
+      }else{
+        jQuery("#associate-ci-submit").addClass("disabled");
+      }
+    });
+  
+  jQuery(document).on('click', '#associate-ci-submit', function(){
+      var cis_container = jQuery('.item-list').find('div.associate_ci_list');
+      var class_name = "<%= @contract.class.name.split("::").join('_').downcase%>";
+      var arr = jQuery("#"+class_name+"_contract_items_attributes_item_ids").val().split(",");
+      jQuery('.item-list').find('span.no-data').hide();  
+      if(model_name == "ticket"){
+      var selected = jQuery('input[type="radio"]:checked');
+      cis_container.find('div.associate_ci_item').remove();
+      cis_container.prepend("<div class='associate_ci_item' id='row_"+ selected.val() +"'><span>"+escapeHtml(selected.data('name'))+"</span><span class='icon-minus delete-row delete_btn'></span>");
+
+      jQuery("#"+class_name+"_contract_items_attributes_item_ids").val(selected.val());
+      selected.closest('tr').hide();
+      selected.removeAttr('checked');
+      }
+      else{
+        jQuery("input:checkbox[name=config_items]:checked").each(function(){
+          if(cis_container.find('#row_' +jQuery(this).val()).length == 0 ){
+          arr.push(jQuery(this).val());
+          cis_container.prepend("<div class='associate_ci_item' id='row_"+ jQuery(this).val() +"'><span>"+escapeHtml(jQuery(this).data('name'))+"</span><span class='icon-minus delete-row delete_btn'></span>");
+          jQuery('button.second_add_link').show();
+          jQuery(this).closest('tr').hide();
+          jQuery(this).removeAttr('checked');
+          }
+          jQuery("#"+class_name+"_contract_items_attributes_item_ids").val(jQuery.unique(arr).join(','));  
+        })
+        var item_table = jQuery("#itil-item-list .modal-body").find(".items_of_ci").find('table tbody');
+        add_no_ci_row(item_table);
+        jQuery('#itil-item-list').find('.modal-footer').remove();
+      }
+      jQuery('h3.main-title').show();
+      jQuery('#associate-ci-close').trigger('click');
+  })
+
+  jQuery(document).on('click', '.delete-row', function(){
+    if (<%= itam_powered_from_d42? %>) {
+      // D42 enabled - simple list management (like legacy flow)
+      var $row = jQuery(this).closest('div.associate_ci_item');
+      var removedId = $row.attr('id').split('_')[1];
+      
+      // Get the type from data attribute (set when item was added)
+      var type = $row.data('d42-type') || $row.data('asset-type');
+      
+      if (type) {
+        // Remove from the specific type list
+        var $input = jQuery("form[id*='cmdb_contract'] input[name='cmdb_contract[contract_items_attributes][" + type + "]']");
+        var next = ($input.val() || '').split(',').filter(function(id){ return id.length && id !== removedId; });
+        if (next.length) {
+          $input.val(next.join(','));
+        } else {
+          $input.remove();
+        }
+      }
+
+      // Remove the row from DOM
+      $row.remove();
+      
+      // Hide "Add" button if no items left
+      if (jQuery('.associate_ci_list .associate_ci_item').length) {
+        jQuery('#itil_item_sec, h3.main-title').hide();
+        jQuery('.item-list').find('span.no-data').show();
+      }
+    } else {
+      // D42 not enabled - use existing flow
+      after_delete(jQuery(this));
+      new_arr = jQuery("#"+itil_class_name+"_contract_items_attributes_item_ids").val().split(",");
+      var removed_item = jQuery(this).closest('div.associate_ci_item').attr('id').split('_')[1];
+      new_arr = jQuery.grep(new_arr, function(value){
+        return value !== removed_item;
+      });
+      jQuery("#"+itil_class_name+"_contract_items_attributes_item_ids").val(jQuery.unique(new_arr).join(","));
+    }
+  })
+
+ function after_delete(element){
+    row = element.closest('div.associate_ci_item');
+    if(row.parent().find('div.associate_ci_item').length == 1){
+      jQuery('#itil_item_sec, h3.main-title').hide();
+      jQuery('.item-list').find('span.no-data').show();
+    }
+    var table_content = jQuery('#itil-item-list .modal-body table');
+    table_content.find('tr.'+row.attr('id')).show();
+    table_content.find('tr.no-ci').remove();
+    row.remove();
+    jQuery('#itil-item-list').find('.modal-footer').remove();
+ }
+
+
+<%end%>

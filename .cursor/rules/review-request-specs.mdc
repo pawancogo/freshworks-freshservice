@@ -1,0 +1,233 @@
+---
+description: "Review guidelines for ITILDesk request specs converted from automation specs. 9-phase review: test coverage, coding standards, allow_any_instance_of audit, external mocking, feature flags, helper quality (reuse priority, v2/private blueprint caveat), assertions (deterministic, Sidekiq email), metadata, Rubocop."
+globs: spec/integration/**/*_spec.rb, components/*/integration_spec/**/*_spec.rb
+alwaysApply: false
+---
+
+# Request Spec Review Guidelines
+
+Post-generation review for specs converted from `freshservice_automation/`. Run after pipeline Step 7.
+
+For implementation details of any pattern below, see `request-spec-advanced-patterns.mdc`.
+
+| Reference spec | Source | Complexity |
+|---------------|--------|------------|
+| `spec/integration/user/esm_roles_spec.rb` | `esm_roles_spec.rb` | Simple CRUD, two auth patterns |
+| `spec/integration/user/restricted_group_api_agent_approval_spec.rb` | `restricted_group_api_agent_approval_spec.rb` | Email, approvals, cache clearing |
+| `spec/integration/user/restricted_group_api_spec.rb` | `restricted_group_api_spec.rb` | Access control, nested resources, formserv |
+| `spec/integration/user/restricted_group_enable_approval_api_spec.rb` | `restricted_group_enable_approval_api_spec.rb` | Approval attribute, pending approval |
+
+---
+
+## PHASE 1: TEST COVERAGE (CRITICAL)
+
+- [ ] Every automation `testId` maps to a request spec `testID:` — no missing, no extras
+- [ ] Same HTTP method, endpoint, status code, error body, payload, and actor as automation
+- [ ] Spec filename matches automation spec filename (e.g. `esm_roles_spec.rb` → `esm_roles_spec.rb`)
+- [ ] `it` description matches actual code behavior (trust CODE, not automation description)
+
+**Common deviations**: 403↔404 swap, view(id) vs list, wrong actor (admin vs agent), description says "private note" but code sends `private: false`.
+
+**Flag as CRITICAL** if any testId is missing or status code differs.
+
+---
+
+## PHASE 2: CODING STANDARDS
+
+**Required declaration order** in each spec:
+
+1. `include Integration::*` helpers
+2. `before_all { @account = make_account_current }`
+3. `let_it_be` (read-only lookups), then `let` (headers, API-created data)
+4. `before do` (per-test setup: `@account.make_current`, feature flags)
+5. `after do` (cleanup)
+6. Spec-local `def` helpers (orchestration only, no direct HTTP)
+7. `describe` groups organized by HTTP action
+
+**Checklist:**
+
+- [ ] `type: :request` on `RSpec.describe`
+- [ ] `before_all { @account = make_account_current }` (not `before(:all)`)
+- [ ] `let_it_be` for read-only lookups; `let` for API-created data (see advanced §1)
+- [ ] No unused `let` blocks
+- [ ] Repeated assertions (5+) extracted into helpers (e.g. `expect_forbidden_response`)
+- [ ] `restore_test_context` present when spec creates nested resources via API (see advanced §3)
+- [ ] `after` block cleans up: `Account.reset_current_account; Thread.current[:workspace] = nil`
+- [ ] Only `Integration::*` helpers from `spec/support/integration/` — no `RolesHelper`, `UsersHelper` (controller-spec helpers must not bleed in)
+- [ ] No direct HTTP calls in spec body — all via Integration helpers
+
+**Flag as CRITICAL** if missing `type: :request`, `before_all`, or a controller-spec helper is included from outside `spec/support/integration/`.
+
+---
+
+## PHASE 3: `allow_any_instance_of` AUDIT
+
+Each usage must have a comment explaining WHY the instance is inaccessible.
+
+**Acceptable** (instances are created internally by Rails, inaccessible to test code):
+
+| Class | Why inaccessible |
+|-------|-----------------|
+| `SecretGroupsFeature` | `before_create_for_account` callback fires during `Feature#create` — **prefer account flag instead** (see advanced §2) |
+| `Itil::ItTaskForm` | Form instance created internally during task validation callbacks |
+| `Catalog::Item` | `after_save :fields_save` fires before test can access the instance |
+| `Mail::Message` | Mail instances created internally by ActionMailer |
+
+**Must fix**: Replace `allow_any_instance_of(SecretGroupsFeature)` with account flag. Replace `define_singleton_method` with `allow(instance).to receive(...)`.
+
+**Flag as CRITICAL** if `allow_any_instance_of` is used where proper setup would work.
+
+---
+
+## PHASE 4: EXTERNAL SERVICE MOCKING
+
+| Service | Spec-level stub needed? |
+|---------|------------------------|
+| Central | **No** — globally stubbed via `to_rack(FakeCentralServ)` |
+| FreshID | **No** — agent creation doesn't make outbound calls |
+| EmailServ | **No** — MockSmtp intercepts at `Mail::Message` level |
+| FormServ | **Only for tasks/catalog items** — use `to_return` with minimal JSON, NOT `to_rack(FakeFormserv)` (see advanced §5) |
+
+**Flag as HIGH** if `stub_request` exists for Central, FreshID, or EmailServ — these are automation framework artifacts.
+
+---
+
+## PHASE 5: FEATURE FLAG HANDLING
+
+- [ ] Cache clearing before `enable_feature`: `clear_account_features_cache` + `features.reload`
+- [ ] `secret_groups`: use account flag approach, NOT `allow_any_instance_of` (see advanced §2)
+- [ ] Use `enable_<flag>!` dynamic method for account flags — **never** use verbose `account_additional_settings.update!(flags: ...merge(...))`
+- [ ] `after` block cleans up **every** flag/feature enabled in `before`:
+  - Flags: `@account.clear_<flag>!` (e.g. `clear_restricted_groups_in_secondary_workspaces!`)
+  - Non-blocking features (`:custom_roles`, `:agent_assignability`): `disable_feature(:feature_name)`
+  - Blocking features (`:secret_groups`): `disable_feature(:secret_groups)` — safe after flag is cleared
+- [ ] `make_account_current` called before disabling features in `after` (ensures `Account.current` is set)
+
+**Flag as CRITICAL** if features/flags enabled in `before` are not cleaned up in `after`.
+**Flag as HIGH** if verbose `account_additional_settings.update!(flags:...)` is used instead of `enable_<flag>!`.
+
+---
+
+## PHASE 6: HELPER METHOD QUALITY
+
+### 6.1 Endpoint Mapping (CRITICAL)
+
+v2 automation endpoints → v2 helpers. Private endpoints → private helpers. Never substitute.
+
+### 6.2 Helper Reuse Priority (HIGH)
+
+1. v2 helper exists → use it with `headers`
+2. Only private exists → use it with `cookie_headers`
+3. Neither → create new
+
+**Flag as HIGH** if a new v2 helper is created when an identical private helper exists (for actions with same response).
+
+### 6.3 v2 vs Private Blueprint Caveat (CRITICAL)
+
+| Resource | Same response | Different response |
+|----------|--------------|-------------------|
+| Agents | create, update, delete, reactivate, convert, forget | **show, index** — private loses `member_of_pending_approval` |
+| Groups | All | None |
+| Roles | None | **show, index** — different field sets |
+
+**Flag as CRITICAL** if test asserts `member_of_pending_approval` using private API helper.
+
+### 6.4 New Helper Standards
+
+- [ ] API-based, accepts `headers:`, returns `parse_response_body`
+- [ ] YARD docs, `════` section dividers
+- [ ] Object lookup: `Model.find(result.dig('resource', 'id'))` when AR object needed
+
+---
+
+## PHASE 7: ASSERTION QUALITY
+
+### 7.1 HTTP Status — Deterministic & Symbolic (CRITICAL)
+
+- [ ] Symbolic names (`:forbidden`, not `403`)
+- [ ] Deterministic — no `be_in([200, 202])`
+
+**Flag as CRITICAL** if `be_in` is used for HTTP status.
+
+### 7.2 Error Body — Assert Structure, Not Just Status
+
+Access denied (403) JSON shape:
+```ruby
+{ "code": "access_denied", "message": "You are not authorized to perform this action." }
+```
+
+Validation error (400) JSON shape:
+```ruby
+{ "description": "Validation failed", "errors": [{ "field": "member_of", "message": "...", "code": "invalid_value" }] }
+```
+
+- [ ] Access denied: assert `json['code']` + `json['message']`
+- [ ] Validation: assert `json['description']`, `json.dig('errors', 0, 'field')`, `json.dig('errors', 0, 'code')`
+- [ ] Dynamic messages: use `include` not `eq`
+
+### 7.3 Email Assertions (HIGH)
+
+- [ ] Triggering call wrapped in `Sidekiq::Testing.inline!` — without it, MockSmtp captures nothing
+- [ ] `inline!` scoped narrowly — only the triggering request, not entire test
+
+**Flag as HIGH** if email assertions exist without `Sidekiq::Testing.inline!`.
+
+### 7.4 Positive Tests
+
+- [ ] Assert response body content, not just status
+
+---
+
+## PHASE 8: METADATA
+
+- [ ] Every `it` has `testID:` mapped from automation source
+- [ ] No `severity:`, `story:`, `feature:`, `squad:`, `map_step_id:`, `soft_assert:` tags
+- [ ] `type: :request` metadata
+- [ ] Spec in domain subfolder (`spec/integration/user/`, not `spec/integration/` root)
+- [ ] Filename matches automation spec
+
+---
+
+## PHASE 9: RUBOCOP (MANDATORY GATE)
+
+- [ ] Run `bundle exec rubocop` on **every** file in the conversion's touched-path set (spec files **and** new/modified helpers under `spec/support/integration/`), not only the main spec file — must exit with **zero offenses** (same scope as **Gate 7** in `batch_conversion_orchestrator.mdc`).
+
+```bash
+bundle exec rubocop path/to/spec.rb [path/to/helper.rb ...]
+```
+
+Fix all offenses (use `rubocop -A` for safe autocorrect where appropriate; manual fixes otherwise). Re-run until **exit code 0** for the touched paths. The spec is **not READY FOR PR** until RuboCop passes.
+
+- [ ] After fixing any RuboCop offenses, re-run RSpec for affected specs to confirm all examples still pass.
+
+Minimum checks (also caught by the linter):
+- [ ] `# frozen_string_literal: true`
+- [ ] No `Performance/TimesMap` — use `Array.new(n) { ... }`
+- [ ] `Metrics/AbcSize` ≤ 25, `Metrics/MethodLength` ≤ 30
+- [ ] Single-quoted strings, `%w[]` word arrays
+
+---
+
+## REVIEW SUMMARY TEMPLATE
+
+```
+## Coverage
+- Automation testIDs: [list]
+- Request spec testIDs: [list]
+- Missing: [list or "None"]
+
+## Standards
+- [ ] Structure, helpers, let rules, assertions, cleanup
+
+## Helper Quality
+- [ ] Reuse priority followed, blueprint caveat respected
+
+## allow_any_instance_of: [count] usages, [count] replaceable
+## External Mocking: [PASS/FAIL]
+## Rubocop: [PASS/FAIL]
+
+## Issues
+### CRITICAL: [list or "None"]
+### HIGH: [list or "None"]
+### SUGGESTION: [list or "None"]
+```

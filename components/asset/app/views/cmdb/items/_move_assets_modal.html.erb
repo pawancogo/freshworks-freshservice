@@ -1,0 +1,232 @@
+<% submit_url = bulk_page ? update_multiple_cmdb_items_path : cmdb_item_path(@config_item) %>
+
+<div id='asset-move-to-side-modal'>
+  <div class="sideModal-wrapper hide move-assets-modal" id="sideModal-wrapper">
+    <a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+    <%= form_for :cmdb_config_item, :url => submit_url, :remote => true, :html => {:id => "move_to_bulk_update_config_items", :multipart => true} do |f| %>
+      <div class="sideModal">
+        <div class="header-sideModal">
+          <h2 class="move-asset-heading"><%= I18n.t('cmdb.items.move_assets') %></h2>
+        </div>
+        <div class="sideModal-content">
+              <div id="show_info_message">
+                <span class="inline-messages-icon">
+                  <img
+                    src="<%= asset_path('admin-home/info-circle.svg')%>"
+                    class="feature-icon"
+                  />
+                </span>
+                <span class="alert-content"> <%= t("cmdb.items.status_page_alert")%> </span>
+              </div>
+              <div class="row-fluid">
+                <span class="span12 assets-dropdown pt12">
+                  <label class="asset-field-label"><%= required_star(I18n.t('js_translations.common.workspace')) %></label>
+                  <%= render :partial => "/helpdesk/tickets/containers/workspace", locals:  { name: 'move_to_asset_workspace_dropdown', options: Workspace.dropdown_choices_by_privilege(:manage_ci), selected_val: nil, required: true } %>
+                </span>
+              </div>
+
+              <div class="row-fluid">
+                <span class="span12 assets-dropdown">
+                  <label class="asset-field-label"><%= t("cmdb.items.new.group") %></label>
+                  <input type='hidden' id = 'move_to_agent_group_dropdown'/>
+                </span>
+              </div>
+
+              <div class="row-fluid">
+                <span class="span12 assets-dropdown">
+                  <label class="asset-field-label"><%= t("cmdb.items.new.managed_by") %></label>
+                  <%= select_tag 'agent_id', "<option></option>".html_safe, { id: "move_to_agents_dropdown", class: "select2 field", "placeholder" => t('cmdb.items.select_agent'), "disabled" => true } %>
+                </span>
+              </div>
+        </div>
+          <div class="footer-sideModal">
+              <button type="reset" class="btn close-sideModal-btn"><%= t('cmdb.ci_type.cancel') %></button>
+              <button type="submit" id='move_to_submit_btn' class="btn btn-primary" disabled="true"><%= I18n.t('cmdb.items.new.move') %></button>
+          </div>
+      </div>
+    <% end %>
+  </div>
+</div>
+
+<script>
+  jQuery(document).ready(function() {
+    var moveToWorkspaceDropdown = jQuery('#move_to_asset_workspace_dropdown');
+    jQuery('#show_info_message').hide();
+    jQuery('body').on('click', '.close-sideModal, .close-sideModal-btn', function(){
+      jQuery('#show_info_message').hide();
+      jQuery(moveToWorkspaceDropdown).select2('val', '');
+      jQuery("#move_to_submit_btn").attr("disabled", true);
+    });
+    setTimeout(function(){
+        ItilUtil.redefineWsSelect2("#move_to_asset_workspace_dropdown");
+    }, 0);
+    var moveToAgentGroupDropdown = jQuery('#move_to_agent_group_dropdown');
+    var moveToAgentsDropdown = jQuery('#move_to_agents_dropdown');
+    jQuery(moveToAgentGroupDropdown).select2({
+      placeholder: '<%= I18n.t('cmdb.items.select_group').html_safe %>',
+      minimumResultsForSearch: -1,
+      data: { id: '', text: '' }
+    });
+    jQuery(moveToAgentGroupDropdown).select2("enable", false);
+    jQuery(moveToWorkspaceDropdown).on('change', function () {
+      jQuery("#move_to_submit_btn").attr("disabled", false);
+      workspaceId = jQuery(moveToWorkspaceDropdown).val();
+      populateGroups(workspaceId);
+      checkStatusPageAssociation(workspaceId,false);
+      if(<%= !bulk_page %>){
+        populateAgents(workspaceId);
+      }else{
+        jQuery(moveToAgentsDropdown).select2('val', '');
+      }
+    });
+
+    jQuery(moveToAgentGroupDropdown).on('change', function () {
+      var groupId = jQuery(moveToAgentGroupDropdown).val();
+      if(groupId){
+        jQuery.ajax({
+          type: 'GET',
+          url: '/helpdesk/commons/group_agents/'+ groupId,
+          contentType: 'application/text',
+          success: function(html_options){
+            jQuery(moveToAgentsDropdown).html(html_options).trigger('change');
+            jQuery(moveToAgentsDropdown).select2("enable", true);
+          }
+        });
+      }else if(<%= !bulk_page %>){
+        workspaceId = jQuery(moveToWorkspaceDropdown).val();
+        populateAgents(workspaceId);
+      }else if(<%= bulk_page %>){
+        jQuery(moveToAgentsDropdown).empty().select2('val', '');
+      }
+    });
+
+    function getModalData() {
+        data_hash = {
+          'workspace_id': jQuery(moveToWorkspaceDropdown).val(),
+          'agent_id': jQuery(moveToAgentsDropdown).val() || null,
+          'group_id': jQuery(moveToAgentGroupDropdown).val() || null
+        }
+        return data_hash;
+    }
+
+    jQuery(document).on('click', "#move_to_submit_btn", function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        updateParams = getModalData();
+        if(<%= bulk_page %>){
+          selected_ids = []
+          jQuery('.chkbox:checked').each(function(item) {
+              selected_ids.push(jQuery(this).attr('id'));
+          });
+          updateParams['ids'] = selected_ids.toString();
+          jQuery.ajax({
+            url: '/cmdb/items/update_multiple',
+            data: ItilUtil.protoJSONStringify({ cmdb_config_item: updateParams }),
+            type: "POST",
+            contentType: "application/json",
+            success: function(result) {
+              jQuery('.move-assets-modal .close-sideModal').trigger('click');
+            }
+          });
+        } else {
+          if (!jQuery('#move_to_bulk_update_config_items').valid()) return;
+          jQuery.ajax({
+            url: '<%= submit_url %>',
+            type: 'PUT',
+            dataType: 'json',
+            data: { move_to: true, cmdb_config_item: updateParams },
+            success: function(data) {
+              if(data.success) {
+                toastr.success("<%= t("cmdb.items.updated", ci_name: @config_item&.name&.to_str&.camelize).html_safe %>");
+                jQuery('.move-assets-modal .close-sideModal').trigger('click');
+                window.location.reload();
+              } else {
+                  toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+              }
+            },
+            error: function(data){
+              toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+            }
+          });
+        }
+    });
+
+    function populateGroups(workspaceId) {
+      var agentGroupUrl = API_V2_PATH + "/workspaces/" + workspaceId + "/agent-groups";
+      privateApiAjax(
+        {
+          url: agentGroupUrl,
+          type: "GET",
+          contentType: "application/json",
+          success: function(groups) {
+            jQuery(moveToAgentGroupDropdown).select2("enable", true);
+            moveToAgentGroupDropdown.select2('destroy');
+            groups.unshift({'id': '' , 'text': '...' });
+            jQuery(moveToAgentGroupDropdown).select2({
+              placeholder: '<%= I18n.t('cmdb.items.select_group').html_safe %>',
+              data: groups,
+              minimumResultsForSearch: -1,
+              processResults: function (data) {
+                return { results: data };
+              }
+            });
+          }
+        }
+      );
+    }
+
+    function populateAgents(workspaceId) {
+      var agentsUrl = API_V2_PATH + "/workspaces/" + workspaceId + "/agents";
+      privateApiAjax(
+        {
+          url: agentsUrl,
+          type: "GET",
+          contentType: "application/json",
+          success: function(result) {
+            jQuery(moveToAgentsDropdown).select2("enable", true);
+            moveToAgentsDropdown.empty();
+            moveToAgentsDropdown.append(new Option("...", "", false, true));
+            jQuery.each(result['agents'], function(index, object) {
+              moveToAgentsDropdown.append(new Option(object.name, object.id));
+            });
+            moveToAgentsDropdown.select2('destroy');
+            moveToAgentsDropdown.select2({
+              placeholder: '<%= I18n.t('cmdb.items.select_agent').html_safe %>',
+              minimumResultsForSearch: -1
+            });
+          }
+        }
+      );
+    }
+  });
+
+  function checkStatusPageAssociation(workspaceId, deleteAsset) {
+    if(<%= bulk_page %>) {
+      var assetIds = []
+      jQuery('.chkbox:checked').each(function(item) {
+        assetIds.push(jQuery(this).attr('id'));
+      });
+      checkAssetAssociatedWithStatusPage(assetIds, this.asset_view.allAssets, workspaceId);
+    }
+    else {
+      jQuery('#show_info_message').hide();
+      var currentworkspaceId = '<%= @config_item&.workspace_id %>';
+      var assetId = '<%= @config_item&.display_id %>';
+      if(workspaceId !== currentworkspaceId) {
+         checkAssetAssociatedWithStatusPage(assetId, false, currentworkspaceId);
+      }
+    }
+  }
+
+  function checkAssetAssociatedWithStatusPage (assetId, allAssets, workspaceId) {
+    var isStatuePageFeatureEnabled = <%= current_account.features_included?(:status_page) %>;
+    isStatusPageComponentAssociated(assetId, allAssets, workspaceId, isStatuePageFeatureEnabled).then(function(isAssociated) {
+        if(isAssociated){
+          jQuery('#show_info_message').show();
+        }
+        else{
+          jQuery('#show_info_message').hide();
+        }
+    });
+  }
+</script>

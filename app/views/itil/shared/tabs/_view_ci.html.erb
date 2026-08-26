@@ -1,0 +1,249 @@
+<%@req_item = @ticket.requested_catalog_items.first if @ticket && @ticket.loaner_service_request?%>
+<% @item = @ticket if defined? @ticket %>
+<div id="cmdb-request-container" class="cmdb-request-container ticket-associated-asset-section">
+	<%= render :partial => "itil/shared/list_ci_in_module_view", locals: {item: @item, req_item: @req_item}%>
+</div>
+
+<%if edit_privilege?(@item) %>
+	<%= form_for @item, url: send("attach_ci_itil_#{demodulize_item(@item)}_path", {id: @item.display_id}), method: :put, remote: true, html: { class: "hide ci_for_modules", :'data-domhelper-name' => "assetAssociated"} do |form|%>
+
+		<%= form.fields_for :cmdb_requests_attributes do |request|%>
+	    	<%= request.hidden_field :item_ids%>
+	  	<%end%>
+	<%end%>
+	<%if view_cmdb? %>
+		<%
+			has_no_entries = (@req_item || @item).config_items.exclude_archived_ws.empty?
+			has_no_entries &&= (@req_item || @item).applications.empty? if (@req_item || @item).respond_to?(:applications) # applications is not applicable for PCR for now
+		%>
+		<div class="ficon-plus-0 lightgrey ci-add-link <%= 'hide' if has_no_entries %>" >
+			<% hsh = {}%>
+				<% if @ticket && @ticket.service_request?%>
+			  <%if @ticket.loaner_service_request?%>
+			    <%hsh[:ticket_id] = @ticket.display_id%>
+			  <%else%>
+			    <%hsh[:usage_type] = Catalog::ItemConstants::ITEM_TYPE[:permanent]%>
+			  <%end%>
+			<%end%>
+			<% associate_ci_path = @ticket ? list_ci_items_for_module_cmdb_items_path({:requester_id => @item.requester_id}.merge(hsh)) : list_ci_items_for_module_cmdb_items_path%>
+			<% text = t('itil.tabs.replace_ci') if @req_item%>
+		<button id="add_ci" class="itil_item second_add_link" data-field-section="config_item_ids">
+			<% if text %>
+				<%= text %>
+			<% else %>
+				<%= current_account.itam_powered_from_device42? ? t('itil.ci_type.submit') : t(ci_type_to_asset_type('cmdb.add_ci')) %>
+			<% end %>
+		</button>
+		<%= render :partial => "itil/shared/associate_ci", :locals => {
+			:moduleName => demodulize_item(@item), :triggerBtnId => ".itil-add-link, .ci-add-link, #add_ci, #itil_item_sec", :entityId => @item.display_id, :requesterId => (@item.requester_id if Account.current.users.exists?(id: @item.requester_id)),
+			:associationInputVal => "itil_".concat(demodulize_item(@item), "_cmdb_requests_attributes_item_ids"), :updateServerSide => true,
+			:assetTypeId => (@req_item.item.ci_type_id if @req_item), :loanerServiceReq => @ticket && @ticket.loaner_service_request?
+		} %>
+	</div>
+	<%end%>
+<%end%>
+<div class="clear"></div>
+<div class="sideModal-wrapper hide edit-fulfilled-assets-form" id="sideModal-wrapper">
+    <a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+    <div class="sideModal">
+    	<div class="header-sideModal">
+    		<h2 class="attach-heading"><%= t('catalog.item.edit_fulfillment') %></h2>
+    		<div id='edit-fulfilled-asset-sub'><%= t('catalog.item.edit_fulfilled_asset_sub') %></div>
+		</div>
+		<div class="sideModal-content" id="edit-fulfilled-asset" data-flow="update">
+			<%= render :partial => "/catalog/request_items/fulfill_items_details", :locals => { :requested_item => {}, :flow => 'edit' } %>
+		</div>
+		<div class="footer-sideModal hide">
+	  	</div>
+    </div>
+</div>
+
+<script type="text/javascript">
+jQuery('document').ready(function($) {
+  var ciTabContainer = jQuery('[data-ci-container="ci_request"]'),
+      hide_ci_link = ciTabContainer.hasClass('hide_ci_link'),
+      disable_ci_link = ciTabContainer.hasClass('disable_ci_link'),
+      dataFieldSec = jQuery("button[data-field-section='config_item_ids']");
+
+    if (hide_ci_link){
+      dataFieldSec.addClass('hide');
+    } else {
+      dataFieldSec.removeClass('hide');
+    }
+
+    if (disable_ci_link){
+      dataFieldSec.addClass('disabled');
+    } else {
+      dataFieldSec.removeClass('disabled');
+    }
+
+
+	trigger_event('associate_asset_btns_loaded',{});
+	var options = {
+		partially_fulfilled_stage : <%= Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:partially_fulfilled] %>,
+		fulfilled_stage           : <%= Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:fulfilled] %>,
+		department_search_enabled: <%= department_search_enabled? %>,
+		delete_asset_title        : "<%= t(ci_type_to_asset_type('catalog.item.fulfill_delete_title'))%>",
+		delete_asset_text         : "<%= t(ci_type_to_asset_type('catalog.item.fulfill_hardware_delete'))%>",
+		delete_asset_text_consumable : "<%= t(ci_type_to_asset_type('catalog.item.fulfill_consumable_delete'))%>",
+		delete_software_text         : "<%= t('catalog.item.fulfill_delete_software_text')%>",
+		delete_software_title : "<%= t('catalog.item.fulfill_delete_software_header')%>"
+	};
+
+	if($('.sideModal-wrapper.edit-fulfilled-assets-form').length > 1) {
+		$('body > .sideModal-wrapper.edit-fulfilled-assets-form').remove();
+	}
+
+	var fulfilServiceRequest = new FulfilServiceRequest(options);
+	fulfilServiceRequest.init();
+		
+	jQuery("body").off("click","#add_ci,#itil_item_sec").on("click","#add_ci,#itil_item_sec", function(e){
+		e.preventDefault();
+    	var associate_ci_url="<%= associate_ci_path %>";
+		var is_loaner_request=<%= (@ticket && @ticket.loaner_service_request?) ? true : false  %>;
+		show_associate_asset_panel(associate_ci_url, is_loaner_request);
+    });
+    
+    var $edit_fulfilled_asset_form = jQuery('.edit-fulfilled-assets-form');
+	$edit_fulfilled_asset_form.find('#fl-assign').text("<%= t('general.update')%>");
+	$edit_fulfilled_asset_form.find('#fl-back').text("<%= t('general.cancel')%>");
+	
+}); // end of document ready
+
+
+	var model_name = "<%= demodulize_item(@item)%>";
+ 	var itil_class_name = "<%= @item.class.name.split("::").join('_').downcase%>";
+	if(jQuery("div.cmdb-request-container").find('table.cmdb_requests tbody tr').length == 0){
+		jQuery("div.cmdb-request-container").find('table.cmdb_requests').hide();
+		jQuery("div.cmdb-request-container").find('div#empty_notes').show();
+	}
+
+	jQuery('#add_ci').die("click.ci").live('click.ci', function(){
+		jQuery("#associate-ci-submit").addClass("disabled");
+		if(jQuery('input[name="config_items"]').is(':checked')){
+			jQuery("#itil-item-list-submit").removeClass('disabled');
+		}
+		else{
+			jQuery("#itil-item-list-submit").addClass('disabled');
+		}
+	});
+
+  // Remove content on close
+  jQuery(document).on('click', '.associate-ci-form .close-sideModal, .associate-ci-form  #associate-ci-close', function (e) {
+      jQuery('.associate-ci-form .sideModal .sideModal-content').empty();
+  
+  });
+
+	jQuery("body").off("click","input:radio[name=config_items], input:checkbox[name=config_items]").on("click","input:radio[name=config_items], input:checkbox[name=config_items]", function(){		
+		var checkedCount;
+		<%if @ticket && @ticket.loaner_service_request?%>
+		    checkedCount = jQuery("input:radio[name=config_items]:checked").length;
+		<%else%>
+			checkedCount = jQuery("input:checkbox[name=config_items]:checked").length;
+		<%end%>
+		if(checkedCount > 0){
+			jQuery("#associate-ci-submit").removeClass("disabled");
+		}else{
+			jQuery("#associate-ci-submit").addClass("disabled");
+		}
+	});
+	jQuery("#associate-ci-submit").die('click').live('click', function(){
+
+		var arr = jQuery("#"+itil_class_name+"_cmdb_requests_attributes_item_ids").val().split(",");
+		if(arr.length == 1 && arr[0] == "") { // for an empty string, split(",") returns an array with one empty string
+			arr = [];
+		}
+		var selected_values;
+		<%if @ticket && @ticket.loaner_service_request?%>
+			arr=[];
+	        selected_values=jQuery("input:radio[name=config_items]:checked");
+		<%else%>
+			selected_values=jQuery("input:checkbox[name=config_items]:checked")
+		<%end%>
+		selected_values.each(function(){
+	          	arr.push(jQuery(this).val());
+	          	jQuery(this).closest('tr').hide();
+	          	jQuery(this).removeAttr('checked');
+	        	jQuery("#"+itil_class_name+"_cmdb_requests_attributes_item_ids").val(arr.uniq().join(','));
+			});
+		item_table = jQuery("#itil-item-list .modal-body").find('table#ci_items_table tbody');
+		add_no_ci_row(item_table);
+		loading_box("#cmdb-request-container");
+		jQuery('form.ci_for_modules').submit();
+		jQuery('.associate-ci-form #associate-ci-close').trigger('click');
+	})
+
+   jQuery('.associate-ci-form #ci_type_id').die('change').live('change', function(){
+        var data;
+        if(jQuery(this).val() == "ticket_requester_id")
+        	data = {"requester_id" : "<%= @item.requester_id%>"};
+    	else
+    		data = {"ci_type": jQuery(this).val()};
+		jQuery.ajax({
+			url: "<%= fetch_selected_ci_items_cmdb_items_path(hsh)%>",
+			data: data,
+      		beforeSend: function(){
+        		jQuery("#ci_items_table, #ci_items_table_filter").hide();
+        		jQuery(".ci-loading").show();
+        		jQuery('#associate-ci-submit').addClass('disabled');
+    		},
+			success: function(data){
+				jQuery('#ci-container').html(data);
+             	jQuery(".ci-loading").hide();
+				jQuery("#ci_items_table_filter").show();
+				jQuery("#search_filter").val(""); 
+             	item_table = jQuery("#itil-item-list .modal-body").find('table#ci_items_table tbody');
+				add_no_ci_row(item_table);
+    		}
+		})
+});
+
+/* rails 3 ajax callback */
+jQuery('.ci_for_modules').on('ajax:success', function(){
+	if(typeof(after_complete) != "undefined"){
+		after_complete();
+	}
+});
+
+ function after_delete(element){
+ 	new_arr = jQuery("#"+itil_class_name+"_cmdb_requests_attributes_item_ids").val().split(",");
+    var removed_item = element.closest('tr').attr('id').split('_')[1];
+    new_arr = jQuery.grep(new_arr, function(value) {
+      return value != removed_item;
+    });
+    jQuery("#"+itil_class_name+"_cmdb_requests_attributes_item_ids").val(jQuery.unique(new_arr).join(","));
+ 	var parent = element.closest('tr');
+ 	var table_content = jQuery('div.items_of_ci').find('table#ci_items_table');
+ 	ci_count = parent.siblings().length;
+ 	table_content.find('tr.' + parent.attr('id')).show();
+ 	table_content.find('tr.no-ci').remove();
+ 	if( ci_count > 0 ){
+ 		jQuery('span#ciCount').text('(' + ci_count + ')');
+ 	}else{
+ 		jQuery('span#ciCount').text('')
+ 	}
+ 	jQuery('.twipsy').remove();
+ 	parent.hide().remove();
+	if(jQuery('table.cmdb_requests').has('tr').length == 0)
+	{
+		jQuery("#ci #empty_notes").show();
+		jQuery("#add_ci").parent().hide();
+		<%if @req_item && current_user.agent? %>
+			var replace_action= jQuery('form.ci_for_modules').attr('action');
+			replace_action=replace_action.replace("replace","attach");
+			jQuery('form.ci_for_modules').attr('action',replace_action);
+		<%end%>
+	}
+	else
+	{
+		jQuery("#add_ci").parent().show();
+		trigger_event('associate_asset_btns_loaded',{});
+	}
+}
+
+   function add_no_ci_row(item_table){
+    item_table.find('tr.no-ci').remove();
+    if(item_table.find('tr:visible').length == 0)
+      item_table.append("<tr class='no-ci' id='no_ci_data'><td colspan='4'><div class='no-assets'></div><div class='pagination-centered no-assets-text'><b><%= t(ci_type_to_asset_type('cmdb.no_assets_msg_1')) %></b></div><div class='pagination-centered no-assets-text'><%= t('cmdb.no_assets_msg_2') %></div></td></tr>")
+   }
+</script>

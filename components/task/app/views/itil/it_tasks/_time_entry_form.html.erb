@@ -1,0 +1,187 @@
+<%
+	task_list = tasks.map { |obj| [obj['title'], obj['display_id']] }
+	agent_list = @users.each_with_object([]) do |(id, user),arr|
+		arr.push([user.name_with_suffix, user.id]) if user && !user.deactivated_agent?
+	end
+
+	if type == :edit
+		user = @users[time_entry["user_id"]] ? @users[time_entry["user_id"]] : @removed_members[time_entry["user_id"]]
+		if user&.deactivated_agent?
+			agent_list << [user.deactivated_name,user.id]
+		else
+			agent_list << [user['name'], user['id']] unless @users[time_entry["user_id"]]
+		end
+		selected_task = tasks.find {|x| x['id'] == time_entry["it_task_id"]}
+	end
+	
+	default_date = (Time.zone.now < project["start_date"] || Time.zone.now > project["end_date"]) ? project["start_date"].to_date : Time.zone.now
+%>
+
+<div class="title-text">
+	<%= (type == :new)? t("project_tasks.sidepane.time_enteries.new_time_entry") : t("project_tasks.sidepane.time_enteries.edit_time_entry") %>
+</div>
+
+<ul>
+	
+	<li class="row-fluid">
+		<div class="time-entry-label">
+			<%= f.label :task_id, required_star(t('project_tasks.sidepane.time_enteries.task')) %>	
+		</div>
+		<div>
+			<% if type == :new %>
+				<%= f.select :task_id, task_list, {:include_blank => false}, {:class => "select2 w80 required", :id => "time_entry_task_id"} %>
+			<% else %>
+				<%= f.select :task_id, options_for_select(task_list, selected: selected_task["display_id"]), {:include_blank => false}, {:class => "select2 w80 required", :disabled => true, :id => "time_entry_task_id" } %>
+			<% end %>
+	     </div>
+	</li>
+
+	<li class="row-fluid">
+		<div class="time-entry-label">
+			<%= f.label :user_id, required_star(t('project_tasks.sidepane.time_enteries.agent')) %>	
+		</div>
+		<div>
+			<% if type == :new %>
+          		<%= f.select :user_id, agent_list, {:include_blank => false}, {:class => "select2 w80 required", :id => "time_entry_user_id"} %>
+          	<% else %>
+          		<%= f.select :user_id, options_for_select(agent_list, selected: user["id"]), {:include_blank => false}, {:class => "select2 w80 required", :selected => user['id'], :disabled => true, :id => "time_entry_user_id" } %>
+          	<% end %>
+        </div>
+	</li>
+
+	<li class="row-fluid">
+		<div class="time-entry-label">
+			<%= f.label :hhmm, t('project_tasks.sidepane.time_enteries.hours')%>
+		</div>
+		<div class="duration_bill_container">
+			<% if type == :new %>
+				<%= f.text_field :hhmm, {:size => 6, :class => "w35 hhmm_time_duration", :autocomplete => "off", :placeholder => "HH:MM" } %>
+			<% else %>
+				<%= f.text_field :hhmm, {:size => 6, :class => "w35 hhmm_time_duration", :autocomplete => "off", :placeholder => "HH:MM", :value => get_time_in_hours(time_entry['running_time']) }  %>
+			<% end %>
+			<span>
+				<label class="billing_hours">
+					<%= f.check_box(:billable, {:checked => (type == :new) ? true : time_entry['billable']} )%> 
+					<label class="text"><%= t('project_tasks.sidepane.time_enteries.billable')%></label>
+				</label>
+			</span>
+		</div>
+		<div class="tip w80"><%= t('project_tasks.sidepane.time_enteries.hours_format_tip') %> </div>
+	</li>
+
+
+	<li class="row-fluid">
+		<div class="time-entry-label">
+			<%= f.label :executed_at, t('project_tasks.sidepane.time_enteries.on')%>
+		</div>
+		<div class="date-input-grp">
+			<% datepicker_id = type == :new ? "executed_at_new" : "executed_at_#{time_entry['id']}" %>
+			<%= f.text_field :executed_at, 
+						:value => formated_date((type == :new ? default_date : time_entry['executed_at']), {:format => :short_day_separated, :include_year => true,:translate => false}), 
+						:size => 10, :class => "w80 executed_at datepicker", :id => datepicker_id, :readonly => true %>
+			
+			<span class="ficon-calendar"></span>
+			
+		</div>
+	</li>
+
+
+	<li class="row-fluid">
+		<div class="time-entry-label">
+			<%= f.label :note, t('project_tasks.sidepane.time_enteries.note')%>
+		</div>
+		<div>
+			<% if type == :new %>
+				<%= f.text_area :note, {:rows => 3, :class => "paragraph auto-height", :placeholder => "Enter your text here"} %>
+			<% else %>
+				<%= f.text_area :note, {:rows => 3, :class => "paragraph auto-height", :placeholder => "Enter your text here", :value => time_entry['note']} %>
+			<% end %>
+		</div>
+	</li>
+	
+	<li class = "pb5">
+		<div class="buttons-wrapper">
+			<% if type == :new %>
+				<%= f.submit t('project.add'), :class => "btn btn-primary", :id => "add-time-entry-submit" %>
+				<%= link_to_function t('project.cancel'), "cancel_new_time_entry(this)", :class => "btn btn-secondary pull-right", :id => "add-time-entry-cancel" %>
+			<% else %>
+				<%= f.submit t('project.update'), :class => "btn btn-primary", :id => "edit-time-entry-submit" %>
+				<%= link_to_function t('project.cancel'), "jQuery('#edit_task_time_entry_form_#{time_entry['id']}').validate().resetForm();jQuery('#edit_task_time_entry_form_#{time_entry['id']}')[0].reset();jQuery('#edit_time_entry_form_container_#{time_entry['id']}').prev('.time_entry_details').show();jQuery('#edit_time_entry_form_container_#{time_entry['id']}').slideUp();",
+					:class => "btn btn-secondary pull-right", :id => "edit-time-entry-cancel" %>
+			<% end %>
+		</div>
+	</li> 
+</ul>
+
+<script type="text/javascript">
+
+	jQuery(document).ready(function ($) {
+		 <% 
+		 	start_date = acc_date_format(DateTime.parse(project["start_date"]).to_s, :short_day_separated)
+		 	end_date = acc_date_format(DateTime.parse(project["end_date"]).to_s, :short_day_separated)
+		 %>
+
+		$('.datepicker').datepicker({
+            minDate: '<%= start_date %>',
+            maxDate: '<%= end_date %>',
+            dateFormat: getDateFormat('datepicker')
+        });
+
+        $('.date-input-grp').on('click', '.ficon-calendar', function () {
+			$(this).prev('input').datepicker('show');
+		});
+
+	});
+
+	window.cancel_new_time_entry = function() {
+		jQuery(".add-time-entry-form-container").slideUp();
+		jQuery("#new_task_time_entry_form").validate().resetForm();
+	    jQuery("#new_task_time_entry_form")[0].reset();
+	    jQuery("#new_task_time_entry_form").find("#time_entry_task_id").val("<%= t('project_tasks.sidepane.none') %>").trigger("change");
+	    jQuery("#new_task_time_entry_form").find("#time_entry_user_id").val("<%= t('project_tasks.sidepane.none') %>").trigger("change");
+		jQuery(".new-time-entry").show();
+	}
+
+	window.on_submit = function (form_element){
+	    if(!form_element.valid()){
+	      return false;
+	    }
+	    else{
+	      form = form_element; 
+
+	      jQuery(form_element).on('ajax:success', function(evt, xhr, status){
+
+	      	var projectId = <%= project['display_id'] %>;
+	 		var taskId = <%= task['id'] %>;
+	 		var element_id = jQuery(this).attr("id");
+	 		var url = ItilUtil.createUrl('projects', projectId, 'tasks', taskId, 'fetch_time_sheets');
+	 		fetchSidePaneTimeEntryDataWithUrl('modal_task_container', url,
+		 		function success(flag, element_id){
+					if(element_id != "new_task_time_entry_form") {
+			      		msg = '<%= t('project_tasks.sidepane.time_enteries.update_time_entry_success') %>';
+			      		ItilUtil.flashMsg(msg, '#time_entry_flash');
+			      	}
+				},
+				function error(flag, element_id){
+					ItilUtil.showToastr('<%= t("itil.task.errors.something_went_wrong") %>', 'error');
+				},
+				element_id
+
+			);
+	      });
+
+	      jQuery(form_element).on('ajax:error', function(evt, xhr, status){
+	      	var msg;
+	      	if(jQuery(this).attr("id") == "new_task_time_entry_form") {
+	      		msg = '<%= t('project_tasks.sidepane.time_enteries.add_time_entry_failure') %>';
+	      	}
+	      	else {
+	      		msg = '<%= t('project_tasks.sidepane.time_enteries.update_time_entry_failure') %>';
+	      	}
+	      	ItilUtil.showToastr(msg, 'error');	
+	      });
+
+	    }
+	}
+
+</script>

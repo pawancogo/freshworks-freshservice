@@ -1,0 +1,274 @@
+# encoding: UTF-8
+
+require 'json'
+require 'yaml'
+require 'json-schema'
+require 'action_view'
+
+class GitHooksIntegrationCommit
+
+  # FSBUGS_ID_REGEX = /^(\d+)((?:\s*,\s*\d+)*)(?:\s*:?\s*([\w\s]+))?/
+  PID = "FS"
+  FRESHRELEASE_ID_REGEX = /^(\[#{PID}-\d+\])((?:\s*,\s*\[#{PID}-\d+\])*)(?:\s*:?\s*([\w\s]+))?/
+  AUTHOR_REGEX = /(?:("?(?:.*)"?)\s)?<(.*@.*)>/
+  COMMIT_ALLOWED_STATUS = [
+    "In Progress",
+    "Review Changes Required"
+  ]
+  ALLOWED_FORMATS = [/^Merge (branch|remote-tracking) .+/]
+
+  RUBOCOP_ENABLED_BRANCHES = []
+
+  ERROR_MESSAGE = [ 
+    "Please use the below format for your commit messages:\n [#{PID}-<issue-id>](, [#{PID}-<issue-id>]) : <Comment>.",
+    "Please make sure that the ticket: %{id} is assinged to you",
+    "You can only commit for tickets(%{id}) in 'In Progress' status",
+    "Requested ticket: %{id} not found", 
+    "Git Author config error"
+  ]
+
+  # Place your freshservice api key here
+  API_KEY = "qpjMifMpU8DkbUQyLhWErQ"
+  ACCOUNT_URL = "https://freshworks.freshrelease.com/#{PID}"
+
+  class << self
+
+    def parse_commit_message
+
+      @message_file = ARGV[0]
+      message = File.open(@message_file,&:readline).chomp
+      return if message.include?("SoS")
+      branch = %x(git rev-parse --abbrev-ref HEAD).chomp
+      validate_rubocop(message) if RUBOCOP_ENABLED_BRANCHES.include?(branch)
+      ticket_ids = get_commit_ids(message)
+      
+      author = %x(git var GIT_AUTHOR_IDENT)
+      author_tokens = author.match(AUTHOR_REGEX)
+      author_tokens.nil? ? (raise_error ERROR_MESSAGE[4]) : (@committer = author_tokens[2])
+      
+      ticket_ids.each { |id|
+        validate(id)
+      }
+      exit 0
+    end
+    private
+
+    # Get it from https://freshworks.freshrelease.com/api_token.json
+    def encoded_api_key
+      "Token token=#{API_KEY}"
+    end
+
+    def ticket_url(id)
+      "#{ACCOUNT_URL}/issues/#{id}.json"
+    end
+
+    def str_presence(obj)
+      obj.respond_to?(:empty?) ? obj.gsub(" ","") : ""
+    end
+
+    # [FS-202] => FS-202
+    def get_simple_id(id)
+      id[1..-2]
+    end
+
+    def run_rubocop(file_array,added=true)
+      count = %x(bundle exec rubocop #{file_array.join(' ')} -f offenses | grep "Total" | cut -f1 -d ' ').chomp.to_i
+      backlog = 0
+      unless added
+        path = %x(git rev-parse --show-toplevel).chomp
+        output = YAML.load_file("#{path}/rubocop_backlog.yml")
+        file_array.each do |file|
+          backlog += output[file.to_sym] || 0
+        end
+      end
+      if count > backlog
+        p "Rubocop identified #{count-backlog} errors in #{added ? 'newly added' : 'modified'} files, please fix them."
+        exit 1
+      end
+    end
+
+    def validate_rubocop(commit_subject)
+      cmd = %x(git status --porcelain | grep '^ M rubocop_backlog.yml')
+      if cmd != ""
+        p "Backlog file modified, please stage rubocop_backlog.yml file as well."
+        exit 1 
+      end
+      unless commit_subject.match(ALLOWED_FORMATS[0])
+        ENV['GIT_DIR'] = nil
+        unless File.file?("#{ENV['HOME']}/Library/Application Support/com.fournova.Tower2/environment.plist")
+          p "Set PATH and GEM_HOME under ~/Library/Application Support/com.fournova.Tower2/environment.plist file and restart Tower once.Please refer https://www.git-tower.com/help/mac/integration/environment for more info"
+          exit 1
+        end
+        files_list = %x(git status --porcelain | grep '^[A|M]  [app/|lib/|db/].*\\\\.rb$').split(/\n/)
+        added, modified = [[],[]]
+        files_list.each { |file| (file =~ /^A  / ? added : modified).push(file.split("  ")[1].chomp) }
+        run_rubocop(added) if added.any?
+        run_rubocop(modified,false) if modified.any?
+      end
+      # exit 1
+    end
+
+    def get_commit_ids(message)
+      match_data = message.match(FRESHRELEASE_ID_REGEX)
+      if match_data.nil? || match_data[3].nil? || match_data[3].strip.empty?
+        ALLOWED_FORMATS.each { |format|
+          !!message.match(format) && exit(0)
+        }
+        raise_error ERROR_MESSAGE[0] 
+      end
+      ids = [get_simple_id(match_data[1])]
+      str_presence(match_data[2]).split(",").each { |id|
+        ids.push(get_simple_id(id)) unless id.empty? # first value in the array can be empty string
+      }
+      ids
+    end
+
+    def validate(id)
+
+      # using curl instead of net/http because of some weird issue 
+      # This code runs in plain ruby without rails flavors.
+      # net/http code returns 200 in rails console but throws a 400 bad gateway from irb
+      response = %x(curl -X GET -H "Authorization: #{encoded_api_key}" "Content-Type: application/json" -s "#{ticket_url(id)}")
+
+      ticket = JSON.parse(response)
+      raise_error(ticket["errors"].map{|error| error["message"]}.join("\n")) if ticket["errors"]
+      
+      raise_error(ERROR_MESSAGE[1] % {id: id}) unless check_committer(ticket)
+      raise_error(ERROR_MESSAGE[2] % {id: id}) unless check_status(ticket)
+    end
+
+    def check_committer(ticket)
+      assignee = ticket["users"].detect {|user| user["id"] = ticket["issue"]["owner_id"] }
+      assignee["email"] == @committer rescue false
+    end
+
+    def check_status(ticket)
+      status = ticket["statuses"].detect {|status| status["id"] = ticket["issue"]["status_id"] }
+      COMMIT_ALLOWED_STATUS.include?(status["label"]) rescue false
+    end
+
+    def raise_error str
+      puts str
+      exit 1
+    end
+  end
+end
+
+class ErmConfigValidator
+  class << self
+    def validate
+      erm_config = load_combined_erm_config
+      temp_features_from_erm = load_features_from_erm(erm_config, :temporary)
+      permanent_features_from_erm = load_features_from_erm(erm_config, :permanent)
+
+      # *** loading the features/flag list ***
+      temp_features = load_temp_features
+      permanent_features = load_permanent_features
+
+      # *** Validating temporary and permanent features ***
+      validate_temp_features(temp_features_from_erm, temp_features)
+      validate_permanent_features(permanent_features_from_erm, permanent_features)
+
+      # *** Validate JSON schema ***
+      feature_flags = (temp_features + permanent_features).uniq
+      validate_json_schema(feature_flags, erm_config)
+
+      true
+    end
+
+    private
+
+    def load_schema(features = [])
+      schema_template = File.read(File.join('.github', '.erm-schema.json.erb'))
+      schema_str = ActionView::Base.new.render( inline: schema_template, layout: false, locals: { feature_flags: features } )
+      JSON.load(schema_str)
+    end
+
+    def load_combined_erm_config
+      erm_dir = File.join('config', 'erm')
+      combined_config = { 'features' => {} }
+      default_feature_owner = nil
+
+      # Load all YAML files from config/erm/ directory
+      Dir.glob(File.join(erm_dir, '*.yml')).each do |file_path|
+        config = YAML.load_file(file_path)
+        
+        # Use the first occurrence of default_feature_owner
+        if default_feature_owner.nil? && config['default_feature_owner']
+          default_feature_owner = config['default_feature_owner']
+        end
+        
+        # Merge features from this file
+        if config['features']
+          combined_config['features'].merge!(config['features'])
+        end
+      end
+
+      # Set the default_feature_owner in the combined config
+      combined_config['default_feature_owner'] = default_feature_owner if default_feature_owner
+
+      combined_config
+    end
+
+    def load_temp_features
+      feature_flags = YAML.load_file(File.join('config', 'temp_features.yml'))['flags']
+      feature_flags.uniq.map(&:to_s)
+    end
+
+    def load_permanent_features
+      feature_flags = []
+      account_constant = File.read(File.join('app', 'models', 'account', 'constants.rb')).gsub(/\R+\s+/, ' ')
+
+      plan_based_features = eval account_constant.scan(/PLANS_AND_FEATURES.*deep_freeze/)[0].gsub('.deep_freeze', '')
+      permanent_features = eval account_constant.scan(/SELECTABLE_FEATURES.*ADMIN_CUSTOMER_PORTAL_FEATURES/)[0]
+
+      feature_flags.concat(permanent_features.keys)
+      plan_based_features.keys.each { |plan| feature_flags.concat(plan_based_features[plan][:features]) }
+      feature_flags.uniq.map(&:to_s)
+    end
+
+    def load_features_from_erm(erm_config, type)
+      erm_temp_features = []
+      erm_config['features'].each do |temp_flag, config|
+        if config['owner'].nil? || config['owner'].eql?('freshservice')
+          erm_temp_features << temp_flag if config['type'].eql?(type) || config['type'].eql?(type.to_s)
+        end
+      end
+      erm_temp_features
+    end
+
+    def validate_temp_features(temp_features_from_erm, temp_features)
+      return unless temp_features_from_erm
+      unknown_features = temp_features_from_erm - temp_features
+      return if unknown_features.blank?
+      raise_error("Flags are not present in temp_features.yml - #{unknown_features.join(', ')}")
+    end
+
+    def validate_permanent_features(permanent_features_from_erm, permanent_features)
+      return unless permanent_features_from_erm
+      unknown_features = permanent_features_from_erm - permanent_features
+      return if unknown_features.blank?
+      raise_error("Invalid features - #{unknown_features.join(', ')}")
+    end
+
+    def validate_json_schema(feature_flags, erm_config)
+      json_schema = load_schema(feature_flags)
+
+      errors = JSON::Validator.fully_validate(json_schema, erm_config)
+
+      undefined_feature = JSON::Validator.fully_validate(json_schema, erm_config, strict: true)[-1]
+      errors << undefined_feature if undefined_feature != nil && undefined_feature.include?("contained undefined properties")
+
+      return unless errors.size > 0
+      raise_error("ERM Config Error: #{errors.inspect}")
+    end
+
+    def raise_error(str)
+      puts str
+      exit 1
+    end
+  end
+end
+
+# GitHooksIntegrationCommit.parse_commit_message
+ErmConfigValidator.validate

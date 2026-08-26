@@ -1,0 +1,196 @@
+
+# setup commands to start with dependencies. Like 4000 port accessible for FE container start, DB creation for BE
+# Check for compose best practices
+# difference of       REDIS_URL: "redis://redis"
+#      MEMCACHED_URL: http://memcached:11211
+
+# @todo: Reusable config. Inherit / use &default
+
+name: freshservice
+services:
+
+#  nginx:
+#    image: nginx:latest
+#    container_name: nginx_proxy_server
+#    volumes:
+#      - "${PWD}/setup/utility_files/nginx.conf:/etc/nginx/conf.d/default.conf"
+##    ports:
+##      - "4200:80"
+##      - "3000:80"
+##      - "4000:80"
+#    command: nginx -g 'daemon off;'
+#    networks:
+#      freshservice-pods-network:
+#        aliases:
+#          - localhost.freshservice-dev.com
+
+  mysql: &mysql
+    container_name: mysql_server
+    image: 442227716440.dkr.ecr.us-east-1.amazonaws.com/itildesk-dev/mysql:8.4.5
+    ports:
+      - "3308:3306"
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "true"
+    volumes:
+      - db-data:/var/lib/podman-mysql
+    networks:
+      - freshservice-pods-network
+
+  redis: &redis
+    container_name: redis_server
+    image: 442227716440.dkr.ecr.us-east-1.amazonaws.com/itildesk-dev/redis:4.0
+    command: ["redis-server", "--loglevel", "notice"]
+    ports:
+      - "30001:6379"
+    networks:
+      - freshservice-pods-network
+
+  memcached: &memcached
+    container_name: memcached_server
+    image: 442227716440.dkr.ecr.us-east-1.amazonaws.com/itildesk-dev/memcached:1.5
+    ports:
+      - "30002:11211"
+    networks:
+      - freshservice-pods-network
+
+  rails_app: &rails_server_config
+    container_name: rails_app_server
+#    image: "442227716440.dkr.ecr.us-east-1.amazonaws.com/itildesk:be-ruby3.4-latest"
+    image: 442227716440.dkr.ecr.us-east-1.amazonaws.com/itildesk:arm-be-ruby3.4
+    environment:
+      REDIS_URL: "redis://redis"
+      MEMCACHED_URL: "http://memcached:11211"
+      DEV_CONTAINER: true
+      DATABASE_HOST: mysql
+      DATABASE_PORT: "3306"
+      RAILS_MAX_THREADS: 6
+      WEB_CONCURRENCY: 0
+      RAILS_ENV: development
+      SKIP_EMBER: true
+      PUMA_WORKER_TIMEOUT: 3600
+      RAILS_ASSET_BUILD: true
+      API_LAYER: true
+      FORMSERV_API_KEY: "${FORMSERV_API_KEY}"
+      FORMSERV_CONNECTION_TIMEOUT: 2500
+      FORMSERV_OPEN_CONNECTION_TIMEOUT: 2500
+      GEM_CONTRIBSYS_KEY: "${GEM_CONTRIBSYS_KEY}"
+      # @todo: Check if ENV of DB can be done without DB name in url
+    depends_on:
+      - mysql
+      - redis
+      - memcached
+    volumes:
+      - "${PWD}/.git:/home/rails-user/itildesk/.git"
+      - ember-build-data:/home/rails-user/itildesk/public/a
+      - rails-bundle-data:/usr/local/bundle
+      - "${PWD}:/home/rails-user/itildesk"
+      - "~/.aws:/root/.aws"
+      - "~/.ssh:/root/.ssh"
+      - "~/.aws:/home/rails-user/.aws"
+    stdin_open: true
+    tty: true
+    restart: on-failure:10
+    ports:
+      - "3000:3000"
+      - "4000:3000"
+    command: bash /home/rails-user/itildesk/setup/container_start_scripts/start_rails_app.sh
+    healthcheck:
+      test: curl --fail http://localhost.freshservice-dev.com:3000 || exit 1
+      interval: 3600s
+      retries: 5
+      start_period: 150s
+      timeout: 10s
+    networks:
+      freshservice-pods-network:
+        aliases:
+          - localhost.freshservice-dev.com
+          - rails_api_server
+
+#  rails_api:
+#    <<: *rails_server_config
+#    container_name: rails_api_server
+#    ports:
+#      - "4000:4000"
+#    command: bash -c "apt-get update && apt-get install -y netcat &&
+#      until nc -zv redis 6379 > /dev/null; do echo 'Waiting for Redis...'; sleep 10; done;
+#      until nc -zv memcached 11211 > /dev/null; do echo 'Waiting for Memcached...'; sleep 10; done;
+#      until nc -zv mysql 3306 > /dev/null; do echo 'Waiting for MySQL...'; sleep 10; done;
+#      bundle install && rm -f /home/rails-user/itildesk/tmp/pids/api.pid &&
+#      API_LAYER=true bundle exec rails server -b 0.0.0.0 -p 4000 -P /home/rails-user/itildesk/tmp/pids/api.pid"
+#    healthcheck:
+#      test: curl --fail http://localhost.freshservice-dev.com:4000 || exit 1
+#      interval: 3600s
+#      retries: 5
+#      start_period: 150s
+#      timeout: 10s
+
+
+  sidekiq:
+    <<: *rails_server_config
+    container_name: sidekiq_server
+    command: bash -c "bundle install && API_LAYER=true bundle exec sidekiq -C config/sidekiq_client.yml"
+    environment:
+      REDIS_URL: "redis://redis"
+      MEMCACHED_URL: "http://memcached:11211"
+      RAILS_ENV: "development"
+      DEV_CONTAINER: true
+      DATABASE_HOST: mysql
+      DATABASE_PORT: "3306"
+      RAILS_ASSET_BUILD: true
+      SIDEKIQ_SERVER: true
+      FORMSERV_API_KEY: "${FORMSERV_API_KEY}"
+      GEM_CONTRIBSYS_KEY: "${GEM_CONTRIBSYS_KEY}"
+      FORMSERV_CONNECTION_TIMEOUT: 2500
+      FORMSERV_OPEN_CONNECTION_TIMEOUT: 2500
+    volumes:
+      - rails-bundle-data:/usr/local/bundle
+      - "${PWD}:/home/rails-user/itildesk"
+      - "~/.aws:/home/rails-user/.aws"
+      - "~/.ssh:/root/.ssh"
+      - "~/.aws:/root/.aws"
+    healthcheck:
+        test: bash -c "bundle install && bundle exec rails runner 'puts \"Sidekiq setup done\"' || exit 1"
+    ports:
+      - "49156:49156"
+    networks:
+      - freshservice-pods-network
+
+  ember_server:
+    container_name: ember_server
+    depends_on:
+      - rails_app
+    image: "442227716440.dkr.ecr.us-east-1.amazonaws.com/itildesk:dev_fe_m1_v2"
+    ports:
+      - "4200:4200"
+      - "7357:7357"
+    command: bash /home/ember-user/itildesk/setup/container_start_scripts/start_ember_server.sh
+    volumes:
+      - "${PWD}/.git:/home/ember-user/itildesk/.git"
+      - node-modules-data:/home/ember-user/itildesk/frontend/node_modules
+      - ember-build-data:/home/ember-user/itildesk/frontend/dist
+      - "${PWD}:/home/ember-user/itildesk"
+      - "~/.ssh:/root/.ssh"
+    environment:
+      REACT_APP_API_URL: "http://localhost.freshservice-dev.com:4000"
+      API_SERVER_URL: "http://rails_api_server:4000"
+      API_SERVER_CONTAINER_URL: "http://localhost.freshservice-dev.com:4000"
+      FROALA_EDITOR_KEY: "${FROALA_API_KEY}"
+      HOST_USER_ID: "${UID}"
+    stdin_open: true
+    restart: on-failure:10
+    tty: true
+    networks:
+      - freshservice-pods-network
+
+# Volumes
+volumes:
+  db-data:
+  rails-bundle-data:
+  ember-build-data:
+  node-modules-data:
+
+# Networks to be created to facilitate communication between containers
+networks:
+  freshservice-pods-network:
+    driver: bridge
+    external: true

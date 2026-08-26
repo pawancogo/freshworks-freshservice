@@ -1,0 +1,40 @@
+<%= javascript_tag do %>
+  function lookup1(searchString, callback) {
+    new Ajax.Request('<%= autocomplete_cmdb_items_path %>?q='+searchString, { 
+      parameters: {name: searchString, rand: (new Date()).getTime()},
+      method: 'GET',
+      onSuccess: function(response) {
+        var choices = $A();
+        response.responseJSON.results.each(function(item){
+          if(item.email == "") {
+            choices.push([item.name, item.id]);
+          } else {
+          choices.push([item.name, item.id]);
+          }
+        });
+        callback(choices);
+      } 
+    });
+  }
+  var cachedBackend1 = new Autocompleter.Cache(lookup1, {searchKey: 0, choices: 10});
+  var cachedLookup1 = cachedBackend1.lookup.bind(cachedBackend1);
+<%end%>
+<label class="title" data-field-label="config_item_ids"><%= t(ci_type_to_asset_type('itil.shared.add_ci')) %> </label>
+
+<%= f.fields_for :cmdb_requests_attributes do |request|%>
+  <%= request.text_field :item_ids, :size => 50, :id => "cmdb_items", data: { 'field-section' => 'config_item_ids'} %>
+<%end%>
+
+
+<%= javascript_tag do %>
+  <% if params[:type] == "assets" %>
+    <% items = @config_item %>
+  <% else %>
+    <% items = @linked_item&.config_items %>
+  <% end %>
+  var cmdb_request_items = $A(<%= items.includes(:user).map{|ci| [(ci.name + (" - <#{t('cmdb.modules.used_by')} : #{ci.user.name}>" if ci.user).to_s.html_safe), ci.id.to_s]}.to_json.html_safe if items.present? %>) 
+  <% if @action.eql?(:apply_workspace) %>
+    cmdb_request_items = asset_vals
+  <%end%>
+      new Autocompleter.MultiValue("cmdb_items", cachedLookup1, cmdb_request_items, {frequency: 0.1, separatorRegEx:/;|,/, minChars: 2, placeHolder: "<%= t('search_button')%>..."});
+<% end %>

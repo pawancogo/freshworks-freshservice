@@ -1,0 +1,400 @@
+<%# Project Summary %>
+
+<% @page_title = t('project.title_summary').to_s %>
+
+<% content_for :layoutType do -%>project_summary<%- end %>
+
+<%= javascript_include_tag :'cdn/itil_task_template' %>
+<%= javascript_include_tag :'cdn/itil_project_template' %>
+<%= javascript_include_tag :'cdn/jstree'  %>
+<%= stylesheet_link_tag_with_rtl :'cdn/jstree'  %>
+
+<%
+	global_users = @users  #project members with avatar
+	project_completion_percent = @project['percent_completion']
+	project_tasks_count = @project['tasks_count']
+	project_owner = global_users[@project['owner_id']]
+	is_project_archived = @project['deleted']
+	has_description = !@project['description'].blank?
+	created_date_parsed = DateTime.parse(@project['created_at'])
+	created_at_content = t('project.created_at', :time => distance_of_time_in_words(Time.zone.now, created_date_parsed), :timestamp => created_date_parsed.to_i).html_safe
+%>
+
+<% content_for :header_title do -%>
+	<h1 class="page-heading"><%= t("project.project_module") %></h1>
+<%- end %>
+
+<div class="project_summary_container">
+	
+	<div class="alert" id="project_flash"></div>
+
+	<%# Navigation bread crumbs %>
+	<div class="prj-nav-crumb" data-collapsed="true" data-scroll-top="true" data-sticky-bottom="true" id="sticky_header" rel="sticky">
+		<div>
+			<%= generate_breadcrumbs(params, nil, :page_title => h(@project['human_display_id']), :show_button => false, :no_sticky_header => true, :module_name => :project, :sub_module_name => "project")  %>
+
+            <% if !is_project_archived && delete_project?(@project) %>
+				<div class="proj-archive-link-wrapper">
+					<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+					<a id="project-archive-link" class="btn"
+							 title="<%= t('project.archive') %>"
+							 data-backdrop="static"
+							 data-target="#archive-project-modal"
+							 data-submit-label="<%= t('project.archive_submit') %>"
+							 data-submit-loading="<%= t('project.archive_progress') %>"
+							 data-close-label="<%= t('project.cancel') %>"
+							 data-classes="itil_new_dialog modal-medium"
+							 data-width="600"
+							 rel="freshdialog"> 
+						<%= t('project.archive') %>
+					</a>
+				</div>
+			<% end %>
+
+			<% if is_project_archived && delete_project?(@project) %>
+				<div class="proj-archive-restore-wrapper">
+					<a class="btn "href="<%= restore_project_path(@project['display_id']) %>" id="prj-restore" rel="nofollow" data-method="put"> <%= t('project.archive_restore') %> </a>
+					<a class="btn "href="<%= delete_forever_project_path(@project['display_id']) %>" id="prj-del-forever" rel="nofollow" data-method="delete"> <%= t('project.archive_delete') %> </a>
+				</div>
+			<% end %>
+
+			<% if create_project? %>
+				<div class="proj-clone-link-wrapper mr5">
+					<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+					<a id="project-clone-link" class="btn"
+							 title="<%= t('project.clone_title') %>"
+							 data-backdrop="static"
+							 data-target="#clone-project-modal"
+							 data-submit-label="<%= t('project.clone_submit') %>"
+							 data-submit-loading="<%= t('project.clone_progress') %>"
+							 data-close-label="<%= t('project.cancel') %>"
+							 data-classes="itil_new_dialog modal-medium"
+							 data-width="500"
+							 data-reset-on-close="false"
+							 rel="freshdialog"> 
+						<%= t('project.clone_title') %>
+					</a>
+				</div>
+			<% end %>
+			
+		</div>
+
+	</div>
+
+	<%# Project summary main content %>
+	<div class="prj-wrapper prj-show">
+		<div class="prj-wrapper-inner clearfix">
+			<div id="prj-inner" class="scrollable_content">
+				
+				<%# Right Sidebar Pane %>
+				<div class="prj-sidebar" id="project-sidebar">
+					
+					<div class="prj-props">
+
+						<%# Project properties panel %>
+						<div id="project-summary-sidebar">
+							<%= render :partial => "project_summary", :object => @project, :as => 'project' %>
+						</div>
+						
+						<%if !is_project_archived && owns_project?(@project)%>
+						<%# Project properties update form %>
+						<div id="proj-prop-update-section" class="prop-update-section hide">
+							<%= render :partial => "project_props_update_form", :object => @project, :as => 'project' %>
+						</div>
+						<%end%>
+
+					</div>
+					
+					<%# Task completion progress bars panel %>
+					<div class="prj-task-completion">
+						<div class="item-summery title header-bar">
+							<%= t('project.project_completion') %> <div class="completion-percent"><span class="value"><%= @project['percent_completion'] %></span>%</div>
+							<div class="header-progress-bar">
+								<div class="progress-bar-wrapper">
+									<div class="progress-bar <%= @project['percent_completion'] == 100 ? 'completed' : ( @project['percent_completion'] > 0 ? 'inprogress' : 'open' ) %>" style="width: <%= project_completion_percent %>%"></div>
+								</div>
+							</div>
+						</div>
+						<div class="item-summery title task-overview"><%= t('project.task_overview') %></div>
+						<div class="task-numbers-wrapper">
+							<div class="row1">
+								<div class="item-summery open-state completion_text">
+									<span class="value open-value"><%= project_tasks_count['open'] %></span><%= t('project.open') %>
+								</div>
+								<div class="item-summery inprogress-state completion_text">
+									<span class="value inprogress-value"><%= project_tasks_count['inprogress'] %></span><%= t('project.progress') %>
+								</div>
+							</div>
+							<div class="row2">
+								<div class="item-summery completed-state completion_text">
+									<span class="value completed-value"><%= project_tasks_count['completed'] %></span><%= t('project.completed') %>
+								</div>
+								<div class="item-summery unassigned-state completion_text">
+									<span class="value unassigned-value"><%= project_tasks_count['unassigned'] %></span><%= t('project.unassigned') %>
+								</div>
+							</div>
+						</div>
+					</div>
+					
+					<%# Members list panel %>
+					<div id="prj-member-list">
+						<%= render :partial => "project_members_list", :object => @project, :as => 'project' %>
+					</div>
+
+					<%# Time Entry panel %>
+					<div id="prj-time-enteries">
+						<%= render :partial => "project_time_enteries", :object => @project, :as => 'project' %>
+					</div>
+
+				</div>
+				
+				<%# Left Content Pane %>
+				<div class="leftcontent">
+					
+					<%# Title, description & attachments %>
+					<div class="title-desc-attachments-row">
+						
+						<%# Title row %>
+						<div class="title-rw">
+							<div class="title-text">
+								<div id="title-inline-text"><%= @project['title'].html_safe %></div>
+							</div>
+							<div class="edit-archive-wrapper btn btn-mini">
+								<div class="title-desc-edit-wrapper">
+									<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+									<div id="title-desc-edit" class="title-desc-edit ficon ficon-edit tooltip"
+											 title="<%= t('project.edit_title_and_desc') %>"
+											 data-backdrop="static"
+											 data-target="#title-desc-edit-modal"
+											 data-reset-on-close='false'
+											 data-submit-label="<%= t('project.update_project') %>"
+											 data-submit-loading="<%= t('project.updating') %>"
+											 data-close-label="<%= t('project.cancel') %>"
+											 data-classes="itil_new_dialog modal-medium"
+											 data-width="625"
+											 rel="freshdialog">
+									</div>
+								</div>
+							</div>
+						</div>
+
+                        <%# Owner %>
+                        <div class="owner-rw">
+                            <%= user_avatar(project_owner, :thumb) %>
+                            <div class="owner-name">
+                                <%= link_to(h((project_owner && project_owner.name) || t('project.no_owner')), project_owner, :target => "_blank", :rel => "noopener noreferrer", :class => project_owner.nil? ? 'no-owner' : '', :onclick => project_owner.nil? ? 'return false;' : '') %>
+                            </div>
+                            <div class="created-at"><%= created_at_content + " (" + acc_date_format(@project['created_at'], :short_day_with_time) + ")" %></div>
+                        </div>
+						
+						<%# Collapsible row : description & attachments %>
+						<div class="wordwrap">
+							
+							<%# Project description with show more-less collapsible %>
+							<div id="prj-desc-readonly">
+								<div id="prj-desc-readonly-content" class="hide">
+									<% if has_description %>
+											<%= (@project['description_html'] || '').html_safe %>
+									<% else %>
+											<a class="add-desc-link ficon-plus"><%= t('project.add_description') %></a>
+									<% end %>
+								</div>
+							</div>
+							
+							<div id="project-attachments-section">
+								<%= render :partial => "projects/project_attachments_section", :object => @project, :as => 'project' %>
+							</div>
+						
+						</div>
+					</div>
+					
+					<%# Tabs %>
+					<div class="tabs-row list-page">
+						<%= render :partial => "projects/project_summary_tab_list", :object => @project, :as => :project %>
+					</div>
+				</div>
+				<div class="clear"></div>
+			</div>
+		</div>
+	</div>
+</div>
+
+
+<%# Edit title & description modal %>
+<div id="title-desc-edit-modal" class="hide">
+	<div class="title-desc-wrapper">
+		<div class="alert notice hide" id="updateStatus"></div>
+		<form id="title-desc-edit-form" action="<%= project_path %>">
+			<div class="title-row row-fluid">
+				<div class="lcol">
+					<div><%= t("project.title") %></div>
+				</div>
+				<div class="rcol">
+					<input id="edit_project_title" class="required text" maxlength='255' autofocus tabindex="1" data-val="<%= render_unescaped_html(@project['title']) %>"
+								 autocomplete="off" type="text" placeholder="<%= t("project.title_tag") %>" size="30" required value="<%= render_unescaped_html(@project['title']) %>">
+				</div>
+			</div>
+			<div class="desc-row row-fluid">
+				<div class="lcol">
+					<div><%= t("project.description") %></div>
+				</div>
+				<div class="rcol">
+					<textarea id="edit_project_desc_html" tabindex="2" class="redactor" data-wrap-font-family="true" data-content="<%= html_escape(@project['description_html'] || '') %>"></textarea>
+				</div>
+			</div>
+		</form>
+	</div>
+</div>
+
+<%# Archive project confirmation modal %>
+<div id="archive-project-modal" class="hide">
+	<p><%= t('project.archive_content1') %></p>
+	<p><%= t('project.archive_content2') %></p>
+</div>
+
+<%# Remove member confirmation modal %>
+<div id="remove-member-modal" class="hide">
+	<p><%= t('project.remove_member_confirmation') %></p>
+</div>
+
+
+<%# Remove attachment confirmation modal %>
+<div id="remove-attachment-modal" class="hide">
+	<p><%= t('project.remove_attachment_confirmation') %></p>
+</div>
+
+<%# Clone project confirmation modal %>
+<div id="clone-project-modal" class="hide">
+	<form class="form prj_clone_form" action="<%= clone_project_project_path(@project['display_id'])%>">
+		<div class="alert notice hide" id="statusText"></div>
+		<div class="control-group">
+			<label class="control-label"><%= t("project.title") %></label>
+			<input type="text" maxlength='255' autofocus tabindex="1" autocomplete="off"  data-default-value="<%= t('project.clone_title_copy').concat(@project['title'].html_safe) %>" placeholder="<%= t("project.title_tag") %>" class="controls text required" name="project[title]" value="<%= t('project.clone_title_copy').concat(@project['title'].html_safe) %>"/>
+		</div>
+		<div class="control-group start_date">
+			<label class="control-label"><%= t("project.start_date") %></label>
+			<input type="text" required autocomplete="off" readonly id="date_range_from" class="date_range required" data-default-value="<%= account_date_format(DateTime.parse(@project['start_date']).to_date, 'date') %>"
+						 value="<%= account_date_format(DateTime.parse(@project['start_date']).to_date, 'date') %>">
+			<div class="ficon-calendar"></div>
+		</div>
+		<div class="control-group end_date">
+			<label class="control-label "><%= t("project.end_date") %></label>
+			<input type="text" required autocomplete="off" readonly id="date_range_to" class="disabled date_range required" data-default-value="<%= account_date_format(DateTime.parse(@project['end_date']).to_date, 'date') %>" value="<%= account_date_format(DateTime.parse(@project['end_date']).to_date, 'date') %>">
+			<div class="ficon-calendar disabled"></div>
+		</div>
+		<label class="muted"><%= t("project.clone_project_end_time") %></label>
+		<div class="mt10">
+			<label class="control-label"><%= t("project.clone_project_stakeholder") %></label>
+		</div>
+		<div class="control-group checkbox">
+			<input class="pull-left" type="checkbox" id="project_members" name="project[project_members]" data-default-value="" value="">
+			<label for="project_members"><%= t("project.project_members") %></label>
+		</div>
+
+		<div class="control-group ml15 checkbox disabled">
+			<input class="pull-left" type="checkbox" id="task_members" name="project[project_tasks]" data-default-value="" value="">
+			<label class="pull-left" for="task_members"><%= t("project.task_owners") %></label>
+		</div>
+	</form>
+	
+</div>
+<%# Task detail sidepanel container 'div' is provided by 'maincontent.html.erb' %>
+
+<%# The following is a template used by multifile.js to create rows in the attachments table. %>
+<script id="file-list-template" type="text/x-jquery-tmpl">
+  <div class="item">
+  	<span class="{{if (!file_valid)}} invalid_attachment {{else}} valid_attachment {{/if}}" title="${name}{{if (size != '0' && size != '0.00 KB ') }} ( ${size} ){{/if}}">
+  		${name} {{if (size != '0' && size != '0.00 KB ') }} ( ${size} ){{/if}}
+    </span>
+    <span>
+      {{if (file_valid) }}
+        <a class="attachment-close" href="javascript:void(0)" onclick=";jQuery(this).closest('.item').trigger('attachment-closed'); Helpdesk.Multifile.remove(this); return false;" inputId="${inputId}"></a>
+      {{else}}
+      	<span class="alert-text">
+          {{if (invalid_file_extension) }}
+            <%= t('helpdesk.tickets.note.attachment_type.extension_not_allowed') %>
+          {{else}}
+            <%= t('helpdesk.tickets.note.attachment_size.exceed_limit', attachment_limit: AccountConstants.max_attachment_size_limit) + t('helpdesk.tickets.note.attachment_size.not_added_greater', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+          {{/if}} 
+        </span>
+      {{/if}}
+    </span>
+  </div>
+</script>
+
+<script type="text/javascript">
+
+    // PRIVILEGE ?
+	var canEditProject = <%= !is_project_archived && owns_project?(@project) %>; // title | desc | add-remove files | status | priority | owner | start date | end date
+
+	var project = JSON.parse('<%= escape_javascript(@project.except('title','description', 'description_html').to_json).html_safe %>');
+
+	// Wrapper for all init methods
+  var render = function(){
+
+	jQuery(function ($) {
+
+		// Prevent accidental multiple clicks on restore / delete permanently links
+		$('#prj-restore, #prj-del-forever').live('click', function(){
+			$(this).parent().find('a').addClass('disabled').attr('disabled', 'disabled');
+		});
+		
+		// Used when updating a task status as open / completed in the task tree
+		App.Projects.Summary.tasksCount = project['tasks_count'];
+		
+		App.Projects.Summary.init({});
+		
+		App.Projects.Summary.archiveAlertSection.init({
+			projectPathUrl: '<%= project_path %>',
+			prjArchiveFailureText: '<%= t('project.archive_failed') %>'
+		});
+
+		App.Projects.Summary.cloneProjectModal.init({
+			strings:{
+				cloneSubmit : "<%= t('project.clone_submit') %>",
+				cloneError: "<%= t('project.error_txt') %>",
+				cloneFailure: "<%= t('project.creation_failure') %>"
+			},
+			projectDuration: "<%= DateTime.parse(@project['end_date']).to_date - DateTime.parse(@project['start_date']).to_date %>"
+		});
+		
+		App.Projects.Summary.propUpdateSection.init({
+			canEditProject: canEditProject,
+			hasDescription: <%= has_description %>,
+			showMoreText: '<%= t('project.show_more') %>',
+			showLessText: '<%= t('project.show_less') %>',
+			prjUpdateFailureText: '<%= t('project.update_failure') %>',
+			addDescText: '<%= t('project.add_description') %>',
+			prjUpdateSuccessText: '<%= t("project.update_success")%>',
+			updateText: '<%= t('project.update') %>',
+			updatingText: '<%= t('project.updating') %>'
+		});
+		
+		App.Projects.Summary.attachmentsSection.init({
+			canEditProject: canEditProject,
+			removeFilePathUrl: '<%= remove_file_project_path %>',
+			strings: {
+				selectFileAlertText: '<%= t('project.select_file') %>',
+				savingProgressText: '<%= t('project.saving') %>',
+				attachmentSaveFailureText: '<%= t('project.attachment_save_failed') %>',
+				attachmentDownloadFailureText: '<%= t('project.attachment_download_failed') %>',
+				attachmentSaveSuccessText: '<%= t('project.attachment_save_success') %>',
+				saveBtnText: '<%= t('project.save') %>',
+				removingText: '<%= t('project.removing') %>',
+				removeAttachmentSubmitText: '<%= t('project.remove_attachment_submit') %>',
+				removeAttachmentProgressText: '<%= t('project.attachment_removing') %>',
+				attachmentRemoveFailureText: '<%= t('project.attachment_remove_failed') %>',
+				attachmentRemoveSuccessText: '<%= t('project.attachment_remove_success') %>',
+				deleteText: '<%= t('project.click_to_delete') %>',
+				downloadText: '<%= t('project.click_to_download') %>'
+			}
+		});
+		
+		App.Projects.Summary.preloadData({});
+	});
+
+	};
+
+	$LAB.script(LAB_URL_LIST.itil_project_template).wait(render);
+
+</script>

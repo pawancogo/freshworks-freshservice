@@ -1,0 +1,195 @@
+<EmberWormhole @to="header-page-title-container">
+	<div class="breadcrumb-wrapper">
+		<UiComponents::LongBreadcrumbs
+			@breadcrumbs={{this.breadcrumbs}}
+			@showFirstBreadcrumb={{true}}
+			@breadcrumbClass="breadcrumb workspace-list-header"
+			@allPathsLoaded={{false}}
+			@isAdminPage={{false}} />        
+		{{#if this.serviceModel.deleted}}
+			<span class="ember-badge ember-badge-error">{{t "fs.common.deleted"}}</span>
+		{{/if}}
+	</div>
+</EmberWormhole>
+<div class="service-detail-header">
+	<div class="title-container">
+		{{#if this.initTask.lastPerformed.isFinished}}
+			<div class="status-icon-badge {{if (eq this.healthKey '') 'empty-health-status'}} service-health-status-{{this.healthKey}}">
+				{{svg-jar "health-status" class="ember-svg size-24 ml12 mt12"}}
+			</div>
+			<div class="title-header">
+				<h2 class="title">{{this.serviceModel.name}}</h2>
+				<div class="content mt4">
+					<div class="service-status">
+						<ModuleAms::Services::HealthStatus @row={{this.serviceModel}} />
+					</div>
+					<span class="dep-loc-separator"></span>
+					<span class="title-option mt2 mr8">{{this.assetType.name}}</span>
+				</div>
+			</div>
+			<div class="push-right {{if this.serviceModel.deleted 'deleted'}}">
+				<a class="btn" href="/a/services/{{@model.id}}/relationship-map" target="_blank" rel="noopener noreferrer">{{svg-jar "map" class="view-service-map-svg mr8"}} {{t "fs.services.view_service_map"}} </a>
+				{{#if this.serviceModel.deleted}}
+					{{#if this.canDeleteService}}
+						<button type="button" class="btn btn-secondary" data-test-id="restore-btn"
+							{{on "click" this.onRestore}}>
+							{{t "fs.tickets.restore"}}
+						</button>
+						<button type="button" class="btn btn-secondary"
+							{{on "click" this.confirmDeleteForever}} data-test-id="service-delete-forever-btn">
+							{{t "fs.tickets.delete_forever"}}
+						</button>
+					{{/if}}
+				{{else}}
+					{{#if this.canEditService}}
+						<button type="button" data-test-id="service-edit-btn" class="btn btn-secondary" {{on "click" (fn this.toggleEditModel true)}} >{{t "fs.common.edit"}}</button>
+					{{/if}}
+					{{#if this.canDeleteService}}
+						<BasicDropdown
+							data-test-id = "drop-down-btn-more-dots"
+							@class = "btn-more-dots"
+							@horizontalPosition	= "right"
+							@renderInPlace = {{true}}
+							@verticalPosition = "below" as |dropdown|>
+							<dropdown.trigger>
+								<button type="button" class="btn btn-icon">
+									{{svg-jar "more-dots-filled"}}
+								</button>
+							</dropdown.trigger>
+							<dropdown.content>
+								<ul role="menu">
+									<li
+										class="basic-dropdown-item"
+										role="menuitem"
+										data-test-id="open-delete-popup"
+										{{on "click" this.confirmDeleteService}}>
+										{{ t "fs.common.delete"}}
+									</li>
+								</ul>
+							</dropdown.content>
+						</BasicDropdown>
+					{{/if}}
+				{{/if}}
+			</div>
+		{{else}}
+			<div class="title-loader">
+				<UiComponents::Shimmer @type="avatar" @size={{44}} @count={{1}}/>
+				<UiComponents::Shimmer @count={{1}}/>
+			</div>
+			<div class="push-right">
+				<UiComponents::Shimmer @count={{1}}/>
+			</div>
+		{{/if}}
+	</div>
+
+	<div class="section-title-tabs">
+		<UiComponents::Tabs @hashLinkNavigation={{true}} as |tab|>
+			{{#each this.tabs as |sTab|}}
+				<EmberWormhole @to="tabPaneContent">
+					<tab.pane @elementId={{sTab.name}} @title={{t sTab.label}} @paneItemClass ={{sTab.paneItemClass}} @callbackFn={{this.scrollToTop}}>
+						{{#if this.initTask.lastPerformed.isFinished}}
+							{{#if sTab.hasIntegrations}}
+								{{component sTab.component
+									model = this.serviceModel
+									integrationsTask = this.integrationsTask
+									integrationsTaskInstance = (if (and this.isAmsEnabled (not this.isTrashView)) this.integrationService.loadIntegrationsAndSourceList)
+									integrations = this.integrations
+									sources = this.sources
+									error = this.error
+									meta = this.meta
+									displayStateBlocked = this.displayStateBlocked}}
+							{{else}}
+								{{component sTab.component
+									model = this.serviceModel}}
+							{{/if}}
+						{{else}}
+							<UiComponents::Shimmer @count={{4}} />
+						{{/if}}
+					</tab.pane>
+				</EmberWormhole>
+			{{/each}}
+		</UiComponents::Tabs>
+	</div>
+</div>
+<AppLayout::PageWrapper @class="services-details" as |section| {{did-insert this.didInsert this}}>
+	<section.content>
+		<div id="tabPaneContent">
+			{{!-- Tab content goes here. --}}
+		</div>
+	</section.content>
+	<InteractivityBeacon />
+	<section.sidebar class="itom-service-details-sidebar">
+		{{#if this.initTask.lastPerformed.isFinished}}
+			<ModuleAms::Services::Properties
+				@class="itom-service-sidebar"
+				@model= {{this.serviceModel}} />
+			<ModuleAms::Services::ServiceTypes
+				@class="itom-service-sidebar"
+				@model={{this.serviceModel}} />
+		{{/if}}
+	</section.sidebar>
+</AppLayout::PageWrapper>
+
+{{#if this.showEditModel}}
+	<ModuleAms::Services::Create::Modal
+		@toggleModal	= {{this.showEditModel}}
+		@isEditMode		= {{true}}
+		@model				= {{this.serviceModel}}
+		@onCloseModel	= {{fn this.toggleEditModel false}}
+		@onSuccess 		= {{this.onUpdateSuccess}}/>
+{{/if}}
+
+{{#if this.initTask.lastPerformed.isFinished}}
+	<ModuleAms::Services::Details::DeleteServiceModal
+		@model 				= {{this.serviceModel}}
+		@deleteToggle	=	{{this.isDeleteModalVisible}}
+		@onDeleteService = {{this.onDeleteService}}
+		@integrations = {{this.integrations}}
+		@integrationsTaskInstance = {{if (and this.isAmsEnabled (not this.isTrashView)) this.integrationService.loadIntegrationsAndSourceList}}
+		@integrationsTask = {{this.integrationsTask}}
+		@sources = {{this.sources}}
+		@error = {{this.error}}
+		@meta = {{this.meta}}
+		@customInfoMessage={{if this.hasServiceComponentsForSelectedWS (t "fs.services.delete_service.info_assocated_with_status_page")}}
+	/>
+{{/if}}
+
+{{#if this.initTask.lastPerformed.isFinished}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick={{false}}
+		@closeOnEscape={{true}}
+		@toggleModal={{this.isDltConfirmationVisible}}
+		@modalClassBindings="delete-confirmation-modal"
+		@modalTitle={{t "fs.services.delete_service.title" service_name=this.serviceModel.name}}
+		@cancelText={{t "fs.common.cancel" }}
+		@submitText={{t "fs.services.delete_service.btn_text"}}
+		@submitAction={{this.confirmDltServiceNoIntegration}}
+		@submitButtonClassBindings = {{'btn-danger'}}
+		@confirmModal={{true}}
+		@defaultModal={{false}} as |modal|>
+		<modal.header />
+		<modal.body>
+			<div>
+				<span>{{this.deleteDescription.prefix}}</span>
+				<LinkTo @route="services.view.show" @model="deleted" target="_blank" class="trash-link">{{t "fs.common.module_views.default_views.deleted"}}</LinkTo>
+				<span>{{this.deleteDescription.suffix}}</span>
+				{{#if this.hasServiceComponentsForSelectedWS}}
+					<p>{{html-safe (t "fs.services.delete_service.desc_assocated_with_status_page")}}</p>
+				{{/if}}
+			</div>
+		</modal.body>
+		<modal.footer />
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.deleteForeverModalActive}}
+	<UiComponents::UiModal
+		@toggleModal               = {{this.deleteForeverModalActive}}
+		@modalTitle                = {{t "fs.services.delete_forever.title"}}
+		@submitText                = {{t "fs.form.button.delete_permanently"}}
+		@submitButtonClassBindings = "btn-danger"
+		@submitAction              = {{this.onDeleteForever}}
+		@confirmModal              	= {{true}} >
+		{{t "fs.services.delete_forever.msg"}}
+	</UiComponents::UiModal>
+{{/if}}

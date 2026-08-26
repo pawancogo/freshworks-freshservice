@@ -1,0 +1,48 @@
+import { create, isVisible, clickable, collection, text, hasClass, is, fillable } from 'ember-cli-page-object';
+
+export default create({
+	noApprovalsDescriptionText: text('[data-test-id=no-approvals-desc]'),
+	isRequestApprovalBtnVisible: isVisible('[data-test-id=request-approvals-btn]'),
+	isRequestApprovalBtnDisabled: is(':disabled', '[data-test-id=request-approvals-btn]'),
+	clickRequestApprovalBtn: clickable('[data-test-id=request-approvals-btn]'),
+	isReceiveItemsBtnDisabled: is(':disabled', '[data-test-id=request-approvals-btn]'),
+	requestApprovalTitle: text('[data-test-id=po-request-approval-title]'),
+	approvalForm: {
+		scope: '[data-test-id=po-approval-form]',
+		title: isVisible('[data-test-field-name=approvers]'),
+		isApproversAutocompleteVisible: isVisible('[data-test-field-name=approvers]'),
+		isApprovalDropdownVisible: isVisible('[data-test-id=po-approval-dd]'),
+		isApprovalDropdownDisabled: hasClass('disabled', '[data-test-id=po-approval-dd]'),
+		openApprovalOption: clickable('[data-test-id=po-approval-dd] .ember-basic-dropdown-trigger'),
+		approvalOptions: collection('[data-test-id="po-approval-dd-item"]'),
+		isCancelBtnVisible: isVisible('[data-test-id=po-cancel-approval-btn]'),
+		isRequestBtnVisible: isVisible('[data-test-id=po-request-approval-btn]'),
+		submitForApproval: clickable('[data-test-id=po-request-approval-btn]'),
+		cancelApproval: clickable('[data-test-id=po-cancel-approval-btn]'),
+	},
+	approvalCards: collection('[data-test-id^=po-approval-card-]', {
+		approverFullName: text('[data-test-id^=po-approver-name-]'),
+		clickApproverFullName: clickable('[data-test-id^=po-approver-name-]'),
+		isApproveBtnVisible: isVisible('[data-test-id^=po-approve-btn-]'),
+		clickApproveBtn: clickable('[data-test-id^=po-approve-btn-]'),
+		isRejectBtnVisible: isVisible('[data-test-id^=po-reject-btn-]'),
+		clickRejectBtn: clickable('[data-test-id^=po-reject-btn-]'),
+		isSendReminderBtnVisible: isVisible('[data-test-id^=po-send-reminder-]'),
+		clickSendReminder: clickable('[data-test-id^=po-send-reminder-]'),
+		isCancelBtnVisible: isVisible('[data-test-id^=po-delete-approval-]'),
+		clickCancelBtn: clickable('[data-test-id^=po-delete-approval-]'),
+	}),
+	approvePopup: {
+		scope: '[data-test-id=po-approve-popup]',
+		isRemarkFieldVisible: '[data-test-field-name=approvalRemark]',
+		fillRemark: fillable('[data-test-field-name=approvalRemark] textarea'),
+		approve: clickable('[data-test-id=submit-btn]'),
+		cancel: clickable('[data-test-id=cancel-btn]'),
+	},
+	rejectPopup: {
+		scope: '[data-test-id=po-reject-popup]',
+		isRemarkFieldVisible: '[data-test-field-name=remarks]',
+		fillRemark: fillable('[data-test-field-name=remarks] textarea'),
+		reject: clickable('[data-test-id=po-submit-reject]'),
+	},
+});

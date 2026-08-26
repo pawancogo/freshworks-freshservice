@@ -1,0 +1,270 @@
+{{page-title (t "fs.services.title")}}
+<AppLayout::PageWrapper
+	{{did-update (fn this.onViewChange @modelParams) @modelParams}}
+	{{did-insert this.didInsert}}
+	class="services-list-layout new-layout" as |section|>
+
+	<section.content class={{if (and this.showSidebar this.isFilterSupportedView) "page-content-with-sidebar"}}>
+
+		{{#if (and @modelView (not this.isDataLoading))}}
+			<EmberWormhole @to="header-page-title-container">
+				<UiComponents::BurgerMenu
+					@customClass		=	"services-view-menu-container ml-8"
+					@triggerTextId	=	"services-list-menu-trigger" as |menu|>
+					<div class="module-view-list">
+						<span id="view-unstarred">{{t "fs.common.module_views.all_views"}}</span>
+						<ul class="service-view-list" role="group" aria-labelledby="service-view-list">
+							{{#each this.preDefinedViewList as |viewType|}}
+								{{#let (if (eq viewType.id this.selectedView.id) "active" "") as |isActive|}}
+									<li class="view-item menuitem {{isActive}}" data-test-id="view-item"
+										{{on "click" (fn this.onViewSelect viewType menu.closeMenu)}} role="menuitem">
+										<div class="view-item-link"
+											data-test-id="view-{{viewType.id}}">
+											{{t viewType.name module=(t "fs.modules.Services")}}
+										</div>
+										{{#if isActive}}
+											{{svg-jar "checkmark" class="view-active ember-svg size-14" role="presentation"}}
+										{{/if}}
+									</li>
+								{{/let}}
+							{{/each}}
+						</ul>
+					</div>
+				</UiComponents::BurgerMenu>
+
+				<EmberWormhole @to="services-list-menu-trigger">
+					<div class="view-wrapper">
+						<span class="view-module">{{ t "fs.services.title" }}</span>
+						<span
+							class					=	"view-selected"
+							data-test-id	= "title-view-name">
+							{{t (concat "fs.common.module_views.default_views." this.selectedView.id ) module=(t "fs.modules.Services")}}
+						</span>
+					</div>
+				</EmberWormhole>
+			</EmberWormhole>
+		{{/if}}
+
+		<div class="services-table-wrapper entity-table-wrapper {{if (and this.potentialCount (not this.isTrashView)) "has-count"}} {{unless this.canShowFilterIcon 'no-filter' }} {{concat 'view-' this.selectedView.id}}">
+
+			{{#if (eq this.isInitDataLoading false)}}
+				{{#if this.canShowAlertBanner}}
+					<Admin::Itom::AlertBanner
+						@imgPath="/a/assets/images/app-common/next-steps-blue.svg"
+						@heading={{t "fs.services.potential_services.banner.heading" count=this.potentialCount}}
+						@customContent={{true}} >
+						<span class="content">{{t "fs.services.potential_services.banner.content" count=this.potentialCount}}</span>
+						<LinkTo @route="services.potential-services" class="bold" target="_blank" rel="noopener noreferrer">{{t "fs.services.potential_services.banner.review"}}</LinkTo>
+					</Admin::Itom::AlertBanner>
+				{{/if}}
+				<UiComponents::EmberTableWrapper as |tableWrapper|>
+					{{!-- TABLE BULK ACTIONS SECTION  --}}
+					<tableWrapper.bulkActionsToolbar
+						@enable={{or this.canPerformBulkActions this.canShowSearchBox}} as |selectedRows resetSelectionCallback|>
+						<div {{did-update this.canShowBulkActions selectedRows}}>
+							{{#if (and this.isTrashView this.canShowBulkActionsBtn selectedRows.length)}}
+								<button type="button" class="btn" data-test-id="restore" {{on 'click' (fn this.onRestore selectedRows resetSelectionCallback)}}>
+									{{t "fs.tickets.restore"}}
+								</button>
+								<button type="button" class="btn" data-test-id="delete-forever" {{on 'click'  (fn (mut this.deleteModalActive) true)}}>
+									{{t "fs.tickets.delete_forever"}}
+								</button>
+								{{#if this.deleteModalActive}}
+									<UiComponents::UiModal
+										@toggleModal               = {{this.deleteModalActive}}
+										@modalTitle                = {{t "fs.services.delete_forever.title"}}
+										@submitText                = {{t "fs.form.button.delete_permanently"}}
+										@submitButtonClassBindings = "btn-danger"
+										@submitAction              = {{fn this.onDeleteForever selectedRows resetSelectionCallback}}
+										@confirmModal             	= {{true}}>
+										{{t "fs.services.delete_forever.msg"}}
+									</UiComponents::UiModal>
+								{{/if}}
+							{{/if}}
+						</div>
+						{{!-- Trash actions goes here --}}
+						{{#if (and this.canShowSearchBox (or this.isSearchApplied this.isDataLoadedAndExist) (not selectedRows.length))}}
+							<div class={{if (and (not this.isTrashView) this.onlyDisplayAlertManagementEnabled) "sa-search-field"}}>
+								<UiComponents::DebouncedSearchInput
+									@class        = "service-list-search-input"
+									@dataTestId   = "service-list-search-field"
+									@showIcons    = {{true}}
+									@searchTermMinLength = {{2}}
+									@placeholder  = {{t "fs.services.search.placeholder"}}
+									@searchAction = {{this.onSearchAction}}
+									@onClear      = {{this.onSearchClear}}
+									@onFocusIn		= {{this.onSearchFocusIn}}
+									@onFocusOut		= {{this.onSearchFocusOut}}
+									@onInvalidLength = {{this.onSearchInvalidLength}}
+									@searchTerm   = {{this.searchTerm}}
+								/>
+							</div>
+						{{/if}}
+					</tableWrapper.bulkActionsToolbar>
+
+					{{!-- Services Auto Refresh Notifications --}}
+					{{#if (and (not this.isTrashView) (not this.isAgentsGroupsFetchPending))}}
+						<ModuleAms::Services::List::AutoRefresh
+							@onAutoRefreshReload	= {{this.onAutoRefreshReload}}
+							@onServiceUpdated			= {{this.onServiceUpdated}} />
+					{{/if}}
+
+					<tableWrapper.table
+						@class								= "service-list-table"
+						@headers              = {{this.headers}}
+						@columnCustomizerCallback = {{this.columnCustomizerCallback}}
+						@columnCustomizerClass= "service-column-customizer"
+						@canCustomizeColumns  = {{true}}
+						@keepCustomizationInLocal = {{true}}
+						@config					      = {{this.moduleConfig}}
+						@module								= {{this.module}}
+						@columns							= {{this.columns}}
+						@rows									= {{this.services}}
+						@meta									= {{this.meta}}
+						@sortBy							  = {{this.sortBy}}
+						@tableSortType				= {{'header'}}
+						@sortDirection				= {{this.dir}}
+						@customRowSelectionCheckbox = {{true}}
+						@setPageNav						= {{this.setPageNav}}
+						@sortPaginate					= {{this.sortPaginate}}
+						@renderSelectAllCheckBox  = {{this.isTrashView}}
+						@disableSelectAllCheckbox = {{not this.isTrashView}}
+						@perPageRecords	  		= {{this.perPage}}
+						@page									=	{{this.page}}
+						@canUpdatePerPage     = {{false}} {{!-- perPage update restricted in the first cut --}}
+						@enableResize					= {{true}}
+						@enableDragDropFreezeColumns = {{this.enableDragDropFreezeColumns}}
+						@isDataLoading				= {{this.isDataLoading}}
+						@isComponentDataLoading	= {{this.isInitDataLoading}}
+						@tableLoadingTitle		= {{t (concat "fs.services.list.loading_title")}}
+						@tableTitle						= {{t (concat "fs.services.list.table_title")}}
+						@onTableDestroy				= {{this.onTableDestroy}}
+						/>
+					<tableWrapper.defaultState @enable={{and (not this.isDataLoading) (eq this.services.length 0)}}>
+						{{#if (and this.isSearchApplied (not this.isTrashView))}}
+							<div class="no-result">
+								<img alt="" src="/a/assets/images/empty-states/empty-services.svg">
+								<h2 class="title">{{t "fs.services.list.empty.no_result"}}</h2>
+								<div class="empty-actions mt2">
+									{{#let (if this.isModernPage "btn-as-hyperlink" "btn-link") as |buttonClass|}}
+										<span role='button' {{on 'click' this.clearListener}}>{{html-safe (t "fs.services.list.empty.change_search_keywords" attr1=(concat 'id="service_clear_search_keywords" class="' buttonClass ' clear-reset-btn" role="button"'))}}</span>
+									{{/let}}
+								</div>
+							</div>
+						{{else if (and this.isFilterApplied (not this.isTrashView))}}
+							<div class="no-result">
+								<img alt="" src="/a/assets/images/empty-states/empty-services.svg">
+								<h2 class="title">{{t "fs.services.list.empty.no_result"}}</h2>
+								<div class="empty-actions mt2">
+									{{#let (if this.isModernPage "btn-as-hyperlink" "btn-link") as |buttonClass|}}
+										<span role='button' {{on 'click' this.clearListener}}>{{html-safe (t "fs.services.list.empty.reset_filter" attr1=(concat 'id="service_reset_filter" class="' buttonClass ' clear-reset-btn" role="button"'))}}</span>
+									{{/let}}
+								</div>
+							</div>
+						{{else if (and (not this.isFilterApplied) (not this.isSearchApplied) (not this.isTrashView))}}
+							<img alt="" src="/a/assets/images/empty-states/empty-services.svg">
+							<h2 class="title">{{t "fs.services.list.empty.start"}}</h2>
+							<div class="empty-msg">
+								<p class="empty-state-msg">{{t "fs.services.list.empty.info"}}</p>
+							</div>
+							{{#if this.canCreateService}}
+								<div class="empty-actions">
+									<button type="button" class="btn btn-primary" data-test-id="create" {{on 'click' (fn this.toggleCreateModel true)}}>
+										{{t "fs.services.list.empty.create"}}
+									</button>
+								</div>
+							{{/if}}
+						{{else if (and this.isTrashView (not this.isFilterApplied))}}
+							<div class="no-result">
+								<AppComponents::EmptyState
+									@imgUrl="/a/assets/images/empty-states/empty-services.svg"
+									@emptyMessage={{t "fs.services.list.empty.empty_trash" }} />
+							</div>
+						{{else if (and this.isTrashView this.isFilterApplied)}}
+							<div class="no-result">
+								<img alt="" src="/a/assets/images/empty-states/empty-services.svg">
+								<h2 class="title">{{t "fs.services.list.empty.empty_trash" }}</h2>
+								<div class="empty-actions">
+									<button type="button" class="btn-link" {{on "click" this.discardViewChanges}}>
+										<span class="trash-filter-btn">{{t "fs.services.list.empty.try_changing_filter"}}</span>
+									</button>
+								</div>
+							</div>
+						{{/if}}
+					</tableWrapper.defaultState>
+
+				</UiComponents::EmberTableWrapper>
+				{{#if this.canShowFilterIcon}}
+					<UiComponents::TippyTooltip @text={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}>
+						<button
+							id="view-query-form-trigger"
+							type="button"
+							aria-label={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}
+							class="btn btn-icon {{if this.showSidebar "active" }}"
+							{{on "click" this.toggleSidebar}}>
+							{{svg-jar "filter-icon" class="ember-svg size-16"}}
+						</button>
+					</UiComponents::TippyTooltip>
+				{{/if}}
+				{{#if this.canShowCreateService }}
+					<EmberWormhole @to="right-section-actions">
+						{{#if (and this.isAmsEnabled (not this.currentAccount.isD42Enabled))}}
+							<LinkTo
+								@route="services.potential-services"
+								class="mr16 ml16 bold has-potential-count {{if this.potentialCount "" "no-count"}}"
+								data-count={{this.potentialCount}}
+							>
+								{{t "fs.services.potential_services.title"}}
+							</LinkTo>
+						{{/if}}
+						{{#if this.canCreateService}}
+							<button
+								type="button"
+								class="btn btn-primary"
+								data-test-id="create"
+								{{on 'click' (fn this.toggleCreateModel true)}}
+							>
+								{{t "fs.services.new"}}
+							</button>
+						{{/if}}
+					</EmberWormhole>
+				{{/if}}
+				<InteractivityBeacon/>
+			{{else}}
+				<UiComponents::Shimmer @type="table" @isLoading={{this.isInitDataLoading}} />
+			{{/if}}
+		</div>
+	</section.content>
+	{{#if (and this.showSidebar this.isFilterSupportedView)}}
+		<section.sidebar>
+			{{#if (and (not this.isInitDataLoading))}}
+				<ModuleAms::Services::ListFilter
+					@callback							= {{this.viewQueryFormCallback}}
+					@modelParams					= {{@modelParams}}
+					@selectedView					= {{@modelView}}
+					@addLoadingClassWhen	= {{this.isDataLoading}}
+				/>
+			{{else}}
+				<UiComponents::Shimmer @count={{8}} @colorType="dark" />
+			{{/if}}
+		</section.sidebar>
+	{{/if}}
+
+</AppLayout::PageWrapper>
+{{#if this.showCreateModel}}
+	<ModuleAms::Services::Create::Modal
+	@toggleModal	= {{this.showCreateModel}}
+	@onCloseModel	= {{fn this.toggleCreateModel false}}/>
+{{/if}}
+
+{{#if this.isEnableServiceModalActive}}
+	<UiComponents::UiModal
+		@toggleModal               = {{this.isEnableServiceModalActive}}
+		@modalClassBindings        = "enableServiceType"
+		@modalTitle                = {{t "fs.services.enable.title"}}
+		@submitText                = {{t "fs.common.continue"}}
+		@submitAction              = {{this.onEnableServiceType}}
+		@confirmModal              = {{true}}>
+		{{t "fs.services.enable.desc"}}
+	</UiComponents::UiModal>
+{{/if}}

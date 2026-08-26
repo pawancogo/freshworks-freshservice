@@ -1,0 +1,229 @@
+<% 
+
+  type = local_assigns[:type] || :template
+  active_tab = local_assigns[:active_tab] || :preferences
+  portal = local_assigns[:portal] || @portal
+  portal_name = local_assigns[:portal_name]
+  if type == :template
+    @cached_properties = @portal_template.changes.symbolize_keys.keys
+    _portal_template = Array(active_tab)
+    
+    if active_tab.eql?(:layout)
+      cached_data = !(@cached_properties & Portal::Template::TEMPLATE_OPTIONS).blank?
+      _portal_template = Portal::Template::TEMPLATE_OPTIONS
+    else
+      cached_data = @cached_properties.include?(active_tab)
+    end
+    reset_url = soft_reset_admin_portal_template_url(:portal_template => _portal_template, :portal_tab => active_tab)
+    btn_disabled = !cached_data
+  else
+    btn_disabled = !@from_cache
+    reset_url = soft_reset_admin_portal_template_page_url(:page_id => params[:id], :page_type => @portal_page.page_type)
+    active_tab = t("portal_pages.pages.#{@portal_page.token}")
+  end
+%>
+
+<section class="tkt-details-sticky collapsed is_stuck portal_action_bar" id="sticky_header" data-sticky-bottom="true" data-collapsed="true"
+  data-scroll-top="true" rel="sticky">
+  <div class='head'>
+    <div class='title ellipsis'> <%= portal_name %> </div>
+    <div class='page-actions'>
+      <div class='save-status'>
+        <% if portal.present? %>
+          <% if portal_published_by(portal).present? %>
+            <%= t('admin.helpdesk_rebranding.customize_portal.last_published_by', last_published: distance_of_time_in_words_to_now(portal_published_date(portal)), user: portal_published_by(portal)) %>
+          <% else %>
+            <%= t('admin.helpdesk_rebranding.customize_portal.last_published', last_published: distance_of_time_in_words_to_now(portal_published_date(portal))) %>
+          <% end %>
+        <% end %>
+      </div>
+      <div class='buttons'>
+        <% unless portal&.main_portal? %>
+          <div class="btn-group">
+            <button type="button" class="btn dropdown-toggle" data-toggle="dropdown" aria-label="<%= t('more') %>">
+              <span class="ficon-more"></span>
+            </button>
+            <ul class="dropdown-menu pull-right" role="menu">
+              <li>
+                <a href="#" role="menuitem" onclick="return handleDelete();">
+                  <%= t('delete') %>
+                </a>
+              </li>
+            </ul>
+          </div>
+        <% end %>
+        <%= link_to t("cancel"), url_generator('/a/admin/portals', workspace_id: Workspace::GLOBAL_WORKSPACE_DISPLAY_ID), :class => "btn" %>
+        <button type="button" class="btn btn-primary publish_btn_portal" id="publish_customization_btn"
+          data-loading-text="<%= t("portalcss.please_wait") %>"
+          onclick="publishCustomizations(); return false;">
+          <%= t('admin.portal.publish_customization') %>
+        </button>
+        <button type="button" class="btn btn-primary publish_btn_portal" id="publish_settings_btn"
+          data-loading-text="<%= t("portalcss.please_wait") %>"
+          onclick="publishSettings(); return false;">
+          <%= t('admin.portal.publish_settings') %>
+        </button>
+      </div>
+    </div>
+  </div>
+  <ul data-tabs="tabs" class="tabs nav-tabs">
+    <li class="active">
+      <a
+        href="#portal-customization"
+        data-toggle="tab"
+        id="portal-customization-sticky-tab"
+      >
+        <%= t("admin.products.portal.portal_customization") %>
+      </a>
+      <div class="active-indicator"></div>
+    </li>
+
+    <li>
+      <a
+        href="#portal-settings"
+        data-toggle="tab"
+        id="portal-settings-sticky-tab"
+      >
+        <%= t("admin.products.portal.portal_settings_tab") %>
+      </a>
+      <div class="active-indicator"></div>
+    </li>
+  </ul>
+  <div class='current-tab-actions'>
+    <div class="btn-group dropdown" id="portal-tabs">
+      <button type="button" class="btn dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" id="portal-tabs-button">
+        <span id="portal-tabs-selected-text"><%=t("portalcss.color_and_font_header").html_safe%></span>
+        <span class="caret"></span>
+      </button>
+      <ul class="dropdown-menu" role="menu">
+        <li class="active">
+          <a href="#preferences" data-toggle="tab" id="preferences-tab" class="portal-tab-link">
+            <%=t("portalcss.color_and_font_header").html_safe%>
+          </a>
+        </li>
+        <% if feature?(:css_customization) %>
+        <li>
+          <a id="custom_css-tab" href="#custom_css" data-toggle="tab" data-code-refresh="#portal_template_custom_css" class="portal-tab-link">
+            <%=t("portalcss.css_header").html_safe%>
+          </a>
+        </li>
+        <% end %>
+        <% if feature?(:layout_customization) %>
+        <li>
+          <a id="layout-tab" href="#layout" data-toggle="tab" 
+              data-code-refresh="#portal_template_head, #portal_template_header, #portal_template_footer, #portal_template_layout" class="portal-tab-link">
+            <%=t("portalcss.layout_and_pages_header").html_safe%>
+          </a>
+        </li>
+        <% end %>
+      </ul>
+    </div>
+    <div class='actions flex'>
+      <a href="/api/_/portal-versions/download?portal_id=<%= portal.id %>" target='_blank' rel='noopener noreferrer' class='btn btn-secondary download-btn'><i class='ficon-download1 mr5'></i><%= t("admin.products.portal.download_customization") %></a>
+      <a
+        data-loading-text="<%= t("portalcss.please_wait") %>" 
+        id="preview_button_breadcrumb"
+        onclick="return triggerPortalFormButton('preview_button');">
+        <%= t("preview") %>
+      </a>
+      <a href="#reset-dialog" role="button" class="btn" 
+        data-toggle="modal" rel="reset-btn" id="soft_reset_button_breadcrumb"
+        data-reset-url="<%= reset_url %>" 
+        data-reset-disabled="<%= btn_disabled.to_s %>"
+        data-reset-tab="<%= active_tab.to_s %>">
+        <%= t('reset') %>
+      </a>
+      <button type="button" class="btn btn-primary save_btn_portal" 
+        data-loading-text="<%= t("portalcss.please_wait") %>" 
+        id="submit_btn_portal_breadcrumb"
+        onclick="return triggerPortalFormButton('save_button');">
+        <%= t("portalcss.save_and_continue") %>
+      </button>
+    </div>
+  </div>
+</section>
+
+<%# 
+  NOTE: This function triggers click events on form buttons that are defined in 
+  app/views/admin/shared/_customization_buttons.html.erb (lines 45-56).
+  The buttons have name attributes: "preview_button", "save_button", and "publish_button".
+  If those name attributes are changed in _customization_buttons.html.erb, 
+  the buttonName parameters in the onclick handlers above must be updated accordingly.
+%>
+<script>
+  // Select portal settings tab if URL hash includes 'portal-settings'
+  if (window.location.hash.toString().includes('portal-settings')) {
+    setTimeout(function() {
+      jQuery('#portal-settings-sticky-tab').click();
+
+      jQuery('.portal_action_bar .nav-tabs li').removeClass('active');
+      jQuery('[href="#portal-settings"]').parent().addClass('active');
+    }, 0);
+  }
+
+  function triggerPortalFormButton(buttonName) {
+    var activeTab = jQuery('#portal-tabs li.active a').attr('href');
+    if (!activeTab) {
+      return;
+    }
+    var form = jQuery(activeTab).find('form[rel=portal_form]');
+    if (!form.length) {
+      return;
+    }
+    form.find('input[name=' + buttonName + ']').click();
+    if (buttonName === 'publish_button') {
+      publishSettings(); // Also publishing settings when publish button is clicked.
+    }
+  }
+
+  function handleDelete() {
+    try {
+      window.dispatchEvent(new CustomEvent('fs-react-mfe-post-message', {
+        detail: {
+          actionName: 'deletePortal',
+          selector: '#portal-settings-tab-contents'
+        }
+      }));
+    } catch(err) {}
+  }
+
+  function publishSettings(e) {
+    try {
+      window.dispatchEvent(new CustomEvent('fs-react-mfe-post-message', {
+        detail: {
+          actionName: 'publishSettings',
+          selector: '#portal-settings-tab-contents'
+        }
+      }));
+    } catch(err) {}
+  }
+
+  function publishCustomizations(e) {
+    try {
+      triggerPortalFormButton('publish_button');
+    } catch(err) {
+      console.error('Failed to send publishCustomizations event to React:', err);
+      alert('publish customizations only');
+    }
+  }
+
+  // Handle sticky header tab switching for Portal Customization vs Portal Settings
+  jQuery(document).on('click', '#portal-settings-sticky-tab', function(ev) {
+    jQuery('#portal-settings-tab-contents').show();
+    // Scroll to top and making the body overflow hidden when the Portal Settings tab is active.
+    window.scrollTo(0, 0);
+    jQuery('#portal-settings-tab-contents').addClass('portal-settings-active');
+    jQuery('.tab-content').hide();
+    jQuery('.sidebar').addClass('hide');
+    jQuery('.current-tab-actions').hide();
+  });
+
+  jQuery(document).on('click', '#portal-customization-sticky-tab', function(ev) {
+    jQuery('.tab-content').show();
+    jQuery('#portal-settings-tab-contents').removeClass('portal-settings-active');
+    jQuery('.current-tab-actions').show();
+    jQuery('#portal-settings-tab-contents').hide();
+    jQuery('.sidebar').removeClass('hide');
+  });
+
+</script>

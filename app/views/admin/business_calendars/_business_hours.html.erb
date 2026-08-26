@@ -1,0 +1,428 @@
+<%# content_for :pagefixed do %>
+<%= stylesheet_link_tag_with_rtl :'cdn/filter-component' %>
+<%= javascript_include_tag :'cdn/admin/business_hours' %>
+<%= javascript_tag do %>
+	HolidayList = $H();
+	TIME_CONTAINERS = ["time_morning", "morning_range", "time_evening", "evening_range"];
+	INVALID_HOLIDAYS = ["feb30", "feb31","apr31","jun31","sep31","nov31"]
+	CONDITION_OPERATORS = {
+        'text': ["is", "is_not", "contains", "does_not_contain", "starts_with", "ends_with", "is_empty", "is_not_empty"],
+        'paragraph': ["is", "is_not", "contains", "does_not_contain", "starts_with", "ends_with"],
+        'choicelist': ['is', 'is_not', 'includes', 'does_not_include', 'is_empty', 'is_not_empty'],
+        'nestedlist': ['is', 'is_not', 'includes', 'does_not_include', 'is_empty', 'is_not_empty'],
+        'numeric': ["is", "is_not", "greater_than", "less_than", "greater_than_or_eql", "less_than_or_eql", "is_empty", "is_not_empty"],
+        'date': ["is_in_the_range"],
+        'checkbox': ['is'],
+        'multiselect_choicelist': ['includes', 'does_not_include', 'is_empty', 'is_not_empty'],
+        'ws_operator_list': ['includes', 'does_not_include']
+    };
+	BASE_YEAR = 2000
+	var is24HourFormatEnabled = !current_user_time_format.default;
+	var start; 
+	var start_range; 
+	var end;
+	var end_range;
+	var isEditForm;
+	var sourceData;
+	var editData = [];
+	var metaData = [];
+	var workload_enabled = <%= Account.current.workload_management_enabled? %>;
+
+	var checkValidity = function() {
+      if(jQuery(".time-error").length > 0) {
+          jQuery("#business_calenders_submit").prop('disabled', true);
+      } else {
+          jQuery("#business_calenders_submit").prop('disabled', false);
+      }
+  };
+
+	setFullWeek = function( fullweek ){ 
+		jQuery("#DAYS_LIST").slideToggle( (fullweek === "false") );
+	}
+
+    jQuery.validator.addMethod("time_validate", function(value, element) {
+       	if (this.optional(element)) // return true on optional element
+        	return true;
+
+        var _parent = jQuery(element).parents('.timerange').first();
+        var _cal_index = _parent.data('dayNumber');
+        _condition = compute_validity(TIME_CONTAINERS.map(function(id){
+    		return _parent.find("#"+id + '_' + _cal_index).val();
+    	}));
+
+        return _condition;
+   }, '');
+
+   jQuery.validator.addClassRules("time_validate", { time_validate: true }); 
+
+   	to_seconds = function(time, range){
+		_hrs = parseInt(time.split(":")[0]);
+		_mins = parseInt(time.split(":")[1]);
+		_offset = (range == 'pm') ? (12 * 3600) : 0;
+
+		return (( _hrs == 12 ? 0 : _hrs ) * 3600) + (_mins * 60) + _offset;
+	}
+
+	calculate_duration = function(range_array){ 
+
+		_start = to_seconds( start, start_range );
+		_end = to_seconds( end, end_range );
+		_end = (_end == 0) ? (24*3600) : _end;
+
+		_duration = (_end - _start);
+
+		_hrs = Math.floor(_duration/3600);
+		_mins = (_duration%3600)/60;
+
+		return (_hrs ? (_hrs + " hrs ") : "") + (_mins ? (_mins + " mins") : "");
+	}
+
+	duration = function(item){
+		var _parent = jQuery(item).parents('.timerange').first();
+		var _cal_index = _parent.data('dayNumber');
+		_time_array = TIME_CONTAINERS.map(function(id){
+    		return _parent.find("#"+id + '_' + _cal_index).val();
+    	})
+
+        _condition = compute_validity(_time_array);
+
+        jQuery(_parent).find('.outline').toggle(_condition);
+
+        _parent.find(".time_validate").data("validtime", _condition);
+		return _condition ?
+				calculate_duration(_time_array) :  "<a href='#' class='error time-error'></a><%= t('business_hours.valid_time') %>"
+				
+	}
+
+	compute_validity = function(range_array){
+		var duration;
+		getTimeAndRange(range_array);
+
+		_morning_sec = to_seconds( start, start_range );
+		_evening_sec = to_seconds( end, end_range );
+
+		return ( _morning_sec < _evening_sec ) || (_morning_sec == 0 && _evening_sec == 0) || (_evening_sec == 0);							
+	}
+
+
+	addHolidaytoList = function(month_date, name){
+		name = trim(name);
+		month_id = month_date.replace(/\s/g, "").toLowerCase();
+		if (INVALID_HOLIDAYS.indexOf(month_id) != -1 || name == "") {
+			jQuery("#HolidayValidation").hide();
+			jQuery("#InvalidHoliday").show();
+		}else if( !HolidayList.get( month_id ) ){
+			setArray = [month_date, name];
+			HolidayList.set( month_id,  setArray);
+			jQuery("#HolidayValidation").hide();
+			jQuery("#InvalidHoliday").hide();
+			var index = findPlaceToInsert(month_date);
+			var holiday_row = jQuery("<li month_date= "+month_id+" class='row-fluid'><a href='javascript:void(0)'></a><span class='span2 month-spacing'>"+month_date+"</span><span class='span8 holiday-name clear-left-margin'>" + name +"</span></li>")
+			holiday_row.find('a').addClass('rounded-minus-icon');
+			if (index == -1) {
+				jQuery("#HolidayList li:eq(0)")
+					.before(holiday_row)
+					.show();
+			} else if (index === null) {
+				jQuery("#HolidayList")
+					.append(holiday_row)
+					.show(); 
+			} else {
+				jQuery("#HolidayList li:eq("+index+")")
+					.after(holiday_row)
+					.show();
+			}
+			jQuery("#holiday_name").val("");
+			jQuery("#holiday_name").focus();
+		}else{
+			jQuery("#InvalidHoliday").hide();
+			jQuery("#HolidayValidation").show();
+		}
+	}
+	
+	addHoliday = function(){
+		var month = jQuery("#holiday_date_2i option:selected").text();
+		var date  = jQuery("#holiday_date_3i").val();
+		var name  = jQuery("#holiday_name").val();
+		month_date = month + " " + date;
+		addHolidaytoList(month_date, escapeHtml(name));
+	}
+
+	// Determines the correct insertion point for a new holiday so the list remains sorted by month and day (relative to BASE_YEAR).
+	// If there are no holidays yet, returns null (append to #HolidayList).
+	// If the new holiday comes before the first, returns -1 (insert before li:eq(0)).
+	// Otherwise, returns n ≥ 0: caller should insert after li:eq(n).
+	findPlaceToInsert = function(month_date){
+		var item_index = null;
+		jQuery("#HolidayList li").each (function(index){
+			var holiday = jQuery(this).find('span:first').text();
+			if (Date.parse(holiday + " " + BASE_YEAR) > Date.parse(month_date + " " + BASE_YEAR)) {
+				item_index = index - 1;
+				return false;
+			}
+		});
+		return item_index;
+	}
+
+	holidayEntered = function(event) {
+		if(event.keyCode == 13){
+			addHoliday();
+			return false;
+		}
+	}
+
+	getConvertedTime = function(time,reqFormat) {
+		var oldTimeArray = time.split(":");
+		var currTime = parseInt(oldTimeArray[0]);
+		if(currTime != 12 ) { // this to handle if time is 12pm/12am it should return same
+			return reqFormat === 12? (currTime - 12)+":"+oldTimeArray[1] : currTime > 12  ?  currTime+":"+oldTimeArray[1] : (currTime + 12)+":"+oldTimeArray[1];
+		} else {
+			return time;
+		}
+	} 
+
+	getTimeAndRange = function(range_array) {
+		if(is24HourFormatEnabled) {
+			start = parseInt(range_array[0]) > 12 ? getConvertedTime(range_array[0], 12) : range_array[0];
+			start_range = range_array[1];
+			end = parseInt(range_array[2]) > 12 ? getConvertedTime(range_array[2], 12) : range_array[2];
+			end_range = range_array[3];
+		} else {
+			start = range_array[0];
+			start_range = range_array[1];
+			end = range_array[2];
+			end_range = range_array[3];
+		}
+	}
+
+	resetTimeOnEditPage = function() {
+		var currentTimeRange;
+		var currentTime;
+		var newTime;
+		var row_index;
+		var $this;
+		var allSelectBoxes = jQuery('#DAYS_LIST').find('.timerange .morning_time, .timerange .evening_time');
+		allSelectBoxes.each(function(key){
+			$this = jQuery(this);
+			row_index = $this.parents('.timerange').data('dayNumber');
+			if(!$this.hasClass('morning_time')) {
+				currentTimeRange = jQuery("#evening_range_"+row_index).val();
+			} else {
+				currentTimeRange = jQuery("#morning_range_"+row_index).val();
+			}
+			currentTime = $this.val();
+			newTime = currentTimeRange === 'pm' ? getConvertedTime(currentTime, 24) : currentTime;
+			$this.find(':selected').prop('selected', false);
+			$this.find("option[value='"+ newTime +"']").prop('selected', true);
+		});
+	}
+
+	setTimeAndRange = function(item) {
+		var currItemTime = parseInt(jQuery(item).val());
+		var currItemTimeVal = jQuery(item).val();
+		var _parent = jQuery(item).parents('.timerange').first();
+		var _cal_index = _parent.data('dayNumber');
+		var timeObj;
+		var currRange;
+		var _this;
+
+		if (currItemTimeVal === "0:00" ) {
+			timeObj = '12:00';
+			currRange = 'am';
+		} else if(currItemTimeVal === "0:30") {
+			timeObj = '12:30';
+			currRange = 'am';
+		} else if(currItemTime < 12) {
+			timeObj = currItemTimeVal;
+			currRange = 'am';
+		} else {
+			timeObj = getConvertedTime(currItemTimeVal,12);
+			currRange = 'pm';
+		}
+		_parent.find("#time_evening_"+ _cal_index+" option").each(function(){
+		 	_this = jQuery(this);
+		 	_this.val(_this.text());
+		});
+		if(jQuery(item).hasClass('morning_time')) {
+			_parent.find("#morning_range_"+ _cal_index).val(currRange);
+			_parent.find("#time_morning_"+ _cal_index+" :selected").val(timeObj);
+		} else {
+			 _parent.find("#evening_range_"+ _cal_index).val(currRange);
+			 _parent.find("#time_evening_"+ _cal_index+" :selected").val(timeObj);
+		}
+	}
+
+	jQuery(document).ready(function(){
+		isEditForm = jQuery("form#BusinessHours").hasClass('edit_business_calenders');
+		if(isEditForm){
+			var is_default = <%= @business_calendar.is_default %>;
+		}
+		if(isEditForm && is24HourFormatEnabled) {
+			resetTimeOnEditPage();
+		}
+
+		jQuery(document).on('click', '#businesshour_filter_btn', function(){
+      		jQuery("#business_condition_error .fs-banner").remove();
+      	});
+			
+		jQuery(document).on('click', '#HolidayList a.rounded-minus-icon, #HolidayList a.close', function(){		
+			holiday = jQuery(this).parent();
+			HolidayList.unset(holiday.attr("month_date"));
+			holiday.remove(); 
+			if(HolidayList.size() == 0)
+				jQuery("#HolidayList").hide();
+		});
+
+		jQuery("select.evening_time, select.morning_time").change(function(){
+			_parent = jQuery(this).parent();
+			_parent.removeClass('outline');
+			_parent.find("#duration").removeClass('outline');
+			if(is24HourFormatEnabled) {
+				setTimeAndRange(this);
+			}
+			value = duration(this);
+			_parent.find("#duration").html(value);
+			checkValidity();
+		}).trigger("change");
+
+		jQuery('#fullweek_toggle').css({"visibility":"visible"});
+		
+		jQuery("#DAYS_LIST .checked").change(function(){
+			_day_container = jQuery(this).parents('.timerange').first();
+			_day_container.removeClass('outline');
+			_day_container.find("select").attr('disabled', !this.checked);
+			_day_container.find("#duration").toggle( this.checked );
+
+			_day_container.find(".business_days").toggleClass('active', this.checked);
+		}).trigger("change");
+
+
+
+		jQuery("#BusinessHours").validate({
+			errorPlacement: function(error, element){
+				if(element.attr("type") == "text")
+					error.insertAfter(element);
+			},
+			submitHandler: function(form) {
+		    	days_array 	   = $A();
+		    	if(!jQuery('.checked:checked').length) {
+					alert('Please select atleast one weekday');
+					return true;
+				}
+				
+				jQuery.each(jQuery("#DAYS_LIST input:checked"), function(){
+					days_array.push(this.value);
+
+					_parent = jQuery(this).parents('.timerange').first();
+					_start_val = _parent.find("#time_morning_" + _parent.data('dayNumber')).val() + " " + _parent.find( "#morning_range_" + _parent.data('dayNumber')).val();
+
+
+					_parent.find(".db_start_time_data").val( _start_val );
+					_end_val = _parent.find("#time_evening_" + _parent.data('dayNumber')).val() + " " + _parent.find('#evening_range_' + _parent.data('dayNumber')).val();
+					
+					_parent.find(".db_end_time_data").val( _end_val );
+				});
+						   
+				jQuery("#weekdays").val( days_array.fs_toJSON() );
+
+				holidays_array = $A();
+				
+				HolidayList.each(function(pair) {
+				
+				  	holidays_array.push([pair.value[0],unescapeHtml(pair.value[1])]);
+				});
+
+				if(!jQuery('#businesshour_filter').conditionFilter('validate')) {
+					return false;
+				}
+				var condData = getConditionData();
+				jQuery('#condition_data').val(ItilUtil.jsonStringifyWrapper(condData));
+				jQuery("#holiday_data").val( holidays_array.fs_toJSON() );
+				form.submit();
+		    },
+		    onfocusout: false
+		});
+		
+		jQuery("#fullweek_toggle input:radio").change(function(){ 
+			setFullWeek(this.value); 
+		});
+		checkValidity();
+		if(isEditForm) {
+			checkData = <%= @business_calendar.condition_data.nil? %>;
+			<% if @business_calendar.description.present? %>
+			     	jQuery('#bh-desc').show();
+   					jQuery('#add-desc-btn').hide();
+			<% end %>
+			if(checkData) {
+				editData = [];
+				metaData = [];
+			} else {
+				var metaData = JSON.parse("<%= j (@meta_data.present? ? @meta_data[:meta]&.to_json&.html_safe : nil) %>");
+				var editCondData = JSON.parse("<%= j @business_calendar.condition_data.to_json&.html_safe %>");
+				if(editCondData["all"] !== undefined){
+				    jQuery("#all_radio").attr('checked', 'checked');
+				} else { 
+				    jQuery("#any_radio").attr('checked', 'checked');
+				}
+				var savedCond = editCondData["all"] || editCondData["any"] || [];
+				savedCond.each(function(condition) {
+					editData.push({'name': condition.name, 'operator': condition.operator, 'value': condition.value, 'parent_name': condition.evaluate_on});
+				});
+			}
+		}
+		var workspace_bh_route = '<%= resource_locator('admin_business_calendars', :filter_component_source_data)%>';
+		jQuery.ajax({
+			type: 'GET',
+			url: workspace_bh_route,
+			data: { modules: ["ticket"], item_workspace_id: <%= Workspace.current.try(:display_id) || false %> },
+			success: function(data) {
+				sourceData = data;
+				formCoditionData(sourceData, editData);
+			}
+		});
+		var formCoditionData = function(data, editData) {
+				var lookupFields = _.find(data, function(obj){ return obj.name == 'ticket'}).lookup_fields || {};
+				var searchableFields = ['department_id', 'email', 'responder_id'].concat(Object.keys(lookupFields));
+				metaData ||= {};
+				metaData.lookupFields = lookupFields;
+        metaData.current_workspace_id = <%= Workspace.current.try(:display_id) || Workspace::PRIMARY_WORKSPACE_DISPLAY_ID %>;
+			jQuery('#businesshour_filter').replaceWith('<div id="businesshour_filter"></div>');
+        	jQuery('#businesshour_filter').conditionFilter({
+	            'fieldsJSON': data,	
+	            'add_new_label': I18n.t('js_translations.business_rules.add_condition'),
+	            'ops_list' : CONDITION_OPERATORS,
+	            'no_value_ops_list': ['is_empty', 'is_not_empty'],
+	            'set_data': editData,
+	            'searchable_fields': searchableFields,
+	            'search_urls':  {
+	                'department_id' : '/search/autocomplete/departments?q=',
+	                'email': '/search/autocomplete/requesters?q=',
+	                'responder_id': '/search/autocomplete/itil_agents?q='
+            	},
+            	'meta_data': metaData
+        	});
+		};
+	   	var getConditionData = function(){
+		   	var saveData = {};
+		   	var type = jQuery('#condition_choicelist :checked').val();
+	        var conditionData = jQuery('#businesshour_filter').conditionFilter({
+	                'get_data': true,
+	                'fieldsJSON': sourceData
+	            });
+	        var formattedData = [];
+	        conditionData.each(function(condition) {
+	        	condition["evaluate_on"] = condition.parent_name;
+	        	delete condition.parent_name;
+	            formattedData.push(condition);
+	        });
+	        saveData[type] = formattedData;
+	        return saveData;
+    	};
+	});
+<% end %>
+<%# end %>
+
+<% content_for :helpcard do %>
+	<%= render :partial => "admin/business_calendars/helpnote" %>
+<% end %>
+

@@ -1,0 +1,136 @@
+<%= javascript_include_tag :"cdn/i18n" %>
+<% if local_assigns[:module_name].present? %>
+  <%= javascript_include_tag :"cdn/i18n/#{I18n.locale.to_s}-#{module_name}"%>
+<% else %>
+  <%= javascript_include_tag :"cdn/i18n/#{I18n.locale.to_s}"%>
+<% end %>
+<% if Account.current.try(:msp?) %>
+   <%= javascript_include_tag :"cdn/i18n/#{I18n.locale.to_s}-msp" %>
+<% else %>
+   <%= javascript_include_tag :"cdn/i18n/#{I18n.locale.to_s}-itsm" %>
+<% end %>
+
+<script type="text/javascript">
+	var ALL_CLOUD_TYPES = ['esm'];
+	Object.keys(I18n.translations).forEach(l => {
+		if (I18n.translations[l] && I18n.translations[l].overrides) {
+			var accountMode = "<%= Account.current.try(:mode) %>";
+			var accountCloudType = "<%= Account.current.try(:cloud_type) %>";
+			var modeOverrides = I18n.translations[l].overrides[accountMode];
+			if (modeOverrides) {
+			  var cloudOverrides = {};
+	
+			  if (accountCloudType && modeOverrides[accountCloudType]) {
+				cloudOverrides = modeOverrides[accountCloudType];
+			  }
+	
+			  ALL_CLOUD_TYPES.forEach(cloudType => {
+				if (modeOverrides[cloudType]) {
+				  delete modeOverrides[cloudType];
+				}
+			  });
+	
+			  I18n.translations[l] = I18n.extend(I18n.translations[l], modeOverrides);
+	
+			  if (cloudOverrides) {
+				I18n.translations[l] = I18n.extend(I18n.translations[l], cloudOverrides);
+			  }
+			}
+			delete I18n.translations[l].overrides;
+		}
+	})
+
+	I18n.locale = "<%= I18n.locale %>"; 
+	var MODULE_NAME_PATTERN = <%= I18n::MODULE_NAME_PATTERN.inspect %>;
+	var customTranslations = <%= CustomTranslate.module_names.to_json.html_safe %>;
+
+	I18n.customTranslate = function(scope, options) {
+		// inside to avoid global variable pollution
+		var localeGlobals = {
+			support_email: "<%= Freshservice::Support.email %>"
+		};
+		options = options || {};
+		var mergedOptions = I18n.prepareOptions(options, localeGlobals);
+		return I18n.translate.call(this, scope, mergedOptions);
+	};
+
+	<%test_language_enabler = (!Rails.env.production? && 
+		Redis::TestLanguageRedis.get_key(Account.current.try(:id)).present?)%>
+	
+	<%if test_language_enabler%>
+		function addDollar(obj) {
+			if(typeof obj === 'string' || obj instanceof String){
+				return (obj + "$$$");
+			}
+			for (var i in obj) {
+				if (obj.hasOwnProperty(i) && (typeof obj[i] === "object")) {
+					addDollar(obj[i])
+				} else {
+					obj[i] = obj[i] + "$$$$"
+				}
+			}
+			return obj;
+		}
+		var original_translate = I18n.translate;
+		I18n.translate = function(scope, options) {
+			var val = original_translate.apply(this, arguments);
+
+			return addDollar(val);
+		};
+		I18n.t = I18n.translate;
+	<% end %>
+
+	// Overriding global I18n 'interpolate()' method to add custom translation handling.
+	// Except the custom translation logic part, rest everything is same as i18n.js 
+	// NOTE: 'interpolate()' is called internally bt the 'translate()' method
+
+	I18n.interpolate = function(message, options) {
+		if (message == null) {
+			return message;
+		}
+
+		options = options || {};
+		var matches = message.match(this.placeholder)
+			, placeholder
+			, value
+			, name
+			, regex
+		;
+
+		if (!matches) {
+			return message;
+		}
+
+		while (matches.length) {
+			placeholder = matches.shift();
+
+			/****** Custom translation special placeholder flow *****/
+
+			var moduleMatch = placeholder.match(MODULE_NAME_PATTERN);
+			if(moduleMatch) {
+				var pattern = moduleMatch[0]; 				// ex: "%{{Ticket}}"
+				name = moduleMatch[1];    						// ex: "Ticket"
+				message = message.replace(pattern, customTranslations.module_names[name]);
+			}
+			else { 
+
+				/******* Regular placeholder flow (same as i18n.js) ******/
+
+				name = placeholder.replace(this.placeholder, "$1");
+				if (this.isSet(options[name])) {
+					value = options[name].toString().replace(/\$/gm, "_#$#_");
+				} else if (name in options) {
+					value = this.nullPlaceholder(placeholder, message, options);
+				} else {
+					value = this.missingPlaceholder(placeholder, message, options);
+				}
+
+				regex = new RegExp(placeholder.replace(/{/gm, "\\{").replace(/}/gm, "\\}"));
+				message = message.replace(regex, value);
+			}
+		}
+
+		return message.replace(/_#\$#_/g, "$");
+	};
+
+</script>

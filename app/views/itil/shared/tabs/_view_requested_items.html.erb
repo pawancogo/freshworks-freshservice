@@ -1,0 +1,103 @@
+<% 
+	@service_request ||= @ticket
+	edit_ticket_privilege = privilege?(:edit_ticket_properties,@service_request)
+%>
+<div id="service-req-accordion">
+	<% @requested_items = @service_request.requested_catalog_items.includes([[item: :ci_type], :requested_item_value, :lookup_field_value]).order("is_parent DESC")%>
+	<% @requested_items.each do |requested_item|%>
+		<%= render :partial => "/catalog/request_items/request_item", :locals => {:requested_item => requested_item,:edit_ticket_privilege => edit_ticket_privilege}%>
+	<%end%>
+</div>
+<div class="sideModal-wrapper hide fulfill-assets-form" id="sideModal-wrapper">
+    <a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+    <div class="sideModal">
+    	<div class="header-sideModal">
+			<h2 class="fulfill-heading"><%= t('catalog.item.fulfill_request') %></h2>
+			<h2 class="items-selected-heading hide"><%= t('catalog.item.items_selected') %></h2>
+		</div>
+		<div class="sideModal-content" id="fulfill-items-modal" data-flow="fulfil">
+		</div>
+		<div class="footer-sideModal">
+			<div class="selected_items_link">
+				<a id="fulfill_selected_items_link" class="hide-for-selected"><span id="itemQuantity"></span> <%= t('catalog.item.selected') %></a>
+			</div>
+		    <button type="reset" class="btn close-sideModal-btn"><%= t('agent.cancel') %></button>
+		    <button type="submit" class="btn btn-primary" id="fulfill-items-assign"><%= t('catalog.item.next') %></button>
+	  	</div>
+    </div>
+  </div>
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+<a id='cancellation_reason_btn' href="#" data-target="#SR_Cancellation_reason" rel="freshdialog" data-width="600" data-classes="modal-medium" class="btn hide" data-submit-label="<%= t('ticket.submit_ticket') %>" data-close-label="<%= t('itil.product.cancel') %>"></a>
+<div id="SR_Cancellation_reason" class="hide">
+	<form id="catalog_request_item_cancellation_reason">
+	  <div id="remarks_container" class="">
+			<label for="catalog_requested_item_remarks"><%= t('catalog.service_request.form.stage_cancel_reason') %><sup class="required_star">*</sup></label>
+			<textarea class="required" maxlength="255" rows="3" id="catalog_requested_item_remarks"></textarea>
+		</div>
+	</form>
+</div>
+
+<%= render :partial => "/catalog/request_items/fulfill_software" %>
+
+<%
+	check_empty = @requested_items.empty?
+	check_add = @service_request.is_closed_or_deleted? || @service_request.spam? || @service_request.resolved? || @service_request.approval_requested_or_approved? || !edit_ticket_privilege
+	add_class = check_add ? "ficon-plus-0 lightgrey hide" : "ficon-plus-0 lightgrey"
+%>
+<%unless @requested_items.first.try(:loaned?) %>
+	<div class="add-iteam-border <%= 'hide' if !check_empty && check_add %>">
+		<% if check_empty %>
+			<span class="no_data"><%= t(ci_type_to_asset_type('itil.tabs.no_requested_items'))%></span>
+		<% end %>
+		<% item_path = catalog_request_items_path(:restrict_loaner => true, :view => 'sidepanel', force_legacy: true) unless check_empty %>
+			<%= link_to t('dispatch.add_catalog_item'), item_path || catalog_request_items_path(force_legacy: true), :title => t("catalog.service_request.request_item"), :onclick => 'SERVICE_REQUEST.IS_CHILD_TICKET = false;',
+		    "data-target" => "#new_service_request", :rel => "freshdialog", :id => "request_item_btn", 
+		    "data-template-body" => "<div class='modal-body' id='new_service_request-content'><div class='sloading loading-small loading-block'></div></div>",
+		    "data-template-footer" => "<div class='modal-footer' id='service_catalog-dialog-footer'></div>",
+		    "data-submit-loading" => I18n.t("portalcss.please_wait"),
+			:'data-field-section' => "add_service_item",
+		    :class => add_class%>
+	</div>
+<% end%>
+
+<script type="text/javascript">
+	
+	jQuery(document).ready(function(){
+        <% if @service_item_editable %>
+          window.businessRulesFormValidator && window.businessRulesFormValidator.executeBusinessRules();
+        <% end %>
+		var options = {
+			partially_fulfilled_stage : <%= Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:partially_fulfilled] %>,
+			fulfilled_stage           : <%= Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:fulfilled] %>,
+			delete_asset_title        : "<%= t(ci_type_to_asset_type('catalog.item.fulfill_delete_title'))%>" ,
+			delete_asset_text         : "<%= t(ci_type_to_asset_type('catalog.item.fulfill_hardware_delete'))%>",
+			delete_asset_text_consumable : "<%= t(ci_type_to_asset_type('catalog.item.fulfill_consumable_delete'))%>",
+			delete_software_text         : "<%= t('catalog.item.fulfill_delete_software_text')%>",
+			delete_software_title 		 : "<%= t('catalog.item.fulfill_delete_software_header')%>"
+		};
+
+		// If sidemodal present already, remove it
+		if(jQuery('.sideModal-wrapper.fulfill-assets-form') && jQuery('.sideModal-wrapper.fulfill-assets-form').length > 1) {
+			jQuery('body > .sideModal-wrapper.fulfill-assets-form').remove();
+		}
+
+		var isNoRender = jQuery('#ticket_original_req .itil_tabs_content').data('no-render');
+
+		if(!isNoRender) {
+			var fulfilServiceRequest = new FulfilServiceRequest(options);
+			fulfilServiceRequest.init();
+		}
+
+		jQuery('#ticket_original_req .itil_tabs_content').data('no-render', false);
+
+		jQuery('body').on('submit','#catalog_request_item_cancellation_reason',function(e){
+		    e.preventDefault();
+		    if(jQuery('#catalog_request_item_cancellation_reason').valid()){
+		      sr_data['cancellation_remarks'] = jQuery('#catalog_requested_item_remarks').val();
+		      jQuery('#SR_Cancellation_reason .modal-header .close').trigger('click');
+		      makeRequest(sr_data);
+		    }
+	  	});
+	});
+	
+</script>

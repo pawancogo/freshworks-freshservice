@@ -1,0 +1,145 @@
+<% convert_fulltime, convert_occasional = convert_requester_label %>
+
+<div id="requesters_sidebar_container" class="hide">
+	<div class='deactivate_modal'>
+		<%= content_tag('p',content_tag('strong',msp_content_change("user.requester_deactivation.modal_message_info1").html_safe)) %></br>
+    <ul>
+    	<li><%= msp_content_change("user.requester_deactivation.modal_message_info2").html_safe %></li>
+    	</br>
+    	<li><%= t("user.requester_deactivation.modal_message_info3").html_safe %></li>
+    	</br>
+        <li><%= msp_content_change("user.requester_deactivation.modal_message_info4").html_safe %></li>
+     </ul>
+    </div>
+	<%= form_tag itil_requester_path(@user), :method => :delete do %><%end%>
+</div>
+
+<div class="pull-right">
+	<% unless (@user.forgotten?) || @user.system_user? %>
+		<div>
+		    <% if @user.email.present? and is_allowed_to_assume?(@user) and !@user.deleted? %>
+					<%= link_to t('assume_identity_button'), assume_identity_user_path(@user), :class=>"btn" %>
+		    <% end%>
+		    <% if !current_account.freshid_org_v2_enabled? and privilege?(:admin_tasks) and !@user.deleted? and @user.allow_password_update?%>
+		    	<%= link_to(t('change_password').html_safe, send("change_password_#{from_path}_path", @user), {:class => "btn", :'data-pjax' => "#body-container"}) %>
+  			<% end %>	
+			<%if current_user.privilege?(:manage_agents) and privilege?(:manage_contacts) and !@user.deleted? && @user.has_email? and !@user.blocked? %>
+				<span class="converAgentCont">
+					<a class="drop-toggle last btn" data-toggle="dropdown" href="#" role="button">
+						<%= t('contacts.info2') %>
+					</a>
+					<ul class="dropdown-menu pull-right" role="menu">
+						<li><%= link_to(convert_fulltime, { :action => :make_agent, :id => @user.id},:method => :put)%></li>
+						<% if current_account.business_agent_type_addon? %>
+							<li><a href="javascript:void(0)" id="convertBusinessAgent"><%= t('contacts.convert_business_agent') %></a></li>
+						<% end %>
+						<li><%= link_to(convert_occasional, { :action => :make_occasional_agent, :id => @user.id}, :method => :put)%></li>
+					</ul>
+				</span>
+			<%end%>
+			
+			<% if !can_edit?(@user) and !current_account.is_sandbox? %>
+				
+				<%= link_to(content_tag(:span, t('user.requester_deactivation.activate')), 
+						restore_itil_requester_path(@user),
+						:"data-submit_label" => t("user.requester_deactivation.reactivate.modal_confirm"),
+						:method => 'put',
+						:"freshdialog-confirm" => t("user.requester_deactivation.reactivate.modal_message",username: @user.name).html_safe,
+						:"data-title" => msp_content_change('user.requester_deactivation.reactivate.modal_title'),
+						:"data-cancel_label" => t("cancel"), 
+						:class => 'btn', :"data-targetid" => "deactivate-warning") %>
+	
+			<% end %>
+
+				<span class="agentMoreOptn <%= 'deactivated-user' if @user.deleted? %>">
+					<% if privilege?(:delete_contact) || privilege?(:manage_contacts) %>
+						<a href="#" class="btn requester_privacy_dropdown fs_dropdown_menu" data-id="#forgot_user_dropdown_menu"><%= t("more").capitalize %></a>
+					<% end %>
+					<ul id="forgot_user_dropdown_menu" class="dropdown-menu requester-more-menu">
+					<%= content_tag('li', link_to(msp_content_change('itil.requesters.requester_header.edit'), !@user.blocked? ? send("edit_#{from_path}_path", @user) : "", :class => "requester-edit", :"data-pjax"=> "#body-container")) if privilege?(:manage_contacts) %>
+
+					<%= content_tag('li', link_to(t('ticket.merge_btn'), 
+									new_contact_merge_path({:parent_user => @user.id }), 
+									:title => msp_content_change('merge_contacts.merge_contact'), 
+									"data-width" => "800", 
+									:rel => "freshdialog", 
+									"data-target" => "#contact-mergebox", 
+									"data-template-footer" => "")) if privilege?(:manage_contacts) && !@merged_user && !@user.deleted? && !current_account.is_sandbox? %>
+
+						
+					<% if privilege?(:delete_contact) and @user != current_user and !@user.deleted? and !@user.spam? and !@user.blocked? and !current_account.is_sandbox? %>
+						<li>
+							<a id="requesters_sidebar" href="#" data-width="600px" data-backdrop="static" 
+										rel="freshdialog"
+										data-target="#requesters_sidebar_container"
+										data-submit-label="<%=t('user.requester_deactivation.modal_confirm')%>" 
+										data-close-label="<%= t('plain_no') %>" data-classes="side-modal"
+										data-title="<%= t("user.requester_deactivation.modal_title", username: @user.name) %>" >
+										<%= msp_content_change('contacts.deactivate_contact') %>
+							</a>
+						</li>
+					<% end %>
+
+						<% if privilege?(:delete_contact) and @user != current_user and !@user.forgotten? and !current_account.is_sandbox? %>
+						<li class="privacy_header"><%= t('user.privacy.title') %></li>
+						<% if !@user.deleted? %>
+							<% if @user.analytics_disabled? %>
+							<li>
+								<form id="opt_in_for_analytics" action="<%= toggle_opt_out_of_analytics_itil_requester_path(@user) %>" method="post">
+									<a href="#" onclick="document.getElementById('opt_in_for_analytics').submit();"><%= t('user.privacy.opt_in_for_analytics') %></a>
+								</form>
+							</li>
+							<% else  %>
+							<%= content_tag('li', link_to(content_tag(:span, t("user.privacy.opt_out_modal.title")), 
+											toggle_opt_out_of_analytics_itil_requester_path(@user),
+											:"data-submit_label" => t("user.privacy.opt_out_modal.confirm"),
+											:method => 'post', 
+											:"freshdialog-confirm" => (t("user.privacy.opt_out_modal.message", user_name: @user.name)).html_safe,
+											:"data-title" => t("user.privacy.opt_out_modal.modal_title"), 
+											:"data-cancel_label" => t("close"), 
+											:"data-targetid" => "optout-warning")) unless current_account.analytics_disabled? %>
+							<% end %>
+						<% end %>
+						<%= content_tag('li', link_to(t("user.privacy.forget_label"), '#', 
+										:class => "red-text forget-requester",
+										:title => t("user.privacy.forget_modal.title"),
+									:"data-target" => "#forget-warning", 			
+										:"data-backdrop" => "static",
+										:"data-reset-on-close" => "false",
+										:"data-submit-label" => t("user.privacy.forget_modal.confirm"),
+										:"data-close-label" => t("close"),
+										:"data-classes" => "itil_new_dialog",
+										:rel => "freshdialog")) %>
+						<% end %>
+					</ul>
+				</span>
+
+			<%= render :partial => "itil/privacy/forget_user", :locals => {
+						forget_user_path: forget_itil_requester_path(@user),
+						forgot_user: @user,
+						for_agent: false } %>
+		</div>
+	<% end %>
+</div>
+
+<script type="text/javascript">
+  jQuery(document).ready(function($){
+		var convertToBusinessAgent = function() {
+			var trigger = $('#hiddenTrigger');
+			trigger && hiddenTrigger.click();
+		};
+
+		<%# TODO [CLEANUP_CLASSIC_UI]: Remove width from the modal config below %>
+		jQuery('#convertBusinessAgent').on('click', function() {
+			ItilUtil.createConfirmModal({
+				"title": "<%= t('contacts.convert_business_agent_title') %>",
+				"submit_label"  : "<%= t('js_translations.proceed') %>",
+				"close_label"   : "<%= t('js_translations.cancel') %>",
+				"content"       : "<%= t('contacts.convert_business_agent_warning', user_name: @user.name).html_safe %><a id='hiddenTrigger' rel='nofollow' data-method='put' href='<%= make_agent_itil_requester_path(id: @user.id, license_type: :business_agent) %>'> </a>",
+				"width"     	  : "515px",
+				"classes": 'modal-medium',
+				"confirmCallback": convertToBusinessAgent
+			});
+		});
+	})
+</script>

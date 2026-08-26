@@ -1,0 +1,129 @@
+<%= javascript_include_tag :'cdn/dompurify' %>
+
+<%= javascript_include_tag :'cdn/dependent_select', :defer => 'defer'%>
+<%= javascript_include_tag :'cdn/navsearchv2', :defer => 'defer'%>
+<%= javascript_include_tag :'cdn/redactor', :defer => 'defer'%>
+
+<%= javascript_include_tag :'cdn/merge' %>
+<%= javascript_include_tag :'cdn/app/tickets' %>
+<%= javascript_include_tag :'cdn/responsiveNavbar', :defer => 'defer'%>
+
+<% if delayed_load %>
+  <%= javascript_include_tag :'cdn/itil_list', :defer => 'defer'%>
+  <%# else - got loaded already in head.html.erb %>
+<% end %>
+
+<%# Added crypto-js to create a hashval param for profile image api call in notifications %>
+<%= javascript_include_tag :'cdn/crypto-js'%>
+
+<%
+  current_locale = I18n.locale.to_s.downcase
+  if( ApplicationHelper::REDACTOR_MOMENT_LOCALES.include?(current_locale) )
+%>
+  <% locale_tag = load_updated_jquery_plugins? ? "locale" : "lang" %>
+  <%= javascript_include_tag :"cdn/#{locale_tag}/#{current_locale}" %>
+  <% end %>
+
+<script type='text/javascript'>
+  // Cleaner way to ensure all dependencies are loaded for IRIS notifications
+  // If PUBSUBio is already loaded in case of ember page, we can skip doing it again here.
+  if(window.PUBSUBio) {
+    $LAB
+    .script("<%= IrisNotificationsConfig['irisUrl'] %>") // Moved from footer.html.erb
+    .wait(function(){
+      // RTS, socketIo & Iris are available in window by now !!
+      App.UserNotification.initialize(window.currentUserIrisJwtToken, window.isCurrentUserHelpdeskAgent);
+    });
+  } else {
+    $LAB
+    .script("<%= IrisNotificationsConfig['socketioUrl'] %>")
+    .script("<%= IrisNotificationsConfig['irisUrl'] %>") // Moved from footer.html.erb
+    .wait(function(){
+      // RTS, socketIo & Iris are available in window by now !!
+      App.UserNotification.initialize(window.currentUserIrisJwtToken, window.isCurrentUserHelpdeskAgent);
+    });
+  }
+</script>
+
+<% if show_freshchat_support? || trigger_demo_chat? %>
+  <%= render partial: 'shared/fresh_chat' %>
+<% end %>
+
+<% if current_user.present? && current_user.access_new_gen_pm? %>
+  <script type='text/javascript'>
+    var synergyJSLoaded = document.getElementById('fr-synergy-js');
+    if(!synergyJSLoaded) {                                        <%# --> To avoid duplicate download in new-gen project module landing page case %>
+      jQuery.getScript("<%= FRESHRELEASE_CONFIG[:synergy_url] %>"); 
+    }
+    // else case - Synergy JS got loaded already via head.html.erb
+  </script>
+<% end %>
+
+<% userEmailNotVerified = current_user.present? && current_user.active? && !current_user.primary_email.verified? %>
+  <script type='text/javascript'>
+    window.userEmailNotVerified = <%= userEmailNotVerified  %>;
+    window.dewFreddyIconEnabled = <%= dew_freddy_icon_enabled? %>;
+  </script>
+<% if list_banners.present? %>
+  <%= javascript_include_tag :'cdn/itil_dynamic_banner_utils' , :defer => 'defer'%>
+<% end %>
+
+<%# Bottom apps & Agent widget - delayed loading; when LNB enabled append to head so React LNB can use it %>
+<% unless current_user&.requester_with_pm_access? %>
+  <script type='text/javascript'>
+    var agentWidgetTemplate = "<%= escape_javascript(render(:partial => 'layouts/shared/freshchat/agent_widget')) %>";
+    if( <%= current_account.emb_lnb_customisation? %> ) {
+      jQuery(document.head).append(agentWidgetTemplate);
+    <%# LNB_MIGRATION:LEGACY — remove with flag: agent widget mounts under #bottom-icons %>
+    } else {
+      jQuery('#bottom-icons').append(agentWidgetTemplate);
+    }
+  </script>
+<% end %>
+
+<%# Omnibar widget - delayed loading; pass skip_omnibar when React LNB is active (footer items in FRSH_LNB_CONFIG) %>
+<% if current_account.freshid_org_v2_enabled? && current_user %>
+  <script type='text/javascript'>
+    if( <%= current_account.emb_lnb_customisation? %> ) {
+      var v2OmnibarTemplate = "<%= escape_javascript(render(:partial => 'shared/freshid_v2_omnibar', :locals => { :skip_omnibar => current_account.emb_lnb_customisation? })) %>";
+      jQuery(document.head).append(v2OmnibarTemplate);
+    }
+    <%# LNB_MIGRATION:LEGACY — remove with flag: V2 omnibar mounts in header #v2-omnibar-btn %>
+    else {
+      var v2OmnibarTemplate = "<%= escape_javascript(render(:partial => 'shared/freshid_v2_omnibar')) %>";
+      jQuery('#v2-omnibar-btn').append(v2OmnibarTemplate);
+    }
+  </script>
+<% end %>
+
+<script type='text/javascript'>
+  jQuery(document).ready(function($){
+
+    // Snippet moved from `public/javascripts/globalinit.js` since it was dependent on DOMPurify
+    if(window.location.hash != '') {
+      var hash = window.location.hash.split('/');
+      // Tab auto select based on window hash url
+      window.hashTabSelect(hash);
+
+      $(window).on('hashchange', function (e) {
+        hash = window.location.hash.split('/');
+        if( hash.length <= 1 ) {
+          window.hashTabSelect(hash);
+        } else {
+          // To avoid looping in portal custmozation page 
+          if( hash[1] == "#template" || hash[1] == "#pages" ) {
+            jQuery(DOMPurify.sanitize(hash[1]) + "-tab").trigger('click');
+          } else {
+            window.hashTabSelect(hash);
+          }
+        }
+      });
+    }
+  });
+</script>
+
+<% if delayed_load %>
+  <script type="text/javascript">
+    window.deferredLegacyScriptsLoaded = true;
+  </script>
+<% end %>

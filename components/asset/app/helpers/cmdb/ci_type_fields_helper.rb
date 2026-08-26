@@ -1,0 +1,2 @@
+module Cmdb::CiTypeFieldsHelper
+end

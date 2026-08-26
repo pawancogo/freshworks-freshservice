@@ -1,0 +1,214 @@
+<% 
+  module_name = @item.class.name.demodulize.downcase 
+  new_record = @item.new_record?
+%>
+
+<% if page_type == "show" %>
+  <% content_for :pagefixed do %>
+    <%= javascript_tag do %>
+      var isRelease = <%= @item.is_a?(Itil::Release) %>;
+      var activeForm = null;
+      if(isRelease) {
+        jQuery('#itil_release_status').on("change", function(e){
+          var originalVal = jQuery('#control').val();
+          if (jQuery(this).select2('val') == 5 && originalVal!= 5){
+            jQuery.ajax({
+              url: "<%= completed_check_itil_release_path %>",
+              data: { id: <%= @item.id %>},
+              success: function(){
+                jQuery('#close_release_form').trigger('click');
+              }
+            });
+            jQuery(this).select2('val', originalVal);
+          }
+        });
+      }
+      swapEmailNote = function(formid, link){
+        jQuery("#PagesTab").click();
+
+        if((activeForm != null) && (jQuery(activeForm).get(0).id != formid)){
+          //!VISIBILITY a visibility trigger is done to inform node that an agent has stopped replying
+          jQuery("#"+activeForm.get(0).id).hide().trigger('visibility');
+        }
+
+        //!VISIBILITY a visibility trigger is done to inform node that an agent is replying
+        activeForm = jQuery('#'+formid).show().trigger('visibility');
+
+        switch(formid){
+          case 'cnt-reply':
+          case 'cnt-note':
+          case 'cnt-fwd':
+              invokeRedactor(formid+"-body",formid);
+              jQuery('#'+formid+"-body").getEditor().focus();
+              if(jQuery.browser.mozilla){
+                jQuery('#'+formid+"-body").insertHtml("<div/>");//to avoid the jumping line on start typing
+              }
+              jQuery('#'+formid+"-body").getEditor().on('blur',function(){
+                try{
+                  jQuery('#'+formid+"-body").data('focus_node',document.getSelection().getRangeAt(0).endContainer);
+                  jQuery('#'+formid+"-body").data('focus_node_offSet',document.getSelection().getRangeAt(0).endOffset);
+                }catch(e){}
+              });
+
+
+          break;
+        }
+      }
+
+      var activeTinyMce = null;
+      function show_canned_response(button, ticket_id){
+        jQuery("#canned_response_container").css(jQuery(button).offset());
+
+        activeTinyMce = jQuery(button).data("tinyMceId") || "";
+
+        jQuery("#canned_response_container")
+          .show()
+          .addClass("loading");
+
+        jQuery("#canned_response_list").load("/helpdesk/canned_responses/index/"+ticket_id, function(){
+          jQuery("#canned_response_container").removeClass("loading");
+        }).show();
+      }
+
+      function insertIntoConversation(value,element_id){
+        note_area  = jQuery('#cnt-note');
+        reply_area = jQuery('#cnt-reply');
+        fwd_area = jQuery('#cnt-fwd')
+        tweet_area = jQuery('#cnt-tweet');
+
+        if(element_id == undefined){
+           if(reply_area.css('display')== 'block') {
+             element_id = "cnt-reply-body";
+          }
+          else if (note_area.css('display') =='block'){
+            element_id = "cnt-note-body";
+          }
+        }
+        if(tweet_area.css("display") == 'block'){
+          get_short_url(value, function(bitly){
+              insertTextAtCursor( $('send-tweet-cnt-tweet-body'), bitly || value );
+              jQuery('#send-tweet-cnt-tweet-body')
+                  .trigger("focus")
+                  .trigger("keydown");
+          });
+        }
+        if(jQuery(element_id)){
+                jQuery("#"+element_id).getEditor().focus();
+                jQuery("#"+element_id).insertHtml(value);
+        }
+        return;
+      }
+
+      function getCannedResponse(ticket_id, ca_resp_id){
+        jQuery("#canned_response_container").addClass("loading")
+          jQuery.ajax({ type: 'GET',
+            url: '/helpdesk/canned_responses/show/'+ticket_id+'?ca_resp_id='+ca_resp_id,
+            contentType: 'application/text',
+            async: false,
+            success: function(data){
+              insertIntoConversation(data,activeTinyMce);
+              jQuery("#canned_response_list")
+                .removeClass("loading")
+                .hide();
+            }
+          });
+        return true;
+      }
+
+      function showHideEmailContainer(){
+        jQuery(".ccEmailMoreContainer").toggle();
+        if(jQuery(".ccEmailMoreContainer").css("display") == "inline"){
+          jQuery(".ccEmailMoreLink").text('');
+        }
+      }
+
+      function showHideToEmailContainer(){
+        jQuery(".toEmailMoreContainer").toggle();
+        if(jQuery(".toEmailMoreContainer").css("display") == "inline"){
+          jQuery(".toEmailMoreLink").text('');
+        }
+      }
+      if(isRelease) {
+        jQuery(function($){
+          $('#expand_notes').live("click", function(e){
+            e.preventDefault();
+            if($(this).data("operation") == 0){
+              $('#itil-notes ul li.note:not(:last)').show();
+              $(this).data("operation", 1);
+              $(this).text("Minimize Notes");
+            }else{
+              $('#itil-notes ul li.note:not(:last)').hide();
+              $(this).data("operation", 0);
+              $(this).text("Expand Notes");
+            }
+          });
+          $('.itil-add-common-link').live("click", function(e){
+            e.preventDefault();
+            if(this.id == 'add_new_task'){
+              $('#empty_tasks').hide()
+            }
+            if($(this).attr('id') != 'associate_mdl'){
+              $(this).next().show();
+              $(this).hide();
+            }
+          });
+        });
+      }
+    <% end %>
+  <% end %>
+
+  <% content_for :onload_script do -%>
+
+    window.paramType = '';
+    var isRelease = <%= @item.is_a?(Itil::Release) %>;
+    var hash_val = window.location.hash;
+    var whitelisted_val = <%= raw Change::ChangesHelper::CHANGES_TAB_WHITELIST.to_json %>;
+    if(isRelease)
+      whitelisted_val = <%= raw Release::ReleasesHelper::RELEASES_TAB_WHITELIST.to_json %>;
+    if(hash_val && whitelisted_val.indexOf(hash_val) != -1 ){
+      switch(hash_val){
+          case "#add_note":
+            hasTab = "#notesTab";
+            window.paramType = 'add_note';
+            break;
+          case "#add_task":
+            hasTab = "#tasksTab";
+            window.paramType = 'add_task';
+            break;
+          default:
+            hasTab = hash_val+"Tab";
+            break;
+      }
+      jQuery(hasTab).click();
+    }
+    
+    validateOptions = {
+      onkeyup: false,
+      focusCleanup: true,
+      focusInvalid: false,
+      ignore:":not(:visible)"
+      };
+    jQuery('#custom_ticket_form').validate(validateOptions);
+
+    <% unless @draft.nil? %>
+      jQuery("#ReplyButton").trigger('click');
+      var isDirty= false;
+    <% end %>
+    
+    setTimeout(function(){
+      jQuery('#<%=module_name.capitalize%>Properties').trigger('afterShow');
+    },50);
+
+  <%- end %>
+<%- end %>
+
+<% content_for :onload_script do -%>
+  datetime_pair_automation('<%="#itil_#{module_name}_#{field_type}_start_date_date"%>','<%="#itil_#{module_name}_#{field_type}_start_date_time"%>','<%="#itil_#{module_name}_#{field_type}_end_date_date"%>','<%="#itil_#{module_name}_#{field_type}_end_date_time"%>');
+
+  options = {
+    error_msg: ['<%= I18n.t("itil.#{module_name}.fields.start_if_end")%>' ],
+    button_id : '#itil_change_submit'
+  };
+
+  datetime_pair_validation('<%="#itil_#{module_name}_#{field_type}_start_date_date"%>','<%="#itil_#{module_name}_#{field_type}_start_date_time"%>','<%="#itil_#{module_name}_#{field_type}_end_date_date"%>','<%="#itil_#{module_name}_#{field_type}_end_date_time"%>', options);
+<%- end %>

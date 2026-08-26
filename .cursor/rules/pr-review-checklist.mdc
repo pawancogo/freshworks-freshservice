@@ -1,0 +1,496 @@
+---
+description: "Pre-PR review checklist for integration specs, auto-generated from PR feedback. Checks common issues caught by reviewers across team PRs."
+globs: spec/integration/**/*_spec.rb, components/*/integration_spec/**/*_spec.rb
+alwaysApply: false
+---
+
+# PR Review Checklist for Integration Specs
+
+Auto-generated from team PR feedback. Items are ranked by frequency (how many PRs triggered the same finding). Fix all CRITICAL items before opening a PR. Address HIGH items unless you have a documented reason to skip.
+
+> **Keeping this checklist bounded:** One row per recurring theme — use short BAD/GOOD snippets; link to detailed conversion rules (e.g. `conversion_step4_5_assertions_codegen.mdc`, `generate_request_specs.mdc`) rather than pasting full PR threads. Do not import bot comment dumps (CodeRabbit, Sonar, Snyk) unless a human explicitly elevates a finding into a stable pattern.
+
+---
+
+## CRITICAL
+
+### No `allow_any_instance_of` (seen in 4+ PRs)
+Causes test pollution across examples. Stub the specific instance instead.
+
+```ruby
+# BAD
+allow_any_instance_of(Account).to receive(:features_included?).and_return(true)
+
+# GOOD
+allow(@account).to receive(:features_included?).and_return(true)
+allow(Workspace.current).to receive(:auto_ticket_impact_switch_enabled?).and_return(true)
+```
+
+### No `Module.prepend` or thread-local stubbing patterns (seen in 2+ PRs)
+Do not use `Module.prepend`, `prepend_before`, or `Thread.current[]` key patterns to intercept method calls as a stubbing workaround. These patterns leak state across examples, are extremely hard to debug, and usually indicate missing test data setup. Use instance-specific `allow` or create real data instead.
+
+```ruby
+# BAD - prepend-based stubbing
+module FormservStub
+  def actor_form(*args)
+    return Thread.current[:__form_double__] if Thread.current[:__form_double__]
+    super(*args)
+  end
+end
+SomeModel.prepend(FormservStub)
+
+# BAD - thread-local keys to toggle behavior
+Thread.current[:__skip_delegatee__] = true
+
+# GOOD - instance-specific mock
+allow(form_instance).to receive(:actor_form).and_return(form_double)
+
+# BEST - create real data so no stubbing is needed
+@form = FactoryBot.create(:onboarding_form, account: @account)
+```
+
+### No hardcoded user lookups (seen in 3+ PRs)
+Environment-dependent emails cause nil auth tokens and flaky tests.
+
+```ruby
+# BAD
+let(:admin_user) { User.find_by(email: 'manimaran.e@freshworks.com') }
+
+# GOOD
+let_it_be(:admin_user) { User.find_by!(email: 'sample@freshservice.com') }
+```
+
+### No real employee email addresses (seen in 3+ PRs)
+Never use actual team-member emails in specs. They break in other environments and leak PII into test logs.
+
+```ruby
+# BAD - real employee email
+@admin_user = User.find_by(email: 'gayathri.arul@freshworks.com')
+make_account_current('localhost.freshservice-dev.com')
+
+# GOOD - seeded admin or FactoryBot
+@admin_user = User.find_by!(email: 'sample@freshservice.com')
+make_account_current
+```
+
+### Scope DB operations to current account (seen in 3+ PRs)
+Unscoped queries can affect other tenants in multi-tenant DB.
+
+```ruby
+# BAD
+Helpdesk::Ticket.find_by(display_id: id)
+Helpdesk::TicketFieldWsMapping.where(workspace_id: ws_id).delete_all
+
+# GOOD
+Helpdesk::Ticket.find_by!(account_id: @account.id, display_id: id)
+@account.ticket_fields.where(workspace_id: ws_id).each(&:destroy!)
+```
+
+### No `require_relative` for integration_spec_helper (seen in 3+ PRs)
+The helper auto-loads via `type: :request` metadata. Manual requires break path resolution.
+
+```ruby
+# BAD
+require_relative '../../../spec/integration_spec_helper'
+
+# GOOD - just set the metadata, helper loads automatically
+RSpec.describe 'API Resource', type: :request do
+```
+
+### No `severity:` tags in `it` blocks (seen in 3+ PRs)
+Strip severity metadata per pipeline rules. Only `testID:` is allowed.
+
+```ruby
+# BAD
+it 'returns 200', testID: '123', severity: 'high' do
+
+# GOOD
+it 'returns 200', testID: '123' do
+```
+
+### No controller-spec helpers in request specs (seen in 3+ PRs)
+`RolesHelper`, `UsersHelper`, `AccountHelper` are controller-spec helpers. Use `Integration::*` helpers instead.
+
+```ruby
+# BAD
+include RolesHelper
+include UsersHelper
+
+# GOOD
+include Integration::Assets::AssetAclHelper
+include Integration::UserManagement::AgentApiHelper
+```
+
+### No manual `require` for support helpers (seen in 3+ PRs)
+`integration_spec_helper.rb` auto-loads everything under `spec/support/integration/`. Manual requires break path resolution.
+
+```ruby
+# BAD
+require 'spec/support/integration/assets/assets_api_helper'
+require_relative '../../support/integration/core/ticket_api_helper'
+
+# GOOD - auto-loaded, just include the module
+include Integration::Assets::AssetsApiHelper
+```
+
+### Move HTTP calls into helpers, not inline in `it` blocks (seen in 3+ PRs)
+Repeated `post`/`get`/`put`/`delete` calls with the same endpoint should live in a helper method.
+
+```ruby
+# BAD - inline HTTP call repeated across examples
+it 'creates asset', testID: '123' do
+  post '/api/v2/assets', params: payload.to_json, headers: headers
+  expect(response).to have_http_status(:created)
+end
+
+# GOOD - helper wraps the HTTP call
+def create_asset(payload, headers:)
+  post '/api/v2/assets', params: payload.to_json, headers: headers
+  parse_response_body
+end
+
+it 'creates asset', testID: '123' do
+  json = create_asset(payload, headers: headers)
+  expect(response).to have_http_status(:created)
+end
+```
+
+---
+
+## HIGH
+
+### Assert HTTP status in ALL examples (seen in 4+ PRs)
+Negative-path tests that only check body fields miss status code regressions.
+
+```ruby
+# BAD - missing status assertion
+json = parse_response_body
+expect(json.dig('errors', 0, 'message')).to eq('Cannot add more than 5')
+
+# GOOD
+expect(response).to have_http_status(:bad_request)
+json = parse_response_body
+expect(json.dig('errors', 0, 'message')).to eq('Cannot add more than 5')
+```
+
+### Use `save!` not `save` in test setup (seen in 3+ PRs)
+Silent save failures make setup issues impossible to debug.
+
+```ruby
+# BAD
+field.save
+entry.save
+
+# GOOD
+field.save!
+entry.save!
+```
+
+### Use `find_by!` in setup for fail-fast (seen in 3+ PRs)
+`find_by` returns nil silently; `find_by!` raises immediately with a clear error.
+
+```ruby
+# BAD
+let(:admin_user) { User.find_by(email: 'sample@freshservice.com') }
+
+# GOOD
+let_it_be(:admin_user) { User.find_by!(email: 'sample@freshservice.com') }
+```
+
+### Use existing integration helpers (seen in 3+ PRs)
+Check `spec/support/integration/` before creating inline helpers or including `RolesHelper` directly.
+
+```ruby
+# BAD
+include RolesHelper  # controller-spec helper, not for request specs
+
+# GOOD
+include Integration::Assets::AssetAclHelper  # purpose-built integration helper
+```
+
+### No duplicate or placeholder testIDs (seen in 2+ PRs, team PR export)
+Every `it` block needs a unique `testID:` mapped to a real source `testId`. Placeholder values like `'-'` or empty strings are forbidden — if a source test case has no `testId`, document the skip in the conversion summary instead.
+
+```ruby
+# BAD - same testID on two different examples
+it 'scenario A', testID: '61654521' do ...
+it 'scenario B', testID: '61654521' do ...  # duplicate!
+
+# BAD - placeholder testID
+it 'creates resource', testID: '-' do ...
+it 'updates resource', testID: '' do ...
+
+# GOOD
+it 'scenario A', testID: '61654521' do ...
+it 'scenario B', testID: '61654524' do ...
+```
+
+### Hoist shared `let` blocks to top-level describe (team PR export)
+Constants and frozen test values used by multiple nested `describe` blocks should live on the outermost `RSpec.describe` (or in a `shared_context`), not buried inside one nested block.
+
+```ruby
+# BAD - let inside nested describe, but used in sibling describes too
+describe 'POST /api/v2/cabs' do
+  let(:invalid_cab_id) { 1_234_567_898_765_432 }
+  ...
+end
+
+describe 'DELETE /api/v2/cabs/:id' do
+  # has to redefine invalid_cab_id or can't access it
+end
+
+# GOOD - shared at top level
+RSpec.describe 'API CABs', type: :request do
+  let(:invalid_cab_id) { 1_234_567_898_765_432 }
+
+  describe 'POST /api/v2/cabs' do ...
+  describe 'DELETE /api/v2/cabs/:id' do ...
+end
+```
+
+### No duplicate header `let` blocks (team PR export)
+Do not define two `let`s that return the same hash (e.g. `headers` and `read_headers`). Use a single `let(:headers)` and inline `.except('Content-Type')` for GET index calls where no body is sent.
+
+```ruby
+# BAD - read_headers is identical to headers
+let(:headers) do
+  { 'Authorization' => generate_authorization_header(admin_user), 'Content-Type' => 'application/json' }
+end
+let(:read_headers) do
+  { 'Authorization' => generate_authorization_header(admin_user) }
+end
+
+# GOOD - one let, derive when needed
+let(:headers) do
+  { 'Authorization' => generate_authorization_header(admin_user), 'Content-Type' => 'application/json' }
+end
+# For GET index (no body): headers.except('Content-Type')
+```
+
+### No duplicate stubs already in `webmock_helper` (seen in 5+ PRs)
+`webmock_helper.rb` already stubs Formserv, FreshID, Central, and Emailserv. Before adding ANY `stub_request`, grep `webmock_helper.rb` for the service regex. Re-stubbing globally-stubbed services causes confusion and maintenance burden.
+
+```ruby
+# BAD - already registered globally in webmock_helper
+stub_request(:any, /formserv-staging.freshworksapi.com/).to_rack(FakeFormserv)
+stub_request(:any, /central-staging.freshworksapi.com/).to_rack(FakeCentralServ)
+stub_request(:any, /freshidtest.local.dev/).to_rack(FakeFreshid)
+stub_request(:any, /mailservice.email-stag.com/).to_rack(FakeEmailServ)
+
+# GOOD - only stub services NOT already in webmock_helper
+# (Formserv, FreshID, Central, Emailserv are already stubbed globally)
+stub_request(:post, /scheduler-staging.freshworksapi.com/).to_rack(FakeKairos)
+```
+
+### Prefer API/FactoryBot over `double()` mocking in integration specs (seen in 3+ PRs)
+Integration specs should exercise the real stack. Use API calls or FactoryBot to create test data instead of `double()` mocking domain objects. If mocking is unavoidable, mock a specific instance, not `allow_any_instance_of`.
+
+```ruby
+# BAD - test doubles for domain objects in integration specs
+actor_form_double = double('actor_form', active_fields: build_mock_form_fields)
+allow_any_instance_of(Offboarding::InitiatorForm).to receive(:actor_form).and_return(actor_form_double)
+
+# GOOD - create real data via API or FactoryBot
+@form = FactoryBot.create(:offboarding_form, account: @account)
+```
+
+### Helpers return parsed response only, no assertions (seen in 3+ PRs)
+API helpers should return the parsed JSON body. Status assertions belong in the `it` block, not inside the helper.
+
+```ruby
+# BAD - helper performs assertions
+def create_asset!(payload, headers:)
+  post '/api/v2/assets', params: payload.to_json, headers: headers
+  expect(response).to have_http_status(:created)
+  JSON.parse(response.body)
+end
+
+# GOOD - bang variant asserts, non-bang returns raw
+def create_asset(payload, headers:)
+  post '/api/v2/assets', params: payload.to_json, headers: headers
+  parse_response_body
+end
+
+def create_asset!(payload, headers:)
+  create_asset(payload, headers: headers)
+  parse_response_body!
+end
+```
+
+### Use `let_it_be` for expensive shared setup (seen in 4+ PRs)
+`let` re-evaluates every example. Use `let_it_be` (from test-prof) for objects that don't change across examples.
+
+```ruby
+# BAD - re-queries admin user for every example
+let(:admin_user) { User.find_by!(email: 'sample@freshservice.com') }
+let(:headers) { { 'Authorization' => generate_authorization_header(admin_user) } }
+
+# GOOD - evaluated once, shared across all examples
+let_it_be(:admin_user) { User.find_by!(email: 'sample@freshservice.com') }
+let_it_be(:headers) { { 'Authorization' => generate_authorization_header(admin_user) } }
+```
+
+### Dynamic test data, no hardcoded names or IDs (seen in 3+ PRs)
+Hardcoded strings cause collisions in parallel runs and mask real bugs.
+
+```ruby
+# BAD
+let(:payload) { { asset: { name: 'Test Asset', asset_tag: 'TAG001' } } }
+
+# GOOD
+let(:payload) { { asset: { name: "Asset #{SecureRandom.hex(4)}", asset_tag: "TAG-#{SecureRandom.hex(4)}" } } }
+```
+
+---
+
+## SUGGESTIONS
+
+### Prefer FactoryBot over inline `create!` (seen in 2+ PRs)
+
+```ruby
+# BAD
+@account.ci_types.create!(label: 'Custom', parent_id: parent.id)
+
+# GOOD
+FactoryBot.create(:ci_type, account: @account, label: 'Custom', parent_id: parent.id)
+```
+
+### No `gsub!` on shared constants (seen in 1 PR)
+Mutating global state leaks substitutions across tests.
+
+```ruby
+# BAD
+$api_constant['ERROR_RESPONSE_MESSAGES'][message].gsub!(key.to_s, value.to_s)
+
+# GOOD
+msg = $api_constant['ERROR_RESPONSE_MESSAGES'][message].dup
+msg.gsub!(key.to_s, value.to_s)
+```
+
+### Nil-guard helper return values (seen in 2+ PRs)
+Helpers should handle nil/error payloads gracefully.
+
+```ruby
+# BAD
+def extract_field_headers(json)
+  json['asset_type_fields'].map { |s| s['field_header'] }
+end
+
+# GOOD
+def extract_field_headers(json)
+  Array(json&.dig('asset_type_fields')).map { |s| s['field_header'] }.compact
+end
+```
+
+### Match errors by field name, not array index (seen in 2+ PRs)
+Error ordering can change; matching by field avoids flakiness.
+
+```ruby
+# BAD
+expect(json['errors'].first['field']).to eq('source_ticket_ids')
+
+# GOOD
+error = json['errors'].find { |e| e['field'] == 'source_ticket_ids' }
+expect(error).to be_present
+expect(error['message']).to eq('max_ticket_count_limit_exceeded')
+```
+
+### Use `aggregate_failures` for grouped assertions (seen in 2+ PRs)
+When an `it` block has 3+ `expect` calls on the same response, wrap them so all failures are reported at once instead of stopping at the first.
+
+```ruby
+# BAD - stops at first failure, hides remaining issues
+it 'returns asset details', testID: '123' do
+  get "/api/v2/assets/#{asset_id}", headers: headers
+  expect(response).to have_http_status(:ok)
+  expect(json.dig('asset', 'name')).to eq(expected_name)
+  expect(json.dig('asset', 'asset_type_id')).to eq(type_id)
+  expect(json.dig('asset', 'department_id')).to eq(dept_id)
+end
+
+# GOOD - reports all failures together
+it 'returns asset details', testID: '123' do
+  get "/api/v2/assets/#{asset_id}", headers: headers
+  aggregate_failures do
+    expect(response).to have_http_status(:ok)
+    expect(json.dig('asset', 'name')).to eq(expected_name)
+    expect(json.dig('asset', 'asset_type_id')).to eq(type_id)
+    expect(json.dig('asset', 'department_id')).to eq(dept_id)
+  end
+end
+```
+
+### Tests must be deterministic, no execution-order dependencies (seen in 2+ PRs)
+Examples must pass in any order. Never rely on data created by a previous `it` block or assume sequential execution.
+
+```ruby
+# BAD - second example depends on first creating the asset
+it 'creates an asset', testID: '100' do
+  @created_id = create_asset!(payload)['asset']['display_id']
+end
+
+it 'updates the asset', testID: '101' do
+  put "/api/v2/assets/#{@created_id}", params: update_payload.to_json, headers: headers
+end
+
+# GOOD - each example is self-contained
+it 'creates an asset', testID: '100' do
+  json = create_asset!(payload, headers: headers)
+  expect(response).to have_http_status(:created)
+end
+
+it 'updates the asset', testID: '101' do
+  json = create_asset!(payload, headers: headers)
+  display_id = json.dig('asset', 'display_id')
+  put "/api/v2/assets/#{display_id}", params: update_payload.to_json, headers: headers
+  expect(response).to have_http_status(:ok)
+end
+```
+
+### Avoid `before(:all)` / `after(:all)` for DB operations (seen in 2+ PRs)
+`before(:all)` runs outside the transaction wrapper, so data persists across examples and can leak. Use `before_all` (test-prof) or `let_it_be` instead.
+
+```ruby
+# BAD - data leaks across examples
+before(:all) do
+  @asset = Account.current.assets.create!(name: 'Shared Asset')
+end
+
+# GOOD - test-prof's before_all is transaction-safe
+before_all do
+  @account = make_account_current
+end
+
+let_it_be(:asset) { FactoryBot.create(:asset, account: @account) }
+```
+
+### Avoid scattering `@account.make_current` (team PR export)
+Rely on `before_all { @account = make_account_current }` (or the project's standard pattern) to set the current account once. Only call `make_current` explicitly when an example intentionally switches accounts.
+
+```ruby
+# BAD - redundant make_current in multiple places
+before do
+  @account.make_current
+end
+
+it 'creates resource', testID: '123' do
+  @account.make_current   # unnecessary, already current
+  post '/api/v2/resources', params: payload.to_json, headers: headers
+end
+
+# GOOD - set once in before_all, no repetition
+before_all do
+  @account = make_account_current
+end
+```
+
+### Prefer `contain_exactly` over ordered array matchers (seen in 2+ PRs)
+API response ordering is not guaranteed. Use `contain_exactly` or `match_array` for unordered comparisons.
+
+```ruby
+# BAD - assumes specific order
+expect(json['errors'].map { |e| e['field'] }).to eq(%w[name asset_type_id])
+
+# GOOD - order-independent
+expect(json['errors'].map { |e| e['field'] }).to contain_exactly('name', 'asset_type_id')
+```

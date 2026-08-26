@@ -1,0 +1,60 @@
+<li><%= change_form.error_messages %></li>
+<%= render partial: 'itil/shared/workspace_field', locals: { form: change_form, field_cls: 'Itil::ChangeField', mod: :itil_change } %>
+<% @item.workspace.change_fields_from_cache(action_name == 'new' || action_name == 'new_change' || action_name == 'apply_template' || action_name.eql?('apply_workspace') ).each do |field|
+    if is_edit
+      if(Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type))
+        field_value = {}
+        field.nested_levels.each do |ff|
+          field_value[(ff[:level] == 2) ? :subcategory_val : :item_val] = @item.send(ff[:name])
+        end
+        field_value.merge!({:category_val => @item.send(field.field_name)})
+      else
+        field_value = @item.field_value(field.field_name) unless field.content_field?
+        if @item.errors.any? && field.name.eql?("status".freeze)
+          @item.status = @item.status_was
+        end
+      end
+    elsif field.is_default_field?
+      field_value = @item.send(field.field_name)
+    end
+    field_label = field.get_label_name(field,:change)
+  %>
+  <%= construct_itil_field_element change_form, :itil_change, field, field_label, field.dom_type, field.required, field_value , "" , false %>
+<% end %>
+<%if current_account.features_included?(:cmdb) && privilege?(:view_ci)%>
+<li class="add_ci" data-field-section="config_item_ids">
+  <% if ["new", "edit","apply_template"].include?(params[:action]) || ( @action.eql?(:apply_workspace) && !association_page ) %>
+    <%= change_form.fields_for :cmdb_requests_attributes do |change_request|%>
+      <%= change_request.hidden_field :item_ids%>
+    <%end%>
+    <% if ["new", "edit", "apply_workspace"].include?(params[:action]) %>
+      <%= render :partial => "itil/shared/list_cmdb_items"%>
+    <%else%>
+      <%= render :partial => "itil/change_templates/list_cmdb_items"%>
+    <%end%>
+  <%elsif params[:action] == "new_change" || ( @action.eql?(:apply_workspace) && association_page )%>
+    <%= render :partial => "itil/shared/select_ci_items", :locals => {:f => change_form}%>
+  <%end%>
+</li>
+<%end%>
+
+<%= render partial: 'itil/shared/apply_workspace', locals: { mod: :change, name_space: :itil_change } %>
+
+<%= javascript_tag do %>
+jQuery(document).ready(function(){
+invokeRedactor('itil_change_change_body_attributes_description_html', 'ticket');
+jQuery('.new_itil_change select').select2({
+        minimumResultsForSearch: 10
+  }); 
+var agentPlaceholder = "<%= @item.workspace.change_fields_from_cache.detect{|f| f.field_type.eql?("default_agent")}.placeholder %>";
+  jQuery('#itil_change_group_id').off("change.apply_ws").on("change.apply_ws", function(e){
+      load_agent_for_group("itil_change", this, agentPlaceholder);
+    });
+
+  // maintenance window has to shown in bottom of new change page. 
+  jQuery("li.add_ci").parent().append(jQuery("li.default_change_window"));
+
+});
+<% end %>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+

@@ -1,0 +1,235 @@
+<% localeObj = inPreviewMode ? { locale: selectedLangForPreview.to_sym  } : {} %>
+<% is_shared_catalog = WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields') %>
+<% categoryPortalCustomizationEnabled = @category_portal_customization_enabled || false %>
+<% supportPortalV1Enabled = @support_portal_v1 || false %>
+<div class="items-container" id="scrollable-container">
+    <% if (is_shared_catalog || Workspace.current.global_workspace?) && @category && !@accessible_ws_array.include?(@category.workspace_id) %>
+      <div id="category-restrict-container">
+        <div id="restrict-icon"></div>
+        <div id="restrict-message"><%= t('catalog.category.catalog_category_restrict_workspace_items', service_category: CGI.unescapeHTML(@category.name.to_s), workspace: workspaces[@category.workspace_id]) %></div>
+        </div>
+    <% elsif @all_items.blank?%>
+        <% if Account.current.itsm_category_hierarchy? %>
+          <% 
+            categoryName = @category&.name
+            categoryName = CGI.unescapeHTML(categoryName) if categoryName
+            categoryName = @category_context.translate(category_name: categoryName) || categoryName if inPreviewMode && categoryName
+          %>
+          <div class="empty-catalog-list">
+            <div class="no-items-icon"><img src="/images/itil/admin/empty_catalog_items.svg" alt="" role="presentation" class="empty-catalog" /></div>
+            <div class="no-items-content">
+              <div class="no-items-message">
+                <% if @category %>
+                  <%= I18n.t("js_translations.catalog.multi_level.empty_item_name_text", name: categoryName) %>
+                <% else %>
+                  <%= I18n.t("js_translations.catalog.multi_level.empty_items_text") %>
+                <% end %>
+              </div>
+              <% if (!Workspace.current.global_workspace? || is_shared_catalog) && !inPreviewMode %>
+                <div class="create-catalog-btns-container btn-group">
+                  <a href='#' data-toggle='dropdown' class='btn btn-primary dropdown-toggle create-catalog-btns'><%= t('js_translations.create') %> <span class='caret'></span></a>
+                  <ul class='dropdown-menu create-catalog-dropdown'>
+                    <li>
+                      <a class="service-category-new" href='#'>
+                        <%= I18n.t("js_translations.catalog.multi_level.sub_category") %>
+                        <span class="subcategory-error-msg"></span>
+                      </a>
+                    </li>
+                    <li>
+                      <%= link_to t('catalog.category.item.add_item'), resource_locator(:catalog_item, :new), id: 'item_new_btn' %>
+                    </li>
+                  </ul> 
+                </div>
+              <% end %>
+              <% if @category %>
+                <div class="no-items-note">
+                  <%= I18n.t("js_translations.catalog.multi_level.empty_items_note", name: categoryName) %>
+                </div>
+              <% end %>
+            </div>
+          </div>
+        <% else %>
+          <div class="no-items-container empty-catalog-items">
+              <div class="no-items-icon"></div>
+              <div class="no-items-message"><%= t('js_translations.catalog.items.no_item') %></div>
+              <% if (!Workspace.current.global_workspace? || is_shared_catalog) && !inPreviewMode %>
+                <div>
+                  <%=
+                    link_to(
+                      t('catalog.category.item.add_services'),
+                      resource_locator(:catalog_item, :new),
+                      class: "add-items btn btn-primary"
+                    )
+                  %>
+                </div>
+              <% end %>
+          </div>
+        <% end %>
+    <%else%>
+        <table id="service_data_table" class="row-fluid <%= (Workspace.current.global_workspace? && !is_shared_catalog) && 'global-service-catalog' %>">
+            <thead>
+                <tr class="catalog-table-header">
+                  <% if Workspace.current.global_workspace? && !is_shared_catalog %>
+                    <th><%=t('catalog.category.item.item')%></th>
+                    <th class="category-hide" id='ll'><%=t('catalog.category.item.category')%></th>
+                    <th class="workspace-hide"><%=t('catalog.category.item.workspace')%></th>
+                    <th><%=t('cmdb.import.usage_type')%></th>
+                    <th><%=t('js_translations.sandbox.state_machine/state_flow.status')%></th>
+                  <% else %>
+                    <% unless inPreviewMode %>
+                      <th></th>
+                    <% end %>
+                    <th><%= t('catalog.category.item.item', **localeObj) %></th>
+                    <th class="category-hide" id='ll'><%= t('catalog.category.item.category', **localeObj) %></th>
+                    <% if is_shared_catalog %>
+                      <th class="applicable-to-col-header"><%= t('catalog.category.item.applicable_to.selection', **localeObj) %></th>
+                    <% end %>
+                    <% unless is_shared_catalog %>
+                      <th><%=t('cmdb.import.usage_type', **localeObj)%></th>
+                    <% end %>
+                    <th><%=t('js_translations.sandbox.state_machine/state_flow.status', **localeObj)%></th>
+                  <% end %>
+                </tr>
+            </thead>
+            <tbody>  
+                <% @all_items.each do |item| %>
+                <%= render :partial => '/catalog/items/item', :locals => {:item => item, :workspace_name => workspaces[item.workspace_id], :inPreviewMode => inPreviewMode, :selectedLangForPreview => inPreviewMode ? selectedLangForPreview : '' }%>
+                <% end %>
+            </tbody>
+        </table>
+    <%end%>
+    <%
+        # will add workspace id to the page links if the current request has workspace id as a controller parameter
+        # TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset
+    %>
+    <%= will_paginate(
+            @all_items,
+            params: {
+                controller: controller_name,
+                action: "fetch_catalog_items",
+            },
+            target: "catalog_items_container",
+            renderer: Itil::BootstrapPjaxPaginationRenderer,
+            previous_label: (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+            next_label: (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+            class: "pagination pagination-centered"
+        ) %>
+</div>
+<%= javascript_tag do %>
+  var itemCheckbox = jQuery('input[name="catalog-input-check"]'),
+      isAllItemsBlank = <%= @all_items.blank?%>,
+      allItemsSize = <%= @all_items.size()%>,
+      isDeletePrivilege = <%=(privilege?(:delete_service_catalog)) %>,
+      itemsOffset = <%=@all_items.offset%>,
+      totalEntries = <%= @all_items.total_entries %>,
+      category = <%= @category ? true : false  %>;
+      paginationText = "<%= t('js_translations.ticket_table_ui.pagination', start: @all_items.total_entries > 0 ? (@all_items.offset + 1) : 0, end: (@all_items.offset + @all_items.size()), total: @all_items.total_entries, locale: inPreviewMode ? selectedLangForPreview.to_sym : nil) %>";
+
+  function disableRemoveClients() {
+    var removeClientsOption = jQuery('#client-applicability-remove-option');
+    var removeClientsLink = jQuery('#client-applicability-remove');
+    removeClientsOption
+      .addClass('client-applicability-disabled tooltip')
+      .attr('data-tooltip-content', "<%= t('js_translations.catalog.items.remove_clients_disabled_tooltip') %>")
+      .attr('data-force-placement', 'bottom')
+      .on('click.clientDisable mousedown.clientDisable keydown.clientDisable', function(e){
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    removeClientsLink
+      .addClass('disabled')
+      .on('click.clientDisable mousedown.clientDisable keydown.clientDisable', function(e){
+        e.preventDefault();
+        e.stopPropagation();
+      });
+  }
+
+  function enableRemoveClients() {
+    var removeClientsOption = jQuery('#client-applicability-remove-option');
+    var removeClientsLink = jQuery('#client-applicability-remove');
+    removeClientsOption
+      .removeClass('client-applicability-disabled tooltip')
+      .removeAttr('data-tooltip-content')
+      .removeAttr('data-force-placement')
+      .off('.clientDisable');
+    removeClientsLink
+      .removeClass('disabled')
+      .off('.clientDisable');
+  }
+
+    <% if (!Workspace.current.global_workspace? || is_shared_catalog) %>
+      jQuery('#items-select-all, .select-all').toggleClass('hide', isAllItemsBlank);
+      jQuery('.items-container table tr th:first-child').toggleClass('resize-width', category);
+    <% end %>
+
+   if (!(category))
+   {
+      jQuery('#catalog_items_container table').addClass('search-results');
+    }
+    else {
+        jQuery('.category-hide, .workspace-hide').addClass('hide');
+    }
+
+    itemCheckbox.change (function() {
+        var selectedItems = jQuery('input[name="catalog-input-check"]:checked'),
+            selectAll = jQuery('.select-all'),
+            categoryOperations = jQuery('#catalog-group-operations'),
+            itemsAll = jQuery('#items-select-all');
+        if ((selectedItems.length > 0) && (selectedItems.length <= allItemsSize)) {
+            categoryOperations.show();
+            selectAll.addClass('hide');
+            (selectedItems.length === allItemsSize) ? itemsAll.attr('checked', 'checked').prop('indeterminate', false) : itemsAll.removeAttr('checked').prop('indeterminate', true);
+
+            // Disable Remove clients if any selected item applies to all clients (cannot remove clients)
+            var isAnyAllClients = selectedItems.toArray().some(function(selectedItem){
+                var $row = jQuery(selectedItem).closest('tr');
+                return $row.data('all-clients') === true;
+            });
+            
+            if (isAnyAllClients) {
+                disableRemoveClients();
+            } else {
+                enableRemoveClients();
+            }
+        }
+        else {
+            categoryOperations.hide();
+            selectAll.removeClass('hide');
+            itemsAll.removeAttr('checked').prop('indeterminate', false);
+            enableRemoveClients();
+        }
+    });
+    jQuery('#items-select-all').removeAttr('checked').prop('indeterminate', false);
+    jQuery('#catalog-group-operations').hide();
+    jQuery('#page-information').html(paginationText);
+    jQuery('#page-left i').toggleClass('disabled', (itemsOffset === 0));
+    jQuery('#page-right i').toggleClass('disabled', ((itemsOffset + allItemsSize) === totalEntries));
+    <% isCategoryHierarchyAllowed = Account.current.itsm_category_hierarchy? %>
+    <%if @category%>
+    jQuery('#category-desc').text('<%= j(CGI.unescapeHTML(@category.description.to_s).html_safe) %>');
+    <% if Workspace.current.global_workspace? %>
+      <%
+        draft_ws_tooltip = "<h4>#{t('catalog.category.category_draft_workspace')}</h4><p>#{t('catalog.category.category_draft_description', workspace: workspaces[@category.workspace_id])}</p>"
+      %>
+      jQuery('#category-workspace-draft').attr('title', "<%= draft_ws_tooltip.html_safe %>");
+    <% end %>
+    <%else%>
+        <%
+          all_items_description_key = isCategoryHierarchyAllowed ? 'js_translations.catalog.multi_level.all_items_description' : 'js_translations.catalog.items.all_items_description'
+            
+            status = {
+                Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:published].to_s => t('js_translations.catalog.items.published_description'),
+                Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:draft].to_s => t('js_translations.catalog.items.draft_description'),
+              nil => Workspace.current.global_workspace? ? t('catalog.list.all_items_description') : t(all_items_description_key, **(inPreviewMode ? { locale: selectedLangForPreview } : {}))
+            }[params['item_visibility']]
+        %>
+        jQuery('#category-desc').text('<%= status %>');
+    <%end%>
+    if (<%= isCategoryHierarchyAllowed %> && isAllItemsBlank) {
+        jQuery('.catalog-tools-container').addClass('hide');
+        jQuery('.catalog-sc-actions .create-catalog-btns-container').addClass('hide');
+    } else {
+        jQuery('.catalog-tools-container').removeClass('hide');
+        jQuery('.catalog-sc-actions .create-catalog-btns-container').removeClass('hide');
+    }
+<% end %>

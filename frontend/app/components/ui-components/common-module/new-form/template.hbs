@@ -1,0 +1,334 @@
+{{#unless this.isRenderedAsSideModal}}
+	<h2 tabindex="-1" class="form-title" {{did-insert this.didInsertOfNewFormContainer}}>
+		{{t this.config.formTitle}}
+	</h2>
+{{/unless}}
+
+<div class="new-entity-form-elements-container {{@customClass}} {{if this.isRenderedAsSideModal "side-modal-flow" "full-page-flow"}} {{if (or this.formSubmit.isRunning this.saveEntity.isRunning) "form-disabled"}}">
+	{{#if this.showTemplateField}}
+		<UiComponents::CommonModule::EntityTemplates
+			@module										= {{this.config.module}}
+			@filterWorkspaceTemplates	= {{this.config.filterWorkspaceChoices}}
+			@workspacesToShow					= {{this.config.workspacesToShow}}
+			@onSearch         				= {{@onTemplateSearch}}
+			@fetchTemplateQueryParam            = {{@fetchTemplateQueryParam}}
+			@selectedTemplate					= {{this.selectedTemplate}}
+			@parentWorkspaceId				= {{this.parentTicket.workspaceId}}
+			@allowRenderLikeSIC				= {{this.config.allowRenderLikeSIC}}
+			@onTemplateTaskInitiated	= {{this.onTemplateTaskInitiated}}
+			@getWorkspaceFields 			= {{this.getWorkspaceFields}}
+			@onTemplateSelected				= {{this.onTemplateSelected}}
+			@workspaceId					= {{this.modelSchema.workspaceId}}/>
+	{{/if}}
+
+	{{#if (and this.isDataLoaded (not this.isCopyingParentOnLoad))}}
+		{{#if (and this.templateTask this.templateTask.isRunning)}}
+			<UiComponents::Shimmer @type="form" @mode={{this.shimmerComponentMode}}/>
+			<span {{did-insert this.pauseBrExecution}}></span>
+		{{else}}
+			{{!-- Child/Parent ticket association flow specific element:  Copy parent/child ticket details checkbox  --}}
+			{{#if this.isCaptureParentDetailEnabled}}
+				<div class="capture-parent-ticket">
+					<Input
+						id="captureParentTicketDetails"
+						@type="checkbox"
+						@checked={{this.isCaptureParentTicketDetailsSelected}}
+						{{on "change" this.captureParentTicketDetails bubbles="false"}} />
+					<label for="captureParentTicketDetails">
+						{{t this.captureParentTicketDetailsLabel}}
+					</label>
+				</div>
+			{{/if}}
+
+			{{#if this.isCopyingParentTicket}}
+				<UiComponents::Shimmer @type="form" @mode={{this.shimmerComponentMode}}/>
+				<span {{did-insert this.pauseBrExecution}}></span>
+			{{else}}
+				{{#if this.getWsInfo.showWsInfo}}
+					<UiComponents::Alerts 
+						@class = "draft-ws-info ws-preview"
+						@type = "info"
+						@removable = {{true}}
+						@onClose = {{this.closeWsInfoBanner}}
+						@icon = "circle-info"
+					>
+						{{html-safe this.getWsInfo.wsInfoText}}
+					</UiComponents::Alerts>
+				{{/if}}
+				<DynamicFormFor
+					@schema												= {{this.formSchema}}
+					@model												= {{this.modelSchema}}
+					@save													= {{perform this.formSubmit this.modelSchema}}
+					@onFieldChange 								= {{this.onFieldChange}}
+					@fieldActions 								= {{this.fieldActions}}
+					@update												= {{this.formFieldUpdate}}
+					@onFocusIn										= {{this.onFocusIn}}
+					@fieldNameToHintComponentMap	= {{this.fieldNameToHintComponentMap}}
+					@class												= "ember-form new-entity-form new-{{this.config.module}}-form" as |f|>
+					
+					{{! -- Form rendering section }}
+					<f.drawForm {{did-insert this.setBrLookupActionsAndExecute}} {{did-insert this.afterFormLoad}}/>
+
+					{{!-- Associate Asset Cards --}}
+					{{#if (and this.isD42Enabled this.modelSchema.associatedCisAndServicesIds)}}
+						<UiComponents::CommonModule::Tabs::CiServices
+								@parentModel={{this.modelSchema}}
+								@moduleName={{this.config.module}}
+								@permissions={{this.d42Permissions}}
+								@currentTab={{this.d42CurrentTab}}
+								@requesterAttrName="requesterId"
+								@onRemoveAsset={{this.onRemoveD42Asset}}
+								@onCIAssociate={{this.onCIAssociate}}
+								@isCreatePage={{true}}
+						/>
+					{{else if (and this.isAssetsFeatureEnabled this.associatedAssets)}}
+						<div class="associate-asset-card-wrapper {{if (eq this.brFieldStates.config_item_ids.editable false) "br-field-disabled"}}">
+							{{#unless this.brFieldStates.config_item_ids.hidden}}
+								<p class="asset-heading">
+									{{#if (has-temp-feature "itam_powered_from_device42")}}
+										{{t "fs.d42.associate_ci.associated_cis"}}
+									{{else}}
+										{{t "fs.assets.associate_assets.associated_assets"}} 
+									{{/if}}
+									({{this.associatedAssets.length}})
+								</p>
+							{{/unless}}
+							<ul class="br-field"
+								aria-hidden		= {{if this.brFieldStates.config_item_ids.hidden "true"}} >
+								{{#each this.associatedAssets as |asset|}}
+									<UiComponents::CommonModule::NewForm::AssetCard
+										@asset				= {{asset}}
+										@deleteAsset	= {{this.deleteAsset}}
+										@disableBtn		= {{eq this.brFieldStates.config_item_ids.editable false}}
+									/>
+								{{/each}}
+							</ul>
+						</div>
+					{{/if}}
+
+					{{!-- Associate Assets Link - Hide if assets already associated --}}
+					{{#if this.showAssociateAssetBtn}}
+						<button type="button" class="{{if this.isModernPage 'btn-as-hyperlink' 'btn btn-link'}} asset-associate-link br-field {{if this.brFieldStates.config_item_ids.inValid 'form-field--has-errors'}}"
+							data-test-id	= "ticket-new-form-associate-asset"
+							required	    = {{if this.brFieldStates.config_item_ids.required "true"}}
+							aria-hidden		= {{if this.brFieldStates.config_item_ids.hidden "true"}}
+							aria-disabled	= {{if (eq this.brFieldStates.config_item_ids.editable false) "true"}}
+							disabled		= {{unless this.brFieldStates.config_item_ids.editable true}}
+							{{on "click" this.activateAssetModal}}>
+							{{svg-jar "plus-green" role="presentation"}}
+							{{#if this.isD42Enabled}}
+								{{t "fs.d42.associate_ci.title"}}
+							{{else}}
+								{{t "fs.assets.associate_assets.title"}}
+							{{/if}}
+							{{#if this.brFieldStates.config_item_ids.required}}
+								<span class="star">*</span>
+							{{/if}}
+							{{#if this.brFieldStates.config_item_ids.inValid}}
+								<span class="field-required-error">{{t "fs.validation.field_required"}}</span>
+							{{/if}}
+						</button>
+					{{/if}}
+
+					{{!-- Attachments : local, cloud, shared --}}
+					<UiComponents::AttachFiles
+						data-test-id								= {{concat this.config.module "-new-form-attach-files"}}
+						@showCrossSVGForDelete			= {{true}}
+						@extraInfo									= {{true}}
+						@allowDragAndDrop						= {{true}}
+						@cloudFiles									= {{this.cloudFiles}}
+						@attachments								= {{this.attachments}}
+						@sharedAttachments					= {{this.sharedAttachments}}
+						@onFileSelected							= {{this.onFileSelected}}
+						@onCloudFileSelected 				= {{this.onCloudFileSelected}}
+						@deleteCloudFile						= {{this.deleteCloudFile}}
+						@deleteAttachment						= {{this.deleteAttachment}}
+						@deleteSharedAttachment			= {{this.deleteSharedFile}}
+						@openDragAndDropErrorsInSideModal	= {{this.isRenderedAsSideModal}}
+						@onDragAndDropErrorModalClose			= {{this.abortTicketCreationIfRenderedAsSideModal}}
+						@skipAttachmentDeletionFromDB     = {{this.skipAttachmentDeletionFromDB}}
+						@skipCloudFileDeletionFromDB	  = {{this.skipCloudFileDeletionFromDB}}
+						@fieldState 	= {{this.brFieldStates.attachment_ids}}
+						@hasContentBelowAttachments	= {{this.hasContentBelowAttachments}}
+						aria-required	= {{if this.brFieldStates.attachment_ids.required "true"}}
+						aria-hidden		= {{if this.brFieldStates.attachment_ids.hidden "true"}}
+						aria-disabled	= {{if (eq this.brFieldStates.attachment_ids.editable false) "true"}}
+					/>
+
+					{{!-- Module specific content can be yielded at the end of the form 
+								(Ex: Planning fields in new-change form) --}}
+					{{yield (hash 
+						model=this.modelSchema
+						onUpdate=this.onYieldUpdateCallback
+					)}}
+
+					<EmberWormhole @to={{this.buttonsTargetId}}>
+						<div class="form-footer-btn">
+							{{#if this.isRenderedAsSideModal}}
+
+								{{!-- Cancel --}}
+								<button
+									type="button"
+									class="btn new-{{this.config.module}}-cancel-btn"
+									data-test-id="new-{{this.config.module}}-cancel"
+									{{on "click" this.cancelActionInSideModalFlow}}>
+									{{or @cancelBtnText (t "fs.form.button.cancel")}}
+								</button>
+
+								{{!-- Save --}}
+								<f.submit
+									class="btn btn-primary form-submit-btn {{this.submitBtnModuleSpecificClass}}"
+									id="form-submit"
+									formnovalidate
+									form={{this.formId}}
+									data-test-id="new-{{this.config.module}}-form-submit" disabled={{this.disableSubmit}}>
+									{{or @saveBtnText (t "fs.form.button.save")}}
+								</f.submit>
+
+							{{else}}
+
+								{{!-- Cancel --}}
+								<button
+									type="button"
+									class="btn new-{{this.config.module}}-cancel-btn"
+									data-test-id="new-{{this.config.module}}-cancel"
+									{{on "click" this.cancelForm}}>
+									{{t "fs.form.button.cancel"}}
+								</button>
+
+								{{!-- Submit --}}
+								<f.submit
+									class="btn btn-primary form-submit-btn {{this.submitBtnModuleSpecificClass}}"
+									id="form-submit"
+									formnovalidate
+									form={{this.formId}}
+									data-test-id="new-{{this.config.module}}-form-submit" disabled={{this.disableSubmit}}>
+									{{t "fs.form.button.submit"}}
+								</f.submit>
+
+								{{!-- Submit & New | Submit & Close --}}
+								{{#if this.isTicketModule}}
+									<BasicDropdown
+										@class="form-submit-actions"
+										@renderInPlace={{true}}
+										@disabled= {{this.disableSubmit}}
+										@verticalPosition="above" as |dropdown|>
+										<dropdown.trigger aria-label="{{t "fs.tickets.submit_dropdown"}}">
+											{{svg-jar "chevron-up" class="ember-svg size-18" role="presentation"}}
+										</dropdown.trigger>
+										<dropdown.content>
+											<div role="menu">
+												{{#unless this.mkpSubmitNewHidden}}
+													<button
+														type="button"
+														role="menuitem"
+														id="submit-and-new"
+														class="btn-list-item basic-dropdown-item"
+														data-test-id="submit-and-new"
+														{{on "click" (fn this.submitAndNew dropdown)}}>
+														{{html-safe (t "fs.tickets.submit_and_new")}}
+													</button>
+												{{/unless}}
+												{{#unless this.submitCloseHidden}}
+													<button
+														type="button"
+														role="menuitem"
+														id="submit-and-close"
+														class="btn-list-item basic-dropdown-item"
+														data-test-id="submit-and-close"
+														{{on "click" (fn this.updateStatusAndSubmit dropdown this.entityStatuses.closed)}}>
+														{{html-safe (t "fs.tickets.submit_and_close")}}
+													</button>
+												{{/unless}}
+												{{#unless this.submitResolveHidden}}
+													<button
+														type="button"
+														role="menuitem"
+														id="submit-and-resolve"
+														class="btn-list-item basic-dropdown-item"
+														data-test-id="submit-and-resolve"
+														{{on "click" (fn this.updateStatusAndSubmit dropdown this.entityStatuses.resolved)}}>
+														{{html-safe (t "fs.tickets.submit_and_resolve")}}
+													</button>
+												{{/unless}}
+											</div>
+										</dropdown.content>
+									</BasicDropdown>
+								{{/if}}
+							{{/if}}
+						</div>
+					</EmberWormhole>
+					{{#if @addInteractivityBeacon}}
+						<InteractivityBeacon />
+					{{/if}}
+				</DynamicFormFor>
+
+				{{#if (and this.isMkpPlaceholderRegistered this.descMkpApps.length)}}
+					<EmberWormhole
+					@to="mkp-placeholder-new-tkt-desc" >
+						<div class="marketplace-app-container new_ticket_description_editor">
+							{{#each this.descMkpApps as |app|}}
+								<Marketplace::App
+									@placeholder = "new_ticket_description_editor"
+									@app = {{app}}
+									@page = "newTicket"
+								/>
+							{{/each}}
+						</div>
+					</EmberWormhole>
+				{{/if}}
+			{{/if}}
+		{{/if}}
+
+		{{#if this.renderAssociateAssetList}}
+			{{#if this.isD42Enabled}}
+				<AppComponents::AssociateCiModal
+					@toggleAssetModel			= {{this.renderAssociateAssetList}}
+					@onCIAssociate				= {{this.onCIAssociate}}
+					@isMultiSelect 				= {{true}}
+					@modalTitle					= {{this.d42ModalTitle}}
+					@closeAssetModal			= {{this.closeAssetModal}}
+					@closeOnOutsideClick 		= {{not this.isRenderedAsSideModal}}
+					@closeOnEscape		 		= {{not this.isRenderedAsSideModal}}
+					@associatedCisAndServicesIds={{this.d42AssociatedCisAndServicesIdsForModal}}
+				/>
+			{{else}}
+				<AppComponents::AssociateAssetsModal
+					@isStepModal = {{this.isRenderedAsSideModal}}
+					@isMultiSelect = {{true}}
+					@allowRenderLikeSIC= {{this.config.allowRenderLikeSIC}}
+					@closeOnOutsideClick = {{not this.isRenderedAsSideModal}}
+					@closeOnEscape		 = {{not this.isRenderedAsSideModal}}
+					@closeAssetModal = {{this.closeAssetModal}}
+					@toggleAssetModel	= {{this.renderAssociateAssetList}}
+					@filterExistingAssociatedAssets = {{this.associatedAssets}}
+					@additionalQueryParams = 'filter_type=ticket_filter'
+					@modalTriggerId = ".asset-associate-link"
+					@moduleName		  = {{this.config.module}}
+					@onAssetAssociate = {{this.associateAssetCallback}}/>
+			{{/if}}
+		{{/if}}
+
+		{{#if this.showCreateRequesterModal}}
+			<ModuleItilCommon::AddNewRequester
+				@module 					= {{this.config.module}}
+				@allowRenderLikeSIC= {{this.config.allowRenderLikeSIC}}
+				@showCreateRequesterModal 	= {{this.showCreateRequesterModal}}
+				@onNewRequesterSubmit		= {{this.onNewRequesterSubmit}}
+				@showBackButton				= {{this.isRenderedAsSideModal}}
+				@backButtonText				= {{or @requesterBackButtonText (t "fs.tickets.child_tickets.back_to_child_tickets")}}
+				@closeAction				= {{this.abortTicketCreationIfRenderedAsSideModal}}
+				@modalTriggerId 			= ".add-new-requester-btn"
+				@skipMandatoryFieldValidations = {{true}}
+				@parentModel 				= {{this.modelSchema}}
+			/>
+		{{/if}}
+	{{else}}
+		<UiComponents::Shimmer @type="form" @mode={{this.shimmerComponentMode}} />
+	{{/if}}
+</div>
+
+{{#if (and this.isDataLoaded (not this.isRenderedAsSideModal))}}
+	{{!-- Mandatory placeholder element to push the cancel-submit buttons via wormhole  --}}
+	<div class="form-footer new-entity-form-footer" id="form-footer"></div>
+{{/if}}

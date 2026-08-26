@@ -1,0 +1,382 @@
+<%
+  portal_object.set_default_sso_options unless portal_object.sso_enabled?
+  sso_type = SsoUtil::SSO_TYPE_BY_VAL[portal_object.sso_options[:sso_type]]
+  auth_details_from_org = portal_object&.authentication_details_from_org
+  organisation_url = "https://#{@account.organisation_domain}"
+  org_security_url = "#{organisation_url}/security"
+  options = { fid_account_id: current_account.freshid_v2_sso_migration_details[:freshid_account_id] }
+  if portal_object.preferences.dig(:freshid_portal, :entrypoint, :id).blank?
+    redirect_url = freshid_authorize_callback_url(host: @account.full_domain, params: {testing_sso: true, hd: portal_object.host}, protocol: ((Rails.env.development? || Rails.env.test?) ? 'http' : 'https'))
+    organisation_url_with_redirect = Freshid::V2::UrlGenerator.login_url(redirect_url, options)
+    test_config_url = Freshid::V2::UrlGenerator.freshid_logout(organisation_url_with_redirect, current_portal.get_cname_logout_hd, current_portal.check_post_logout_redirect_flag) if @sso_configured
+  else
+    redirect_url = "#{freshid_authorize_callback_url(host: current_account.full_domain, protocol: ((Rails.env.development? || Rails.env.test?) ? 'http' : 'https'))}?testing_sso=true&hd=#{portal_object.host}"
+    test_config_url = Freshid::V2::UrlGenerator.freshid_logout(portal_object.build_entrypoint_url(redirect_url, options), current_portal.get_cname_logout_hd, current_portal.check_post_logout_redirect_flag) if @sso_configured
+  end
+  is_msp_enabled = @account.msp_enabled? || @account.multi_account_msp_enabled?
+  if is_msp_enabled
+    support_article_url = @account.msp_enabled? ? 'https://support.freshservice.com/support/solutions/articles/50000003564' : 'https://support.freshservice.com/support/solutions/articles/50000003565'
+  else
+    support_article_url = "https://support.freshservice.com/support/solutions/articles/50000003339-migrating-freshservice-sso-to-freshworks-organization"
+  end
+%>
+<div class="fw-sso-migration">
+    <% if !is_msp_enabled || (is_msp_enabled && !@sso_test_completed && portal_object.sso_enabled?) %>
+        <div class="freshid-sso-container">
+            <div class="steps-block">
+                <div class="header-block">
+                    <p class="header-text"><%=t("admin.security.index.migrate_account_to_fsso")%></p>
+                    <% if is_msp_enabled %>
+                        <div class="migration-details-link header-link"><%=t("admin.security.index.view_upgrade_rediness")%><span class="migration-details-arrow ficon-arrow-right"></span></div>
+                    <% end %>
+                </div>
+                <p class="header-desc"><%=t("admin.security.index.migrate_account_to_fsso_desc")%><a href="<%= support_article_url %>" rel="noreferrer noopener" target="_blank"><%=t("common.readmore")%></a></p>
+                <div class="sso-config-steps">
+                    <!-- In step-1 'go to freshworks security' button will take you to freshworks security page to configure login methods in freshid, once login methods are configured, the step-1 will be completed and the button will be hidden -->
+                    <div class="step-1">
+                        <div class="step-1-header">
+                            <% if @sso_configured %>
+                                <span class="ficon-tick success-tick"></span>
+                            <% else %>
+                                <div class="step-no"><span>1<span></div>
+                            <% end %>
+                            <p><%=t("admin.security.index.configure_sso_fid")%></p>
+                            <% if is_msp_enabled && @sso_configured %>
+                                <a class="view-fw-security-link" href="<%= org_security_url %>" target="_blank" rel="noopener noreferrer"><%=t("admin.security.index.view_fw_security")%></a>
+                            <% end %>
+                        </div>
+                        <% unless @sso_configured %>
+                            <div class="step-1-desc"><%=t("admin.security.index.configure_sso_desc")%></div>
+                            <a class="freshworks-360-link" rel="noopener noreferrer" href="<%= org_security_url %>" target="_blank"><%=t("admin.security.index.go_to_fid")%><i class="ficon-new_window1"></i></a>
+                            <p class="contact-support"><%=t("admin.security.index.contact_support").html_safe%></p>
+                        <% end %>
+                    </div>
+                    <!-- Once step-1 is completed, step-2 will be enabled and 'test your configuration' button will be shown to test the login configuration made in freshworks security, it will be completed once tested the login configuration and the button will be hidden -->
+                    <div class="step-2">
+                        <div class="step-2-header">
+                            <% if @sso_test_completed %>
+                                <span class="ficon-tick success-tick"></span>
+                            <% else %>
+                                <div class="step-no"><span>2<span></div>
+                            <% end %>
+                            <p><%=t("admin.security.index.test_security_config")%></p>
+                        </div>
+                        <% unless @sso_test_completed %>
+                            <% if @sso_configured%>
+                                <div class="config-details"><%=t("admin.security.index.config_details", entry_point_name: @module_name).html_safe%></div>
+                                <a class="freshworks-360-link" rel="noopener noreferrer" href="<%= test_config_url %>" target="_blank"><%= t("admin.security.index.test_sso_config") %><i class="ficon-new_window1"></i></a>
+                            <% else %>
+                                <div class="step-2-desc"><%=t("admin.security.index.test_config_desc").html_safe%></div>
+                            <% end %>
+                        <% end %>
+                    </div>
+                    <!-- Once step-2 is completed, 'upgrade' button will be enabled, on clicking that, the customer will be migrated to Freshworks authentication -->
+                    <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+                    <% if !is_msp_enabled %>
+                        <a id="upgrade-to-fid-auth"
+                        class="<%= @sso_test_completed ? '' : 'disabled' %>"
+                        data-backdrop="static"
+                        data-target="#upgrade_confirm_model"
+                        data-submit-label="<%= t("proceed") %>"
+                        data-close-label="<%= t("cancel") %>"
+                        data-width="424px"
+                        data-classes="modal-small"
+                        data-title="<%= t("admin.security.index.heads_up") %>"
+                        rel="freshdialog">
+                        <%=t("common.upgrade")%>
+                        </a>
+                    <% end %>
+                    <div id="upgrade_confirm_model" class="hide">
+                        <ul class="upgrade-info">
+                            <li><%= t("admin.security.index.upgrade_info_1") %></li>
+                            <li><%= t("admin.security.index.upgrade_info_2") %></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div id="migration-last-date"></div>
+        </div>
+    <% end %>
+
+    <% if is_msp_enabled %>
+        <a  id="migration-status-link"
+            class="hide"
+            data-target="#show-migration-details-modal"
+            data-title="<%= t('admin.security.index.upgrade_readiness') %>"
+            data-width="850px"
+            data-classes="side-modal"
+            data-destroy-on-close="false"
+            data-backdrop="static"
+            data-template-footer=""
+            rel="freshdialog">
+        </a>
+
+        <!-- This banner will be displayed in particular portal settings page once it is verified or matched and also if password based portal enrty point not matched in freshworks security -->
+        <% if @sso_test_completed || @status == Portal::MIGRATION_STATUS_MAP[:not_matched] %>
+            <div class="verified-banner">
+                <% if @status == Portal::MIGRATION_STATUS_MAP[:not_matched] %>
+                    <p class="verified-header"><span class="pw-auth-mismatch ficon-alert"></span><%= t("admin.security.index.auth_method_not_match") %></p>
+                    <div class="migration-details-link verify-banner-link"><%=t("admin.security.index.view_upgrade_rediness")%><span class="migration-details-arrow ficon-arrow-right"></span></div>
+                    <p class="verified-info"><%= t("admin.security.index.auth_method_configure", fw_security_link: org_security_url).html_safe %></p>
+                    <div class="portal-auth-details">
+                        <div class="auth-details">
+                            <p class="auth-headers"><%= t("js_translations.msp_migration.pre_upgrade_login") %></p>
+                            <p class="auth-values"><%= portal_object.sso_enabled? ? t("js_translations.msp_migration.sso") : t("js_translations.msp_migration.password")%></p>
+                        </div>
+                        <div class="auth-details">
+                            <p class="auth-headers"><%= t("js_translations.msp_migration.post_upgrade_security_policy") %></p>
+                            <p class="auth-values"><%= auth_details_from_org[:policy_name] %></p>
+                        </div>
+                        <div class="auth-details">
+                            <p class="auth-headers"><%= t("js_translations.msp_migration.post_upgrade_login_methods") %></p>
+                            <p class="auth-values">
+                            <% 
+                                fw_auth_methods = []
+                                auth_details_from_org[:auth_modes].each do |login_name, login_value|
+                                    fw_auth_methods << login_name.to_s if login_value
+                                end
+                            %>
+                            <% fw_auth_methods.each_with_index do |login_method, index| %>
+                                <span><%= ", " if index > 0 %><%= t("js_translations.msp_migration.fw_login_methods.#{login_method}")%></span>
+                            <% end %>
+                            </p>
+                        </div>
+                    </div>
+                <% elsif @status == Portal::MIGRATION_STATUS_MAP[:matched] %>
+                    <p class="verified-header"><%= t("admin.security.index.auth_method_matched") %></p>
+                    <p class="verified-info"><%= t("admin.security.index.post_login_method_config", fw_security_link: org_security_url).html_safe %></p>
+                <% elsif @status == Portal::MIGRATION_STATUS_MAP[:verified] %>
+                    <p class="verified-header"><%= t("admin.security.index.auth_method_verified") %></p>
+                    <p class="verified-info"><%= t("admin.security.index.sso_config_for_this_portal", fw_security_link: org_security_url).html_safe %></p>
+                <% end %>
+                <% if @status != Portal::MIGRATION_STATUS_MAP[:not_matched] %>
+                    <%= render :partial => "/shared/freshworks_security_banner", :locals => {:auth_configs => auth_details_from_org, :show_mig_details => true} %>
+                    <div class="verify-rem-portals migration-details-link"><%= @sso_test_completed_for_all_portals ? t("admin.security.index.complete_upgrade") : t("admin.security.index.view_upgrade_rediness") %><span class="migration-details-arrow ficon-arrow-right"></span></div>
+                <% end %>
+            </div>
+        <% end %>
+    
+        <!-- This side pane will display all the portals in the msp accounts with it's migration status -->
+        <div id="show-migration-details-modal" class="hide">
+            <div class="sloading"></div>
+            <div class="details-content hide">
+                <div class="migration-details">
+                    <div class="migration-info">
+                        <%= @account.msp_enabled? ? t("admin.security.index.upgrade_to_fw_info_msp") : t("admin.security.index.upgrade_to_fw_info_multi_msp") %>
+                        <a href="<%= support_article_url %>" rel="noreferrer noopener" target="_blank"><%=t("common.learn_more")%>.</a>
+                    </div>
+                    <div class="migration-status"></div>
+                </div>
+                <div class="upgrade-confirm hide">
+                    <ul class="upgrade-info">
+                        <li><%= t("admin.security.index.upgrade_info_1") %></li>
+                        <li><%= t("admin.security.index.upgrade_info_2") %></li>
+                    </ul>
+                </div>
+                <div class="modal-footer">
+                    <div class="fw-auth-btns">
+                        <button type="button" class="btn cancel-btn" data-dismiss="modal"><%= t("cancel") %></button>
+                        <button id="upgrade-accounts" type="button" class="btn btn-primary <%= 'disabled' if !@sso_test_completed_for_all_portals %>"><%=t("common.upgrade")%></button>
+                    </div>
+                    <div class="heads-up-btns hide">
+                        <button id="go-back-upgrade" type="button" class="btn"><%= t("go_back") %></button>
+                        <button id="migrate-confirm" type="button" class="btn btn-primary"><%= t("proceed") %></button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <% end %>
+</div>
+
+<%= javascript_tag do %>
+jQuery(document).ready(function(){
+    <% if is_msp_enabled %>
+        var $portalTileToggle, $currentPortal, $firstPortalToExpand, $remNotVerified, $remNotMatching, $hiddenPortals, $mspAccounts, $mspAccountsPortal, $notVerifiedPortal, $notMatchingPortal,
+            $expandedPortalParent, $currentHeaderArrow, isPortalExpanded, hiddenPortalStatus, configMismatchCount, totalVerifiedPortal, notVerifiedPortalIndex, notMatchedPortalIndex;
+
+        configMismatchCount = ItilUtil.sessionStorage.get("config_mismatch_count");
+        if(configMismatchCount) {
+            ItilUtil.showToastr('<p class="migrate-process-failed">'+
+                                    I18n.t("js_translations.msp_migration.upgrade_process_failed") +' '+ (configMismatchCount > 1 ? I18n.t("js_translations.msp_migration.incorrect_config_more",{no_of_portals: configMismatchCount}) : I18n.t("js_translations.msp_migration.incorrect_config_one",{no_of_portal: configMismatchCount}))+
+                                    '<span class="mig-verify-link migration-details-link">'+' '+I18n.t("js_translations.msp_migration.verify")+'</span>'+
+                                '</p>','error');
+            ItilUtil.sessionStorage.remove("config_mismatch_count");
+        }
+        jQuery.ajax({
+                type: 'GET',
+                url: '/itil/portals/portal_info_for_msp_sso_account',
+                datatype: "JSON",
+                success: function(data, status, xhr){
+                    if(data && data.length > 0) {
+                        jQuery.each(data, function(i, info){
+                            jQuery(".migration-status").append(HBSUtils.getTemplate('msp_migration/portal_details')(info));
+                        });
+                        jQuery("#show-migration-details-modal .sloading").hide();
+                        jQuery("#show-migration-details-modal .details-content").removeClass("hide");
+                        //adds respective icon for status name
+                        var $statusDetail = jQuery(".status-detail");
+                        $statusDetail.find(".verified, .matched").addClass("ficon-circle-check");
+                        $statusDetail.find(".not_verified").addClass("ficon-warning-circle");
+                        $statusDetail.find(".not_matched").addClass("ficon-warning-rounded");
+                        sidePaneAutoLogics();
+                        ItilUtil.handleEllipsis();
+                    }
+                }
+        });
+        jQuery(document).on("click", ".portal-tile-toggle", function() {
+            $portalTileToggle = jQuery(this);
+            $currentHeaderArrow = $portalTileToggle.find(".arrow-icon");
+            $currentPortal = $portalTileToggle.parents(".portal");
+            isPortalExpanded = $currentPortal.hasClass("expanded");
+            jQuery(".portal.expanded").removeClass("expanded").find(".arrow-icon").removeClass("ficon-arrow-up").addClass("ficon-arrow-down");
+            $currentPortal.toggleClass("expanded", !isPortalExpanded);
+            $currentHeaderArrow.toggleClass("ficon-arrow-up", !isPortalExpanded);
+            $currentHeaderArrow.toggleClass("ficon-arrow-down", isPortalExpanded);
+        })
+        jQuery(document).on("click", ".show-more-portals .show-more", function() {
+            jQuery(this).parent(".show-more-portals").addClass("hide").siblings(".sub-portals-container").find(".sub-portal.hide").removeClass("hide");
+            ItilUtil.handleEllipsis();
+        });
+        
+        jQuery(document).on("click", "#upgrade-accounts, #go-back-upgrade", function() {
+            jQuery("#show-migration-details-modal .modal-title").text( jQuery(this).attr("id") === "upgrade-accounts" ? "<%= t("admin.security.index.heads_up") %>" : "<%= t("admin.security.index.upgrade_readiness") %>");
+            jQuery(".migration-details, .fw-auth-btns, .upgrade-confirm, .heads-up-btns").toggleClass("hide");
+        });
+        
+        jQuery(document).on("click", ".migration-details-link", function() {
+            sidePaneAutoLogics();
+            jQuery("#migration-status-link").click();
+        });
+
+        jQuery(document).on("click", "#migration-status-link", function() {
+            ItilUtil.handleEllipsis();
+            // hiding tooltip while scrolling
+            jQuery("#show-migration-details-modal-content").on("scroll", function() {
+                jQuery(".twipsy").hide();
+            });
+        });
+
+        function sidePaneAutoLogics() {
+            if(!jQuery(".details-content").hasClass("hide")) {
+                $mspAccounts = jQuery(".msp-accounts");
+                if(!jQuery("#show-migration-details-modal #upgrade-accounts").hasClass("disabled")) {
+                    jQuery("#show-migration-details-modal .modal-title").text("<%= t("admin.security.index.upgrade_readiness") %>");
+                    jQuery(".migration-details, .fw-auth-btns").removeClass("hide");
+                    jQuery(".upgrade-confirm, .heads-up-btns").addClass("hide");
+                }
+                // find count of verified, not_verified, matched, not_matched hidden sub-portals.
+                jQuery.each($mspAccounts, function(index, elem) {
+                    if(jQuery(elem).find(".sub-portal").length > 2) {
+                        $hiddenPortals = jQuery(elem).find(".sub-portal:gt(1)");
+                        totalVerifiedPortal = $hiddenPortals.find(".portal.verified, .portal.matched").length;
+                        $remNotVerified = $hiddenPortals.find(".portal.not_verified").length;
+                        $remNotMatching = $hiddenPortals.find(".portal.not_matched").length;
+                        $hiddenPortals.addClass("hide");
+                        hiddenPortalStatus = "";
+                        if(totalVerifiedPortal > 0) {
+                            hiddenPortalStatus += I18n.t("js_translations.msp_migration.rem_sso_verified", {rem_verified: totalVerifiedPortal}); 
+                        }
+                        if($remNotVerified > 0) {
+                            hiddenPortalStatus += (totalVerifiedPortal > 0 ? ", ": "") + I18n.t("js_translations.msp_migration.rem_sso_not_verified", {rem_not_verified: $remNotVerified});
+                        }
+                        if($remNotMatching > 0) {
+                            hiddenPortalStatus += ((totalVerifiedPortal > 0 || $remNotVerified > 0) ? ", ": "") + I18n.t("js_translations.msp_migration.rem_not_matching", {rem_not_matching: $remNotMatching});
+                        }
+                        jQuery(elem).find(".hidden-portal-status").text("("+hiddenPortalStatus+")");
+                        jQuery(elem).find(".show-more-portals").removeClass("hide");
+                    }
+                });
+                // expand first not_verified or not_matched portal
+                $mspAccounts.find(".portal.expanded").removeClass("expanded");
+                $notVerifiedPortal = $mspAccounts.find(".portal.not_verified").first();
+                $notMatchingPortal = $mspAccounts.find(".portal.not_matched").first();
+                $mspAccountsPortal = jQuery(".msp-accounts .portal");
+                notVerifiedPortalIndex = $mspAccountsPortal.index($notVerifiedPortal);
+                notMatchedPortalIndex = $mspAccountsPortal.index($notMatchingPortal);
+                if((notVerifiedPortalIndex == -1) && (notMatchedPortalIndex >= 0)) {
+                    $firstPortalToExpand = $notMatchingPortal;
+                } else if((notMatchedPortalIndex == -1) && (notVerifiedPortalIndex >= 0)) {
+                    $firstPortalToExpand = $notVerifiedPortal;
+                } else if(notVerifiedPortalIndex < notMatchedPortalIndex) {
+                    $firstPortalToExpand = $notVerifiedPortal;
+                } else if(notMatchedPortalIndex < notVerifiedPortalIndex) {
+                    $firstPortalToExpand = $notMatchingPortal;
+                }
+                if($firstPortalToExpand) {
+                    $firstPortalToExpand.addClass("expanded");
+                    // hide show more and show all sub-portals if the first not_verified or not_matched sub-portal is hidden.
+                    if($firstPortalToExpand.parent(".sub-portal").hasClass("hide")) {
+                        $expandedPortalParent = $firstPortalToExpand.parents(".sub-portals-container");
+                        $expandedPortalParent.siblings(".show-more-portals").addClass("hide");
+                        $expandedPortalParent.find(".sub-portal").removeClass("hide");
+                    }
+                }
+            }
+        }
+    <% end %>
+
+    jQuery("body").on("click", "#upgrade_confirm_model-submit, #migrate-confirm", function() {
+        jQuery('<%= is_msp_enabled ? "#show-migration-details-modal" : "#upgrade_confirm_model" %>').modal("hide");
+        jQuery.ajax({
+            type: 'POST',
+            url: '/freshid/migrate_sso_account',
+            datatype: "JSON",
+            success: function(data, status, xhr){
+                <% if is_msp_enabled %>
+                    if(data.configuration_mismatch) {
+                        ItilUtil.sessionStorage.set("config_mismatch_count", data.configuration_mismatch_count);
+                        window.location.reload();
+                    } else {
+                        handleMigrationError(data);
+                    }
+                <% else %>
+                    handleMigrationError(data);
+                <% end %>
+            },
+            error: function(xhr, status, error){
+                ItilUtil.showToastr("<%= t("admin.security.index.migration_failure") %>","error");
+            },
+        });
+    });
+
+    function handleMigrationError(data) {
+        if(data.success) {
+            jQuery(".fw-sso-migration").hide();
+            ItilUtil.showToastr("<%= t('admin.security.index.upgrade_process_initiated') %>","success");
+        } else {
+            ItilUtil.showToastr("<%= t('admin.security.index.migration_failure') %>","error");
+        }
+    }
+    
+    jQuery("#migration-last-date").fsBanner({
+        content: "<%=t('admin.security.index.last_date_to_configure', :date => @last_date_of_migration)%>",
+        canClose: false,
+        type: "warning",
+    });
+    
+    jQuery(document).on("click", "#refresh-step", function() {
+        window.location.reload();
+    });
+
+    <% if is_msp_enabled %>
+        // remove query params 'open_pane' in helpdesk security page and 'toast' in secondary portals edit page
+        var isHelpdeskSecurityPage = window.location.pathname.indexOf('admin/security') != -1;
+        var queryParams = window.location.search.substring(1).split('&');
+        var hasMoreAndIsFirstParam;
+        if(isHelpdeskSecurityPage) {
+            //open readiness side pane when routed through app banner get started link
+            hasMoreAndIsFirstParam = queryParams.length > 1 && queryParams[0].indexOf('open_pane') == 0;
+            window.history.replaceState(null, null, window.location.href.replace(hasMoreAndIsFirstParam ? /open_pane=[a-z]+[&]*/ : /[?&]*open_pane=[a-z]+/,""));
+            if(queryParams.indexOf('open_pane=true') != -1) {
+                jQuery("#migration-status-link").click();
+            }
+        } else {
+            //remove toast param from url, which is used to show toast, when user test the fid login which is not sso
+            hasMoreAndIsFirstParam = queryParams.length > 1 && queryParams[0].indexOf('toast') == 0;
+            window.history.replaceState(null, null, window.location.href.replace(hasMoreAndIsFirstParam ? /toast=[a-z._]+[&]*/ : /[?&]*toast=[a-z._]+/,""));
+        }
+    <% end %>
+
+});
+
+<% end %>

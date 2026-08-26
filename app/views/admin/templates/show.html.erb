@@ -1,0 +1,537 @@
+<% content_for :sidebar do %><% end %> 
+<%
+  api_v1_deprecation_enabled = api_v1_allowed_account?
+  api_v1_deprecated = api_v1_deprecated_account?
+  download_url = "/api/_/portal-versions/download?portal_id=#{@portal.id}"
+  download_button_html = "<a href='#{download_url}' target='_blank' rel='noopener noreferrer' class='btn btn-secondary download-btn'><i class='ficon-download1 mr5'></i>#{t("admin.products.portal.download_customization")}</a>"
+  
+  extra_button_html = download_button_html
+  is_itsm = current_account.itsm? && !current_account.features_included?(:msp_plugin)
+  temp_flag_enabled = current_account.esm_multiple_portals_itsm?
+  show_tab_ui = temp_flag_enabled && is_itsm && params[:tryingOut] != 'true'
+%>
+<% content_for :header_title do %>
+  <%
+    if show_tab_ui
+      global_settings_url = "/ws/#{Workspace::GLOBAL_WORKSPACE_DISPLAY_ID}/admin/home"
+      support_portals_url = url_generator('/a/admin/portals')
+      portal_name_text = @portal.main_portal? ? current_account.name : portal_name
+      
+      # Manually build breadcrumbs since show_dd is overridden by emb_modern_ui_switcher?
+      # render_breadcrumbs automatically adds delimiters, so we only pass the items
+      breadcrumb_items = []
+      breadcrumb_items << link_to(t('admin.home.index.global_settings'), global_settings_url)
+      breadcrumb_items << link_to(t('admin.home.index.multi-portals'), support_portals_url)
+      breadcrumb_items << content_tag(:span, portal_name_text)
+      
+      breadcrumb_html = render_breadcrumbs(breadcrumb_items)
+      breadcrumb_div = content_tag(:div, content_tag(:div, breadcrumb_html, class: "header-opt-menu pull-left breadcrumb-title"), class: "template_header breadcrumbs_header")
+      
+      buttons_html = content_tag(:div, "", class: "pull-right buttons_container")
+      breadcrumb_div + buttons_html
+    else
+      breadcrumb_options = {
+        :back_url => rebranding_page,
+        :back_text => portals_back_text,
+        :page_title => t("admin.products.portal.portal_customization", :portal => @portal.main_portal? ? current_account.name : portal_name),
+        :show_button => false,
+        :no_sticky_header => true
+      }
+      generate_breadcrumbs(params, nil, breadcrumb_options)
+    end
+  %>
+<% end %>
+  <div class="portal_theme_home clearfix">
+    <div>
+    <% if show_tab_ui %>
+      <%= render partial: '/admin/shared/portal_action_bar', locals: { portal: @portal, type: :template, active_tab: :preferences, show_tab_ui: show_tab_ui, portal_name: portal_name } %> 
+      <div id="portal-settings-tab-contents" style="display: none;"></div>
+      <%= render partial: "react/render_component/index", locals: { 
+        moduleName: 'portal',
+        componentName: 'PortalSettings',
+        domElementSelectorId: '#portal-settings-tab-contents',
+        props: {
+          id: @portal.id.to_s
+        }
+      } %>
+    <% else %>
+      <%= generate_breadcrumbs(params, nil, :ignore_path => true, :back_url => admin_helpdesk_rebranding_index_path, :back_text => t('admin.home.index.rebranding'), :page_title => t("portalcss.title", :portal => @portal.main_portal? ? current_account.name : portal_name), :show_button => false, :extra_buttons_html => extra_button_html) %>
+      <ul data-tabs="tabs" class="tabs nav-tabs" id="portal-tabs">
+        <li class="active">      
+          <a href="#preferences" data-toggle="tab" id="preferences-tab">
+            <%=t("portalcss.color_and_font_header").html_safe%>
+          </a>
+          <div class="active-indicator"></div>
+        </li>
+        <% if feature?(:css_customization) %>
+        <li>
+            <a id="custom_css-tab" href="#custom_css" data-code-refresh="#portal_template_custom_css">
+              <%=t("portalcss.css_header").html_safe%>
+            </a>
+            <div class="active-indicator"></div>
+        </li>
+        <% end %>
+        <% if feature?(:layout_customization) %>
+        <li>
+            <a id="layout-tab" href="#layout" data-toggle="tab" 
+                data-code-refresh="#portal_template_head, #portal_template_header, #portal_template_footer, #portal_template_layout">
+              <%=t("portalcss.layout_and_pages_header").html_safe%>
+            </a>
+            <div class="active-indicator"></div>
+        </li>
+        <% end %>
+      </ul>
+    <% end %>
+    
+      <div class="tab-content">
+        <div class="tab-pane active" id="preferences">
+          <%= render :partial => "/admin/shared/portal_simple", :object => @portal_template, :locals => { show_tab_ui: show_tab_ui } %>
+        </div>
+        <%if feature?(:css_customization)%>
+          <div class="tab-pane" id="custom_css">		
+            <%= render :partial => "custom_css", :object => @portal_template, :locals => { show_tab_ui: show_tab_ui } %>
+          </div>
+        <%end%>
+        <%if feature?(:layout_customization)%>
+          <div class="tab-pane" id="layout">
+            <ul data-tabs="tabs" class="pills nav-pills portal-pills">
+              <li class="active">
+                <a id="template-tab" href="#layout/#template" code-refresh-id="portal_template_layout">
+                  <%=t("portalcss.layout_pages.subheader_layout")%>
+                </a>
+              </li>
+              <li>
+                <a id="pages-tab" href="#layout/#pages"><%=t("portalcss.layout_pages.subheader_pages").html_safe%></a> 
+              </li>
+            </ul>
+          <div class="tab-content">
+            <div class="tab-pane active" id="template">
+              <%= render :partial => "layout", :locals => { show_tab_ui: show_tab_ui } %>
+            </div>
+            <div class="tab-pane" id="pages">
+              <div>
+                <h2 class="title light"><%=t("portalcss.layout_pages.subheader_pages")%></h2>
+                <p class="help-text">
+                  <%=t("portalcss.layout_pages.pages_help_message")%>
+                </p>
+              </div>
+              <br />
+              <div class="row-fluid">
+                <div class="span2">
+                  <%= render :partial => "portal_pages"%>
+                </div>
+                <div class="span10 omega">
+                  <div id="Customizepage"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      <%end%>
+    </div> 
+</div>
+
+<% content_for :pagefixed do %>
+  <div id="reset-dialog" class="modal hide fade" tabindex="-1" role="dialog">
+    <div class="modal-header">
+      <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+      <h3 id="reset-dialog-header" class="heading title"><%=t("rebranding_portal.reset_changes")%></h3>
+    </div>
+    <div class="modal-body reset-modal">
+      <br />
+      <div>
+        <%= link_to t("portalcss.reset_to_last_published"), "", :method => :put, :id => "soft-reset-proxy", :class=>"btn" %>
+        <p class="info-data">
+          <%= t("rebranding_portal.last_updated", last_updated: @portal_template.updated_at).html_safe %>
+        </p>
+      </div>
+      <br />
+      <div>
+        <%= link_to t("portalcss.reset_all_changes"), restore_default_admin_portal_template_path, 
+          data: { confirm: t("portalcss.reset_all_confirm_message") }, class: "btn btn-danger", method: :put %>
+        <p class="text_red">
+          <%=t("rebranding_portal.warning_msg_new").html_safe%>
+        </p>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" data-dismiss="modal" aria-hidden="true"><%= t('close') %></button>
+    </div>
+  </div>
+<% end %>
+
+<% content_for :pagefixed do %>
+  <div id="portal-apiv1-deprecation-dialog" class="modal hide fade" tabindex="-1" role="dialog">
+    <div class="modal-header">
+      <h3 id="portal-apiv1-deprecation-dialog-header" class="heading title">
+        <%if api_v1_deprecation_enabled%>
+          <%= t("api_v1_deprecation.deprecation_heading") %>
+        <%else%>
+          <%= t("api_v1_deprecation.portal.portal_modal.save_heading") %>
+        <%end%>
+      </h3>
+      <%if api_v1_deprecation_enabled%>
+        <i class="ficon-cancel portal_close" data-dismiss="modal" tabindex="0" role="button" aria-label="<%= t('close') %>"></i>
+      <% end %>
+    </div>
+    <div class="modal-body portal-deprecated-modal">
+      <div class="portal-apiv1-deprecation-dialog-body">
+        <%if api_v1_deprecation_enabled%>
+          <%= t("api_v1_deprecation.portal.portal_modal.update_content") %>
+          <p class="api-link"><%= t("api_v1_deprecation.portal.portal_modal.v2_link_update").html_safe %></p>
+        <%elsif api_v1_deprecated%>
+          <%= t("api_v1_deprecation.portal.portal_modal.deprecated_content") %>
+          <p class="api-link"><%= t("api_v1_deprecation.portal.portal_modal.v2_link_deprecated_error").html_safe %></p>
+        <%else%>
+          <%= t("api_v1_deprecation.portal.portal_modal.save_content") %>
+          <p class="api-link"><%= t("api_v1_deprecation.portal.portal_modal.v2_link_save").html_safe %></p>
+        <%end%>
+      </div>
+      
+    </div>
+    <div class="modal-footer">
+        <%if api_v1_deprecation_enabled%>
+          <button type="button" class="btn portal_proceed_api_v1" id="portal-proceed-btn" data-dismiss="modal" data-proceed-v1="false">
+            <%= t("api_v1_deprecation.deprecation_proceed_btn_text") %>
+          </button>
+          <button type="button" class="btn btn-primary portal_proceed_api_v2" data-dismiss="modal"><%= t("api_v1_deprecation.deprecation_update_btn_text") %></button>
+        <%else%>
+          <button type="button" class="btn btn-primary portal_close" data-dismiss="modal"><%= t("portal.common.close") %></button>
+        <%end%> 
+    </div>
+  </div>
+<% end %>
+
+<% content_for :onload_script do %>
+  var hasApiV1DeprecatedPCFeature = <%= Account.current.api_v1_deprecated_pc_feature? %> || false;
+  var deprecationAndDeprecatedCommonFeatures = <%= Account.current.api_v1_deprecated_pc_feature? || Account.current.deprecate_api_v1? %>;
+  var apiV1DeprecationFeatureEnabled = <%= api_v1_deprecation_enabled %>;
+  var apiV1Deprecated = <%= api_v1_deprecated %>;
+  var saveOrPublishButtonId = '';
+  var hasV1Endpoint = false;
+  var apiV1deprecateModalOpened = false;
+  function resetSubmitBtnToDefault () {
+    $form = jQuery("form[rel=portal_form]");
+
+    // Resetting the submit buttons to its default state
+    jQuery($form).find(".form-buttons .btn").button("reset");
+    jQuery("#cm-fs-actions .btn").button("reset");
+    jQuery('#soft_reset_button').data("resetDisabled", false);
+    jQuery('#cm-fs-actions #soft_reset_button').attr("resetDisabled", false);
+  }
+
+  <%if current_account.support_v2_enabled?%>
+    var fontWeightMap = {
+      "helvetica neue"      : {semibold : "600", bold: "700"},
+      "helvetica"           : {semibold : "600", bold: "700"},
+      "verdana"             : {semibold : "600", bold: "700"},
+      "georgia"             : {semibold : "600", bold: "700"},
+      "tahoma"              : {semibold : "600", bold: "700"},
+      "trebuchet ms"        : {semibold : "600", bold: "700"},
+      "source sans pro"     : {semibold : "600", bold: "700"},
+      "droid sans"          : {semibold : "600", bold: "700"},
+      "lato"                : {semibold : "700", bold: "900"},
+      "arvo"                : {semibold : "600", bold: "700"},
+      "droid serif"         : {semibold : "600", bold: "700"},
+      "oswald"              : {semibold : "500", bold: "700"},
+      "open sans condensed" : {semibold : "600", bold: "700"},
+      "open sans"           : {semibold : "600", bold: "700"},
+      "merriweather"        : {semibold : "600", bold: "700"},
+      "roboto condensed"    : {semibold : "500", bold: "700"},
+      "roboto"              : {semibold : "500", bold: "700"},
+      "varela round"        : {semibold : "600", bold: "700"}
+    };
+    var headingsFont = jQuery("#portal_template_prefereces_headingsFont");
+    var baseFont = jQuery("#portal_template_prefereces_baseFont");
+    var secFont = jQuery("#portal_template_prefereces_secondaryFont");
+    var headingsWeightSemibold = jQuery('#headingsWeightSemibold');
+    var headingsWeightBold = jQuery('#headingsWeightBold');
+    var fontWeightSemibold = jQuery('#fontWeightSemibold');
+    var fontWeightBold = jQuery('#fontWeightBold');
+    var secondaryWeightSemibold = jQuery('#secondaryWeightSemibold');
+    var secondaryWeightBold = jQuery('#secondaryWeightBold');
+
+    if(secondaryWeightSemibold.length) {
+      headingsWeightSemibold.val(fontWeightMap[headingsFont.val().toLowerCase()].semibold);
+      headingsWeightBold.val(fontWeightMap[headingsFont.val().toLowerCase()].bold);
+      fontWeightSemibold.val(fontWeightMap[baseFont.val().toLowerCase()].semibold);
+      fontWeightBold.val(fontWeightMap[baseFont.val().toLowerCase()].bold);
+      secondaryWeightSemibold.val(fontWeightMap[secFont.val().toLowerCase()].semibold);
+      secondaryWeightBold.val(fontWeightMap[secFont.val().toLowerCase()].bold);
+
+      headingsFont.on("click", function() {
+        var fontType = jQuery(this).val().toLowerCase();
+        headingsWeightSemibold.val(fontWeightMap[fontType].semibold);
+        headingsWeightBold.val(fontWeightMap[fontType].bold);
+      });
+
+      baseFont.on("click", function() {
+        var fontType = jQuery(this).val().toLowerCase();
+        fontWeightSemibold.val(fontWeightMap[fontType].semibold);
+        fontWeightBold.val(fontWeightMap[fontType].bold);
+      });
+
+      secFont.on("click", function() {
+        var fontType = jQuery(this).val().toLowerCase();
+        secondaryWeightSemibold.val(fontWeightMap[fontType].semibold);
+        secondaryWeightBold.val(fontWeightMap[fontType].bold);
+      });
+    }
+  <% end %>
+  
+  jQuery(document).on("change", "[rel=portal_form]", function(ev){
+    jQuery(this).data('formChanged', true)
+  })
+
+  //enable buttons on api deprecated info modal fade out 
+  jQuery(document).off('hidden.apiv1-depreciated-dialog').on('hidden.apiv1-depreciated-dialog', '#portal-apiv1-deprecation-dialog' ,function(event){
+    form = jQuery("[rel=portal_form]");
+    // Enable All buttons
+    // Resetting the submit buttons to its default state
+    jQuery($form).find(".form-buttons .btn").button("reset");
+    jQuery("#cm-fs-actions .btn").button("reset");
+
+    jQuery(document).find("#soft_reset_button").data("resetDisabled", false);
+    jQuery('#cm-fs-actions #soft_reset_button').attr("resetDisabled", false);
+    apiV1deprecateModalOpened = false;
+	});
+  <% if current_account.support_v2_enabled? %>
+    jQuery.validator.addMethod("hbstemplate", function(value, element) {
+      try {
+        if( typeof CodeMirror !== 'undefined' ){
+          jQuery(element).codemirror('save');
+          Handlebars.parse(jQuery(element).val());
+        }
+        return true;
+      }
+      catch(e) {
+        console.log(e);
+        jQuery(element).data('error-msg', e.message.split('\n').splice(0,2).join(' '));
+        return false;
+      }
+    });
+    jQuery.validator.addClassRules("hbstemplate", { hbstemplate: true });
+  <% end %>
+
+  jQuery("#custom_css-tab, #layout-tab").bind("click", function(evnt){
+    var target = evnt.target;
+    setTimeout(function(){
+      try{
+        jQuery(jQuery(target).data("codeRefresh")).codemirror("refresh");
+      }
+      catch(e)
+      {
+        console.log('Loading the assets');
+      }
+    }, 100)    
+  });
+
+  jQuery(document).off('click.templateTab').on("click.templateTab", "#template-tab", function(evnt){
+    setTimeout(function(){
+      try{
+        jQuery(jQuery("#layout-tab").data("codeRefresh")).codemirror("refresh");
+      } catch(e) {
+        console.log('Loading the assets');
+      }
+    }, 100);
+  });
+
+  if(hasApiV1DeprecatedPCFeature){
+    jQuery(document).off('click.portal_proceed_api_v1').on("click.portal_proceed_api_v1", ".portal_proceed_api_v1", function(evnt){
+      apiV1deprecateModalOpened = true;
+      var form = jQuery("form[rel=portal_form]");
+
+      //Identify Layout or portal pages
+      var template = jQuery('#template-tab').parent();
+      if(template.hasClass('active')){
+        jQuery(form[2]).trigger('submit');
+      }else {
+        jQuery(form[3]).trigger('submit');
+      } 
+      jQuery("#soft_deprecated_modal").modal("hide");
+    });
+  }
+  if(deprecationAndDeprecatedCommonFeatures){
+    jQuery(document).off('click.portal_proceed_api_v2').on("click.portal_proceed_api_v2", ".portal_close, .portal_proceed_api_v2", function(evnt){
+      jQuery("#soft_deprecated_modal").modal("hide");
+      resetSubmitBtnToDefault();
+      apiV1deprecateModalOpened = false;
+    });
+  }
+
+  jQuery("form[rel=portal_form]").livequery("form[rel=portal_form]", function(ev){
+      jQuery(this).validate({
+        errorPlacement: function(error, element) {
+          if(jQuery(element).hasClass('hbstemplate')) {
+            error.insertAfter(jQuery(element).data("CodeMirrorInstance").getWrapperElement());
+          }
+        },
+        highlight: function(element) {
+          if(jQuery(element).hasClass('hbstemplate')) {
+            jQuery(jQuery(element).data("CodeMirrorInstance").getWrapperElement()).addClass('error');
+            jQuery(element).data("CodeMirrorInstance").focus();
+          }
+        },
+        showErrors: function(errMap, errList) {
+          jQuery(errList).each(function(i, err) {
+            err.message = jQuery(err.element).data('error-msg').replace(/</g,'&lt;').replace(/>/g, '&gt;');
+          });
+          this.defaultShowErrors();
+        },
+        submitHandler: function(form, btn) {
+          // Method to check api  v1 url present or not
+          if(btn === undefined && apiV1deprecateModalOpened){
+            btn = jQuery(saveOrPublishButtonId);
+          }
+          // Setting the submit button to a loading state
+          var $btn = jQuery(btn)
+              $form = form
+          if(btn.name != "preview_button"){
+            
+            if((deprecationAndDeprecatedCommonFeatures) && !apiV1deprecateModalOpened){
+              if(btn.name == 'save_button'){
+                saveOrPublishButtonId = '#submit_btn_portal';
+              }else {
+                saveOrPublishButtonId = '#publish_btn_portal';
+              };
+            }
+            if(!apiV1deprecateModalOpened){
+              // Disabling all buttons in the form
+              jQuery(form).find(".form-buttons .btn").attr("disabled", true);
+              jQuery("#cm-fs-actions .btn").attr("disabled", true);
+              jQuery('.CodeMirror').removeClass('error');
+            }
+
+            if( typeof CodeMirror !== 'undefined' ){
+              jQuery($btn.data("codeRefresh")).codemirror('save');
+            }
+
+            if(window['codemirror-fullscreen'] !== undefined)
+              setPostParam(form, "cmfullscreen", window['codemirror-fullscreen'])
+
+            if(!apiV1deprecateModalOpened){
+              $btn.button("loading")
+              if( typeof CodeMirror !== 'undefined' ){
+                jQuery($btn.data("codeRefresh")).codemirror('save');
+              }
+            }
+            jQuery(form).ajaxSubmit({
+              success: function(response, status){
+                resetSubmitBtnToDefault();
+                apiV1deprecateModalOpened = false;
+              },
+              error: function(err){
+                resetSubmitBtnToDefault();
+                if(deprecationAndDeprecatedCommonFeatures && !apiV1deprecateModalOpened){
+                  if(apiV1Deprecated){
+                    jQuery('#portal-apiv1-deprecation-dialog-header').html(btn.name == 'publish_button' ? '<%= t("api_v1_deprecation.portal.portal_modal.publish_deprecated_heading") %>':
+                      '<%= t("api_v1_deprecation.portal.portal_modal.save_heading") %>');
+                  }
+                  jQuery('#cm-fs-wrapper .cm-fullscreen').click();
+                  jQuery("#soft_deprecated_modal").click();
+                  jQuery('#portal-apiv1-deprecated-dialog').removeClass('hide');
+                  return false;
+                }
+              },
+              dataType: "script",
+              data: (apiV1DeprecationFeatureEnabled && apiV1deprecateModalOpened) ? {proceed_with_api_v1: true } : ""
+            })
+          }else{
+            form.submit()
+          }
+          return false;
+        }
+      })
+    })
+
+    jQuery(document).on("click", "#portal-tabs a", function(ev){
+      jQuery("[rel=helpcard]").hide()
+      jQuery("#" + this.id + "-helpcard").show()
+      
+      // Update dropdown button text and active state
+      var selectedText = jQuery(this).text();
+    })
+    
+    // Color/Styles/Layout tab dropdown - update text and active state on tab shown
+    jQuery('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
+      if (jQuery(this).closest('#portal-tabs').length) {
+        var selectedText = jQuery(this).text();
+        jQuery("#portal-tabs-selected-text").text(selectedText); // Selection text update
+        jQuery("#portal-tabs .dropdown-menu li").removeClass("active");
+        jQuery(this).parent("li").addClass("active");
+      }
+    })
+
+    jQuery(document).on("click", "[rel=reset-btn]", function(ev){
+      var btn_disabled = (jQuery(this).data("resetDisabled") == 'true')
+      jQuery("#soft-reset-proxy")
+        .attr({ "href": jQuery(this).data("resetUrl"), 
+                "disabled": btn_disabled } )
+        .toggleClass("disabled", btn_disabled)
+
+      jQuery("#reset-tab-type").html(jQuery(this).data("resetTab"))
+    })
+
+  jQuery(document).on("click", "#pages-tab", function(ev){
+    if(jQuery("#Customizepage").html() == "")
+      jQuery("#PortalPages a").first().trigger("click");
+  });
+
+  
+  jQuery(document).on("click", "#PortalPages a.page-btn", function(ev){
+    jQuery("#PortalPages").find(".active").removeClass("active")
+    jQuery(this).parent().addClass("active")
+  })
+
+<% end %>
+<script>
+  Fjax.current_page = 'portal_customizations';
+</script>
+<% content_for :helpcard do %>
+  
+    <div class="help-chart mt0 shorcuts-info">
+      <h5 class="lead"><%= t('admin.portal.helpcard.editor_shortcuts') %></h5>
+      <span class="row-fluid">
+        <span class="span6 shortcut-key"><%= modifier("ctrl") %> <span>&#43;</span> <%= modifier("shift") %> <span>&#43;</span> s</span>
+        <span class="span6 description"><%= t('admin.portal.helpcard.save_changes') %></span>
+      </span>
+      <span class="row-fluid">
+        <span class="span6 shortcut-key"><%= modifier("ctrl") %> <span>&#43;</span> <%= modifier("shift") %> <span>&#43;</span> p</span>
+        <span class="span6 description"><%= t('admin.portal.helpcard.preview_changes') %></span>
+      </span>
+      <span class="row-fluid">
+        <span class="span6 shortcut-key"><%= modifier("ctrl") %> <span>&#43;</span> <%= modifier("shift") %> <span>&#43;</span> f</span>
+        <span class="span6 description"><%= t('admin.portal.helpcard.editor_in_fullscreen') %></span>
+      </span>
+      <span class="row-fluid">
+        <span class="span6 shortcut-key">Esc</span>
+        <span class="span6 description"><%= t('admin.portal.helpcard.exit_fullscreen') %></span>
+      </span>
+    </div>
+    
+    <div id="preferences-tab-helpcard" rel="helpcard">
+      <h5 class="lead"><%= t('admin.portal.helpcard.color_and_font_head') %></h5>
+      <p>
+        <%= t('admin.portal.helpcard.color_and_font_content') %>
+      </p>
+    </div>
+
+    <div id="custom_css-tab-helpcard" class="hide" rel="helpcard">
+      <h5 class="lead"><%= t('admin.portal.helpcard.stylesheet_head') %></h5>
+      <p>
+        <%= t('admin.portal.helpcard.stylesheet_content') %>
+      </p>
+    </div>
+
+    <div id="layout-tab-helpcard" class="hide" rel="helpcard">
+      <h5 class="lead"><%= t('admin.portal.helpcard.layout_and_pages_head') %></h5>
+      <p>
+      <% if current_account.support_v2_enabled? %>
+        <%= t('admin.portal.helpcard.layout_and_pages_content', framework: "Handlebars", article_link: "https://support.freshservice.com/en/support/solutions/folders/50000000495/page/1").html_safe %>
+      <% else %>
+        <%= t('admin.portal.helpcard.layout_and_pages_content', framework: "Liquid", article_link: "https://support.freshdesk.com/support/solutions/71599").html_safe %>
+      <% end %>
+      </p>
+    </div>
+
+<% end %>

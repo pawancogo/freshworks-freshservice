@@ -1,0 +1,206 @@
+{{!--
+===================================
+				Alert Details Page
+==================================
+--}}
+{{page-title @alert.subject}}
+
+<AppLayout::PageWrapper {{did-insert this.didInsert}} @class="alerts_show" as |section|>
+
+	<section.title>
+		<EmberWormhole @to="header-page-title-container">
+			<UiComponents::LongBreadcrumbs
+				@breadcrumbs={{this.breadcrumbs}}
+				@showFirstBreadcrumb={{true}}
+				@breadcrumbClass="breadcrumb ml18"
+				@allPathsLoaded={{false}}
+				@isAdminPage={{false}} />
+		</EmberWormhole>
+
+		<div class="bulk-actions-container">
+			<UiComponents::BadgesList @badges={{this.badges}} />
+			<div>
+				{{#unless this.showSidebar}}
+					<div class="ember-badge ember-badge-large ember-badge-{{this.severity}} severity-{{@alert.severity}}" data-test-id="severity-badge">
+						{{@alert.severity}}
+					</div>
+				{{/unless}}
+
+				{{!-- Bulk Actions --}}
+				{{!-- Associate (New Incident/Existing Incident) | Mark as Resolved | Acknowledge Alert--}}
+				<ModuleAms::BulkActions
+					@enabled										   = {{hasabilities "manage_alerts" @alert.workspaceId}}
+					@dropdownHorizontalPosition    = "right"
+					@showResolve									 = {{false}}
+					@showAcknowledge							 = {{true}}
+					@callback                      = {{this.updateChildren}}
+					@acknowledgeAlert					     = {{this.acknowledgeAlert}}
+					@model 								 			   = {{@alert}}
+					@isDropdownMode								 = {{true}}/>
+
+				<button type="button" class="btn btn-icon {{if this.showSidebar "active" ""}}"
+					{{on "click" this.toggleSidebar}} data-test-id="btn-toggle-properties">
+					{{svg-jar "collapse"}}
+				</button>
+			</div>
+		</div>
+	</section.title>
+
+	<section.content class="{{if this.showSidebar "page-content-with-sidebar" ""}}">
+
+		<div class="alert-details-header">
+			<div class="alert-logo-container">
+				{{svg-jar "alert-logo" class="size-24"}}
+			</div>
+			<div class="alert-header-info-container">
+				<h3 class="subject">
+					<UiComponents::ViewMore @maxHeight="74" @scrollContainerMaxHeight="120" @scrollable={{true}} @content={{@alert.subject}}>
+						{{add-default-double-dash @alert.subject}}
+					</UiComponents::ViewMore>
+				</h3>
+				<div class="flex alert-datetime-properties">
+					<span data-test-id="date-time-details">
+						<span>{{t "fs.common.updated"}} {{this.relativeUpdatedAt}}</span>
+						<span>
+							({{ get-date-time @alert.updatedAt 'dateTimeAtWithoutSecsAt' }})
+						</span>
+					</span>
+				</div>
+				<div class="description">
+					<UiComponents::ViewMore @maxHeight="122" @scrollContainerMaxHeight="160" @scrollable={{true}} @content={{this.description}}>
+						<UiComponents::RichTextViewer
+							@content={{add-default-double-dash this.description}} />
+					</UiComponents::ViewMore>
+				</div>
+			</div>
+		</div>
+
+		<UiComponents::Tabs {{did-insert this.didInsert}} @hashLinkNavigation={{true}} as |tab|>
+			<tab.pane
+				@elementId     = "alertLogs"
+				@title         = {{t "fs.ams.details.alert_logs"}}
+				@showCount     = {{true}}
+				@paneItemClass = {{if this.meta.start_token "alertLogs-plus"}}
+				@count         = {{this.logs.length}}>
+				<div class="tab-contents">
+					{{#if this.isCustomAlertFieldsEnabled}}
+						<ModuleAms::Details::AlertLogs
+							@logs={{this.logs}}
+							@alert={{@alert}}
+							@loadMore={{this.loadMore}}
+							@meta={{this.meta}}
+							@isLoading={{or this.fetchLogsTask.isRunning this.alertLogsService.fetchHeaders.isRunning}}
+							@cellClick={{this.cellClick}}
+							@headers={{this.alertLogHeaders}}
+							@onUpdateAlertLogHeaders={{this.onUpdateAlertLogHeaders}}
+						/>
+					{{else}}
+						<UiComponents::LightTableWrapper
+							data-test-id     = "alert-logs-table"
+							@class           = "alert-logs-table"
+							@defaultClass    = "list-wrap"
+							@table           = {{this.table}}
+							@columns         = {{this.columns}}
+							@pagelessScroll  = {{true}}
+							@infinityModel   = {{this.logs}}
+							@infinityLoad    = {{this.loadMore}}
+							@infinityLoadText= {{t "fs.ams.fetching_logs"}}
+							@meta            = {{this.meta}}
+							@fixedHeader     = {{false}}
+							@noRowSelectable = {{true}}
+							@isLoading       = {{this.fetchLogsTask.isRunning}}
+							@tableLoader     = {{t "fs.ams.fetching_logs"}}
+							@noRecordsTxt    = {{t "fs.ams.no_logs_in_view"}}
+							@cellClick       = {{this.cellClick}} >
+						</UiComponents::LightTableWrapper>
+					{{/if}}
+
+					{{#if this.alertLogDescriptionModal}}
+						<UiComponents::UiModal
+							@closeOnOutsideClick= {{true}}
+							@showSubmit					= {{false}}
+							@showCancel					= {{false}}
+							@defaultModal				= {{false}}
+							@sideModalDirection	= "right"
+							@modalClassBindings	= "alert-log-desc-modal"
+							@toggleModal				= {{this.alertLogDescriptionModal}}
+							@modalTitle					= {{this.alertLogModalTitle}} as |modal|>
+							<modal.header />
+							<modal.body>
+								<UiComponents::RichTextViewer
+									@content={{this.alertLogDescription}} />
+							</modal.body>
+						</UiComponents::UiModal>
+					{{/if}}
+				</div>
+			</tab.pane>
+			<tab.pane
+				@elementId = "associations"
+				@title     = {{t "fs.ams.details.associations"}}
+				@showCount = {{ if @alert.incidentId true false}}
+				@count     = {{ if @alert.incidentId 1 0}}>
+				<div class="tab-contents">
+					{{#if @alert.incidentId}}
+						<ModuleAms::Details::AlertAssociation
+							@model = {{@alert}}
+							@isLoading={{this.fetchTicketStatus.isRunning}}
+						/>
+					{{else}}
+						<div class="no-association">
+							{{#if this.isClassicUi}}
+								<img src="/a/assets/images/empty-states/no-associations.svg" class="no-associations-found" alt={{t "fs.ams.bulk_actions.no_association"}}>
+							{{else}}
+								<img src="/a/assets/images/empty-states/empty-associations.svg" class="no-associations-found" alt={{t "fs.ams.bulk_actions.no_association"}}>
+							{{/if}}
+							<p class="helptext">
+								{{t "fs.ams.bulk_actions.no_association"}}
+							</p>
+							{{#if (and (hasabilities "manage_alerts" @alert.workspaceId) (not this.isAlertArchived))}}
+								<div class="mt4">
+									<ModuleAms::AssociateTicketActions
+										@model 											= {{@alert}}
+										@canShowIncidentAssociation = {{true}}
+										@triggerBtnPath							=	"module-ams/details/alert-association-button"
+										@renderAsDropdown					  = {{this.isClassicUi}}
+									/>
+								</div>
+							{{/if}}
+						</div>
+					{{/if}}
+				</div>
+			</tab.pane>
+			<tab.pane
+				@elementId = "notes"
+				@title     = {{t "fs.ams.notes.alert_notes"}}
+				@showCount = {{if this.notesCount true false}}
+				@count     = {{this.notesCount}}>
+				<div class="tab-contents">
+					<ModuleAms::Details::AlertNotes
+						@alert = {{@alert}}
+						@onNotesCountUpdate = {{this.onNotesCountUpdate}}
+					/>
+				</div>
+			</tab.pane>
+			<tab.pane
+				@elementId = "activities"
+				@title     = {{t "fs.ams.activities.activities"}}
+				@showCount = {{false}}>
+				<div class="tab-contents">
+					<ModuleAms::Details::AlertActivities @alert = {{@alert}}/>
+				</div>
+			</tab.pane>
+		</UiComponents::Tabs>
+		<InteractivityBeacon/>
+	</section.content>
+
+	{{#if this.showSidebar}}
+		<section.sidebar>
+			<ModuleAms::Details::AlertProperties
+				@model={{@alert}}
+				@formFields={{this.alertFormFields}}
+				@isLoading={{this.fetchFormFields.isRunning}}
+			/>
+		</section.sidebar>
+	{{/if}}
+
+</AppLayout::PageWrapper>

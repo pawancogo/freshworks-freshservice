@@ -1,0 +1,264 @@
+{{!-- TASK VIEW MODAL + TASK ADD + TASK DELETE  --}}
+
+{{!-- 1. TASK SHOW MODAL --}}
+{{#if this.isShowModalOpen}}
+	<UiComponents::UiModal
+		data-test-task-show-modal
+		@toggleModal               = {{this.isShowModalOpen}}
+		@modalTitle                = ""
+		@modalClassBindings        = "task-modal show"
+		@closeOnOutsideClick       = {{true}}
+		@closeOnEscape             = {{true}}
+		@defaultModal              = {{false}}
+		@sideModalDirection        = "right"
+		@modalTriggerId            = "#task-card-{{this.currentModalTask.id}}"
+		@closeAction               = {{this.closeAction}} as |modal|>
+		<modal.header>
+			{{#if this.loadSpecificTask.isRunning}}
+				<UiComponents::Shimmer @type="single-line" />
+			{{else}}
+				<div class="header-container">
+					<h2 class="title" data-test-task-show-modal-title>{{concat "#" (if this.currentModalTask.project_task this.currentModalTask.human_display_id this.currentModalTask.humanDisplayId)}}</h2>
+					<div class="title-btns-container">
+						{{#if this.allowEditable }}
+							{{#if this.isStatusFieldVisible}}
+								<div id="task-status-menu-wrapper">
+									<div  class="task-status-menu task-header-menu {{if @isEditTaskDisabled "disabled"}}">
+										<BasicDropdown
+											data-test-id="task-status-menu"
+											@renderInPlace      = {{true}}
+											@horizontalPosition = "right"
+											@verticalPosition	= "below"
+											@disabled = {{this.isStatusDropdownDisabled}} as |dropdown|>
+											<UiComponents::TippyTooltip @tooltipContentDep={{this.currentModalTaskStatus}} @disabled={{this.isStatusDropdownDisabled}}>
+												<:target>
+													<dropdown.trigger class="btn btn-white task-status-btn" data-test-task-show-modal-status-update-trigger aria-label="{{t "fs.common.modules.tasks.change_status"}}">
+														<span class="status-name">
+															{{this.currentModalTaskStatus}}
+														</span>
+														{{#if this.isStatusChoiceOptionDeleted}}
+															<span class="soft-deleted"> ({{t 'fs.common.deleted'}}) </span>
+														{{/if}}
+														{{svg-jar "chevron-down"}}
+													</dropdown.trigger>
+												</:target>
+												<:tooltip>
+													{{this.currentModalTaskStatus}}
+													{{#if this.isStatusChoiceOptionDeleted}}
+														<span class="soft-deleted"> ({{t 'fs.common.deleted'}}) </span>
+													{{/if}}
+												</:tooltip>
+											</UiComponents::TippyTooltip>
+											
+											<dropdown.content @class="task-dropdown-menu">
+												{{#if this.showSearchBox}}
+													<Input @type="search"
+														aria-label={{t "fs.tickets.search_status"}}
+														placeholder={{t "fs.common.placeholders.search"}}
+														@value={{this.searchName}} class="status-search-input" autocomplete="off"
+													/>
+												{{/if}}
+												<div role="menu">
+													{{#if this.updatedStatusChoices}}
+														{{#each this.updatedStatusChoices as |choice|}}
+															<button type="button" role="menuitem" data-test-task-show-modal-status ="choice-{{choice.id}}"
+															{{on "click" (fn this.changeTaskStatus this.currentModalTask choice dropdown)}}
+															class="task-option-item">
+																{{choice.translated_value}}
+															</button>
+														{{/each}}
+													{{else}}
+														<p class="no-status-option">{{t "fs.common.no_matches_found"}}</p>
+													{{/if}}
+												</div>
+											</dropdown.content>
+										</BasicDropdown>
+									</div>
+									{{#if this.isStatusDropdownDisabled}}
+										<EmberTooltip @targetId= "task-status-menu-wrapper" @delay={{500}} @tooltipClass="task-btn-disabled-tooltip" @side= "left">
+											{{this.actionDisabledTooltipMsg}}
+										</EmberTooltip>
+									{{/if}}
+								</div>
+							{{/if}}
+							<div class="task-option-menu task-header-menu">
+								<BasicDropdown
+									data-test-task-show-modal-more
+									@class				= ""
+									@renderInPlace      = {{true}}
+									@horizontalPosition = "right"
+									@verticalPosition	= "below"
+									@disabled = {{this.isDisabledFromMKP}} as |dropdown|>
+									<dropdown.trigger class="btn btn-white task-more-btn" data-test-task-show-modal-more-trigger aria-label="{{t "fs.common.more"}}">
+										<span>
+											{{svg-jar "more-dots-filled"  class="svg-16"}}
+										</span>
+									</dropdown.trigger>
+									<dropdown.content @class="task-dropdown-menu">
+										<div role="menu">
+											<div id="edit-task-wrapper" role="menu">
+												<button type="button" 
+													role="menuitem" 
+													class="task-option-item {{if @isEditTaskDisabled "disabled"}}"
+													aria-haspopup="dialog" 
+													id="edit-task" 
+													aria-disabled={{@isEditTaskDisabled}}
+													disabled={{@isEditTaskDisabled}}
+													{{on "click" (fn this.openNestedEditModal dropdown)}} 
+													data-test-task-show-modal-more-edit>
+													{{t 'fs.common.edit'}}
+												</button>
+											</div>
+											{{#if @isEditTaskDisabled}}
+												<EmberTooltip 
+													@targetId="edit-task-wrapper" 
+													@delay={{500}} 
+													@tooltipClass="task-btn-disabled-tooltip"
+													@side="left" 
+													@popperContainer=".task-modal"
+												>
+													{{this.actionDisabledTooltipMsg}}
+												</EmberTooltip>
+											{{/if}}
+											{{#if (or @permissions.tasks.edit this.currentModalTask.isEditable)}}
+												<div id="delete-task-wrapper" role="menu">
+													<button 
+														type="button" 
+														role="menuitem" 
+														class="task-option-item {{if @isDeleteTaskDisabled "disabled"}}" 
+														aria-haspopup="dialog" 
+														aria-disabled={{@isDeleteTaskDisabled}}
+														disabled={{@isDeleteTaskDisabled}}
+														id="delete-task" 
+														{{on 'click' (fn this.openDeleteModal dropdown)}} 
+														data-test-task-show-modal-more-delete>
+														{{t 'fs.common.delete'}}
+													</button>
+												</div>
+												{{#if @isDeleteTaskDisabled}}
+													<EmberTooltip 
+														@targetId="delete-task-wrapper" 
+														@delay={{500}} 
+														@tooltipClass="task-btn-disabled-tooltip"
+														@side="left" 
+														@popperContainer=".task-modal"
+													>
+														{{this.actionDisabledTooltipMsg}}
+													</EmberTooltip>
+												{{/if}}
+											{{/if}}
+										</div>
+									</dropdown.content>
+								</BasicDropdown>
+							</div>
+						{{/if}}
+						{{#unless @hidePagination}}
+							<UiComponents::LightTableWrapper::PageNav
+								@totalRecords       =   {{0}}
+								@perPageRecords     =   {{0}}
+								@prevPageDisabled   =   {{this.isFirst}}
+								@nextPageDisabled   =   {{this.isLast}}
+								@page               =   {{0}}
+								@customNavText      =   {{true}}
+								@prevPageClick      =   {{this.gotoPrevTask}}
+								@nextPageClick      =   {{this.gotoNextTask}}>
+							</UiComponents::LightTableWrapper::PageNav>
+						{{/unless}}
+					</div>
+				</div>
+			{{/if}}
+		</modal.header>
+		<modal.body>
+			{{#if this.loadSpecificTask.isRunning}}
+				<UiComponents::Shimmer @count={{2}} />
+			{{else}}
+				{{#if (and @taskListView this.currentModalTask.project_task)}}
+					<ModuleTasks::List::ProjectTaskShow
+						@model={{this.currentModalTask}} />
+				{{else}}
+					<UiComponents::CommonModule::Tabs::Tasks::Show
+						@model={{this.currentModalTask}}
+						@moduleName={{@moduleName}}
+						@taskListView = {{@taskListView}}
+						@parentModel={{@parentModel}}
+						@isOlaPaused = {{this.isOlaPaused}}
+						@isStatusChoiceOptionDeleted = {{this.isStatusChoiceOptionDeleted}}
+						@currentModalTaskStatus = {{this.currentModalTaskStatus}}
+						@onStatusFieldStateChange = {{this.onStatusFieldStateChange}}/>
+				{{/if}}
+			{{/if}}
+		</modal.body>
+	</UiComponents::UiModal>
+{{/if}}
+
+{{!-- 2. TASK ADD/EDIT MODAL --}}
+{{#if this.isFormModalOpen}}
+	<UiComponents::UiModal
+		data-test-task-form		= {{if this.isEditAction "edit" "add"}}
+		@toggleModal            = {{this.isFormModalOpen}}
+		@modalTitle           	= ""
+		@modalClassBindings		= "task-modal"
+		@sideModalDirection		= "right"
+		@defaultModal			= {{false}}
+		@showSubmit				= {{false}}
+		@showCancel       = {{false}}
+		@closeAction			= {{this.closeAction}}
+		@modalTriggerId   = {{if this.isEditAction "#edit-task" "#add-task"}}
+		@closeOnOutsideClick	= {{this.canCloseModalOnOutsideClickOrEscape}}
+		@closeOnEscape        	= {{this.canCloseModalOnOutsideClickOrEscape}}
+		@cancelConfirmation		= {{false}} as |modal|>
+		<modal.header>
+			{{#if this.loadSpecificTask.isRunning}}
+				<UiComponents::Shimmer/>
+			{{else}}
+				<h2 class="title">
+					{{if this.isEditAction (t "fs.common.modules.tasks.edit_task") (t "fs.common.modules.tasks.add_task")}}
+				</h2>
+			{{/if}}
+		</modal.header>
+		<modal.body>
+			{{#if this.loadSpecificTask.isRunning}}
+				<UiComponents::Shimmer/>
+			{{else}}
+				<UiComponents::CommonModule::Tabs::Tasks::Form
+					@modelSchema={{this.currentModalTask}}
+					@afterSave={{this.afterSaveCallback}}
+					@editForm={{this.isEditAction}}
+					@parentModel={{@parentModel}}
+					@moduleName={{@moduleName}}
+					@closeAction = {{this.closeAction}}
+					@dueDateForAddTask = {{@dueDateForAddTask}}
+					@modalTriggerId={{if this.isEditAction "#edit-task" "#add-task"}}
+					@formFieldsHash={{@formFieldsHash}}
+					@isOlaPaused = {{this.isOlaPaused}}
+					@isTaskSequencingEnabled={{@isTaskSequencingEnabled}}
+					@finishToStartDependency={{@finishToStartDependency}}
+					@modalTaskInsertParams={{@modalTaskInsertParams}}
+					@hasAnyIncompleteTasks={{this.hasAnyIncompleteTasks}}
+				/>
+			{{/if}}
+		</modal.body>
+		<modal.footer>
+			<div id="task-modal-footer" class="flex"></div>
+		</modal.footer>
+	</UiComponents::UiModal>
+{{/if}}
+
+{{!-- 3. TASK DELETE CONFIRMATION MODAL --}}
+{{#if this.isDeleteModalOpen}}
+	<UiComponents::UiModal
+		data-test-task-delete-modal
+		@toggleModal               = {{this.isDeleteModalOpen}}
+		@modalTitle                = {{t "fs.common.modules.tasks.delete_task"}}
+		@submitText                = {{t "fs.common.delete"}}
+		@submitAction              = {{this.triggerDelete}}
+		@confirmModal              = {{true}}
+		@closeAction			   			 = {{this.closeAction}}
+		@closeOnOutsideClick	   	 = {{false}}
+		@closeOnEscape        		 = {{false}}
+		@modalClassBindings		   	 = "delete-modal"
+		@modalTriggerId   				 = "#delete-task"
+		@submitButtonClassBindings = "btn-danger">
+		{{html-safe (t "fs.common.modules.tasks.delete_confirm_text_id" displayID=this.currentModalTask.humanDisplayId)}}
+	</UiComponents::UiModal>
+{{/if}}

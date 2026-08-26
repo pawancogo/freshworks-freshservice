@@ -1,0 +1,334 @@
+<div class={{this.topLevelWrapperClass}} {{did-update this.onColumnsConfigChange @sortableColumns}}>
+
+	{{!-- Table options --}}
+	<section class="table-options">
+		<UiComponents::EmberTableWrapper::EmberTableComponent::TableOptions as |tableOptions |>
+
+			{{!-- Left: Select all checkbox, sort dropdown, bulk actions toolbar --}}
+			<tableOptions.leftSection
+				@isDataLoading    = {{@isDataLoading}}
+				@loadingClass			= {{@loadingClass}}
+				@hasSelection			= {{@hasSelection}}
+				@retainNavOnSelection  	= {{@retainNavOnSelection}}
+				@totalRecords			= {{this.totalRecords}}
+				@selectAllOptions	=	{{hash
+					canRender 			= this.renderSelectAllCheckBox
+					canDisable 			= @disableSelectAllCheckbox
+					isAllSelected		= this.isAllSelected
+					toggleSelectAll	= this.toggleSelectAll
+					canShowLabelOnSelected = this.showSelectAllLabelOnSelected
+					canShowLabelOnUnSelected = this.showSelectAllLabelOnUnSelected
+				}}
+				@sortOptions = {{hash
+					sortBy									= @sortBy
+					onSort			  					= this.onSort
+					sortType								= this.sortType
+					sortDirection						= @sortDirection
+					sortColumns							= this.sortColumns
+					showSortDropdown				= this.showSortDropdown
+					searchEnabled						= @sortSearchEnabled
+					disableSort							= @disableSort
+					disabledSortTooltipMsg	= @disabledSortTooltipMsg
+				}}
+			/>
+
+			{{!-- Right: Empty trash button, Export button, Mini-pagination --}}
+			<tableOptions.rightSection
+				@isDataLoading = {{@isDataLoading}}
+				@loadingClass	 = {{@loadingClass}}
+				@hasSelection	 = {{@hasSelection}}
+				@retainNavOnSelection  = {{@retainNavOnSelection}}
+				@retainNav			   = {{@retainNav}}
+				@includeExportLabel	 = {{@includeExportLabel}}
+				@includeImportLabel	 = {{@includeImportLabel}}
+				@pageNavOptions = {{hash
+					page					 = @page
+					onPageChange	 = this.setPageNav
+					totalRecords	 = this.totalRecords
+					perPageRecords = this.perPageRecords
+					isTotalRecordLimitExceeded = @isTotalRecordLimitExceeded
+					actualTotalRecordCount = @actualTotalRecordCount
+					module = @module
+				}}
+				@importOptions = {{hash
+					importLabel	 		=	@importText
+					canRender 	 		=	@showImportButton
+					importAction 		=	this.importButtonAction
+				}}
+				@exportOptions = {{hash
+					exportLabel	 		=	@exportText
+					canRender 	 		=	@showExportButton
+					exportAction 		=	this.exportButtonAction
+				}}
+			/>
+
+		</UiComponents::EmberTableWrapper::EmberTableComponent::TableOptions>
+	</section>
+
+	{{!-- Table section : made hidden, instead of destroy for perf reasons, when the data is loading --}}
+	{{#unless @isDataLoading}}
+		<section
+			class={{this.tableWrapClass}}
+			{{did-update this.onDataUpdated @rows}}
+			{{did-update this.checkResetSelection @resetSelection}}>
+
+			{{!-- Banner - ex: spam, delete  --}}
+			{{#if @showBanner}}
+				<div id="info-banner"></div>
+			{{/if}}
+
+			{{!---- Column customizer ----}}
+			{{#if (and (not @isDataLoading) this.canCustomizeColumns (gt @rows.length 0))}}
+				<BasicDropdown
+					@class              = "column-customizer {{@columnCustomizerClass}}"
+					@horizontalPosition = "right"
+					@verticalPosition		= "below"
+					@onOpen             = {{this.onColumnCustomizerOpen}}
+					@onClose  					=	{{this.onColumnCustomizerClose}}
+					@renderInPlace      = {{true}} as |dropdown|>
+					<dropdown.trigger
+						@class="dropdown-trigger-btn column-customizer-btn" 
+						data-test-id="column-customizer-btn"
+						@ariaLabel={{t "fs.common.column_customizer.title"}}>
+						{{#if this.isModernUI}}
+							{{svg-jar "dew-edit" class="settings-new-icon ember-svg size-18"}}
+						{{else}}
+							{{svg-jar "dew-settings" class="settings-new-icon ember-svg size-18"}}
+						{{/if}}
+
+					</dropdown.trigger>
+
+					{{!-- Disabling dropdown.content's a11y nav handlers, to enable the ones present in column customizer, to avoid conflicts --}}
+					{{!-- (Ex: `event.preventDefault()` present in dd.content, breaks col.customizer's a11y navigation) --}}
+					<dropdown.content @isA11yNavEnabled={{false}}>
+						<UiComponents::EmberTableWrapper::ColumnCustomizer
+							@config											= {{@config}}
+							@workspaceId								= {{@workspaceId}}
+							@headers										= {{@headers}}
+							@dropdown										= {{dropdown}}
+							@keepCustomizationInLocal		= {{@keepCustomizationInLocal}}
+							@maxColSelection						= {{@maxColSelection}}
+							@showMaxConfigurationBanner = {{@showMaxConfigurationBanner}}
+							@sendCustomizationonUpdate	= {{@sendCustomizationonUpdate}}
+							@customColSearch						= {{@customColSearch}}
+							@viewPreferenceCallback			= {{this.viewPreferenceCallback}}
+							@columnCustomizerCallback		= {{@columnCustomizerCallback}}
+							@canCustomizeViewPreference = {{this.canCustomizeViewPreference}} />
+					</dropdown.content>
+				</BasicDropdown>
+			{{/if}}
+
+			{{!-- Ember table --}}
+			{{#if (gt @rows.length 0)}}
+				<EmberTable
+					@id={{this.id}}
+					@class="{{@class}} {{if (eq this.sortType "dropdown") "sort-in-dropdown" "sort-in-header"}} {{if this.blockTableScrollX "overflow-x-hidden"}}"
+					{{did-insert this.onTableInsert}}
+					{{did-update this.onTableHeadersUpdated @headers}}
+					as |table|>
+
+					{{#if (eq this.sortType "dropdown")}}
+						<table.head
+							@columns				=	{{@columns}}
+							@enableResize		=	{{@enableResize}}
+							@onResize				=	{{this.onHeaderColumnResizeEnd}}
+							@onResizing			=	{{this.onHeaderColumnResizing}}
+							@resizeMode			=	"standard"
+							@widthConstraint = "gte-container"
+							@fillMode				=	"equal-column"
+							@enableReorder	=	{{this.enableReorder}}
+							@scrollIndicators = "all"
+							as |h|>
+							<h.row as |r|>
+								{{#unless r.columnValue.hidden}}
+									<r.cell
+										class={{concat "ellipsis " r.columnValue.headerCellClassNames}}
+										aria-label="{{if (eq r.columnValue.valuePath "isSelected") (t "fs.common.select")}}"
+										data-name={{r.columnValue.name}}
+										as |columnValue columnMeta|>
+
+										{{#if (and (eq columnValue.name "dragHandle") columnValue.cellComponent)}}
+											{{component columnValue.cellComponent}}
+										{{else if (and @renderSelectAllInline (eq columnValue.name "isSelected"))}}
+											<UiComponents::CheckBox
+												@value                 = {{this.isAllSelected}}
+												@indeterminate	       = {{@hasSelection}}
+												@disabled              = {{@disableSelectAllCheckbox}}
+												@showLabelOnSelected   = {{false}}
+												@showLabelOnUnSelected = {{false}}
+												@checkBoxEvent         = {{this.toggleSelectAll}} />
+										{{else if columnValue.headerCellComponent}}
+											{{component columnValue.headerCellComponent
+												columnValue = columnValue
+											}}
+										{{else if columnValue.label}}
+											{{columnValue.label}}
+										{{else if columnValue.labelKey}}
+											{{t columnValue.labelKey}}
+										{{/if}}
+
+										{{!-- Inline resize icon/action accessibility pending --}}
+										{{#if columnMeta.isResizable}}
+											<UiComponents::EmberTableWrapper::EmberTableComponent::ResizableHeaderCell
+												@columnMeta={{columnMeta}} />
+										{{/if}}
+
+									</r.cell>
+								{{/unless}}
+							</h.row>
+						</table.head>
+					{{else}}
+						{{!-- Default header click sort --}}
+						<table.head
+							@columns				=	{{@columns}}
+							@enableResize		=	{{@enableResize}}
+							@onResize				=	{{this.onHeaderColumnResizeEnd}}
+							@onResizing			=	{{this.onHeaderColumnResizing}}
+							@resizeMode			=	"standard"
+							@widthConstraint = "gte-container"
+							@fillMode				=	"equal-column"
+							@sortFunction		= {{this.sortFunction}}
+							@enableReorder	=	{{this.enableReorder}}
+							@sorts					=	{{if this.isSortValuePathPresent this.sortedColumns}}
+							@sortEmptyLast	= {{@sortEmptyLast}}
+							@onUpdateSorts	=	{{this.onSort}}
+							@scrollIndicators = "all"
+							as |h|>
+							<h.row class="cursor-pointer" as |r|>
+								{{#unless r.columnValue.hidden}}
+									<r.cell
+										class={{concat "ellipsis " r.columnValue.headerCellClassNames}}
+										aria-label={{if (eq r.columnValue.valuePath "isSelected") (t "fs.common.select")}}
+										data-name={{r.columnValue.name}}
+										as |columnValue columnMeta|>
+
+										{{#if (and (eq columnValue.name "dragHandle") columnValue.cellComponent)}}
+											{{component columnValue.cellComponent}}
+										{{else if (and @renderSelectAllInline (eq columnValue.name "isSelected"))}}
+											<UiComponents::CheckBox
+												@value                 = {{this.isAllSelected}}
+												@indeterminate	       = {{@hasSelection}}
+												@disabled              = {{@disableSelectAllCheckbox}}
+												@showLabelOnSelected   = {{false}}
+												@showLabelOnUnSelected = {{false}}
+												@checkBoxEvent         = {{this.toggleSelectAll}}
+												@ariaLabel             = {{t "fs.common.select_all"}} />
+										{{else if columnValue.headerCellComponent}}
+											{{component columnValue.headerCellComponent
+												columnValue = columnValue
+											}}
+										{{else if columnValue.label}}
+											<span class="header-label ellipsis">{{columnValue.label}}</span>
+										{{else if columnValue.labelKey}}
+											<span class="header-label ellipsis">{{t columnValue.labelKey}}</span>
+										{{/if}}
+
+										{{!-- Inline sorting icon/action accessibility pending --}}
+										{{!-- As of now, this sorting indicator is not visible to the screen reader --}}
+										{{#if columnMeta.isSortable}}
+											<UiComponents::EmberTableWrapper::EmberTableComponent::SortableHeaderCell
+												@columnMeta={{columnMeta}} />
+										{{/if}}
+
+										{{!-- Inline resize icon/action accessibility pending --}}
+										{{#if columnMeta.isResizable}}
+											<UiComponents::EmberTableWrapper::EmberTableComponent::ResizableHeaderCell
+												@columnMeta={{columnMeta}} />
+										{{/if}}
+									</r.cell>
+								{{/unless}}
+							</h.row>
+						</table.head>
+					{{/if}}
+
+					{{!-- template-lint-disable no-capital-arguments --}}
+					<table.body
+						@rows								=	{{@rows}}
+						@enableTree					=	{{false}}
+						@enableCollapse			=	{{false}}
+						@rowSelectionMode		=	{{if @customRowSelectionCheckbox "none" "multiple"}}
+						@checkboxSelectionMode =	{{if @customRowSelectionCheckbox "none" "multiple"}}
+						@VCConfig						= {{this.VCConfig}}
+						@onSelect						=	{{this.onRowSelect}}
+						@selection					=	{{this.selectedRows}}
+						@onSelectRows 			=	{{this.onSelectRows}}
+						@lastReached				=	{{this.onLastReached}} as |b|>
+
+						<b.row
+							class= {{compute this.getRowClasses b}}
+							{{ on "click" (fn this.onRowClicked b.rowValue) }} as |r|>
+
+							{{#unless r.columnValue.hidden}}
+								<r.cell
+									class={{r.columnValue.cellClassNames}}
+									data-name={{r.columnValue.name}}
+									as |_value column row|>
+
+									{{!--
+										`(get row column.valuePath)` is being used instead of `value`,
+										since its not consistent across column manipulations via drag-drop etc.
+										though both are equivalent syntaxes
+									--}}
+
+									{{#if column.cellComponent}}
+										{{component column.cellComponent
+											value			=	(get row column.valuePath)
+											column		=	column
+											row				=	row
+											selectRow	=	(fn this.onRowSelect row)
+											selectedRows = this.selectedRows
+											options   = (hash
+												module = @module
+												canEdit = @isRowEditable
+												isColumnResizing = (eq this.resizingColumn.name column.name)
+												config = @config
+												isComponentDataLoading = @isComponentDataLoading
+											)
+											container = this.container
+										}}
+									{{else}}
+										{{get row column.valuePath}}
+									{{/if}}
+								</r.cell>
+							{{/unless}}
+						</b.row>
+
+					</table.body>
+				</EmberTable>
+			{{/if}}
+
+			{{!-- Yielding default content via ember-wormhole--}}
+			<div id="default-state-container" {{did-insert this.onDefaultStateInsert}}></div>
+
+			{{!-- Bottom pagination --}}
+			{{#unless @skipBottomPagination}}
+				{{#if (gt this.totalRecords 0)}}
+					<UiComponents::Pagination
+						@isLoading							 = {{@isDataLoading}}
+						@paginationClass				 = {{@paginationClass}}
+						@classNameSuffix				 = "new"
+						@pageBasedType				   = {{true}}
+						@count								   = {{this.totalRecords}}
+						@perPage								 = {{this.perPageRecords}}
+						@page										 = {{@page}}
+						@updateCount						 = {{@canUpdatePerPage}}
+						@onPageChange						 = {{this.setPageNav}}
+						@onPerPageChange				 = {{this.setPerPageNav}}
+						@customPerPageCounts		 = {{this.tablePerPageCounts}}>
+					</UiComponents::Pagination>
+				{{/if}}
+			{{/unless}}
+		</section>
+	{{/unless}}
+
+ {{!-- Table shimmer --}}
+	<section class="table-shimmer">
+		<UiComponents::Shimmer
+			@type			    = "table"
+			@isLoading    = {{@isDataLoading}}
+			@loadingTitle = {{@tableLoadingTitle}}
+			@title				= {{@tableTitle}}
+		/>
+	</section>
+
+</div>

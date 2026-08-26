@@ -1,0 +1,92 @@
+<%= stylesheet_link_tag_with_rtl :'cdn/filter-component' %>
+<%= javascript_include_tag :'cdn/admin/bh_policy' %>
+<% content_for :helpcard do %>
+  <%= render :partial => "helpnote" %>
+<% end %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :no_sticky_header => true, :show_button => false, :page_title => t('business_hours.title'),  back_text: (t('admin.home.index.policies_rules') if current_account.itsm_policy_grouping? ), back_url: (url_generator('/a/admin/policies-rules') if current_account.itsm_policy_grouping?)) %>
+<% end %>
+<div class="list-page group-management business-calendar-list esm-page-wrap">
+    <ul class="bh-tabs" data-sticky-bottom="true" data-collapsed="true" data-scroll-top="true" rel="sticky">
+      <li class="active first">
+        <a href='#' data-toggle="tab" data-module="business-hours"><%= t('business_hours.title') %></a>
+        <div class="active-indicator"></div>
+      </li>
+      <li class="bh-policy-tab">
+        <a href='#' data-toggle="tab" data-module="business-hrs-policies"><%= t('js_translations.business_hrs_policy.title') %></a>
+        <div class="active-indicator"></div>
+      </li>
+    </ul>
+  <div class="bh-list-page sticky-tabs">
+    <div class="span5 pull-right align-right reorder-btn hide" >
+      <%= link_to t('ticket_templates.create_new'), resource_locator('admin_business_calendar', :new), class: "btn btn-primary bh-new-btn" %>
+    </div>
+      <div>
+        <%= render :partial => "/shared/reorder_list", :locals => {
+        :items => Workspace.current.ws_business_calendars.order_by_position.where(:is_default => 0),
+        :action_url => resource_locator('admin_business_calendars', :reorder),
+        :title => :name, :container_id => "bh_sort",
+        :reorder_id => "bh_reorder_button", :list_id => "bh-list",
+        disabled: :is_default, cancel_save_on_top: true} %>
+      </div>
+      <div class="list-page-body esm-table-list" id ="bh-list">
+        <% business_calendar_entities =  Workspace.current.business_calendar.order(:is_default, :position).paginate(page: params[:page] || 1, per_page:20) %>
+        <%= render partial: 'helpdesk/shared_index_view', locals: { all_entities: business_calendar_entities.group_by(&:workspace_id), path: "business_calendar_item", list_name: I18n.t("admin.home.index.business-hours"), global_presendence: false, total_entities_count: business_calendar_entities.total_entries } %>
+        <%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+        <%= will_paginate business_calendar_entities,
+                          :renderer => BootstrapPaginationRenderer,
+                          :previous_label => (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+                          :next_label => (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+                          :class => "pagination pagination-centered" %>
+      </div>
+  </div>
+  <div class="business-hrs-policy-list-page hide">
+  </div>
+</div>
+
+<script>
+  jQuery(document).ready(function() {
+      jQuery('.list-page').addClass('bh-new-ui');
+      <% if !Workspace.current.global_workspace? %>
+        jQuery('.toggle-workspace-list.local-workspace td').append(jQuery('.br-reorder-btns'));
+      <% end %>
+    });
+  metaDataForPolicy = {};
+  var current_workspace_id = '<%= Workspace.current.try(:display_id) || false %>';
+  <% if Account.current.features_included?(:cmdb) %>
+    metaDataForPolicy['servicesCiType'] = "<%= Account.current.ci_types.services.id %>";
+  <% end %>
+  metaDataForPolicy['current_workspace_id'] = current_workspace_id;
+  metaDataForPolicy['current_workspace_name'] = "<%= Workspace.current.name %>"
+  metaDataForPolicy['is_multi_workspace_mode'] = <%= Workspace.multi_workspace_mode? %>
+  metaDataForPolicy['is_global_workspace'] = <%= Workspace.current.global_workspace? %>
+  metaDataForPolicy['global_workspace_name'] = "<%= Workspace.global_workspace_name %>"
+  metaDataForPolicy['sla_policy_for_change'] = <%= Account.current.change_sla_policy_enabled? && !User.current.business_agent? && Workspace.current.itil_enabled? %>
+  metaDataForPolicy['sla_policy_for_problem'] = <%= Account.current.problem_sla_policy_enabled? && !User.current.business_agent? && Workspace.current.itil_enabled? %>
+  metaDataForPolicy['time_zones_with_gmt'] = <%= ActiveSupport::TimeZone.all.map { |v| [v.name, v.to_s] }.to_h.to_json.html_safe %>
+  var globalWorkspaceId = <%= current_account.global_workspace_from_cache&.display_id %>
+      
+  queryParams = new URLSearchParams(window.location.search);
+  policyEditId = queryParams.get('edit_policy');
+  addPolicyModule = queryParams.get('add_policy');
+  
+  jQuery('.bh-tabs li').on('click' , 'a[data-toggle="tab"]', (function(e) {
+    var dataModule = jQuery(e.target).attr('data-module');
+    jQuery('.bh-list-page').toggleClass('hide', dataModule !== 'business-hours');
+    jQuery('.business-hrs-policy-list-page').toggleClass('hide', dataModule === 'business-hours');
+    jQuery('.bh-help-note').toggleClass('hide', dataModule !== 'business-hours');
+    jQuery('.bh-policies-help-note').toggleClass('hide', dataModule === 'business-hours');
+    
+    if(dataModule === 'business-hrs-policies') {
+      bhPolicyConfig.load(metaDataForPolicy, policyEditId, addPolicyModule);
+    }
+    else {
+      jQuery('.header-opt-menu span').text(I18n.t('js_translations.timer_node.business_hours'))
+    }      
+  }))
+  if(policyEditId || addPolicyModule) { 
+    jQuery('.bh-tabs li.first').removeClass('active');
+    jQuery('.bh-tabs li.bh-policy-tab').addClass('active');
+    jQuery('.bh-tabs li.bh-policy-tab a[data-toggle="tab"]').trigger('click');
+  }
+</script>

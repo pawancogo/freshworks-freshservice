@@ -1,0 +1,126 @@
+<!-- Revert the below line with this to enable to new customers -> isNewITAMCustomer = current_account.itam_asset_pricing_v2? && asset_usage_limit_banner? -->
+<% isNewITAMCustomer = false %>
+<% if isNewITAMCustomer || current_account.itam_old_cx_pricing_ui? %>
+    <div id='pricing_banner'></div>
+
+    <div class="hide" id="pricing_usage_limit">
+        <h3><%= t('cmdb.overview') %></h3>
+        <% asset_pack_stat = get_asset_pack_stat %>
+        <div class="mt12">
+            <div class="pricing-item">
+                <div class="pricing-item-row">
+                    <span class="pricing-icon"><img src="/images/itil/cube.svg" /></span>
+                    <label><%= t('cmdb.items.asset_pack_pricing.purchased') %></label>
+                    <span class="pricing-value"><%= asset_pack_stat[:purchased] %></span>
+                </div>
+                <div class="pricing-item-desc">
+                    <%= t('cmdb.items.asset_pack_pricing.free_assets') %>
+                </div>
+            </div>
+            <% if !isNewITAMCustomer %>
+                <div class="mt12 pricing-item discovered-by-fs">
+                    <div class="pricing-item-row">
+                        <span class="pricing-icon"><img src="/images/itil/search.svg" /></span>
+                        <label>
+                            <%= t('cmdb.items.asset_pack_pricing.discovered_by_fs') %>
+                            <i title="<%= t('cmdb.items.asset_pack_pricing.discovered_by_fs_desc') %>" class="ficon-info_icon tooltip"></i>
+                        </label>
+                        <span class="pricing-value"><%= asset_pack_stat[:discovered_by_fs] %></span>
+                    </div>
+                </div>
+                <div class="mt12 pricing-item">
+                    <div class="pricing-item-row">
+                        <span class="pricing-icon"><img src="/images/itil/plug.svg" /></span>
+                        <label>
+                            <%= t('cmdb.items.asset_pack_pricing.other_sources') %>
+                            <i title="<%= t('cmdb.items.asset_pack_pricing.other_sources_desc') %>"  class="other_sources ficon-info_icon tooltip"></i>
+                        </label>
+                        <span class="pricing-value"><%= asset_pack_stat[:discovered_other_sources] %></span>
+                    </div>
+                    <div class="pricing-item-desc">
+                        <a href="https://support.freshservice.com/en/support/solutions/articles/50000010548" target="_blank" ><%= t('common.learn_more') %></a>
+                    </div>
+                </div>
+            <% end %>
+            <div class="mt12 pricing-item">
+                <div class="pricing-item-row">
+                    <% if isNewITAMCustomer %>
+                        <span class="pricing-icon"><img src="/images/itil/pie-half.svg" /></span>
+                        <label><%= t('cmdb.items.asset_pack_pricing.used') %></label>
+                    <% else %>
+                        <span class="pricing-icon"><img src="/images/itil/pie.svg" /></span>
+                        <label><%= t('cmdb.items.asset_pack_pricing.total_used') %></label>
+                    <% end %>
+                    <span class="pricing-value"><%= asset_pack_stat[:total_used] %></span>
+                </div>
+                <% if isNewITAMCustomer %>
+                    <div class="pricing-item-desc">
+                        <a href=" https://support.freshservice.com/en/support/solutions/articles/50000010670" target="_blank" ><%= t('common.learn_more') %></a>
+                    </div>
+                <% end %>
+            </div>
+        </div>
+    </div>
+
+    <%= javascript_tag do %>
+        var hideBanner = getCookie('cmdb_hide_pricing_banner');
+        if(!hideBanner) {
+            jQuery(document).ready( function($) {
+                $("#pricing_banner").fsBanner({
+                    <% if isNewITAMCustomer %>
+                        content: "<%= t('cmdb.items.asset_pack_pricing.asset_usage_limit_reached').html_safe %>",
+                        type: 'info',
+                    <% else %>
+                        content: "<%= t('cmdb.items.asset_pack_pricing.other_sources_incur_charges').html_safe %>",
+                        type: 'warning',
+                    <% end %>
+                    canClose: true,
+                    timeout: false,
+                    onClose: function() {
+                        setCookie('cmdb_hide_pricing_banner', true, 30);
+                    }
+                });
+                $('#pricing_usage_limit .pricing-value').each(function() {
+                    var val = $(this).text();
+                    if (!isNaN(parseInt(val))) {
+                        $(this).text(parseInt(val).toLocaleString());
+                    }
+                });
+
+                $('body').on('shown.bs.modal', '#pricing_usage_limit', function() {
+                    $('#pricing_usage_limit-submit').removeAttr('submit').off('click').on('click', function() {
+                        $('#pricing_usage_limit').modal('hide');
+                    });
+                    <%# Temporarily Disabling the request callback button %>
+                    <% if false %>
+                        var $modalFooter = $('#pricing_usage_limit .modal-footer');
+                        if(!$modalFooter.find('#request-callback').length)
+                            $modalFooter.prepend('<button class="btn btn-secondary" id="request-callback">' + '<%= t("cmdb.items.asset_pack_pricing.request_callback") %>' + '</button>');
+
+                        if(getCookie('cmdb_pricing_request_callback')) {
+                            $modalFooter.find('#request-callback').attr('disabled', true);
+                        } else {
+                            $('#pricing_usage_limit').off('click.request_callback').on('click.request_callback', '#request-callback', function() {
+                                var $button = $(this);
+                                $button.attr('disabled', true);
+                                $.ajax({
+                                    url: '/cmdb/items/request_callback',
+                                    data: {},
+                                    type: 'post',
+                                    success: function(result) {
+                                        setCookie('cmdb_pricing_request_callback', true, 1);
+                                        toastr.success('<%= t("cmdb.items.asset_pack_pricing.expect_callback") %>');
+                                    },
+                                    error: function() {
+                                        toastr.error('<%= t("common.something_went_wrong") %>')
+                                        $button.attr('disabled', false);
+                                    }
+                                });
+                            });
+                        }
+                    <% end %>
+                });
+            });
+        }
+    <% end %>
+<% end %>

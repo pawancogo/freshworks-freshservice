@@ -1,0 +1,330 @@
+<div class="wf-sr-fields hide" id="wf-sr-fields">
+	<button type="button" class="x_close_sr" aria-hidden="true"></button>
+	<h3 class="ellipsis modal-title" title="<%= I18n.t('js_translations.workflow_lookup.custom_fields') %>">
+		<%= I18n.t('js_translations.workflow_lookup.custom_fields') %>
+	</h3>
+	<div id='cust-fields'>
+		<input type='hidden' id='srItemSearch' />
+		<ul class="cf-list customFields"></ul>
+	</div>
+</div>
+
+<script type='text/javascript'>
+	jQuery(document).ready(function($){
+		var condition_node = <%= context.ruletype === "condition" %>;
+		var action_node = <%= context.ruletype === "action" %>;
+		var reader_node = <%= context.ruletype === "reader" %>;
+		var isSubflowNode = <%= ['subflow', 'output'].includes(context.ruletype) %>;
+		var isLoopNode = <%= context.ruletype === "loop_block" %>;
+		var current_workspace_id = <%= context.workspace_data['current'] || false %>;
+		var $itemSearchDom = $("#srItemSearch");
+		var $srFields = $('#wf-sr-fields');
+		var createItem = function(label, name, type, dom_type, multilevel_key, item_id, field_id) {
+			var input = '',
+			    multilevel_key = multilevel_key ? ('multilevel_key="'+multilevel_key+'"') : '',
+			    item_id = item_id ? ('item_id="'+item_id+'"') : '',
+			    field_id = field_id ? ('field_id="'+field_id+'"') : '',
+	    		dom_type_list = ['text', 'paragraph', 'numeric'],
+	    		dom_type_class = (dom_type && (dom_type_list.indexOf(dom_type) != -1)) 
+	    						? ('filter-dom filter-' + dom_type) : '',
+	    		input = '<input type="hidden" name="'+type+'" value="'+name+'" '+'>';
+	    	
+	    	return  '<div class="filter-selected ' +'tooltip '+ dom_type_class + '" data-type="'+type+'" value="'+name+'" '+'data-original-title="'+label+'" data-placement="above"'+' '+multilevel_key+' '+item_id+' '+field_id+'>'+
+			   			'<span data-ellipsis="true">'+ label +'</span>'+
+			            input +
+			        '</div>';
+		};
+
+		// Mapping between sourceType and data_source values
+		var sourceTypeMap = {
+			agent: [3],
+			asset: [4],
+			location: [1],
+			requester: [2, 5],
+			department: [6],
+		};
+
+		function filterBySourceType(data, sourceType, currentBoID) {
+			// If no sourceType provided, return original data
+			if (!sourceType) return data;
+			// If sourceType is custom_object, handle separately
+			if (sourceType === "custom_object") {
+				return data.filter(item => {
+					const boId = (item.field_options || {}).bo_id;
+					return item.type == 501 && boId && currentBoID && Number(boId) === Number(currentBoID);
+				});
+			}
+
+			// Get valid mapping values for this sourceType
+			const validSources = sourceTypeMap[sourceType] || [];
+			return data.filter(item => {
+				const ds = (item.field_options || {}).data_source;
+				// filter only if the item is a single lookup field (type 501),
+				// has a defined data_source, and that data_source is included in the validSources list for the given sourceType
+				return item.type == 501 && ds && validSources.includes(Number(ds));
+			});
+		}
+
+		$(document).off('.srFields');
+		
+		$itemSearchDom.select2({
+			minimumInputLength: 2,
+			ajax: {	
+				url: '/catalog/items/fetch_catalog_items',
+				dataType: 'json',
+				data: function(params) {
+					var payload = {
+							search_term: params,
+							workspace_id: current_workspace_id								
+					};
+					if(window.isSharedCatalog) {
+						payload.applicable_to_workspace_id = current_workspace_id;
+						payload.workspace_id = workflowModal.workspace_data.global;
+					}
+					return payload;
+				},
+				results: function(data, params) {
+					return {
+						results: data.items
+					};
+				}
+			},
+			placeholder: I18n.t('js_translations.item_search_placeHolder'),
+			allowClear: true,
+			closeOnSelect: true,
+			triggerChange: true,
+			initSelection: function(element, callback) {
+				$itemSearchDom.select2("val", "");
+			},
+			escapeMarkup: function(markup) {
+				return markup;
+			},
+			minimumInputLength: 2,
+			formatResult: function(item){
+				return "<div class='clearfix'>" +"<span>" + item.name + "</span></div>";
+			}
+		})
+		.on("select2-selecting", function(e) {
+			privateApiAjax({
+				type: 'GET',
+				url: '/api/_/catalog/items/'+e.choice.display_id+'/fields',
+				success: function(data, status, xhr) {
+					$('.cf-list').empty();
+					// 2- requesters, 3- agents, 5 - all_users
+					// 501 - lookup, 502 - multiselect lookup
+					var lookupDataSource = ['2', '3', '5'],
+						fieldType = [501, 502],
+						evaluate_action = jQuery('.sr_cust_fields').parent().find('.filter-selected[data-type="name"]').attr('value'),
+						domtype = jQuery('.sr_cust_fields').parent().find('.filter-selected[data-type="name"]').attr('domtype');
+					if(['add_watcher'].indexOf(evaluate_action) != -1 || jQuery('.sr_cust_fields').hasClass('add_note')){
+						lookupDataSource = ['3'];
+					}
+					if (['responder_id'].indexOf(evaluate_action) !== -1 ){
+						lookupDataSource = ['3'];
+						fieldType = [501];
+					}
+					if (['set_requester', 'set_request_for'].indexOf(evaluate_action) !== -1 ){
+						lookupDataSource = ['5'];
+						fieldType = [501];
+					}
+					var data_fields;
+					if (domtype == 'date' || domtype == 'date_time') {
+						// 1007 code represents date and date time fields
+						data_fields = _.filter(data.fields, function(obj) { return obj.type == 1007 });
+					}else if (action_node){
+						// User lookup fields are using to send email and approval, Hence we are extracting user kind lookup fields here.
+						data_fields = _.filter(data.fields, function(curr) { return lookupDataSource.indexOf(curr.field_options.data_source) !== -1 && fieldType.indexOf(curr.type) !== -1 });
+					}
+					else if (reader_node) {
+						// restricting content fields (1024) from reader node & custom object lookup fields (501, 502) when lhs is not recordId			
+						name = jQuery(".filter.sr_field").parent().find('.filter-selected[data-type="name"]').attr('value')
+
+						data_fields = _.filter(data.fields, function(obj) { 
+							return obj.type !== 1024 && !([501, 502].includes(obj.type) && name !== 'bo_display_id' && obj.field_options.bo_id)
+						});
+					}
+					else if (isSubflowNode) {
+						var finalFilterConfig = jQuery(".filter.sr_field").parents(".config-value-container").data("finalFilterConfig") || {};
+						var selectedChoice = (finalFilterConfig.fieldsJSON || [])[0] || {};
+						var sourceType = selectedChoice.source_type,
+							boId = selectedChoice.id;
+
+						data_fields = filterBySourceType(data.fields, sourceType, boId);
+					}
+					else if (isLoopNode) {
+						data_fields = data.fields.filter(field => {
+							if (!window.LOOP.SR_FIELD_TYPES[field.type]) return false;
+							
+							// Exclude inventory lookup fields when D42 flag is enabled
+							// Here data_source refers to the lookup of inventory asset, device, resources and business services under service catalog item
+							if (window.isD42Enabled) {
+								var dataSource = field.field_options && field.field_options.data_source;
+								var excludedDataSources = ['10', '11', '12', '13'];
+								return !excludedDataSources.includes(dataSource);
+							}
+							
+							return true;
+						});
+					}
+					else{
+						data_fields = data.fields;
+					}
+					$(".customFields").append(JST['workflow/templates/forms/search_cf_fields']({choice:e.choice, fields: data_fields}));
+					$('#cust-fields').find('.select2-search-choice-close').trigger('click');
+					$itemSearchDom.select2("val", "");
+				}
+			});
+		});
+		// Event handling for DOM inside the SR fields Modal
+		$(document).on('mouseenter.srFields mouseleave.srFields', '#cust-fields li', function(e){
+			$(this).addClass('hover').siblings().removeClass('hover');
+		});
+		$(document).on('click.srFields', '.x_close_sr', function(){
+			var filter = $(".sr_cust_fields");
+			filter.removeClass('sr_cust_fields');
+			$('.cf-list').empty();
+			$('#wf-sr-fields').addClass('hide');
+		});
+
+		// Function to check if a new choice exists among the existing choices
+		function isNewChoice(container, newChoiceText, newChoiceTextSelector, existingChoiceSelector) {
+			var isNew = true;
+			container.find(existingChoiceSelector).each(function(index, element) {
+				if ($(element).find(newChoiceTextSelector).text().trim() === newChoiceText) {
+					isNew = false;
+					return false;
+				}
+			});
+			return isNew;
+		}
+
+		function pushDataToSelect2(filterInputEl, data) {
+			data['id'] = data.itemId + '.' + data.value;
+			const currentInputData = filterInputEl.select2('data') || [];
+			filterInputEl.select2('data', currentInputData.concat(data));
+		}
+
+		$(document).on('click.srFields', function(e){
+			if($(e.target).closest('#cust-fields').length && ($(e.target).attr('multilevel_key'))) {
+				e.stopPropagation();
+				var li = $(e.target),
+					type = "value",
+					name = li.attr('name'),
+					item_id = li.attr('item_id'),
+					field_id = li.attr('field_id'),
+					multilevel_key = li.attr('multilevel_key'),
+					multilevel_value = I18n.t('js_translations.workflow_lookup.sr_fields'),
+					label = escape_tags(li.text()),
+					filter = $(".filter.sr_field"),
+					filter_dropdown = filter.find('.filter-dropdown'),
+					edit_item = filter.find('.filter-selected.hide');
+			    label = multilevel_value.trim() + "." + label.trim();
+			    var $nestedFieldContainer = filter.closest('.filter-row').find('.event_nested_field');
+			    if (action_node || condition_node){
+			    	label = escape_tags(li.text().trim());
+			    	var itemName = jQuery('.wf-chosen-item').html();
+			    	label = itemName+'.'+label;
+			    	filter = jQuery('.sr_cust_fields');
+			    	var data = {
+				    		itemId: item_id,
+				    		name: label,
+				    		value: name,
+				    		type: 'sr_lookup_fields'
+				    	};
+			    	if(filter.hasClass('filter-input')){
+			    		var data_value = JSON.stringify(data),
+			    			action_type = jQuery(filter).parent().find('.filter-selected[data-type="name"]').attr('value'),
+								domtype = jQuery(filter).parent().find('.filter-selected[data-type="name"]').attr('domtype');
+			    		if (action_type == 'responder_id'){
+							var escapedJsonString = data_value.replace(/'/g, "&#39;"); // Replace apostrophes with HTML entity to prevent JSON parsing issues due to unescaped single quotes
+			    			jQuery(filter).parent().find('.filter-selected[data-type="value"]').remove();
+			    			filter.before("<div class='filter-selected' data-type='value' value='text' data-field_type='service_item_fields' multilevel_key='"+label+"'>"+label+"<input type='hidden' name='value' value='"+data.value+"'> <input type='hidden' name='"+action_type+"_service_item_data' value='"+escapedJsonString+"'></div>");
+			    			filter.addClass('prevent');
+			    		} else if(['set_requester', 'set_request_for'].includes(action_type)){
+								jQuery(filter).parent().find('.filter-selected[data-type="value"]').remove();
+								filter.before("<div class='filter-selected' data-type='value' value='text' data-field_type='service_item_fields' multilevel_key='"+label+"' data-val_type='sr_lookup'>"+label+"<input type='hidden' name='value' value='"+data.value+"'> <input type='hidden' name='service_item_lookup_data' value='"+escape(data_value)+"' data-item-id='"+ data.itemId + "'></div>");
+								filter.addClass('prevent');
+							} else if(domtype == 'date' || domtype == 'date_time') {
+								data['type'] = 'sr_fields';
+								data_value = JSON.stringify(data);
+								jQuery(filter).parent().find('.filter-selected[data-type="value"]').remove();
+								var input_content = "<div class='filter-selected' data-type='value' value='text' data-field_type='service_item_fields' multilevel_key='"+escape(label)+"'>"+label+"<input type='hidden' name='value' value='"+data.value+"'> <input type='hidden' name='custom_date_service_item_data' value='"+escape(data_value)+"'>";
+								if (condition_node) {
+									input_content += "<input type='hidden' name='rhs_parent_value' value='service_request_fields'><input type='hidden' name='rhs_field_type' value='date'><input type='hidden' name='rhs_item_id' value='"+ data.itemId + "'></div>";
+								} else {
+									input_content += "<input type='hidden' name='parent_value' value='service_request_fields'><input type='hidden' name='item_id' value='"+ data.itemId + "'></div>";
+								}
+								filter.before(input_content);
+								filter.addClass('prevent');
+							} else{
+			    			filter.before("<div class='filter-selected' data-type='value' value='text' data-field_type='service_item_fields' multilevel_key='"+label+"' data-val_type='sr_lookup'>"+label+"<input type='hidden' name='value' value='"+data.value+"'> <input type='hidden' name='service_item_lookup_data' value='"+escape(data_value)+"' data-item-id='"+ data.itemId + "'> <span class='close-pill'></span> </div>");
+			    		}
+			    	}else{
+			    		var filterInputEl = jQuery('input.sr_cust_fields');
+			    		if (!filterInputEl.length) {
+			    			filterInputEl = jQuery('select.sr_cust_fields');
+			    		}
+			    		if (filterInputEl.is('select')) {
+			    			data['text'] = data.name;
+			    			data['type'] = 'sr_lookup_option';
+			    		}
+			    		if (filterInputEl.length && !filterInputEl.val() && filterInputEl.is('[data-id^="send_approval_mail_to_filter_"]')) {
+								pushDataToSelect2(filterInputEl, data);
+			    			
+			    		} else {
+								var filterChoicesContainer = filter.find('ul.select2-choices');
+				    		if (isNewChoice(filterChoicesContainer, label, 'div', '.select2-search-choice')) {
+									pushDataToSelect2(filterInputEl, data);
+									if(filterInputEl.hasClass('required')) {
+										filterInputEl.valid();
+									}
+
+				    		}
+				    	}
+			    	}
+			    } else if($nestedFieldContainer.length) {
+					var option = '<option class="hide" value="' + name +'" item_id="'+ item_id +'" field_id="'+ field_id +'" parent_value="'+ multilevel_key +'">'+ label +'</option>';
+					$nestedFieldContainer.find('select:first').append(option);
+					$nestedFieldContainer.find('select:first').select2('val', name);
+					filter.removeClass('sr_field');
+					$('.x_close_sr').trigger('click');
+				} else if (isLoopNode) {
+					const itemName = jQuery('.wf-chosen-item').text().trim();
+					const fieldLabel = li.text().trim();
+					const data = {
+						evaluate_on: 'ticket',
+						name: name,
+						text: label,
+						multilevel_key: itemName,
+						multilevel_label: `${itemName}.${fieldLabel}`,
+						field_type: window.LOOP.SR_FIELD_TYPES[li.attr('field_type')],
+						parent_type: 'sr_lookup_fields',
+						item_id: item_id,
+						field_id: field_id
+					};
+					jQuery('#loop-iterate-on')
+						.select2('data', data)
+						.val(name);
+					$('.x_close_sr').trigger('click');
+				} else {
+					filter.find('.filter-input').before(createItem(label, name, type, false, multilevel_key, item_id, field_id));
+				    $('.x_close_sr').trigger('click');
+				    filter.removeClass('sr_field');
+				    filter.find('.filter-autosuggest').trigger('focus');
+				}
+			    
+			}
+			else if(!$(e.target).closest('#wf-sr-fields').length && 
+				!($(e.target).attr('id') == 'wf-sr-fields')) {
+					// L2 16360061 - Fix: body tag click is being triggered on clicking select2 only in Firefox; even stopPropagation is not helpful
+					if (/firefox/.test(navigator.userAgent.toLowerCase()) && e.target.tagName.toLowerCase() === 'body') return;
+
+					var filter = $(".sr_cust_fields");
+					filter.removeClass('sr_cust_fields');
+					$('.cf-list').empty();
+					$('#wf-sr-fields').addClass('hide');
+			}
+		});
+		
+	}(window.jQuery))
+</script>

@@ -1,0 +1,11 @@
+//= require itil/itil_responsive_navbar
+//= require itil/a11y_menu_bar
+//= require itil/a11y_menu_bar_item
+//= require itil/a11y_menu_item
+//= require itil/a11y_popup_menu
+//= require itil/a11y_menu_bar_for_quickhelp
+//= require itil/a11y_menu_bar_item_for_quickhelp
+//= require itil/app-menu
+//= require itil/app-menu-item
+//= require itil/side_nav_utils
+//= require itil/top_nav_utils

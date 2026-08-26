@@ -1,0 +1,308 @@
+<AppLayout::PageWrapper class="templates-page templates-form-page {{if (eq this.selectedTab.name "esign") "templates-esign-page"}}" as |section|>
+	<section.content>
+		<EmberWormhole @to="header-page-title-container">
+			<UiComponents::LongBreadcrumbs
+				@breadcrumbs={{this.breadcrumbs}}
+				@showFirstBreadcrumb={{true}}
+				@breadcrumbClass="breadcrumb"
+				@allPathsLoaded={{false}}
+				@isAdminPage={{true}}
+			/>
+		</EmberWormhole>
+
+		<StickyElement @top={{this.stickyTop}}>
+			<div class="page_layout__title-bar pl32">
+				<div class="page-title" data-test-id="page-title-bar">
+					<h3 class="title">
+						{{this.pageTitle}}
+					</h3>
+					<div class="titlebar-btns" id="form-action-btns">
+					</div>
+				</div>
+			</div>
+		</StickyElement>
+
+		<div class="page-wrapper">
+			<div class="ember-form esign-enabled form-container-layout {{unless (eq this.selectedTab.name "form") 'hide'}}" data-test-id="document-form">
+				{{!-- Tabs for switch --}}
+				<Admin::DocumentTemplates::Form::Tabs @tabs={{this.tabs}} @selectedTab={{this.selectedTab}} @onTabSelect={{this.onTabSelect}}/>
+				{{!-- template-lint-disable no-passed-in-event-handlers --}}
+				<div class="step-1-container {{unless this.documentTemplates.isDocListViewEnabled 'without-field-map'}}" {{did-insert this.onUploadDocumentSectionInsert}}>
+					<FormFor
+						data-test-id="template-form"
+						@class="doc-temp-form"
+						@object={{this.modelSchema}}
+						@submit={{perform this.validateAndSaveTemplate this.modelSchema}}
+						@update={{this.update}} as |f|>
+						<div class="form-fields {{if this.isDescriptionLimitExceeded 'description-error'}}">
+							{{f.text-field
+								"name"
+								required=true
+								maxlength="120"
+								label=(t "fs.module_admin.document_templates.form_document_name_label")
+								autocomplete="off"
+							}}
+
+							{{#if this.showDescription}}
+								{{f.textarea-field
+									"description"
+									label=(t "fs.module_admin.document_templates.form_document_desc_label")
+								}}
+								<p class="description-limit">
+									{{t (concat 'fs.module_admin.document_templates.description_limit' (if this.isDescriptionLimitExceeded '_exceeded' '')) count=this.descriptionLength max_count=this.descriptionMaxCharacters}}
+								</p>
+							{{else}}
+								<div class="btn-link desc-link" data-test-id="add-description" role="button" {{on "click" this.addDescription}}>
+									{{t "fs.module_admin.document_templates.form_document_add_desc"}}
+								</div>
+							{{/if}}
+
+							<div class="form-field attachments-form-field">
+								<label class="form-field--label">
+									{{#if this.attachments.length}}
+										{{t "fs.module_admin.document_templates.form_document_uploaded_doc_label"}}
+									{{else}}
+										{{t "fs.module_admin.document_templates.form_document_upload_doc_label"}}
+									{{/if}}
+									<span class="star">*</span>
+								</label>
+							</div>
+
+							<UiComponents::AttachFiles
+								data-test-id                  = "template-attached-files"
+								class                         = {{this.attachmentClasses}}
+								@showCrossSVGForDelete        = {{true}}
+								@extraInfo                    = {{true}}
+								@allowDragAndDrop             = {{true}}
+								@enableFileTypeCheck          = {{true}}
+								@multiple                     = {{false}}
+								@allowUpload                  = {{lt this.attachments.length 1}}
+								@defaultFileSize              = {{true}}
+								@canDelete                    = {{true}}
+								@allowDownload                = {{this.allowAttachmentDownload}}
+								@allowedAttachmentExts	      = {{this.allowedAttachmentExts}}
+								@showCustomFileTypeError      = {{true}}
+								@attachments                  = {{this.attachments}}
+								@useItilAttachment            = {{true}}
+								@onFileSelected               = {{this.onFileSelected}}
+								@onFileUpdate                 = {{this.onFileUpdate}}
+								@onUpdate                     = {{this.onUpdate}}
+								@deleteAttachment             = {{this.deleteAttachment}}
+								@skipAttachmentDeletionFromDB = {{this.skipAttachmentDeletionFromDB}}
+								@attachFileText               = {{t "fs.module_admin.document_templates.form_attach_help_text"}}
+								@fieldState                   = {{this.attachmentFieldState}}
+								@title						  ={{if this.attachments.length (t "fs.module_admin.document_templates.form_document_uploaded_doc_label") (t "fs.module_admin.document_templates.form_document_upload_doc_label")}}
+								aria-required                 = {{"true"}} />
+
+							{{#if this.hasPlaceholderErrorInAttachment}}
+								<p class="error-text placeholder-error" data-test-id="{{if this.additionalPlaceholders 'max-placeholder-error' 'no-placeholder-error'}}">
+									{{#if this.additionalPlaceholders}}
+										{{t "fs.module_admin.document_templates.placeholder_limit_reached_info" additional_placeholders=this.additionalPlaceholders limit=this.maxPlaceholdersLimit}}
+									{{else if this.isInvalidFileUploaded}}
+										{{t "fs.module_admin.document_templates.invalid_file_uploaded_info"}}
+									{{else}}
+										{{t "fs.module_admin.document_templates.add_atleast_one_placeholder"}}
+									{{/if}}
+								</p>
+							{{/if}}
+
+							{{#unless this.currentAccount.hasOrIsOldSandboxAccount}}
+								<div class="restricted-document" data-test-id="restricted-doc">
+									{{f.checkbox-field
+										"restricted"
+										label=(t "fs.module_admin.document_templates.restricted_document")
+									}}
+									<div class="desc"> {{t "fs.module_admin.document_templates.restricted_document_desc"}} </div>
+								</div>
+							{{/unless}}
+
+							{{#if this.showFormActionButtons}}
+								{{!-- Submit/Cancel action butons --}}
+								<EmberWormhole @to="form-action-btns">
+									<button
+									type="button"
+									class="btn template-form-cancel"
+									data-test-id="template-form-cancel"
+									{{on "click" this.cancelForm}}>
+										{{t "fs.form.button.cancel"}}
+									</button>
+									<f.submit class="btn btn-primary" id="template-form-submit" data-test-id="template-form-submit" disabled={{or this.isAttaching this.disableSubmit}}>
+										{{#if (eq @page 'edit')}}
+											{{t "fs.common.update"}}
+										{{else}}
+											{{t "fs.common.save"}}
+										{{/if}}
+									</f.submit>
+								</EmberWormhole>
+							{{/if}}
+						</div>
+					</FormFor>
+
+					<div id="doc-temp-placeholder-section" class="templates-helptext" data-test-id="page-helptext">
+						{{#if this.canShowPlaceholders}}
+							<h2 class="title mb8 pt16" data-test-id="placeholder-title">{{t "fs.module_admin.document_templates.dynamic_placeholder_title"}}</h2>
+							{{#if this.canShowPlaceholderLoader}}
+								<Admin::DocumentTemplates::Form::ShimmerPlaceholder/>
+							{{else}}
+								<ul class="pl20 mb16 placeholder-help">
+									<li data-test-id="helptext-line1">
+										{{html-safe (t "fs.module_admin.document_templates.placeholder_info_line_1")}}
+									</li>
+									<li>
+										<span data-test-id="helptext-line2">{{t "fs.module_admin.document_templates.placeholder_info_line_2"}}</span>
+										<a href="https://support.freshservice.com/support/solutions/articles/50000006197-document-generation-for-employee-requests#Step-2%3A-Create-a-Service-Request" rel="noopener noreferrer" target="_blank">
+											{{t "fs.msteams.info.learn_more"}}
+										</a>
+									</li>
+								</ul>
+								{{#if this.documentTemplates.isDocListViewEnabled}}
+									<Admin::DocumentTemplates::Form::PlaceholderList
+										@modalSchema                          = {{this.modelSchema}}
+										@placeholderList                      = {{this.placeholderFields}}
+										@showDataTypeNotSelectedErrorOnFields = {{this.showDataTypeNotSelectedErrorOnFields}}
+										@showDropdownChoicesErrorOnFields     = {{this.showDropdownChoicesErrorOnFields}}
+										@isEditPage                           = {{this.isEditPage}}
+									/>
+								{{else}}
+									<div class="extracted-placeholder-list" data-test-id="placeholder-list">
+										{{#each this.attachmentPlaceholderList as |placeholder|}}
+											<div class="placeholder">{{placeholder}}</div>
+										{{/each}}
+									</div>
+								{{/if}}
+							{{/if}}
+						{{else}}
+							<h2 class="title mb8" data-test-id="format-label">{{t "fs.module_admin.document_templates.help_upload_format_label"}}</h2>
+							<ul class="pl20 mb16">
+								<li data-test-id="upload-format-line1">
+									{{t "fs.module_admin.document_templates.upload_format_line_1"}}
+									<a class="sample-file-link font-weight-semibold" href="{{this.sampleFileUrl}}" download target="_blank" rel="noopener noreferrer">{{t "fs.module_admin.document_templates.upload_format_download_link"}}</a>
+								</li>
+								<li data-test-id="upload-format-line2">
+									{{html-safe (t "fs.module_admin.document_templates.upload_format_line_2")}}
+								</li>
+								<li data-test-id="upload-format-line3">
+									{{t "fs.module_admin.document_templates.upload_format_line_3"}}
+								</li>
+							</ul>
+						{{/if}}
+					</div>
+				</div>
+				{{#if this.documentTemplates.isDocListViewEnabled}}
+					<div id="doc-ticket-relationship">
+						<p class="mb12 font-weight-semibold">{{t "fs.module_admin.document_templates.document_ticket_relationship"}}</p>
+						<div data-test-id="delete-document-on-ticket-delete">
+							<UiComponents::CheckBox
+								@id="delete-document-on-ticket-delete"
+								@value={{this.modelSchema.deleteDocumentsOnTicketDelete}}
+								@classBindings=""
+								@label={{t "fs.module_admin.document_templates.delete_document_on_ticket_delete"}}
+								@showLabelOnSelected = {{true}}
+								@showLabelOnUnSelected = {{true}}
+								@checkBoxEvent = {{this.onDeleteDocumentsOnTicketDeleteChange}}
+							/>
+						</div>
+					</div>
+				{{/if}}
+			</div>
+			<Admin::DocumentTemplates::Esign
+				@isEdit={{eq @page "edit"}}
+				@tabList={{this.tabs}}
+				@attachment={{this.validAttachment}}
+				@modelSchema={{this.modelSchema}}
+				@currentTab={{this.selectedTab}}
+				@tabSelect={{this.onTabSelect}}
+				@signatureList={{this.signatureList}}
+				@updateSignatureList={{this.updateSignatureList}}
+				@onSubmit={{perform this.validateAndSaveTemplate this.modelSchema}}
+				@onCancel={{this.cancelForm}}
+				@setSelectedEsignProvider={{this.setSelectedEsignProvider}}
+			/>
+			<Admin::DocumentTemplates::StorageConfiguration
+					@tabList               = {{this.tabs}}
+					@modelSchema           = {{this.modelSchema}}
+					@currentTab            = {{this.selectedTab}}
+					@tabSelect             = {{this.onTabSelect}}
+					@isLoadingFrame        = {{@isLoadingFrame}}
+					@onAppSelect           = {{@onAppSelect}}
+					@placeholdersConfig    = {{this.placeholdersConfig}}
+					@allPlaceholders       = {{this.allPlaceholders}}
+					@validator             = {{this.validateStoragePath}}
+					@errorMessage          = {{this.storageConfigurationError}}
+				/>
+
+			<div class="document-preview {{if (eq this.selectedTab.name "esign") 'hide'}}" data-test-id="document-preview">
+				{{#if (and (not this.pdfAttachmentUrl) (not this.getPdfAttachmentData.isRunning))}}
+					<div class="no-preview-attachment" data-test-id="no-preview-attachment">
+						<img src="/a/assets/images/empty-states/no-template-attachment.svg"
+							alt={{t "fs.module_admin.document_templates.no_templates_text" }}>
+						<div class="mt10 no-preview-txt">{{t "fs.module_admin.document_templates.no_preview_text"}}</div>
+					</div>
+				{{else}}
+					{{#if this.isPdfAttachmentLoading}}
+						<div class="loading-wrapper" data-test-id="loading-wrapper">
+							<div class="loading-msg">
+								<div class="flex-center semi-bold">
+									{{svg-jar "loading" class="ember-loader pull-left"}}
+									{{t "fs.module_admin.document_templates.loading_pages"}}
+								</div>
+							</div>
+						</div>
+					{{/if}}
+					{{#unless this.getPdfAttachmentData.isRunning}}
+						<div class="preview-container {{this.personalisedHeaderClass}} {{if this.isPreviewLoading 'hide'}}">
+							<UiComponents::PdfViewer
+								@url={{this.pdfAttachmentUrl}}
+								@afterPdfFetchSuccess={{this.afterPdfLoaded}}
+							/>
+						</div>
+					{{/unless}}
+				{{/if}}
+			</div>
+		</div>
+		<InteractivityBeacon />
+	</section.content>
+</AppLayout::PageWrapper>
+
+{{#if this.showDeleteConfirmation}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick       = {{false}}
+		@closeOnEscape             = {{true}}
+		@toggleModal               = {{this.showDeleteConfirmation}}
+		@modalTitle                = {{t "fs.module_admin.document_templates.delete_title"}}
+		@cancelText                = {{t "fs.common.cancel"}}
+		@submitButtonClassBindings = {{'btn-danger'}}
+		@showCancel                = {{true}}
+		@closeAction               = {{this.cancelDeleteAttachment}}
+		@submitText                = {{t "fs.common.proceed"}}
+		@submitAction              = {{fn this.deleteAttachment this.attachmentToDelete true}}
+		@confirmModal              = {{true}}
+		@defaultModal              = {{false}} as |modal| >
+		<modal.header/>
+		<modal.body>
+			{{html-safe (t "fs.module_admin.document_templates.attachment_delete_warning")}}
+		</modal.body>
+		<modal.footer/>
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.showPlaceholderErrorModal}}
+	<Admin::DocumentTemplates::Form::PlaceholderErrorModal
+		@showPlaceholderErrorModal = {{this.showPlaceholderErrorModal}}
+		@placeholderError          = {{this.placeholderError}}
+		@onPlaceholderErrorConfirm = {{this.onPlaceholderErrorConfirm}}
+	/>
+{{else if this.showPlaceholderOrSignatureChangeModal}}
+	<Admin::DocumentTemplates::Form::PlaceholderOrSignatureChangeModal
+		@showPlaceholderOrSignatureChangeModal = {{this.showPlaceholderOrSignatureChangeModal}}
+		@onPlaceholderOrSignatureChangeConfirm = {{this.onPlaceholderOrSignatureChangeConfirm}}
+		@onPlaceholderOrSignatureChangeCancel  = {{this.onPlaceholderOrSignatureChangeCancel}}
+	/>
+{{else if this.showDataTypeNotSelectedWarningModal}}
+	<Admin::DocumentTemplates::Form::PlaceholderList::PhEmptyDataTypeModal
+		@showDataTypeNotSelectedWarningModal = {{this.showDataTypeNotSelectedWarningModal}}
+		@placeholderList = {{this.placeholderFields}}
+		@onProceedWithoutDataType = {{this.onProceedWithoutDataType}}
+		@onCancelWithoutDataType = {{this.onCancelWithoutDataType}}
+	/>
+{{/if}}

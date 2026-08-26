@@ -1,0 +1,421 @@
+{{!-- NOTE: When adding new action buttons to this toolbar, ensure they follow the icon/label pattern
+	for copilot sidebar responsiveness. Each button should include:
+	- <span class="quick-actions-icon"> wrapping an svg icon (shown when copilot sidebar shrinks the toolbar)
+	- <span class="quick-actions-label"> wrapping the text label (hidden when copilot sidebar shrinks the toolbar)
+	See _copilot-slider.scss for the CSS that toggles visibility. --}}
+<div class="tkt-quick-action entity-quick-action" {{did-update this.applyBrStates @model.brMoveEntityWsStateChanged}}>
+	{{#if (and (not this.model.isSharedWithoutModuleAccess) this.showMkpAppsInTopNav)}}
+		<div class="mkp-app-quick-nav-bar">
+			<Marketplace::AppList
+				@mkpPlaceholder = "ticket_top_navigation"
+				@page= {{this.moduleConfig.module}}
+				@workspaceId = {{this.model.workspaceId}}
+			/>
+		</div>
+	{{/if}}
+
+	{{#if this.restrictActions}}
+
+		{{#if (and this.hasEditTicketPropertiesScope this.model.archived)}}
+			<ModuleTickets::Details::QuickActions::Unarchive class="flt-right"
+				@ticketModel = {{this.model}}
+			/>
+		{{/if}}
+		{{#if (and this.hasDeleteTicketPropertiesScope this.model.archived this.deleteShowHide)}}
+			<ModuleTickets::Common::Delete
+					@renderAsButton						= {{true}}
+					@archived							= {{true}}
+					@hideUndoAction				= {{true}}
+					@selectedRows						= {{this.currentModel}}
+					@setReferenceToParent				= {{fn @setChildReference "delete"}}
+					@module								= {{this.module}}
+					@modulePlural						= {{this.modulePlural}}
+					@toggleShowActionConfirmation		= {{@toggleShowActionConfirmation}}
+					@deleteToasterKey					= {{"fs.tickets.details.quick_actions.delete_ticket_success_message"}}
+					@onBulkActionSuccessCallback		= {{this.onUpdateSuccessCallback}} />
+		{{/if}}
+		{{#if this.canDeleteTicket}}
+			{{#if this.model.deleted}}
+				{{!-- More --}}
+				<div class="bulk-more-wrapper">
+					<BasicDropdown
+						data-test-id        = "drop-down-btn-more-dots"
+						@class              = "btn-more-dots"
+						@verticalPosition   = "below"
+						@horizontalPosition	= {{if this.isRtl "left" "right"}}
+						@renderInPlace      = {{true}} as |dropdown| >
+
+						<dropdown.trigger @class="bulk-more-trigger" ariaLabel={{t 'fs.tickets.bulk_actions.ally_labels.more_button'}} aria-haspopup="true">
+							<span class="btn btn-icon bulk-action-btn">
+								{{svg-jar "dew-more-dots-filled" }}
+							</span>
+						</dropdown.trigger>
+
+						<dropdown.content @class="bulk-more-content">
+							<div role="menu">
+								{{!-- Restore --}}
+								<ModuleTickets::Common::Delete
+									@canRestore						= {{not this.canDeleteForever}}
+									@deleteForever 					= {{this.canDeleteForever}}
+									@selectedRows					= {{this.currentModel}}
+									@dropdownElement				= {{dropdown}}
+									@containerElement				= {{"bulk-more-content"}}
+									@config							= {{this.moduleConfig}}
+									@module  				 		= {{this.module}}
+									@modulePlural		 			= {{this.modulePlural}}
+									@isShowPage						= {{true}}
+									@restoreToasterKey              = {{"fs.tickets.restore_success_message_show"}}
+									@deleteForeverToasterKey        = {{"fs.tickets.delete_forever_success_show"}}
+									@onBulkActionSuccessCallback	= {{this.onUpdateSuccessCallback}} />
+							</div>
+						</dropdown.content>
+					</BasicDropdown>
+				</div>
+			{{/if}}
+		{{/if}}
+		{{!-- Case: Report not spam --}}
+		{{#if this.canEditTicketProperties}}
+			{{#if (and this.model.spam (not this.isParentSpam))}}
+				<ModuleTickets::Common::Spam
+					@canUndoSpam 					= {{true}}
+					@selectedRows					= {{this.currentModel}}
+					@updateModal      				= {{this.updateModal}}
+					@isShowPage						= {{true}}
+					@module  	 					= {{this.module}}
+					@modulePlural		 			= {{this.modulePlural}} />
+			{{/if}}
+		{{/if}}
+	{{else}}
+		{{!-- AWS notification toggler --}}
+		{{#if (and @isAlert @createdWithinLast24Hours this.showAlertNotificationToggler)}}
+			{{#if (not (or @invalidEntity @closedEntity @resolvedEntity @model.isSharedWithoutModuleAccess))}}
+				<ModuleTickets::Common::AwsInfo
+					@model = {{this.model}}
+					@renderingLocation = {{"action"}}
+					@awsNotificationStatus = {{@awsNotificationStatus}}
+					@updateAwsNotificationStatusCallback = {{@updateAwsNotificationStatusCallback}} />
+			{{/if}}
+		{{/if}}
+
+		{{!-- Watchers --}}
+		{{#if this.canShowWatchers}}
+			<UiComponents::CommonModule::QuickActions::Watchers @model={{@model}} @module={{this.module}} />
+		{{/if}}
+
+		{{!-- Share --}}
+		<AppComponents::TcprCommon::Share::ActionModal
+			@moduleName = "ticket"
+			@model = {{@model}}/>
+
+		{{!-- Edit --}}
+		{{#unless @invalidEntity}}
+			{{#if this.showEditTicketBtn}}
+				<ModuleTickets::Details::EditForm class="flt-right"
+					@model = {{this.model}}
+					@isFormFieldsLoading = {{@isFormFieldsLoading}}
+					@closureRuleNavigation = {{@closureRuleNavigation}}
+					@afterTicketEdit = {{@afterTicketEdit}}
+					@afterBRExecute = {{@afterBRExecute}}
+					@afterAttachmentDeleted = {{@afterAttachmentDeleted}}
+				/>
+			{{/if}}
+		{{/unless}}
+
+		{{#if this.isPickupAllowed}}
+			<button 
+				data-test-id="pick-up" type="button" class="btn pickup-btn" 
+				disabled={{this.pickupEntity.isRunning}} 
+				{{on "click" (perform this.pickupEntity)}} 
+				aria-label={{t "fs.tickets.details.quick_actions.aria_labels.pick_up"}}>
+				<UiComponents::TippyTooltip @text={{t "fs.tickets.bulk_actions.pick_up"}}>
+					<span class="quick-actions-icon">{{svg-jar "dew-pickup" class="ember-svg size-14" role="presentation"}}</span>
+				</UiComponents::TippyTooltip>
+				<span class="quick-actions-label">{{t "fs.tickets.bulk_actions.pick_up"}}</span>
+			</button>
+		{{/if}}
+
+		{{!-- Reply --}}
+		<ModuleTickets::Details::QuickActions::ConversationActions
+			@ticketModel = {{this.model}}
+			@isRtl = {{this.isRtl}}
+			@page = "ticket"
+			@showConversationEditor = {{@showConversationEditor}} />
+
+		{{!-- Associate --}}
+		{{#if (and this.canEditTicketProperties (or this.isGrowthPlanSR this.isProPlan))}}
+			<UiComponents::CommonModule::Tabs::Associations::DropdownList
+				@quickAction={{true}}
+				@config={{@associationsConfig}} as |dd|>
+				<dd.trigger @ariaLabel={{t "fs.tickets.details.quick_actions.associate"}}>
+					<div class="associate-btn">
+						<UiComponents::TippyTooltip @text={{t "fs.tickets.details.quick_actions.associate"}}>
+							<span class="quick-actions-icon">{{svg-jar "dew-link" class="ember-svg size-14" role="presentation"}}</span>
+						</UiComponents::TippyTooltip>
+						<span class="default-action quick-actions-label">
+							{{t "fs.tickets.details.quick_actions.associate"}}
+						</span>
+						{{svg-jar "dew-chevron-down" class="chevron-down-icon"}}
+					</div>
+				</dd.trigger>
+			</UiComponents::CommonModule::Tabs::Associations::DropdownList>
+		{{/if}}
+
+		{{!-- Major-Incident-Button --}}
+		{{#if this.isMajorIncidentEnabled}}
+			<ModuleTickets::Details::QuickActions::MajorIncident
+				@model = {{this.model}}
+				@moduleConfig = {{@moduleConfig}}
+				@refreshModel = {{@refreshModel}} />
+		{{/if}}
+
+		{{!-- Close --}}
+		{{#if (and this.showCloseTicketBtn (not this.closureRuleConfigs.isRunning))}}
+			{{!-- Any new Input parameter added here in Close, should also be added in this template's component.js file => markTicketClose function
+			in service.withArgument --}}
+			<ModuleTickets::Details::QuickActions::Close
+				@canClose = {{true}}
+				@model = {{this.model}}
+				@module = {{this.module}}
+				@modulePlural = {{this.modulePlural}}
+				@setReferenceToParent = {{fn @setChildReference "close"}}
+				@showCloseConfirmation = {{and this.model.isParentTicket (not this.closeActionRuleEnabled)}}
+				@toggleShowActionConfirmation = {{@toggleShowActionConfirmation}}
+				@isFormFieldsLoading = {{@isFormFieldsLoading}}
+				@onCloseActionSuccessCallback = {{this.onUpdateSuccessCallback}}
+				@closureRuleNavigation = {{@closureRuleNavigation}} />
+		{{/if}}
+
+		{{#if this.canShowMoreBtn}}
+			{{!-- More --}}
+			<div class="bulk-more-wrapper">
+				<BasicDropdown
+					data-test-id        = "drop-down-btn-more-dots"
+					@class              = "btn-more-dots"
+					@verticalPosition   = "below"
+					@horizontalPosition	= {{if this.isRtl "left" "right"}}
+					@renderInPlace      = {{true}} as |dropdown| >
+
+					<dropdown.trigger @class="bulk-more-trigger" ariaLabel={{t 'fs.tickets.bulk_actions.ally_labels.more_button'}} aria-haspopup="true">
+						<span class="btn btn-icon bulk-action-btn">
+							{{svg-jar "dew-more-dots-filled" }}
+						</span>
+					</dropdown.trigger>
+
+					<dropdown.content @class="bulk-more-content">
+						<div role="menu">
+							{{!-- Merge Tickets --}}
+							{{#if this.canMergeOrSplitTicket}}
+								<button id="merge-tickets" data-test-id="merge-btn" type="button" role="menuitem" class="btn-list-item bulk-action-btn basic-dropdown-item"
+									aria-label={{t "fs.common.merge_entities.title" modules=(module-name this.moduleConfig.module plural=true)}}
+									{{on "click" this.toggleMergeEntitiesModal}}>
+									{{t "fs.common.merge"}}
+								</button>
+							{{/if}}
+
+							{{!-- Execute Scenario --}}
+							{{#if this.canExecuteScenario}}
+								<button data-test-id="execute-scenarios-btn" type="button" role="menuitem" class="btn-list-item bulk-action-btn basic-dropdown-item exec-btn"
+								 	aria-label={{t "fs.tickets.bulk_actions.execute_scenario"}}
+									{{on "click" this.toggleExecuteScenarioModal}}>
+									{{t "fs.tickets.bulk_actions.execute_scenario"}}
+								</button>
+							{{/if}}
+
+							{{!-- Add Time entry--}}
+							{{#if this.accessTimeSheets}}
+								<button data-test-id="add-time-btn" type="button" role="menuitem" class="btn-list-item bulk-action-btn basic-dropdown-item add-time-entry-btn {{if @isAdvancedTimeEntryLoading 'disabled'}}"
+									aria-label={{t "fs.tickets.details.quick_actions.add_time"}}
+									{{on "click" this.addTimeEntryCallback}}>
+									{{t "fs.tickets.details.quick_actions.add_time"}}
+								</button>
+							{{/if}}
+
+							{{!-- Print --}}
+							<button data-test-id="print-btn" type="button" role="menuitem" class="btn-list-item bulk-action-btn basic-dropdown-item print-menu-btn"
+								aria-label={{t "fs.tickets.details.quick_actions.print"}}
+								{{on "click" (perform this.printTicket dropdown)}}>
+								{{t "fs.tickets.details.quick_actions.print"}}
+							</button>
+
+							{{#if this.canTranslateTicket}}
+								<button data-test-id="translate-btn" type="button" role="menuitem" class="btn-list-item bulk-action-btn basic-dropdown-item translate-menu-btn"
+									aria-label={{t "fs.freddy_translate.translate"}}
+									{{on "click" this.onTranslateQuickAction}}>
+									{{t "fs.freddy_translate.translate"}}
+								</button>
+							{{/if}}
+
+							{{!-- Mark as Spam --}}
+							{{#if this.canEditTicketProperties}}
+								{{!-- Any new Input parameter added here in Spam, should also be added in this template's component.js file => markTicketSpam function in service.withArgument --}}
+								<ModuleTickets::Common::Spam
+									@canSpam 						= {{true}}
+									@selectedRows					= {{this.currentModel}}
+									@setReferenceToParent			= {{fn @setChildReference "spam"}}
+									@dropdownElement				= {{dropdown}}
+									@containerElement				= {{"bulk-more-content"}}
+									@module 				 		= {{this.module}}
+									@modulePlural		 			= {{this.modulePlural}}
+									@showSpamConfirmation			= {{this.showSpamConfirmation}}
+									@toggleShowActionConfirmation = {{@toggleShowActionConfirmation}}
+									@onBulkActionSuccessCallback	= {{this.onUpdateSuccessCallback}}
+									/>
+							{{/if}}
+
+							{{!-- Move Workspace --}}
+							{{#if this.canMoveWorkspace}}
+								<button id="move-ticket-workspace" data-test-id="move-ticket-workspace" type="button" role="menuitem" class="btn-list-item bulk-action-btn basic-dropdown-item"
+									aria-disabled = {{this.isMoveDisabled}}
+									disabled={{this.isMoveDisabled}}
+									aria-label={{t (if this.currentAccount.msp "fs.clients.change_client" "fs.common.move")}}
+									{{on "click" this.toggleMoveTicketModalModal}}>
+									<div class="tooltip-container">
+										<UiComponents::TippyTooltip @text={{t "fs.common.move_disabled" module=this.module}} @disabled={{not this.isMoveDisabled}} @wrapperClass="tooltip-fullwidth-wrapper">
+											{{t (if this.currentAccount.msp "fs.clients.change_client" "fs.common.move")}}
+										</UiComponents::TippyTooltip>
+									</div>
+								</button>
+							{{/if}}
+
+							{{!-- Delete --}}
+							{{!-- Any new Input parameter added here in Delete, should also be added in this template's component.js file => deleteTicket function in service.withArgument --}}
+							{{#if this.deleteShowHide}}
+								<ModuleTickets::Common::Delete
+									@canDelete 						= {{this.canDeleteTicket}}
+									@selectedRows					= {{this.currentModel}}
+									@setReferenceToParent			= {{fn @setChildReference "delete"}}
+									@dropdownElement				= {{dropdown}}
+									@containerElement				= {{"bulk-more-content"}}
+									@module  				 		= {{this.module}}
+									@modulePlural		 			= {{this.modulePlural}}
+									@toggleShowActionConfirmation = {{@toggleShowActionConfirmation}}
+									@deleteToasterKey				= {{"fs.tickets.delete_success_message_show"}}
+									@onBulkActionSuccessCallback	= {{this.onUpdateSuccessCallback}} />
+
+							{{/if}}
+
+							{{!-- List of Custom apps --}}
+
+							{{#unless this.model.isSharedWithoutModuleAccess}}
+								{{#unless this.showMkpAppsInTopNav}}
+									<Marketplace::AppList
+										@mkpPlaceholder = "ticket_top_navigation"
+										@page = {{this.moduleConfig.module}}
+										@customClass = "mkp-apps-quick-nav-more-dd"
+										@workspaceId = {{this.model.workspaceId}}
+									/>
+								{{/unless}}
+							{{/unless}}
+
+						</div>
+					</dropdown.content>
+				</BasicDropdown>
+			</div>
+		{{else}}
+			{{#unless this.model.isSharedWithoutModuleAccess}}
+				{{!-- Print--}}
+				<button data-test-id="print-btn" type="button" class="btn quick-action-btn"
+					aria-label={{t "fs.tickets.details.quick_actions.print"}}
+					{{on "click" (perform this.printTicket) }}>
+					{{t "fs.tickets.details.quick_actions.print"}}
+				</button>
+			{{/unless}}
+		{{/if}}
+	{{/if}}
+
+	{{#unless @invalidEntity}}
+		<AppComponents::Navigation
+				@model = {{this.model}}
+				@navigateItem = {{this.navigateTicket}}
+				@getAdjacentItems={{this.getAdjacentItems}}
+				@shortcutsService={{this.ticketDetailsShortcutsService}}
+				@nextItemLabel = {{"fs.tickets.details.quick_actions.next_ticket"}}
+				@nextItemTooltip = {{"fs.tickets.details.quick_actions.next_ticket"}}
+				@prevItemLabel = {{"fs.tickets.details.quick_actions.prev_ticket"}}
+				@prevItemTooltip = {{"fs.tickets.details.quick_actions.prev_ticket"}} />
+	{{/unless}}
+
+	{{#if this.isCopilotSidebarEnabled}}
+		<button
+			class="btn btn-icon bulk-action-btn ticket-copilot-btn"
+			type="button"
+			data-test-id="toggle-copilot-sidebar"
+			aria-expanded={{@isCopilotSidebarOpen}}
+			aria-label={{t "fs.tickets.details.quick_actions.copilot"}}
+			{{on "click" @toggleCopilotSidebar}}
+		>
+			<UiComponents::TippyTooltip @text={{t "fs.common.freddy_ai"}} @side="top">
+				{{svg-jar "freddy-dew" class="ember-svg size-20" role="presentation"}}
+			</UiComponents::TippyTooltip>
+			
+		</button>
+
+		{{!-- Sidebar toggle button: On trigger collapses the sidebar. Its only active below 1600px, to make room for Copilot Slider. --}}
+		<button 
+			class="btn btn-icon btn-toggle-sidebar {{if @isTicketDetailsSidebarOpen 'active'}} {{if @isTicketDetailsSidebarOpen 'btn-toggle-sidebar--icon-reversed'}}"
+			type="button"
+			data-test-id="toggle-ticket-details-sidebar"
+			aria-expanded={{@isTicketDetailsSidebarOpen}}
+			aria-label={{t (if @isTicketDetailsSidebarOpen "fs.tickets.details.quick_actions.hide_properties_sidebar" "fs.tickets.details.quick_actions.show_properties_sidebar")}}
+			{{on "click" @toggleTicketDetailsSidebar}}
+		>
+			<UiComponents::TippyTooltip @text={{t "fs.common.expand_properties"}} @side="top">
+				{{svg-jar "collapse" role="presentation"}}
+			</UiComponents::TippyTooltip>
+			
+		</button>
+	{{/if}}
+
+	{{#if this.mergeEntitiesModal}}
+		<UiComponents::CommonModule::MergeEntities
+			@config                = {{this.moduleConfig}}
+			@updateModal           = {{this.updateModal}}
+			@callback              = {{this.mergeSuccessCallback}}
+			@isShowPage            = {{true}}
+			@toggleModal           = {{this.mergeEntitiesModal}}
+			@modalTriggerId        = "#merge-tickets"
+			@searchEntities        = {{compute this.getSearchEntities}}
+			@selectedEntities      = {{this.currentModel}}
+			@editorReplacePasteWithSpan = {{true}}
+			@findPrimaryEntity= {{this.findOldestSREntity}}/>
+	{{/if}}
+
+	{{#if this.executeScenarioModal}}
+		<ModuleTickets::ExecuteScenario
+			@toggleModal = {{this.executeScenarioModal}}
+			@modalTriggerId = "[data-test-id='execute-scenarios-btn']"
+			@selectedEntities = {{this.model}}
+			@completionCallback = {{this.execScenarioCompletionCB}}
+			@workspaceId		= {{if (is-multi-workspace-mode) this.model.workspaceId ''}}
+			@isShowPage = {{true}} />
+	{{/if}}
+
+	{{#if this.moveTicketModal}}
+		{{#if this.currentAccount.msp}}
+			<UiComponents::CommonModule::MoveWorkspace
+				@config					= {{this.moduleConfig}}
+				@parentConfig			= {{@moduleConfig}}
+				@callback				= {{this.moveWorkspaceSuccessCallback}}
+				@updateModal			= {{this.updateModal}}
+				@toggleModal			= {{this.moveTicketModal}}
+				@successToasterKey		= "fs.tickets.move_ticket.success_msg"
+				@moveTitle				= "fs.tickets.move_ticket.title"
+				@moveInfoMsg			= "fs.tickets.move_ticket.info_msg"
+				@selectedEntities		= {{this.selectedMoveEntity}}
+				@modalTriggerId			= "#move-ticket-workspace"
+				@workspaceFieldBrState		= {{@workspaceFieldBrState}}/>
+		{{else}}
+			<UiComponents::CommonModule::AlterWorkspace
+				@config				= {{this.moduleConfig}}
+				@callback			= {{this.moveWorkspaceSuccessCallback}}
+				@updateModal		= {{this.updateModal}}
+				@toggleModal		= {{this.moveTicketModal}}
+				@successToasterKey	= "fs.tickets.move_ticket.success_msg"
+				@moveTitle			= "fs.tickets.move_ticket.title"
+				@moveInfoMsg		= "fs.tickets.move_ticket.info_msg"
+				@selectedEntities	= {{this.selectedMoveEntity}}
+				@modalTriggerId		= "#move-ticket-workspace"
+				@model={{this.model}}/>
+		{{/if}}
+	{{/if}}
+</div>

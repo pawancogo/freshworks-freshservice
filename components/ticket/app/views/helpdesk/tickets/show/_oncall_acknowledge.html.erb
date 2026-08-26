@@ -1,0 +1,259 @@
+
+<% notify_responders = current_user.privilege?(:notify_oncall_responders) && current_account.oncall_scheduling_enabled? %>
+<% oncall_ticket = @ticket.oncall_ticket? && @ticket.visible? %>
+<script type="text/javascript">
+
+	var notifyResponders = <%= notify_responders %>;
+	var isESMEnabled = true;
+	var ocsPath = API_V2_PATH + '/oncall' + (isESMEnabled ? '/ws/<%= @ticket.workspace_id %>' : '');
+	var isPhoneSMSTrailExceeded = false;
+	var isTrialAccount = <%= current_account.subscription_from_cache.trial? %>;
+	var isTicketOncall = <%= @ticket.oncall_ticket? %>;
+	var isTicketNotAck = <%= !@ticket.acknowledged_by_id %>;
+
+	jQuery(document).ready(function(){
+		getOncallAccountMeta(isTicketOncall, isTicketNotAck);
+		disableOnCallAckBtn(<%= @ticket.active? %>);
+		setAckByInfo( "<%= @ticket.acknowledged_by&.id%>", "<%= @ticket.acknowledged_by&.deactivated_name_with_crown || '--' %>");
+		setAckInfo('<%= @ticket.acknowledged_at%>');
+		addEventListeners();
+	});
+
+	function trailflowExceeded(exceeded, ack_at){
+		if (exceeded && !ack_at) {
+			jQuery('#oncall-trail-banner').removeClass("hide")
+		}
+		else{
+			jQuery('#oncall-trail-banner').addClass("hide")
+		}
+	}
+
+	function disableOnCallAckBtn(isTicketActive) {
+		!isTicketActive && jQuery('#oncall_ack_btn').addClass('disabled');
+	}
+
+	function getOncallAccountMeta(isTicketOncall, isTicketNotAck) {
+		if(isTrialAccount && isTicketOncall && isTicketNotAck) {
+			var metaURL = API_V2_PATH + '/oncall/accounts/meta';
+			privateApiAjax({
+				url: metaURL,
+				type: 'GET',
+				success: function(response, status, xhr) {
+					if(response && response.account_meta && response.account_meta.trial_limit_exceeded){
+						isPhoneSMSTrailExceeded = response.account_meta.trial_limit_exceeded;
+						trailflowExceeded(isPhoneSMSTrailExceeded, '<%= @ticket.acknowledged_at%>')
+					}
+				},
+				error: function() {
+					toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+				}
+			});
+		}
+	}
+	/**
+	* On Acknowledge click put call to server
+	*/
+	function oncallAckBtn() {
+		jQuery('#oncall_ack_fail_msg').addClass('hide');
+		jQuery('#oncall_ack_loader').removeClass('hide');
+		privateApiAjax({
+			url: API_V2_PATH + '/tickets/' + <%= @ticket.display_id %> + '/acknowledge',
+			type: 'PUT',
+			success: function(response) {
+				if(response && response.ticket){
+					isTicketNotAck = !response.ticket.acknowledged_by_id;
+					jQuery('#oncall_ack_loader').addClass('hide');
+					//Set assignee to ack person
+					jQuery("#helpdesk_ticket_responder_id").val("<%= current_user.id %>").trigger('change');
+					// Set Acknowledge at time
+					setAckByInfo(response.ticket.acknowledged_by_id, "<%= current_user.deactivated_name_with_crown %>")
+					// Set Acknowledge by name
+					setAckInfo(response.ticket.acknowledged_at);
+					if(typeof oncallInstance === 'object') {
+						setTimeout(function() {
+							oncallInstance && oncallInstance.fetchResponders(jQuery('#helpdesk_ticket_group_id').val(), jQuery('#helpdesk_ticket_responder_id').val(), response.ticket.acknowledged_at, response.ticket.acknowledged_by_id);
+						}, 300);
+					}
+					// Remove Trail alert banner if ticket is acknowledged
+					trailflowExceeded(isPhoneSMSTrailExceeded, response.ticket.acknowledged_at)
+				}
+			},
+			error: function(xhr) {
+				jQuery('#oncall_ack_loader').addClass('hide');
+				var responseObj = JSON.parse(xhr.responseText);
+				// Show error msg
+				if(responseObj.code === 'already_acknowledged'){
+					jQuery('#oncall_ack_fail_msg').text("<%=t('ticket.oncall.already_ack_ui')%>").removeClass('hide');
+				} else {
+					jQuery('#oncall_ack_fail_msg').text(responseObj.errors[0].message).removeClass('hide');
+				}	
+			}
+		});
+	}
+
+	function setAckByInfo(id, name) {
+		// Set Ack by name if available
+		jQuery('#oncall_ack_name').html( unescapeHtml(name || "--"));
+		if(id){
+			// Set Ack by name if available
+			jQuery('#oncall_ack_name').attr('href', '/users/'+id);
+		}
+	}
+
+	function setAckInfo(ackAt){
+		if(ackAt){
+			var date_format = jQuery('html').data('dateFormat');
+			date_format = DATE_FORMATS[date_format]['moment_date_with_week'];
+			var timeFormat = window.current_user_time_format.fs_time_format === "12h" ? 'h:mm A' : 'H:mm';
+			var dateFormatted = date_format + ", "+ timeFormat;
+
+			ackAt = moment(ackAt, 'YYYY-MM-DD '+timeFormat+' Z').utcOffset('<%= Time.zone.now.to_s %>').format(dateFormatted);
+			jQuery('#oncall_ack_btn').addClass('hide');
+			jQuery('#oncall_ack_success').removeClass('hide');
+		} else {
+			jQuery('#oncall_ack_success').addClass('hide');
+			jQuery('#oncall_ack_btn').removeClass('hide');
+			ackAt = "--";
+		}
+		jQuery("#oncall_ack_at").text(ackAt);
+	}
+
+	function updateOCSWidget(propsForm, xhrResponse){
+		// On ticket properties update 
+		var formDataObj = propsForm.serializeArray().reduce(function(m,o){  m[o.name] = o.value; return m;}, {});
+		var newGroupId = formDataObj['helpdesk_ticket[group_id]'];
+		var newTicketType = formDataObj['helpdesk_ticket[ticket_type]'];
+		var ticketStatus = formDataObj['helpdesk_ticket[status]'];
+		var scheduleId =  xhrResponse.schedule_id;
+		var acknowledgedById =  xhrResponse.acknowledged_by_id;
+		updateOCSWidgetAckUI(newGroupId, newTicketType, ticketStatus, scheduleId, acknowledgedById)
+	}
+
+	function resetAcknowledgePane() {
+		jQuery('#oncall_ack_fail_msg').addClass('hide');
+		jQuery('#oncall_ack_btn').removeClass('hide').removeClass('disabled');
+		jQuery('#oncall_ack_success').addClass('hide');
+		jQuery('#oncall_ack_name').text("--").removeAttr('href');
+		jQuery("#oncall_ack_at").text("--");
+	}
+
+	/**
+	* Function will get call on ticket properties update and execute scenorio.
+	*/
+	function updateOCSWidgetAckUI(newGroupId, newTicketType, ticketStatus, scheduleId, acknowledgedById){
+		//If OCS feature is not enabled then no changes required.
+		var isOncallFeatureEnabled = <%= Account.current.oncall_scheduling_enabled? %>;
+		if(!isOncallFeatureEnabled) return;
+
+		newGroupId = newGroupId || jQuery("#helpdesk_ticket_group_id").val();
+		newTicketType = newTicketType || jQuery("#helpdesk_ticket_ticket_type").val();
+		ticketStatus = ticketStatus || jQuery("#helpdesk_ticket_status").val();
+		var TICKET_RESOLVED_STATUS = "4", TICKET_CLOSED_STATUS = "5";
+		var groupId = jQuery("#oncall_ack_info").attr('data-group-id');
+		var ticketType = jQuery("#oncall_ack_info").attr('data-ticket-type');
+		// Logging previous ids
+		jQuery("#oncall_ack_info").attr('data-group-id', newGroupId);
+		jQuery("#oncall_ack_info").attr('data-ticket-type', newTicketType);
+		if(groupId !== newGroupId && newTicketType === 'Incident'){
+			// Scheduled id mapped
+			if(scheduleId){
+				getOncallAccountMeta(!!scheduleId, !acknowledgedById);
+				// If ticket not resolved or closed 
+				if(!acknowledgedById){
+					resetAcknowledgePane();
+					jQuery('.oncall-sidepane').removeClass('hide').show('highlight', 3000);
+					jQuery("#oncall_ack_info").removeClass('hide');
+				}
+			} else {
+				var incidentNotificationURL = ocsPath + '/incident-notifications?incident_display_id=<%= @ticket.display_id %>';
+				// No Scheduled id then hide widget
+				privateApiAjax({
+					url: incidentNotificationURL,
+					success: function(result) {
+						//OCS will send success response for the api even if responder groups are not present.
+						//Added additional check to handle empty response.
+						if(result) {
+							if(!acknowledgedById){
+								resetAcknowledgePane();
+								jQuery('.oncall-sidepane').removeClass('hide').show('highlight', 3000);
+								jQuery("#oncall_ack_info").removeClass('hide');
+							}
+						}	else {
+							if(!notifyResponders) {
+								jQuery('.oncall-sidepane').addClass('hide');
+							}
+							jQuery("#oncall_ack_info").addClass('hide');
+							if(!acknowledgedById){
+								resetAcknowledgePane();
+							}
+						}
+					},
+					error: function(err) {
+						if(err.status === 404) {
+							if(!notifyResponders) {
+								jQuery('.oncall-sidepane').addClass('hide');
+							}
+							jQuery("#oncall_ack_info").addClass('hide');
+							if(!acknowledgedById){
+								resetAcknowledgePane();
+							}
+						}
+					}
+				});
+			}
+		}
+
+		// If ticket is not incident hide widget
+		if(ticketType !== newTicketType) {
+			if(newTicketType === 'Incident' && newGroupId && scheduleId) {
+				jQuery('.oncall-sidepane').removeClass('hide').show('highlight', 3000);
+				jQuery("#oncall_ack_info").removeClass('hide');
+			} else {
+				if(!notifyResponders) {
+					jQuery('.oncall-sidepane').addClass('hide');
+				}
+				jQuery("#oncall_ack_info").addClass('hide');
+			}
+		}
+		// if ticket is resolved or closed the hide then disable the btn
+		if([TICKET_RESOLVED_STATUS, TICKET_CLOSED_STATUS].indexOf(ticketStatus) > -1){
+			jQuery('#oncall_ack_btn').addClass('disabled');
+		} else {
+			jQuery('#oncall_ack_btn').removeClass('disabled');
+		}
+	}
+
+	function addEventListeners() {
+		jQuery('#view-responders').on('click', function() {
+			jQuery('#oncallTab').trigger('click');
+		});
+	}
+</script>
+<div class="oncall-sidepane widget clearfix <%= (oncall_ticket || notify_responders) ? '' : 'hide' %>">
+	<h3 class="oncall-title">
+		<%=t("admin.placeholders.oncall_details")%>
+	</h3>
+	<div class="content <%= oncall_ticket ? '' : 'hide' %>" id="oncall_ack_info" data-domhelper-name="oncall_ack_info" data-group-id="<%= @ticket.group&.id%>" data-ticket-type="<%= @ticket.ticket_type %>">
+		<div class="ack-btn-container">
+			<button id="oncall_ack_success" type="button" class="ack-success hide"><%=t('ticket.oncall.ack_done')%></button>
+			<button id="oncall_ack_btn" onclick="oncallAckBtn()" type="button" class="btn btn-primary hide">
+				<img id="oncall_ack_loader" class="hide" src="<%= asset_host_url %>/assets/animated/ajax-loader.gif" alt="loading"/>
+				<span><%=t('ticket.oncall.ack')%></span>
+			</button>
+		</div>
+		<div id="oncall-trail-banner" class="oncall-trail-banner hide">
+			<div class="banner-icon ficon-info-small"></div>
+			<p class="banner-content"><%=t('ticket.oncall.trail_alert')%></p>
+		</div>
+		<p id="oncall_ack_fail_msg" class="hide"></p>
+		<div id="oncall_ack_info_details" class="content">
+			<label class="ticket-label"><%=t('ticket.oncall.first_ack_by')%></label>
+			<a id="oncall_ack_name" class="info-value" target="_blank" rel="noreferrer noopener">--</a>
+			<label class="ticket-label"><%=t('ticket.oncall.first_ack_at')%></label>
+			<div id="oncall_ack_at" class="info-value">--</div>
+		</div>
+	</div>
+	<%if notify_responders %>
+		<button type="button" id="view-responders" class="slim-btn btn-link content"><%=t('ticket.oncall.add_responders')%></button>
+	<% end %>
+</div>

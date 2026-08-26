@@ -1,0 +1,180 @@
+<% if @template_fields.present? || Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software] == type %>
+  <div class="contract-form-container">
+    <h3 class="field_header" id="dynamic_fields_header"></h3>
+    <%= construct_dynamic_fields(@contract, type) %>
+    <% new_row = true %>
+    <% count = 0 %>
+
+    <% (@template_fields || []).each_with_index do |field, i| %>
+      <% count+= 1 %>
+      <% if (new_row) %>
+        <% new_row = false %>
+        <div class="row-fluid">
+      <% end %>
+      <%= render_as_list(field) %>
+      <% if (count == 2) || field.dom_type == :paragraph %>
+        </div>
+        <% new_row = true %>
+        <% count = 0 %>
+      <% end %>
+    <% end %>
+    <% unless new_row %>
+      </div>
+    <% end %>
+  </div>
+<% end %>
+
+<%= javascript_tag do %>
+  jQuery( document ).ready(function() {
+    var approver_req = "<%= @contract_type.try(:approval_required) %>";
+      if (approver_req == "true")
+      {
+        jQuery("#approver_label").html('<%= required_star(t("cmdb.contract.approver"))%>');
+        jQuery("#approver_select").addClass("required");
+      }
+      else if(approver_req == "false")
+      {
+        jQuery("#approver_label").html('<%= t("cmdb.contract.approver")%>');
+        jQuery("#approver_select").removeClass("required");
+      }    
+
+      var license_count = jQuery('#cmdb_contract_current_data_attributes_license_count');
+      var limited_radio = 'input[name=cmdb_contract_license_count_radio]';
+      if(jQuery(limited_radio+':checked').val() == 'limited'){
+        showLicenseCountField();
+      }
+      jQuery(limited_radio).change(function() {
+        if(jQuery(limited_radio+':checked').val() == 'limited'){
+          showLicenseCountField();
+        }
+        else{
+          jQuery('#cmdb_contract_current_data_attributes_license_count-error').remove();
+          license_count.removeClass().addClass('software_license_count_unlimited').val("");
+        }
+      });
+      function showLicenseCountField() {
+        license_count.removeClass().addClass('required number positive_number whole_number number software_license_count_limited').focus();
+      }
+
+  });
+
+  jQuery("#cmdb_contract_product_id").change(function(){
+    var isVendorAutoCompleteComponent = '<%= Account.current.itam_vendor_component? %>';
+    jQuery("#itil_item_pmy, #itil_item_sec").data('freshdialog',null);
+    jQuery(".buttons_container .btn").attr("disabled","disabled");
+    var id = jQuery("#cmdb_contract_product_id").select2('val');
+    jQuery("#s2id_cmdb_contract_vendor_id").html("<div class='sloading loading-small'></div>");
+    if(jQuery("#cmdb_contract_contract_type").val() == 3)
+      jQuery("#attach_asset").hide();
+    else
+      jQuery("#attach_asset").show();
+    jQuery.ajax({
+      url: "/itil/products/fetch_vendor_details",
+      data: { product_id : id },
+      type: "post",
+      success: function(result){
+        jQuery("#new_vendor").removeClass("hide");
+        if (isVendorAutoCompleteComponent === 'false') {
+          var option = "<option></option>";
+          for(var i=0;i< result.result.length; i++) {
+            option+= "<option value="+result.result[i].vendor.id+"> "+result.result[i].vendor.name+"</option>";
+          }
+          jQuery("#cmdb_contract_vendor_id").select2().html(option);
+          jQuery("#cmdb_contract_vendor_id").select2().html();
+        }
+        jQuery(".buttons_container .btn").removeAttr("disabled");
+      }
+    });
+  });
+  var softwareData = [];
+  var swElement = "#cmdb_contract_<%= Account.current.itam_powered_from_device42? ? "d42_application_id" : "application_id" %>";
+  if(jQuery(swElement).val()){
+    softwareData.push({
+      id: jQuery(swElement).val(),
+      text: jQuery(swElement).attr("text")
+        ? jQuery(swElement).attr("text")
+        : jQuery(swElement).select2('data').text
+    });
+  }
+  var oldSwConfig = {
+        multiple: false,
+        data: softwareData,
+        placeholder: '<%= t("cmdb.contract.search_software_placeholder")%>',
+        allowClear: true,
+        minimumInputLength: 2,
+        maximumInputLength: 255,
+        formatNoMatches: I18n.t('cmdb.applications.no_matches_found_applications'),
+        ajax: { 
+          url: '/api/_/applications',
+          dataType: 'json',
+          withCredentials: true,
+          cache: true,
+          data: function (term) {
+            return { 
+              page: 1,
+              order_type: 'asc',
+              order_by: 'name',
+              filter: 'managed',
+              search_term: term
+            };
+          },
+          results: function (data) {
+            var results = [];
+            jQuery.each(data.applications, function(i, item){
+              var result = escapeHtml(item.name);
+              results.push({ id: item.id, text: result, manufacturer: item.manufacturer });
+            });
+            return { results: results }
+          }
+        },
+        initSelection : function (element, callback) {
+          callback(softwareData[0]); 
+        },
+        escapeMarkup: function(m) { return m; }
+      };
+
+      var newSwConfig = {
+        multiple: false,
+        data: softwareData,
+        placeholder: '<%= t("cmdb.contract.search_software_placeholder")%>',
+        allowClear: true,
+        minimumInputLength: 0,
+        maximumInputLength: 255,
+        formatNoMatches: I18n.t('cmdb.applications.no_matches_found_applications'),
+        ajax: { 
+          url: '/api/_/itam/software/autocomplete',
+          data: function(term) {
+            const encodedTerm = encodeURIComponent(`"${term}"`);
+            return `advanced=software_type+=+"managed"+AND+name+CONTAINS+(${encodedTerm})&page=1&paginate_by=30`;
+          },
+          dataType: 'json',
+          withCredentials: true,
+          cache: true,
+          results: function (data) {
+            var results = [];
+            jQuery.each(data.results, function(i, item){
+              var result = escapeHtml(item.text);
+              results.push({ id: item.id, text: result });
+            });
+            return { results: results }
+          }
+        },
+        initSelection : function (element, callback) {
+          callback(softwareData[0]); 
+        },
+        escapeMarkup: function(m) { return m; }
+      };
+
+      var selectedConfig = <%= Account.current.itam_powered_from_device42? %> ? newSwConfig : oldSwConfig;
+    jQuery(swElement).select2(selectedConfig).select2('val', []).on("change",function(obj){
+        if(obj.added && <%= !Account.current.itam_powered_from_device42? %> &&obj.added.manufacturer.id){
+          var softwareManufacturer = obj.added.manufacturer;
+          if (jQuery('#cmdb_contract_vendor_id').find("option[value='" + softwareManufacturer.id + "']").length) {
+            jQuery('#cmdb_contract_vendor_id').val(softwareManufacturer.id).trigger('change');
+          } else { 
+            var newOption = new Option(softwareManufacturer.name, softwareManufacturer.id, true, true);
+            jQuery('#cmdb_contract_vendor_id').append(newOption).trigger('change');
+          } 
+        }
+      });
+<% end %>

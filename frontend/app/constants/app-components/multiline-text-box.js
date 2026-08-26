@@ -1,0 +1,6 @@
+const ENTER_KEY = 13;
+const MIN_LENGTH = 1;
+const MAX_LENGTH = 255;
+const DEBOUNCE_DELAY = 350 //ms
+
+export {ENTER_KEY, MIN_LENGTH, MAX_LENGTH, DEBOUNCE_DELAY};

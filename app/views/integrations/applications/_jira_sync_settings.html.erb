@@ -1,0 +1,386 @@
+<%
+	jira_status_sync_opts = [[t("integrations.jira_settings.none"), "none"], [t("integrations.jira_settings.add_private_note_in_fd"), "add_status_as_private_note_in_fd"], [t("integrations.jira_settings.add_public_note_in_fd"), "add_status_as_public_note_in_fd"], [t("integrations.jira_settings.update_status_in_fd"), "update_status_in_fd"]]
+	jira_comment_sync_opts = [[t("integrations.jira_settings.none"), "none"], [t("integrations.jira_settings.add_private_note_in_fd"), "add_private_note_in_fd"], [t("integrations.jira_settings.add_public_note_in_fd"), "add_public_note_in_fd"],[t("integrations.jira_settings.sync"),"Persist scope from JIRA"]]
+	fd_status_sync_opts = [[t("integrations.jira_settings.none"), "none"], [t("integrations.jira_settings.add_comment_in_jira"), "add_status_as_comment_in_jira"], [t("integrations.jira_settings.update_jira_status"), "update_jira_status"]]
+	fd_comment_sync_opts = [[t("integrations.jira_settings.none"), "none"], [t("integrations.jira_settings.add_comment_in_jira"), "add_comment_in_jira"]]
+	installed_app = Integrations::InstalledApplication.new if installed_app.blank?
+%>
+<% content_for :layoutType do %>jira-integration<% end %>
+<input type="hidden" name='configs[itil_problem_status_sync]'>
+<input type="hidden" name='configs[itil_change_status_sync]'>
+<input type="hidden" name='configs[itil_release_status_sync]'>
+<input type="hidden" name='configs[itil_comment_sync]'>
+<input type="hidden" name='configs[jira_itil_problem_status_sync]'>
+<input type="hidden" name='configs[jira_itil_change_status_sync]'>
+<input type="hidden" name='configs[jira_itil_release_status_sync]'>
+<input type="hidden" name='configs[jira_comment_sync_in_problem]'>
+<input type="hidden" name='configs[jira_comment_sync_in_change]'>
+<input type="hidden" name='configs[jira_comment_sync_in_release]'>
+<% if installed_app.id.present? %>
+    <% key =  installed_app.account.url_protocol+"://"+current_account.full_domain+"/integrations/jira_issue/notify?auth_key="+installed_app.configs[:inputs]["auth_key"]%>
+        <div id="jira-webhook-container">
+            <label><%= t("integrations.jira_settings.webhook_url") %>(<%= t("integrations.jira_settings.webhook_url_msg")%>)</label>
+            <textarea id="jira-webhook" readonly><%= key %></textarea>
+        </div>
+<% end %>
+<table id="jira_sync_settings">
+	<tr><td colspan="2" width="40%" >
+		<p><strong><%= t("integrations.jira_settings.sync_updates").html_safe %></strong></p>
+		<div class="info-data"><%= t("integrations.jira_settings.info1").html_safe %><br></div>
+	</td></tr>
+	<tr><td colspan="2" ></td></tr>
+    <tr>
+        <td><label for="configs_fd_status_sync" ><%= t("integrations.jira_settings.info2") %></label></td>
+        <td><%=select_tag "configs[fd_status_sync]", options_for_select(fd_status_sync_opts, installed_app.configs_fd_status_sync), {:'data-jira-sync' => true } %></td>
+    </tr>
+    <tr>
+        <td><label for="configs_fd_comment_sync" ><%= t("integrations.jira_settings.info3") %></label></td>
+        <td><%=select_tag "configs[fd_comment_sync]", options_for_select(fd_comment_sync_opts, installed_app.configs_fd_comment_sync) %></td>
+    </tr>
+	<tr>
+		<td><label for="configs_jira_status_sync" ><%= t("integrations.jira_settings.info4").html_safe %></label> </td>
+		<td><%=select_tag "configs[jira_status_sync]", options_for_select(jira_status_sync_opts, installed_app.configs_jira_status_sync), {:'data-jira-sync' => true }  %></td>
+	</tr>
+	<tr>
+		<td><label for="configs_jira_comment_sync" ><%= t("integrations.jira_settings.info5").html_safe %></label></td>
+		<td><%=select_tag "configs[jira_comment_sync]", options_for_select(jira_comment_sync_opts, installed_app.configs_jira_comment_sync) %></td>
+	</tr>
+	
+	<tr>
+		<td><label for="configs_exclude_attachment_sync" ><%= t("integrations.jira_settings.add_attachments_in_jira") %></label></td>
+		<td>
+			<%= check_box("configs", "exclude_attachment_sync", { :checked=> installed_app.configs_exclude_attachment_sync.to_s.to_bool, 
+			"rel" => "toggle", "data-checked-label" => t('plain_yes'), "data-unchecked-label" => t('plain_no')}) %>
+		</td>
+	</tr>
+</table>
+<div id="fetch_jira_status" class='hide'>
+	<div class="loader hide">
+		<span class='seperator'></span>
+		<div class='sloading loading-small loading-block'></div>
+		<div class='text-center muted'><%= I18n.t('integrations.jira.form.fetch_jira_issue_status') %></div>
+	</div>
+	<div class="jira_container hide">
+		<div class='clear'></div>
+		<span class='seperator'></span>
+		<p>
+			<strong><%= I18n.t('integrations.jira.status_map_label') %></strong>
+		</p>
+		<label>
+            <%= I18n.t('integrations.jira.status_map_helptext') %>
+		</label>
+		<div class='list-page-header row-fluid'>
+            <ul id='jira_tabs' class='tabs' data-tabs='tabs'>
+                <li class='active' data-index="0" data-target="#jira_ticket_list" data-mod='ticket'><%= I18n.t('integrations.jira.ticket') %>
+                </li>
+                <% if current_account.features_included?(:itil_modules) %>
+
+                    <li  data-index="1" data-target="#jira_problem_list" data-mod='problem'><%= I18n.t('integrations.jira.problem') %>
+                    </li>
+                    <li  data-index="2"  data-target="#jira_change_list" data-mod='change'><%= I18n.t('integrations.jira.change') %>
+                    </li>
+                    <li data-index="3" data-target="#jira_release_list" data-mod='release'><%= I18n.t('integrations.jira.release') %>
+                    </li>
+                <%end%>
+            </ul>
+		</div>
+		<div id='jira_status_body'>
+			<input type="hidden" name='configs[status]' value="{}">
+			<% module_map = ["ticket","problem","change","release"] %>
+			<% module_map.each do |_mod| %>
+				<div id='jira_<%= _mod %>_list' class="module_cont <%= _mod == 'ticket' ? '' : 'hide' %>">
+					<div class="label_div label_div1">
+						<%= image_tag "logos/misc/logo.svg", :height => "20px" %>
+						<label><%=I18n.t('integrations.jira.form.freshservice_status') %> </label>
+					</div>
+					<div class="label_div label_div2">
+                        <%= link_to image_tag(AssetHelper.cdn_url("misc/jira_logo.svg"), :width => "20px", :height => "20px"), "#", :class=> 'integrations-jira vertical-alignment' %>
+						<label><%=I18n.t('integrations.jira.form.atlassian_jira_status') %> </label>
+					</div>
+					<div id='mapping_div'>
+					</div>
+					<div id='add_status_map' class="add_status_map">
+						<i class="ficon-plus"></i><%=I18n.t('integrations.jira.form.add_status_map')%>
+					</div>
+				</div>
+			<% end %>
+		</div>
+	</div>
+</div>
+<%= javascript_tag do %>
+!(function($) {
+    var status_fields,
+        is_edit = '<%= installed_app.id %>',
+        sync_options = {
+            "#configs_fd_status_sync": fs_to_jira_status,
+            "#configs_fd_comment_sync": fs_to_jira_comment,
+            "#configs_jira_status_sync": jira_to_fs_status,
+            "#configs_jira_comment_sync": jira_to_fs_comment
+        },
+        mapping_config = <%= installed_app.to_json.html_safe %>,
+        _val,
+        prev_val,
+        max_count = [],
+        map_count = [],
+        active_tab,
+        fs_selected_vals = [],
+        jira_selected_vals = [],
+        index,
+        target_id,
+        fs_status,
+        target_cont,
+        final_cont,
+        is_itil_enabled = <%= current_account.features_included?(:itil_modules) %>;
+
+    function fs_to_jira_status() {
+        _val = is_itil_enabled ? $("#configs_fd_status_sync").val() : "none";
+        $("input[name='configs[itil_problem_status_sync]'],input[name='configs[itil_change_status_sync]'],input[name='configs[itil_release_status_sync]']").val(_val);
+    }
+
+    function fs_to_jira_comment() {
+        _val = is_itil_enabled ? $("#configs_fd_comment_sync").val() : "none";
+        $("input[name='configs[itil_comment_sync]']").val(_val);
+    }
+
+    function jira_to_fs_status() {
+        _val = is_itil_enabled ? $("#configs_jira_status_sync").val() : "none";
+        var update_problem_status = update_change_status = update_release_status = "none";
+        if (_val == "update_status_in_fd") {
+            update_problem_status = "update_status_in_problem";
+            update_change_status = "update_status_in_change";
+            update_release_status = "update_status_in_release";
+        } else if (_val == "add_status_as_public_note_in_fd" || _val == "add_status_as_private_note_in_fd") {
+            update_problem_status = "add_status_as_note_in_problem";
+            update_change_status = "add_status_as_note_in_change";
+            update_release_status = "add_status_as_note_in_release";
+        }
+        $("input[name='configs[jira_itil_problem_status_sync]']").val(update_problem_status);
+        $("input[name='configs[jira_itil_change_status_sync]']").val(update_change_status);
+        $("input[name='configs[jira_itil_release_status_sync]']").val(update_release_status);
+    }
+
+    function jira_to_fs_comment() {
+        _val = is_itil_enabled ? $("#configs_jira_comment_sync").val() : "none";
+        if (_val != "none") {
+            $("input[name='configs[jira_comment_sync_in_problem]']").val("add_note_in_problem");
+            $("input[name='configs[jira_comment_sync_in_change]']").val("add_note_in_change");
+            $("input[name='configs[jira_comment_sync_in_release]']").val("add_note_in_release");
+        } else
+            $("input[name='configs[jira_comment_sync_in_problem]'],input[name='configs[jira_comment_sync_in_change]'],input[name='configs[jira_comment_sync_in_release]']").val("none");
+    }
+
+    function fetch_jira_data() {
+        if (($("#configs_jira_status_sync").val() == "update_status_in_fd" || $("#configs_fd_status_sync").val() == "update_jira_status")) {
+            $("#fetch_jira_status").addClass("hide");
+            $("#fetch_jira_status").find(".jira_container").addClass('hide');
+            if (!$.isEmptyObject(status_fields)) {
+                $("#fetch_jira_status").removeClass("hide").find(".loader").addClass('hide');
+                $("#fetch_jira_status").find(".jira_container").removeClass('hide');
+            } else
+                $.ajax({
+                    type: "POST",
+                    url: "/integrations/jira_issue/get_status",
+                    data: {
+                        'options': {
+                            'domain': $("#configs_domain").val(),
+                            'username': $("#configs_username").val(),
+                            'password': $("#configs_password").val()
+                        }
+                    },
+                    beforeSend: function() {
+                        $("#fetch_jira_status").removeClass("hide").find(".loader").removeClass("hide");
+                    },
+                    success: function(data) {
+                        if (!$.isEmptyObject(data.fields.jira_status) || !$.isEmptyObject(mapping_config.installed_application.configs.inputs.status)) {
+                            status_fields = data;
+                            $("#fetch_jira_status").find(".loader").addClass('hide');
+                            $("#fetch_jira_status").find(".jira_container").removeClass('hide');
+                            $(".module_cont #mapping_div").empty();
+                            max_count = []; 
+                            map_count = [];
+                            _val = Object.keys(status_fields.fields.jira_status || {}).length;
+                            max_count.push(Math.min(Object.keys(status_fields.fields.ticket_status || {}).length, _val));
+                            max_count.push(Math.min(Object.keys(status_fields.fields.problem_status || {}).length, _val));
+                            max_count.push(Math.min(Object.keys(status_fields.fields.change_status || {}).length, _val));
+                            max_count.push(Math.min(Object.keys(status_fields.fields.release_status || {}).length, _val));
+                            for (var i = 0; i < 4; i++)
+                                map_count[i] = 0;
+                            if (is_edit && mapping_config)
+                                render_fields();
+                            if (map_count[0] != max_count[0])
+                                $('#' + target_id + "_list #add_status_map").show();
+                        } else if (!$.isEmptyObject(status_fields.fields.jira_status)) {
+                            $("#fetch_jira_status").find(".loader").addClass('hide');
+                            $("#fetch_jira_status").find(".jira_container").removeClass('hide');
+                            if (map_count[0] != max_count[0] || !$.isEmptyObject(status_fields.fields.jira_status))
+                                $('#' + target_id + "_list #add_status_map").show();
+                        }
+                    }
+                });
+        } else if ($("#configs_jira_status_sync").val() != "update_status_in_fd" && $("#configs_fd_status_sync").val() != "update_jira_status") {
+            $("#fetch_jira_status").addClass("hide");
+            $("#fetch_jira_status").find(".jira_container").addClass('hide');
+        }
+    }
+
+    function render_fields() {
+        var status_map = mapping_config.installed_application.configs.inputs.status,
+            _mod,
+            target_cont,
+            index_map = {
+                "ticket": 0,
+                "problem": 1,
+                "change": 2,
+                "release": 3
+            };
+        $.each(status_map, function(mod, _v) {
+            _mod = mod.split("_mapping")[0];
+            target_cont = "jira_" + _mod;
+            fs_status = status_fields.fields[_mod + "_status"];
+            $.each(_v, function(_fs, _jira) {
+                if(($.isEmptyObject(status_fields.fields.jira_status) || _jira in status_fields.fields.jira_status) && _fs in fs_status)
+                    add_status_field(target_cont, index_map[_mod], fs_status, _mod, _fs, _jira);
+            });
+        });
+    }
+
+    function add_status_field(target_id, index, fs_status, _mod, fs_val, jira_val) {
+        var fs_val = fs_val ? "option[value='" + fs_val + "']" : "option:not('.hide')",
+            jira_val_opt = jira_val ? "option[value='" + jira_val + "']" : "option:not('.hide')";
+        target_cont = $('#' + target_id + "_list #mapping_div");
+        fs_selected_vals = [];
+        jira_selected_vals = [];
+        target_cont.find('select[id^="fs_"]').each(function(i, selected) {
+            fs_selected_vals[i] = $(selected).val();
+        });
+        target_cont.find('select[id^="jira_"]').each(function(i, selected) {
+            jira_selected_vals[i] = $(selected).val();
+        });
+        var fs_dropdown = $("<select data-mod='" + _mod + "' id='fs_" + target_id + "_" + map_count[index] + "'></select>");
+        for (var val in fs_status) {
+            $("<option />", {
+                value: val,
+                text: fs_status[val],
+                class: fs_selected_vals.include(val) ? 'hide' : ''
+            }).appendTo(fs_dropdown);
+        }
+        var jira_dropdown = $("<select data-mod='" + _mod + "' id='jira_" + target_id + "_" + map_count[index] + "'></select>");
+        for (var val in status_fields.fields.jira_status) {
+            $("<option />", {
+                value: val,
+                text: status_fields.fields.jira_status[val],
+                class: jira_selected_vals.include(val) ? 'hide' : ''
+            }).appendTo(jira_dropdown);
+        }
+        if($.isEmptyObject(status_fields.fields.jira_status))
+            $("<option />", {
+                value: jira_val,
+                text: jira_val,
+                class: jira_selected_vals.include(jira_val) ? 'hide' : ''
+            }).appendTo(jira_dropdown);
+
+        final_cont = $("<div class='status_cont'><i class='ficon-minus'></i></div>");
+        final_cont.append(fs_dropdown).append('<i class="ficon-double_headed_arrow"></i>').append(jira_dropdown);
+        target_cont.append(final_cont);
+        fs_dropdown.val($(fs_dropdown).find(fs_val).val()).trigger('change').select2();
+        jira_dropdown.val($(jira_dropdown).find(jira_val_opt).val()).trigger('change').select2();
+        map_count[index]++;
+        if (map_count[index] == max_count[index] || $.isEmptyObject(status_fields.fields.jira_status))
+            $('#' + target_id + "_list #add_status_map").hide();
+    }
+
+    $('.add_status_map').on("click", function() {
+        active_tab = $('#jira_tabs li.active'),
+            fs_status = status_fields.fields[active_tab.data("mod") + "_status"];
+        index = active_tab.data("index");
+        target_id = "jira_" + active_tab.data("mod");
+        add_status_field(target_id, index, fs_status, active_tab.data("mod"));
+    });
+
+    $("#integrations_installed_application_submit,#integrations_application_submit").on('click', function() {
+        var map_field_input = $("input[name='configs[status]']"),
+            sync_map = {
+                "ticket_mapping": {},
+                "problem_mapping": {},
+                "change_mapping": {},
+                "release_mapping": {}
+            },
+            fs_val,
+            jira_val,
+            fs_text,
+            mod,
+            select_cont = $(".module_cont select");
+        for (var i = 0; i < select_cont.length; i += 2) {
+            fs_val = $(select_cont[i]).val().toString();
+            jira_val = $(select_cont[i + 1]).find("option:selected").text();
+            mod = $(select_cont[i]).data("mod") + "_mapping";
+            sync_map[mod][fs_val] = jira_val;
+        }
+        if ($("#configs_jira_status_sync").val() == "update_status_in_fd" || $("#configs_fd_status_sync").val() == "update_jira_status")
+            map_field_input.val(ItilUtil.protoJSONStringify(sync_map));
+    });
+
+    $(document).on('click', '#mapping_div .ficon-minus', function() {
+        active_tab = $('#jira_tabs li.active');
+        index = active_tab.data("index");
+        target_cont = active_tab.data("mod");
+        var fs_val = $(this).siblings('select[id^="fs_"]').val(),
+            jira_val = $(this).siblings('select[id^="jira_"]').val();
+        $(this).parents("#mapping_div").find('select[id^="fs_"]').find("option[value='" + fs_val + "']").removeClass('hide');
+        $(this).parents("#mapping_div").find('select[id^="jira_"]').find("option[value='" + jira_val + "']").removeClass('hide');
+        $(this).parents(".status_cont").remove();
+        map_count[index]--;
+        $('#jira_' + target_cont + "_list #add_status_map").hide();
+        if (!$.isEmptyObject(status_fields.fields.jira_status))
+            $('#jira_' + target_cont + "_list #add_status_map").show();
+    });
+
+    $(document).on('change', '#mapping_div select', function(event) {
+        var _this = $(this),
+            selected_opt = _this.val(),
+            siblings;
+        if (_this.attr('id').include('fs_'))
+            siblings = _this.parents("#mapping_div").find('select[id^="fs_"]');
+        else
+            siblings = _this.parents("#mapping_div").find('select[id^="jira_"]');
+        siblings.each(function(_i, _e) {
+            $(this).find("option[value='" + selected_opt + "']").addClass('hide');
+            $(this).find("option[value='" + prev_val + "']").removeClass('hide');
+        });
+        prev_val = null;
+    });
+
+    $("#jira_tabs li ").on("click", function() {
+        $('#jira_status_body > div').hide();
+        
+        $('#jira_tabs li').removeClass('active');
+        var target = $(this).data('target');
+        if ($.isEmptyObject(status_fields && status_fields.fields && status_fields.fields.jira_status)) {
+            $(target).find("#add_status_map").hide();
+        }
+        $(target).show();
+        $(this).addClass('active');
+    });
+
+    $(document).on('select2-selecting', '#mapping_div select', function(_e) {
+        if (_e.choice.css == 'hide')
+            return false
+        prev_val = $(this).val();
+    });
+
+    $(Object.keys(sync_options || {}).join(",")).on("change", function() {
+        sync_options["#" + $(this).attr("id")].call();
+        if ($(this).data('jira-sync')) fetch_jira_data();
+    });
+
+    $(document).ready(function() {
+        $(Object.keys(sync_options || {}).join(",")).trigger('change');
+
+        $("#jira-webhook").focus(function() {
+            $(this).select();
+        });
+    });
+
+})(jQuery);
+
+<% end %>

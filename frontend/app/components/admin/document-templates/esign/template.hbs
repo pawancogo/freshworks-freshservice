@@ -1,0 +1,265 @@
+<div class="esign-wrapper {{if this.hideEsignSection 'hide'}}" data-test-id="esign-view" 
+	{{did-update this.onEsignTabSelect @currentTab}}
+	{{did-update this.reloadSignaturePreview @modelSchema.pdfAttachment}}
+	{{did-update this.updateSignatureList @signatureList}}>
+	{{!-- Signature --}}
+	<div class="signature-wrapper form-container-layout">
+		{{!-- Tabs for switch --}}
+		<Admin::DocumentTemplates::Form::Tabs @tabs={{@tabList}} @selectedTab={{@currentTab}} @onTabSelect={{this.onTabSelect}}/>
+
+		<div class="signature-list with-provider">
+			<div class="section-title" data-test-id="section-title">
+				<span>{{t "fs.module_admin.document_templates.esign_title"}}</span>
+				<span role="tooltip" class="tooltip-container ml4" id="add-sign-info">
+					<UiComponents::TippyTooltip @text={{t "fs.module_admin.document_templates.add_signature_info"}}>
+						{{svg-jar "info-circle" class="ember-svg size-20"}}
+					</UiComponents::TippyTooltip>
+				</span>
+			</div>
+			<div class="section-desc" data-test-id="section-desc">
+				{{html-safe (t "fs.module_admin.document_templates.esign_title_desc")}}
+				<a href="https://support.freshservice.com/support/solutions/articles/50000009752-digital-signatures-for-documents" rel="noopener noreferrer" target="_blank">{{t "fs.common.learn_more"}}</a>
+			</div>
+
+			<div class="signature-card" draggable="true" id="signature-placeholder" data-test-id="new-sign-card" {{on "dragstart" this.onDragstart}}>
+				{{svg-jar "move" class="ember-svg size-24"}}
+				<p class="placeholder-label m0 ml12">{{t "fs.module_admin.document_templates.signature_placeholder"}}</p>
+			</div>
+
+			{{#if this.uniqSignatureList.length}}
+				<div class="reorder-section">
+					<div data-test-id="reorder-section-info">
+						<div class="section-title" data-test-id="reorder-title">{{t "fs.module_admin.document_templates.signing_order"}}</div>
+						<div class="section-desc" data-test-id="reorder-desc">{{t "fs.module_admin.document_templates.signing_order_note"}}</div>
+					</div>
+					<div data-test-id="reorder-action-btn">
+						{{#if this.enableReorder}}
+							<button	type="button" data-test-id="cancel-reorder"
+								class="btn btn-default btn-mini mr0" {{on "click" this.cancelSortOrder}}>
+								{{t "fs.common.cancel"}}
+							</button>
+							<button	type="button" data-test-id="reorder-submit"
+								class="btn btn-primary btn-mini mr0" {{on "click" this.saveSortOrder}}>
+								{{t "fs.common.done"}}
+							</button>
+						{{else}}
+							<button	type="button" data-test-id="reorder"
+								class="btn btn-default btn-mini mr0" {{on "click" this.enableListReorder}}>
+								{{t "fs.common.manage"}}
+							</button>
+						{{/if}}
+					</div>
+				</div>
+			{{else}}
+				<div class="no-signature-added" data-test-id="no-signature-section">
+					<img src="/a/assets/images/empty-states/no-signature.svg" alt={{t "fs.module_admin.document_templates.no_templates_text"}}>
+					<div class="mt10" data-test-id="no-signature-note">{{t "fs.module_admin.document_templates.no_signature_added"}}</div>
+				</div>
+			{{/if}}
+
+			{{#if this.enableReorder}}
+				<DragSortList
+					@items           = {{this.uniqSignatureList}}
+					@handle          = ".signature-info-card"
+					@class           = "manage-signature-list"
+					@draggingEnabled = {{true}}
+					@dragStartAction = {{this.esignItemDragStart}}
+					@dragEndAction   = {{this.esignItemDragEnd}} as |signature|>
+					
+					<div class="signature-info-card flex-center" id="signature-placeholder--{{signature.name}}" draggable="true" data-id={{signature.id}} data-test-id="signature-placeholder">
+						<div role="button" {{on "click" (fn this.confirmSignatureDelete signature false)}} class="mr10 cursor-pointer" data-test-id="delete-sign">
+							{{svg-jar "minus-red"}}
+						</div>
+						<div class="esign-info" data-test-id="esign-info">
+							<div class="mr10 flex-center">
+								<span class="handle flex-center" data-test-id="drag-handle">
+									{{svg-jar "drag" class="ember-svg size-18"}}
+								</span>
+								<div class="ml8 signature-label" data-test-id="esign-name">{{signature.name}}</div>
+							</div>
+						</div>
+					</div>
+				</DragSortList>
+			{{else}}
+				{{!-- This below section for no sorting scenario we only allow  --}}
+				<div class="signature-info-list no-sorting m0" id="drag-container" data-test-id="no-drag-container">
+					{{#each this.uniqSignatureList as |signature|}}
+						<div class="signature-info-card" id="signature-placeholder--{{signature.name}}" draggable="true" data-id={{signature.id}} {{on "dragstart" this.onDragstart}}>
+							<div class="esign-info-card" data-test-id="added-sign-info">
+								<div class="mr10 flex-center">
+									{{svg-jar "pen-move" class="ember-svg size-22"}}
+									<div class="ml12 signature-label">{{signature.name}}</div>
+								</div>
+							</div>
+						</div>
+					{{/each}}
+				</div>
+			{{/if}}
+
+			<div class="signature-provider-container">
+				<div class="section-title">{{t "fs.module_admin.document_templates.signature_provider"}}</div>
+				<div class="section-desc">{{t "fs.module_admin.document_templates.signature_provider_note"}}</div>
+				{{#unless this.isEsignDropdownLoading}}
+					<div class="esign-provider-select-wrapper {{if this.isSelectedEsignProviderDisabled 'show-as-error'}}" data-test-id="esign-provider-select-dropdown">
+						<FormFields::PowerSelectField
+							@label				= {{t "fs.module_admin.document_templates.signature_provider"}}
+							@labelClasses 		= "hide"
+							@propertyName		= "esignAppId"
+							@optionValuePath 	= "id"
+							@optionLabelPath	= "name"
+							@renderInPlace		= {{true}}
+							@options			= {{this.esignProviderOptions}}
+							@object				= {{@modelSchema}}
+							@fieldClasses		= "esign-provider-select"
+							@onFieldChange      = {{this.onProviderChange}}
+							@optionsComponent   = {{component "admin/document-templates/options-component/options-with-divider"}}
+							@selectedItemComponent = {{component "admin/document-templates/options-component/custom-option" class="ember-power-select-selected-item"}}
+						/>
+					</div>
+
+					{{#if this.isSelectedEsignProviderDisabled}}
+						<UiComponents::Alerts 
+							@class     = "esign-provider-error-alert mt8 mb0"
+							@removable = {{false}}
+							@icon      = "alert">
+							{{html-safe (t "fs.module_admin.document_templates.esign_provider_disabled_error"
+							app_name=this.selectedEsignProvider.name
+							attrs=(concat 'target="_blank" rel="noopener noreferrer" href="' this.marketplaceAppUrl '"'))}}
+						</UiComponents::Alerts>
+					{{else if (not this.isWorkspaceDefaultEsignProviderSelected)}}
+						<UiComponents::Alerts 
+							@class     = "esign-provider-info-alert mt8 mb0"
+							@type      = "info"
+							@removable = {{false}}
+							@icon      = "info-circle">
+							{{t "fs.module_admin.document_templates.custom_esign_provider_info"}}
+						</UiComponents::Alerts>
+					{{/if}}
+				{{/unless}}
+			</div>
+		</div>
+	</div>
+
+	<div class="template-pages with-esign-provider" data-test-id="document-images-container">
+		{{#if this.isPreviewLoading}}
+			<div class="loading-wrapper" data-test-id="loading-wrapper">
+				<div class="loading-msg">
+					<div class="flex-center semi-bold">
+						{{svg-jar "loading" class="ember-loader pull-left"}}
+						{{t "fs.module_admin.document_templates.loading_pages"}}
+					</div>
+				</div>
+			</div>
+		{{/if}}
+		{{#if this.showPreview}}
+			<div class="preview-container {{this.personalisedHeaderClass}} {{if this.isPreviewLoading 'hide'}}" data-test-id="sign-preview-container">
+				<UiComponents::PdfViewer
+					@url={{@modelSchema.pdfAttachment.attachment_url}}
+					@pdfPageClass="forced-light-theme"
+					@onDragOver={{this.onDragOver}}
+					@onDragLeave={{this.onDragLeave}}
+					@onDrop={{this.onDrop}}
+					@afterPdfFetchSuccess={{this.afterPdfLoaded}}
+					@afterPdfLoaded={{this.initializeSignaturePlaceholder}}
+				/>
+			</div>
+		{{/if}}
+	</div>
+
+</div>
+
+{{#if this.showEsignActionButtons}}
+	<EmberWormhole @to="form-action-btns">
+		<button type="button" class="btn" data-test-id="cancel"
+			{{on "click" @onCancel }}>
+			{{t "fs.common.cancel"}}
+		</button>
+		<button	type="submit"
+			class="btn btn-primary" {{on "click" @onSubmit}} data-test-id="submit">
+			{{#if @isEdit}}
+				{{t "fs.common.update"}}
+			{{else}}
+				{{t "fs.common.save"}}
+			{{/if}}
+		</button>
+	</EmberWormhole>
+{{/if}}
+
+{{!-- template-lint-disable no-passed-in-event-handlers --}}
+{{#if this.showSignatureInfoModal}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick       = {{false}}
+		@closeOnEscape             = {{true}}
+		@toggleModal               = {{this.showSignatureInfoModal}}
+		@modalTitle                = {{t "fs.module_admin.document_templates.add_sign"}}
+		@showCancel                = {{false}}
+		@showSubmit                = {{false}}
+		@closeAction               = {{this.cancelSignatureAdd}}
+		@confirmModal              = {{true}}
+		@defaultModal              = {{false}} as |modal| >
+		<modal.header/>
+		<modal.body>
+			<div class="signature-add-form">
+				<FormFor
+					data-test-id="template-form"
+					@object={{this.signatureSchema}}
+					@submit={{this.saveSignature}}
+					@update={{this.update}} as |f|>
+					<div class="form-fields">
+						{{f.text-field
+							"name"
+							required=true
+							maxlength="120"
+							label=(t "fs.module_admin.document_templates.signature_label")
+							autocomplete="off"
+						}}
+						{{#if this.labelAlreadyExists}}
+							<div class="error mt5">{{t "fs.validation.already_exist"}}</div>
+						{{/if}}
+
+						<EmberWormhole @to="signature-form-actions">
+							<button
+							type="button"
+							class="btn template-form-cancel"
+							data-test-id="template-form-cancel"
+							{{on "click" this.cancelSignatureAdd}}>
+								{{t "fs.form.button.cancel"}}
+							</button>
+							<f.submit class="btn btn-primary" data-test-id="signature-form-submit" disabled={{or (not this.signatureSchema.name) this.labelAlreadyExists}}>
+								{{t "fs.common.add"}}
+							</f.submit>
+						</EmberWormhole>
+					</div>
+				</FormFor>
+			</div>
+		</modal.body>
+		<modal.footer>
+			<div id="signature-form-actions"></div>
+		</modal.footer>
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.showSignDeleteConfirmation}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick       = {{false}}
+		@closeOnEscape             = {{true}}
+		@toggleModal               = {{this.showSignDeleteConfirmation}}
+		@modalTitle                = {{t "fs.module_admin.document_templates.signature_delete_title" name=this.selectedSign.name}}
+		@cancelText                = {{t "fs.common.cancel"}}
+		@submitButtonClassBindings = {{'btn-danger'}}
+		@showCancel                = {{true}}
+		@closeAction               = {{this.cancelDeleteConfirmation}}
+		@submitText                = {{t "fs.common.delete"}}
+		@submitAction              = {{fn this.confirmSignatureDelete this.selectedSign true}}
+		@confirmModal              = {{true}}
+		@modalClassBindings        = "template-sign-delete-confirm"
+		@defaultModal              = {{false}} as |modal| >
+		<modal.header/>
+		<modal.body>
+			<div>
+				{{html-safe (t "fs.module_admin.document_templates.signature_delete_confirmation")}}
+			</div>
+		</modal.body>
+		<modal.footer/>
+	</UiComponents::UiModal>
+{{/if}}

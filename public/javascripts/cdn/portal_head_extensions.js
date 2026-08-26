@@ -1,0 +1,13 @@
+//= require jquery_ujs.js
+//= require modernizr-2.5.3-respond-1.1.0.min.js
+//= require itil/d42-utils.js
+//= require portal/portal-utils.js
+//= require lib/nestedtree.js
+//= require frameworks/plugins/jquery.nested_select_tag.js
+//= require frameworks/plugins/jquery.pageless.js
+//= require frameworks/plugins/readmore.js
+//= require portal/fresh_suggest.js
+//= require frameworks/plugins/jquery.tmpl.js
+//= require frameworks/underscore-min.js
+//= require app/attachment_handler.js
+//= require frameworks/lab.min.js

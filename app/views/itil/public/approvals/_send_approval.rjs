@@ -1,0 +1,50 @@
+if action.to_s.eql?('cancel')
+	page << "jQuery('#ticket_details_sidebar').find('span#item_approval_status').html(jQuery('<span />').addClass('itil-status-#{Itil::Approval.translate_status_by_key(@approval.approvable.approval_status).downcase}').text('#{Itil::Approval.translate_status_by_key(@approval.approvable.approval_status)}'))"
+	item = @approval.approvable
+	@item = item
+	if item.is_a?(Helpdesk::Ticket)
+		non_cancelled = 0
+		if item.approval_type.eql?(:everyone)
+			page.replace_html "approval_#{@approval.id}", :partial => "itil/shared/member_approval", :locals => {:approval => @approval}
+			page << "data_ele = jQuery('.approval_level[data-level=\"#{triggerable_approval_level(@item)}\"]'); count = data_ele.attr('data-levelcount'); data_ele.attr('data-levelcount', count)"
+		else
+		    get_approver_response_details(item)
+		    item.latest_approvals.each do |approval|
+		    non_cancelled += 1 if approval.approval_status != Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:cancelled]
+		      page << "if(jQuery('#approval_#{approval.id}').length){"
+		        page.replace_html "approval_#{approval.id}", :partial => "itil/shared/member_approval", :locals => {:approval => approval}
+		      page << '}'
+		    end
+		  	page << "jQuery('.approval_level[data-level=\"#{triggerable_approval_level(@item)}\"]').attr('data-levelcount', #{non_cancelled})"
+	  end
+	  page << "jQuery('input#approval_status').val(#{@item.approval_status})"
+	  page << "jQuery('input#triggerable_level').val(#{triggerable_approval_level(@item)})"
+	end
+else
+	if @item.is_a? (Itil::Change)
+		page.replace_html "cab_sent", :partial => "/itil/changes/cab/sent_members_approval", :locals => { :item => @item }
+		page << 'jQuery("#cab_groups").select2("val",0)'
+		page << "jQuery('#cab_member_list').empty();"
+		page.replace_html "cab_member_list", "<div class='content-status'>Select a CAB from the list.</div>"
+		page << "jQuery('#cab_buttons').addClass('hide')"
+		page << "jQuery('.add_cab').hide(); jQuery('.owner_of_impacted_services').hide(); jQuery('#itil_add_cab').show()"
+	elsif @item.is_a?(Helpdesk::Ticket)
+		page.replace_html "approval", :partial => "/itil/shared/tabs/view_approval"
+		page << "var approvals_row = jQuery('div#approval').find('.member-approval').length; if( approvals_row > 0){jQuery('#approvalCount').removeClass('hide').text('(' + approvals_row + ')')}else{jQuery('#approvalCount').addClass('hide')}"
+		item = @item
+	end
+	@approval = @item.approvals.where(:member_id => current_user.id, :level_id => @item.approval_level).first
+	page.replace_html "approval_container", :partial => "itil/shared/approval_status", :locals => {:item => @item} if @approval
+	page << "jQuery('#ticket_details_sidebar').find('span#item_approval_status').html(jQuery('<span />').addClass('itil-status-#{Itil::Approval.translate_status_by_key(@item.approval_status).downcase}').text('#{Itil::Approval.translate_status_by_key(@item.approval_status)}'))"
+end
+if (item && item.is_a?(Helpdesk::Ticket))
+	hide_action = item.approval_requested_or_approved? ? "add" : "remove"
+	page << "jQuery('.add-iteam-border').#{hide_action}Class('hide'); jQuery('.add-iteam-border .ficon-plus-0 lightgrey').#{hide_action}Class('hide');"
+	page << "jQuery('#service-req-accordion').find('.icon-trash').#{hide_action}Class('hide');"
+	page << "simpleRefreshRelatedTicketsTab();"
+  	page << "window.businessRulesFormValidator && window.businessRulesFormValidator.executeBusinessRulesOnApprovalStatusChange();"
+end
+
+if (item && item.is_a?(Itil::Change))
+	page.replace_html "cab_sent", :partial => "/itil/changes/cab/sent_members_approval", :locals => { :item => item }
+end

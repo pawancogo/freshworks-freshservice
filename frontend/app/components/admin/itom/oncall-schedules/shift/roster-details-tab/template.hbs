@@ -1,0 +1,139 @@
+{{#if this.initTask.lastPerformed.isFinished}}
+	<h3 class="oncall-shift-title mb12">
+		{{t "fs.oncall_schedule.shift.roster_details"}}
+	</h3>
+	{{#if this.isInvalidPhBannerShown}}
+		<UiComponents::Alerts
+			@class = "oncall-phone-notification-banner flex f-align-center"
+			@type = 'warning'
+			@icon = "circle-warning">
+			<span role="button" {{on "click" this.showInvalidAgentContactList}}>
+				{{html-safe (t
+					"fs.oncall_schedule.shift.update_invalid_ph.invalid_ph_notification"
+					attrs='class="channel-link cursor-pointer semi-bold update_contact_link"'
+				)}}
+			</span>
+		</UiComponents::Alerts>
+	{{/if}}
+	<UiComponents::Tabs class="roster-tab-container" @onChange={{this.onTabChange}} as |tab|>
+		{{#each this.shiftModel.rosters as |roster|}}
+			<tab.pane data-test-id="{{lowercase roster.rosterType}}-roster" @title="{{titleize roster.rosterType}} on-call">
+				<Admin::Itom::OncallSchedules::Shift::RosterDetailsTab::RosterDetails
+					@f 															= {{@f}}
+					@rosterModel										= {{roster}}
+					@handOff												= {{this.handOffTime}}
+					@agentGroupId										= {{this.shiftModel.schedule.agentGroupId}}
+					@businessCalender								= {{this.shiftModel.schedule.businessCalendar}}
+					@onUpdate												= {{this.fetchPreview}}
+					@onRosterChange									= {{this.onRosterChange}}
+					@validateShiftAgentsPhoneNumber	= {{this.validateShiftAgentsPhoneNumber}}
+					@disableTimezoneCB							= {{this.disableTimezoneCB}}
+					@replicatePrimaryRoster					= {{this.replicatePrimaryRoster}}
+					@rosterTypeCheck								=	{{this.rosterTypeCheck}}
+					@updateRosterCheck 							= {{this.updateRosterCheck}}
+				/>
+			</tab.pane>
+		{{/each}}
+	</UiComponents::Tabs>
+	<div class="shift-date-timezone-container form-fields">
+		<label class="shift-date-timezone-label mr16">{{t "fs.oncall_schedule.shift.start_date_time"}}</label>
+		{{@f.date-time-split-field "startDate"
+			labelClasses	= "hide"
+			classNames = 'date-field'
+			fieldClasses = "start-end-date-field"
+			fieldOptions = this.dateTimeFieldOptions
+			formOptions = 	this.timeOptions
+			renderInPlace= true
+			disabled = this.disableDate
+			update = this.fetchPreview
+		}}
+		<div class="mr4">
+			<UiComponents::UiToggleSwitch
+				@value    = {{this.showEndDate}}
+				@onchange = {{this.toggleEndDate}} />
+		</div>
+
+		<label class="shift-date-timezone-label {{if this.showEndDate "mr16" "mr32"}}">{{t "fs.oncall_schedule.shift.end_date_time"}}</label>
+		{{#if this.showEndDate}}
+			{{@f.date-time-split-field "endDate"
+				labelClasses	= "hide"
+				classNames = 'date-field'
+				fieldClasses = "start-end-date-field"
+				fieldOptions = this.dateTimeFieldOptions
+				formOptions = 	this.timeOptions
+				renderInPlace= true
+				update = this.fetchPreview
+			}}
+		{{/if}}
+
+		<label class="shift-date-timezone-label mr16">{{t "fs.oncall_schedule.shift.timezone"}}</label>
+		{{@f.power-select-field "timezone"
+			options								= this.timezoneOptions
+			fieldClasses					= "shift-timezone"
+			optionValuePath				= "value"
+			optionLabelPath				= "name"
+			renderInPlace					= true
+			disabled							= this.disableTimezone
+			labelClasses					= "hide"
+			placeholder						= (t "fs.oncall_schedule.shift.timezone")
+			update								= this.updateShiftTimezone
+		}}
+		{{#if this.isRestrictionBusinessHr}}
+			<UiComponents::TippyTooltip 
+				@text={{t "fs.oncall_schedule.shift.timezone_hint_text"}}
+				@wrapperClass="cursor-pointer hint ml4">
+				{{ svg-jar "info-circle" class='ember-svg size-18' }}
+			</UiComponents::TippyTooltip>
+		{{/if}}
+	</div>
+	<div class="shift-preview">
+		<Admin::Itom::OncallSchedules::Timeline
+			@shiftEvents={{this.shiftEvents}}
+			@agentGroupId = {{this.shiftModel.schedule.agentGroupId}}
+			@startDate = {{this.shiftModel.startDate}}
+			@endDate = {{this.shiftModel.endDate}}
+			@onUpdate={{this.fetchPreview}}
+			@onOverride = {{this.shiftOverride}}
+			@loading = {{this.getPreview.isRunning}}
+			@shiftPage = {{true}}
+			@rosterList = {{this.shiftModel.rosters}}
+			@timezone = {{this.timezone}}>
+		</Admin::Itom::OncallSchedules::Timeline>
+		<span class="hint-text">{{t "fs.oncall_schedule.shift.shift_details_delegate_text"}}</span>
+	</div>
+{{/if}}
+
+{{#if this.isInvalidPhWarningModalActive}}
+	<UiComponents::UiModal
+		@toggleModal		= {{this.isInvalidPhWarningModalActive}}
+		@containerClass	= "ocs-popup-modal-container"
+		@modalTitle			= {{if @editAction (t "fs.oncall_schedule.shift.update_shift_question") (t "fs.oncall_schedule.shift.create_shift_question")}}
+		@defaultModal		= {{false}}
+		@showSubmit			  = {{false}}
+		@showCancel 		  = {{false}}
+		@confirmModal		= {{true}} as |modal|>
+
+		<modal.header />
+
+		<modal.body>
+			<div class="delete_schedule_text">{{t "fs.oncall_schedule.shift.update_invalid_ph.update_ph_notification.save_shift_warning"}}</div>
+			<div class="delete_schedule_gap"> </div>
+			<div class="delete_schedule_text">{{if @editAction (t "fs.oncall_schedule.shift.update_invalid_ph.update_ph_notification.update_confirmation") (t "fs.oncall_schedule.shift.update_invalid_ph.update_ph_notification.create_confirmation")}}</div>
+		</modal.body>
+
+		<modal.footer>
+			<button class="btn" type="button" data-test-id="ocs-fix-ph-issues-btn" {{on 'click' this.fixPhoneNumberIssues}}>{{t "fs.oncall_schedule.shift.update_invalid_ph.button.fix_issues"}}</button>
+			<button class="btn btn-primary" type="button" {{on 'click' (fn this.onInvalidPhWarningModalSave this.shiftModel)}}>{{if @editAction (t "fs.oncall_schedule.shift.update_shift") (t "fs.oncall_schedule.shift.create_shift")}}</button>
+		</modal.footer>
+
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.isInvalidPhModalOpen}}
+	<Admin::Itom::OncallSchedules::UpdateAgentPhone
+		@isInvalidPhModalOpen = {{this.isInvalidPhModalOpen}}
+		@invalidAgentPhList = {{this.invalidPhoneAgentList}}
+		@updateAgentContact = {{this.updateAgentContact}}
+		@podRegionName = {{this.podRegionName}}
+	/>
+{{/if}}

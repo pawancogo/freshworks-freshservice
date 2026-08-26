@@ -1,0 +1,168 @@
+<div class="map-agent-groups-container">
+	{{#if this.fetchWorkspaceGroups.isRunning}}
+		<UiComponents::Shimmer
+						@customClassNames=""
+						@isLoading={{true}}
+						@count={{2}}
+						@type="migration-card"/>
+		<UiComponents::Shimmer
+						@customClassNames=""
+						@isLoading={{true}}
+						@count={{1}}
+						@type="button-card-dotted"
+		/>
+	{{else}}
+		{{#with this.fetchWorkspaceGroups.lastSuccessful as |res|}}
+			{{#each this.mappedGroups as |value|}}
+				<Admin::ModuleWorkspaces::Migrate::MapAgentGroups::MigrationCard
+								@sourceWorkspace={{value.sourceWorkspace}}
+								@targetWorkspace={{value.targetWorkspace}}
+								@lastSavedAt={{get-date-time value.updatedAt 'dateTimeAtWithoutSecsAt'}}
+								@onClickEditMapping={{fn this.editMapping value}}
+								@onClickDeleteMapping={{fn this.deleteMapping value}}
+				/>
+			{{/each}}
+			{{#if res.value.length}}
+				<div class="add-new-mapping">
+					<button
+						{{on 'click' this.openAGMappingModal}}
+									disabled={{eq this.remainingTargetWorkspaces.length 0}}
+									type="button" class="btn-link" data-test-id="add-mapping-button">
+						{{svg-jar "plus-green"}}
+						{{t "fs.form.button.add_new_mapping"}}
+					</button>
+				</div>
+			{{else}}
+				<div class="zero-mappings">
+					<img class="zero-mapping-img" alt={{t "fs.workspaces.migrate.no_mapping_present"}}
+							 src="/a/assets/images/module-workspaces/zero-mapping.svg"/>
+					<div class="zero-mappings-text">
+						<div>{{t "fs.workspaces.migrate.map_agent_groups.zero_map_message.part1"}}</div>
+					</div>
+					<button
+						{{on 'click' this.openAGMappingModal}}
+									disabled={{eq this.remainingTargetWorkspaces.length 0}}
+									type="button" class="btn-link" data-test-id="add-mapping-button">
+						{{svg-jar "plus-green"}}
+						{{t "fs.common.add_mapping"}}
+					</button>
+				</div>
+			{{/if}}
+		{{/with}}
+	{{/if}}
+	<UiComponents::UiModal
+					@toggleModal= {{@isAddMappingModalOpen}}
+									@modalTitle= {{t (if this.isEditMappingMode "fs.common.edit_mapping" "fs.common.add_mapping")}}
+					@submitText= {{t "fs.common.save"}}
+									@submitAction
+	= {{fn this.onClickSaveMapping this.model}}
+	@confirmModal           = {{false}}
+	@defaultModal           = {{false}}
+	@cancelText             = {{t "fs.common.cancel"}}
+	@closeAction={{fn this.onClickCancelModal this.model}}
+	@sideModalDirection     = {{"right"}}
+	@dialogClass="migrate-ws-modal add-mapping-modal"
+	@modalClassBindings="add-mapping-modal-container"
+	as |modal|>
+		<modal.header/>
+		<modal.body>
+			<div class="add-mapping-form-container">
+				<h4 data-test-id="map-workspace-heading" class="sub-heading">{{t "fs.workspaces.migrate.map_workspaces"}}</h4>
+				<div class="mapping-selector flex mt12 mb18">
+					<Admin::ModuleWorkspaces::Migrate::MigrateSelector
+									@sourceLabel="fs.workspaces.primary_workspace"
+									@targetLabel="fs.common.target_workspace"
+									@sourcePlaceholder="fs.workspaces.migrate.select_source_workspace"
+									@targetPlaceholder="fs.workspaces.migrate.select_target_workspace"
+									@sourceOptions={{this.sourceWorkspaces}}
+									@selectedSourceOption={{this.model.sourceWorkspace}}
+									@setTargetOption={{this.setTargetWorkspace}}
+									@targetOptions={{this.remainingTargetWorkspaces}}
+									@selectedTargetOption={{this.model.targetWorkspace}}
+									@isSourceDisabled={{true}}
+									@isTargetDisabled={{this.isEditMappingMode}}
+									@isTargetMandatory={{true}}
+									@targetError={{this.targetWorkspaceError}}
+									@sourceSelectorClass="source-workspace-select"
+									@targetSelectorClass="target-workspace-select"
+					/>
+				</div>
+				<h4 class="sub-heading pt18">{{t "fs.workspaces.migrate.tabs.map_agent_groups"}}</h4>
+				{{#if (gt this.model.groupMappings.length 0)}}
+					<div class="mapped-groups-column-headings">
+						<span class="mapped-groups-column-heading">{{t "fs.workspaces.migrate.add_mapping.agent_groups_in" workspace=this.model.sourceWorkspace.name}}</span>
+						<span class="mapped-groups-column-heading">{{t "fs.workspaces.migrate.add_mapping.agent_groups_in" workspace=this.model.targetWorkspace.name}}</span>
+					</div>
+				{{/if}}
+				<div class="mapped-groups">
+					{{#each this.model.groupMappings as |mapping index|}}
+						{{#unless mapping.isDeleted}}
+							<div class="mapped-group">
+								<button
+												type="button"
+									{{on 'click' (fn this.removeGroupMapping mapping)}}
+												class="btn-transparent remove-button">
+									{{svg-jar "minus-red" class="ember-svg size-16"}}
+								</button>
+								<Admin::ModuleWorkspaces::Migrate::MigrateSelector
+												@sourceLabel=""
+												@targetlabel=""
+												@sourcePlaceholder="fs.workspaces.migrate.select_source_group"
+												@targetPlaceholder="fs.workspaces.migrate.select_target_group"
+												@sourceOptions={{this.remainingSourceGroups}}
+												@selectedSourceOption={{mapping.sourceGroup}}
+												@setTargetOption={{fn this.setTargetGroup index mapping}}
+												@targetOptions={{this.remainingTargetGroups}}
+												@selectedTargetOption={{mapping.targetGroup}}
+												@setSourceOption={{fn this.setSourceGroup index mapping}}
+												@isTargetMandatory={{false}}
+												@hideOptionIcon={{true}}
+												@targetError={{get (get this.groupMappingErrorObj index) 'target_group_field'}}
+												@sourceError={{get (get this.groupMappingErrorObj index) 'source_group_field'}}
+												@sourceSelectorClass="source-group-select"
+												@targetSelectorClass="target-group-select"
+								/>
+							</div>
+						{{/unless}}
+					{{/each}}
+					<button class="btn-link"
+					data-test-id="add-new-mapped-group"
+									type="button"
+									disabled={{if this.model.targetWorkspace false true}}
+						{{on 'click' this.onClickAddNewRelation}}
+					>
+						{{svg-jar "plus-green"}}
+						{{t "fs.form.button.add_new"}}
+					</button>
+				</div>
+			</div>
+		</modal.body>
+		<div class="custom-footer">
+			<button
+				data-test-id="cancel-mapping-button"
+				{{on 'click' (fn this.onClickCancelModal this.model)}}
+							class="btn btn-secondary"
+							type="button"
+			>
+				{{t "fs.form.button.cancel"}}
+			</button>
+			<button
+				data-test-id="save-mapping-button"
+							type="button"
+				{{on 'click' (fn this.onClickSaveMapping this.model)}}
+							class="btn btn-primary"
+			>
+				{{t "fs.form.button.save"}}
+			</button>
+		</div>
+	</UiComponents::UiModal>
+</div>
+<div class="map-agent-groups-footer">
+	<button
+					type="button"
+					disabled={{this.fetchWorkspaceGroups.isRunning}}
+		{{on 'click' @proceedToSetConditions}}
+					class="btn btn-primary proceed-button">
+		{{t "fs.common.proceed"}}
+	</button>
+</div>

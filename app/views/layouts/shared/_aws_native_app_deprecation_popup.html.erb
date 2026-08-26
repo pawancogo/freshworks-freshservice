@@ -1,0 +1,157 @@
+<%
+    is_current_user_admin = current_user.can_manage_ci || current_user.can_delete_ci || current_user.can_view_ci || current_user.is_account_admin? || current_user.is_admin?
+
+    if is_current_user_admin && !current_user.occasional_agent? && AwsNativeAppDeprecation.exists?(current_account.id)
+      aws_acceptance_details = AwsNativeAppDeprecation.get(current_account.id)
+      unless aws_acceptance_details['agent_accepted'].present?
+        deprecation_time = Date.parse(aws_acceptance_details['deprecation_time'])
+        days_left = (deprecation_time - Time.now.utc.to_date).to_i
+        show_aws_deprecation_modal = days_left > 0
+      end
+    end
+%>
+
+<% if show_aws_deprecation_modal %>
+    <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+    <a  id="aws-native-app-deprecation-warning"
+        data-backdrop="static"
+        data-target="#aws-native-app-deprecation-warning-modal"
+        data-keyboard="false"
+        data-submit="false"
+        data-width="800px"
+        data-classes="persistent_modal modal-large"
+        data-template-header = ""
+        data-template-footer = ""
+        rel="freshdialog"
+        class="hide">
+    </a>
+
+    <div id="aws-native-app-deprecation-warning-modal" class="hide">
+        <div class="modal-content">
+            <div id="aws-native-app-main-container">
+                <div class="aws-native-app-modal-header">
+                    <h3 class="ellipsis modal-title" title="<%= I18n.t('awsnative_deprecation.modal_title')%>">
+                        <%= I18n.t('awsnative_deprecation.modal_title')%>
+                    </h3>
+                </div>
+                <div id="mig-warning-banner"></div>
+                <div class="aws-native-app-description">
+                    <div class="desc-title">
+                        <%= I18n.t('awsnative_deprecation.description_text') %>
+                    </div>
+                    <%= I18n.t('awsnative_deprecation.description_sub_text') %>
+                </div>
+                <div class="aws-native-app-main-container-footer">
+                    <button id="aws-native-app-request-support-btn" class="btn">
+                        <%= I18n.t('awsnative_deprecation.request_support_help') %>
+                    </button>
+                    <button id="aws-native-app-do-nothing-btn" class="btn">
+                        <%= I18n.t('awsnative_deprecation.do_nothing') %>
+                    </button>
+                </div>
+            </div>
+
+            <div class="aws-native-app-upgrade-info">
+                <div id="awsnative-app-agree-close-container" class="not-upgrating-risks hide">
+                    <div class="aws-native-app-modal-header">
+                        <a href="javascript:void(0)" class="back-btn"> 
+                            <span class='ficon-chevron-down'></span>
+                            <%= I18n.t(".back") %> 
+                        </a>
+                    </div>
+                    <p class="upgrade-title"> <%= I18n.t("awsnative_deprecation.do_nothing")%>! </p>
+                    <p class="upgrade-desc"> <%= I18n.t("awsnative_deprecation.warning_msg") %> <p>
+                    <div class="self-upgrade-confirmation">
+                        <input type="checkbox" id="i-understand">
+                        <label for="i-understand"><%= sanitize I18n.t("awsnative_deprecation.i_understand_risks") %></label>
+                    </div>
+                    <button id="aws-native-app-deprecation-warning-modal-submit" class="configure-btn btn btn-primary disabled" data-submit="modal">
+                        <%= I18n.t('awsnative_deprecation.agree_and_close')%>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <%= javascript_tag do %>
+        jQuery(document).ready(function() {
+
+            var makeAWSAppDeprecationAPIRequest = function(isSupportHelpNeeded = false) {
+                var toasterOptions = { target: jQuery('body').hasClass('ember-application-body') ? '#ember-body-content' : '#body-container', timeOut: 5000 };
+                privateApiAjax({
+                    type: 'POST',
+                    url: API_V2_PATH+'/aws-native-app-deprecation-configuration',
+                    datatype: "JSON",
+                    data: ItilUtil.jsonStringifyWrapper({ support_help_needed: isSupportHelpNeeded}),
+                    success: function(data, status, xhr) {
+                        trapFocusInsideModal.detachEvents();
+                        jQuery(document).off('.aws_native_app_force_deprecation');
+                        jQuery('#aws-native-app-deprecation-warning-modal').modal('hide');
+                        jQuery(document).off(".stop_esc_event");
+                    },
+                    error: function(xhr, status, error) {
+                        toastr.error('<%= I18n.t('awsnative_deprecation.support_help_error') %>', '', toasterOptions);
+                    },
+                });
+            };
+
+            var $awsNativeAppDeprecationWarningModal = jQuery('#aws-native-app-deprecation-warning-modal');
+            var $awsNativeAppDeprecationPopupBtn = jQuery('#aws-native-app-deprecation-warning');
+
+            var $awsNativeAppMainContainer = jQuery('#aws-native-app-main-container');
+            var $awsNativeAppSupportContainer = jQuery('#awsnative-app-support-container');
+            var $awsNativeAppAgreeCloseContainer = jQuery('#awsnative-app-agree-close-container');
+            $awsNativeAppDeprecationWarningModal.find('#mig-warning-banner').fsBanner({
+                content: '<%= sanitize escape_javascript(I18n.t("awsnative_deprecation.warning_banner_info")) %>',
+                canClose: false,
+                type: 'error',
+            });
+
+            jQuery(document).on("keydown.stop_esc_event",function(e) {
+                if(event.keyCode == 27 || e.keyCode == 27){
+                    event.stopImmediatePropagation();
+                    e.stopImmediatePropagation();
+                }
+            });
+
+            $awsNativeAppDeprecationPopupBtn.click();
+
+            $awsNativeAppDeprecationWarningModal.find('#aws-native-app-request-support-btn').click(function(){
+                var url = "https://support.freshservice.com/en/support/solutions/articles/50000005513-deprecation-of-amazon-web-services-marketplace-app";
+                window.open(url, '_blank');
+                makeAWSAppDeprecationAPIRequest(true);
+            });
+
+            $awsNativeAppDeprecationWarningModal.find('#aws-native-app-do-nothing-btn').click(function(){
+                $awsNativeAppMainContainer.hide();
+                $awsNativeAppAgreeCloseContainer.show();
+                <%# TODO [CLEANUP_CLASSIC_UI]: Remove width assignment %>
+                jQuery('.persistent_modal').css("width", "680px");
+            });
+
+             $awsNativeAppDeprecationWarningModal.find('.back-btn').click(function(){
+                $awsNativeAppMainContainer.show();
+                $awsNativeAppAgreeCloseContainer.hide();
+                $awsNativeAppSupportContainer.hide();
+                <%# TODO [CLEANUP_CLASSIC_UI]: Remove width assignment %>
+                jQuery('.persistent_modal').css("width", "800px");
+            });
+
+            var trapFocusInsideModal = new ItilUtil.TrapFocusInsideModal('#aws-native-app-deprecation-warning-modal');
+            trapFocusInsideModal.init();
+            var agreeForSelfServe;
+            $awsNativeAppDeprecationWarningModal.find('#i-understand').click(function(){
+                agreeForSelfServe = jQuery(this).prop('checked');
+                jQuery('#aws-native-app-deprecation-warning-modal-submit').toggleClass('disabled', !agreeForSelfServe);
+                trapFocusInsideModal.lastFocusableEleInModal = document.getElementById('aws-native-app-deprecation-warning-modal-submit');
+            });
+
+            jQuery(document).on('click.aws_native_app_force_deprecation', '#aws-native-app-deprecation-warning-modal .configure-btn', function(e) {
+                if(agreeForSelfServe){
+                    makeAWSAppDeprecationAPIRequest(false);
+                }
+            });
+        });
+    <% end %>
+<% end %>
+

@@ -1,0 +1,2 @@
+var EventAPI = ProtoClass.create({
+});

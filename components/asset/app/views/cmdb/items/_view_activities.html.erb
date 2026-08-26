@@ -1,0 +1,265 @@
+
+<div id="activity">
+	<% @item = @config_item if defined? @config_item %>
+	<%if @config_item %>
+		<div id="cmdb-activities">
+			
+			<div class="filter-toolbar pb24 <%= @activities.present? ? 'has-data' : '' %>">
+				<% if current_account.asset_activity_filter? %>
+					<h3><%= t('cmdb.activities.asset_activity') %></h3>
+					<a class="btn-link reset-filter-btn"><i class="ficon-refresh1 fsize-18 pr4"></i> <%= t('search.reset_filter') %></a>
+				<% end %>
+				<% if current_user.privilege?(:export_ci, @config_item)%>
+   						<button class="btn-link tooltip activity-export-btn btn-bold mr8" title="<%= t('common.export_text') %>">
+      					 	<%= image_tag asset_path("itil/export-data.svg"), 'data-type' => 'logo', width: "16px", height: "16px" %>
+           				 	<span><%= t('export_data.export') %></span>
+    					 </button>
+				<% end %>
+
+				<% if current_account.asset_activity_filter? %>
+					<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+					<button id="filter_activities_toggle" data-width="560px" data-classes="modal-medium" class="btn-link btn-bold"
+						title="<%= t('cmdb.activities.filter_activity') %>" 
+						data-submit-label="<%= t('apply')%>" data-close-label="<%= t('cancel') %>"
+						data-close-on-submit="true" data-backdrop="static"
+						data-target="#asset-filter-activities" rel="freshdialog"><i class="ficon-filter fsize-18 pr4"></i> <%= t('filter') %></button>
+				<% end %>
+			</div>
+
+			<% if current_account.asset_activity_filter? %>
+				<div id="asset-filter-activities" class="hide pb16 pt8">
+					<div class="row-fluid">
+						<label class="category-heading"><%= t('custom_reports.operator.date_operator.date_range') %></label>
+						<% date_opts = get_date_options('date') %>
+						<%= render :partial => "/cmdb/items/containers/single_select", locals: { c_hash: { ff_name: "filter_date_range", :container => :boolean }, options: date_opts, selected_val: 'any_time', name: 'filter_date_range' } %>
+					</div>
+					<div class="row-fluid mt16 pb4">
+						<label class="category-heading"><%= t('cmdb.activities.events_performed_by') %></label>
+						<div class="span3">
+							<input type="radio" id="include-users" name="event_actors" value="include" checked="true"/>
+							<label for="include-users" class="inline-block pb0"><%= I18n.t('cmdb.activities.include') %></label>
+						</div>
+						<div class="span3">
+							<input type="radio" id="exclude-users" name="event_actors" value="exclude"/>
+							<label for="exclude-users" class="inline-block pb0"><%= I18n.t('cmdb.activities.exclude') %></label>
+						</div>
+					</div>
+					<%= render :partial => "helpdesk/shared/autocomplete_select",
+						:locals => {
+							url: "/search/autocomplete/requesters",
+							container: "autocomplete_requester",
+							autoCompletePlaceHolder: 'cmdb.activities.search_users',
+							noMatchesString: 'js_translations.requesters_groups.no_matching_users_found',
+							objectName: {
+								singular: 'users.activations.user',
+								plural: 'users.activations.users'
+							},
+							selected_values: [],
+							max_limit: 20
+						}
+					%>
+					<%= select_tag "discovery_sources", options_for_select(Cmdb::CmdbHelper::DISCOVERY_AUTHORS_LABEL.invert(), selected = nil ),
+						{ :class => "select2 w100 pt8 input-xlarge input-flexi", :multiple => :multiple, :placeholder => t('cmdb.activities.search_discovery_sources') } %>
+				</div>
+			<% end %>
+			
+
+			<div id="itil-activities-list">
+				<%= render :partial => "/cmdb/items/view_activity_items" %>
+			</div>
+		</div>
+		<script type= "text/javascript">
+			jQuery(document).ready( function($) {
+				var container = $('#cmdb-activities'),
+					filterDateFormat = getDateFormat("filter_format"),
+					appliedFilterValues;
+				var paramsObj = {id: "<%= @config_item.display_id %>", paginate: "true", type: "activities"};
+				var apiArg = {
+					start_token:  "<%= @activities.last[:start_token] if @activities.try(:last) %>",
+					start_time:  "<%= @activities.last[:before_time] if @activities.try(:last) %>",
+				};
+				var cmdb_pageless_config = {
+					url: '<%= activities_cmdb_item_path %>',
+					loaderHtml: '<div class="loading-box event-type-loading"></div>',
+					currentPage: 1,
+					container: '#itil-activities-list',
+					dataType: 'html',
+					pagination: '',
+					params: jQuery.extend({}, paramsObj, apiArg),
+					complete: function(data, settings){
+						var start_token = jQuery(data).find('.start_token').last().text().trim();
+						settings.params['start_token'] = start_token;
+						settings.params['start_time'] = jQuery(data).find('.before_time').last().text().trim();
+						if (!start_token){
+							jQuery('#itil-activities-list').off('.pageless');
+						}
+						var isActivityPresent = $('.activity-log').length > 0;
+						container.find('.filter-toolbar').toggleClass('has-data', isActivityPresent);
+					}
+				}
+
+				<% if current_account.asset_activity_filter? %>
+				
+				function toggleFilterContainer() {
+					container.find('.filter-toolbar').toggleClass('filter-applied', appliedFilterValues && appliedFilterValues.length ? true : false);
+				}
+
+				function getFilterData() {
+					var assetActivityFilterData = ItilUtil.localstorage.get('cmdb_asset_activity_filter');
+					if(assetActivityFilterData && assetActivityFilterData[<%= @config_item.id %>]) {
+						try {
+							return JSON.parse(assetActivityFilterData[<%= @config_item.id %>]);
+						} catch {
+							setFilterData(null);
+							return null;
+						}
+					}
+				}
+
+				function setFilterData(filterData) {
+					var assetActivityFilterData = ItilUtil.localstorage.get('cmdb_asset_activity_filter');
+					if(!assetActivityFilterData) {
+						assetActivityFilterData = {};
+					}
+					if(!filterData) {
+						delete assetActivityFilterData[<%= @config_item.id %>];
+					} else {
+						assetActivityFilterData[<%= @config_item.id %>] = filterData;
+					}
+					ItilUtil.localstorage.set('cmdb_asset_activity_filter', assetActivityFilterData);
+				}
+
+				function getFilterCondition(name, value, operator) {
+					return {
+						condition: name, operator: operator || 'is_greater_than', value
+					}
+				}
+
+				function applyFilter(event) {
+					var filter = [],
+						filterContainer = $('#asset-filter-activities'),
+						dateRange = filterContainer.find('select#filter_date_range').val(),
+						eventActors = filterContainer.find('#autocomplete_requester_filter').select2('data'),
+						discoverySources = filterContainer.find('#discovery_sources').select2('data').map(function(obj) { return {id: obj.id, value: obj.text} }),
+						eventActorsOperator = filterContainer.find("input[name=event_actors]:checked").val();
+
+					if(dateRange && dateRange !== 'any_time') {
+						if(dateRange === 'set_date') dateRange = filterContainer.find('input#filter_date_range').val();
+						filter.push(getFilterCondition('date_range', dateRange));
+					}
+
+					if(eventActors.length) filter.push(getFilterCondition('event_actors', eventActors, eventActorsOperator));
+
+					if(discoverySources.length) filter.push(getFilterCondition('discovery_sources', discoverySources, eventActorsOperator));
+
+					appliedFilterValues = filter;
+
+					event && toggleFilterContainer();
+					cmdb_pageless_config.currentPage = 0;
+
+					if(filter.length) {
+						cmdb_pageless_config.params.filter = ItilUtil.jsonStringifyWrapper(filter);
+						setFilterData(cmdb_pageless_config.params.filter);
+					} else {
+						cmdb_pageless_config.params.filter = [];
+						setFilterData(null);
+					}
+					cmdb_pageless_config.params.start_token = null;
+					container.find('#pageless-loader').remove();
+					container.find('#itil-activities-list').html('');
+					container.find('.filter-toolbar').toggleClass('has-data', false);
+					container.find('#itil-activities-list').pageless(jQuery.extend({}, cmdb_pageless_config));
+				}
+
+				function resetFilter() {
+					preFillFilterValues([
+						getFilterCondition('date_range', 'any_time'),
+						getFilterCondition('discovery_sources', [], 'include'),
+						getFilterCondition('event_actors', [], 'include')
+					]);
+					appliedFilterValues = [];
+					toggleFilterContainer();
+					applyFilter();
+				}
+
+				function preFillFilterValues(filters) {
+					var filterContainer = $('#asset-filter-activities');
+					filters && filters.forEach(f => {
+						if(f.condition === 'date_range' && f.value.split('-').length === 2) {
+							filterContainer.find('select#filter_date_range').select2('val', 'set_date');
+							filterContainer.find('.date_value_container').toggleClass('hide', false);
+							filterContainer.find('input#filter_date_range').val(f.value);
+						} else if (f.condition === 'date_range') {
+							filterContainer.find('select#filter_date_range').select2('val', f.value);
+							filterContainer.find('.date_value_container').toggleClass('hide', true);
+						} else if (f.condition === 'event_actors') {
+							filterContainer.find("input[name=event_actors]#" + f.operator + "-users").attr('checked', true);
+							f.value && filterContainer.find("#autocomplete_requester_filter").select2('data', f.value);
+						} else if (f.condition === 'discovery_sources') {
+							filterContainer.find("input[name=event_actors]#" + f.operator + "-users").attr('checked', true);
+							f.value && filterContainer.find("#discovery_sources").select2('data', f.value.map(function(obj) { return {id: obj.id, text: obj.value} }));
+						}
+					});
+				}
+
+				function initFilterActivites() {
+					container.find('.reset-filter-btn').on('click', resetFilter);
+					container.find('#filter_activities_toggle').on('click', toggleFilterModal);
+					$(document).on('click', '#asset-filter-activities-submit', applyFilter);
+					appliedFilterValues = getFilterData();
+					toggleFilterContainer();
+				}
+
+				function toggleFilterModal() {
+					var todayDate = moment().format(filterDateFormat);
+					var filterContainer = $('#asset-filter-activities');
+					filterContainer.find('.date_options').off().on('change', function(e) {
+						filterContainer.find('.date_value_container').toggleClass('hide', e.val !== 'set_date');
+						if(e.val === 'set_date' && filterContainer.find('.date_value_container').val() === '')
+							filterContainer.find('input#filter_date_range').val(todayDate + ' - ' + todayDate);
+					});
+					filterContainer.find('.date_value').bootstrapDaterangepicker({
+						minDate: moment('2011-01-01', 'YYYY-MM-DD').toDate(),
+						maxDate: new Date(),
+						format: filterDateFormat,
+						dateLimit: { months: 12 }
+					});
+					container.find('.date_value_container').toggleClass('hide', true);
+					$('.ranges').hide();
+					preFillFilterValues(appliedFilterValues);
+				}
+
+				initFilterActivites();
+				<% end %>
+
+				if(apiArg.start_token) {
+					jQuery('#itil-activities-list').pageless(jQuery.extend({}, cmdb_pageless_config));
+				} else {
+					jQuery('#itil-activities-list').append(jQuery("<div>", {class:"hide"}));
+				}
+				jQuery(".activity-export-btn").off("click").on("click.export_activities", function(e) {
+					var url = API_V2_PATH + "/asset_activities/" + "<%=@config_item.display_id.to_s%>" + "/export_activities";
+					if(<%= current_account.asset_activity_filter? %> && appliedFilterValues && appliedFilterValues.length)
+						url += '?filter=' + encodeURIComponent(ItilUtil.jsonStringifyWrapper(appliedFilterValues));
+					privateApiAjax({
+						url,
+						type: "GET",
+						dataType: "json",
+						success: function(res){
+							var successMessage = "<%= t('export_data.activities_export_message', assetName:  @item.name).html_safe %>";
+							toastr.info(successMessage);
+						},
+						error: function(err){
+							toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+						}
+					});
+				});
+			});
+
+			jQuery(document).on('click', '.see_all', function(){
+				jQuery(this).parents(".timeline-activity").find(".sub-activity").toggle();
+				jQuery(this).text((jQuery(this).text() === '<%= t('js_translations.ticket_details_page.view_more')%>' ? '<%= t('js_translations.ticket_details_page.view_less')%>' : '<%= t('js_translations.ticket_details_page.view_more')%>'));    
+			})
+		</script>
+	<% end %>
+</div>

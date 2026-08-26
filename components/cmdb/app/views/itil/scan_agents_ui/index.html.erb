@@ -1,0 +1,408 @@
+<%= javascript_include_tag :'cdn/data_table'  %>	
+<%= javascript_include_tag :'cdn/data_table_plugins'  %>
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :page_title => t('itil.probe.discovery'), :redirect_to_admin => true, :force_admin => true, :show_button => false, :no_sticky_header => true) %>
+<% end %>
+<div class="discovery_home">
+	<%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t('itil.probe.discovery'), :redirect_to_admin => true, :force_admin => true, :show_button => false) %>
+	<div class="itil_probe_tabs">
+		<a class="tab_items active" href="/itil/scan_agents_ui" ><span class="selected"><%=t('scan_agent.agent')%></span>
+        <div class="active-indicator"></div>
+        </a>
+		<a class="tab_items" href="/itil/probes_ui"><span class=""><%=t('scan_agent.probe')%> </span>
+        <div class="active-indicator"></div></a>
+		<a  href="<%=cmdb_ad_user_field_mappings_path%>" class="btn btn-primary settings_btn"><%=t('itil.probe.settings.probe_settings')%></a>
+	</div>
+    <%= render :partial => 'itil/itam_advanced_banner', :locals => { :message => I18n.t('itil.scan_agent.itam_advanced_banner_msg').html_safe } %>
+	<%if @items_count == 0 %>
+		<%= render :partial => "/itil/scan_agents_ui/download_and_install_agents"%>
+	<%else%>
+	<% content_for :sidebar do %>
+		<%= render :partial => "download_sidebar"%>
+	<% end %>
+	<div id="agent_scan_wrapper" >
+		<div class="clear"></div>
+		<div>
+		    <table id="scan_agents_data_table" class="row-fluid cmdb-item-list"> 
+			    <thead>
+			    	<tr>
+						<% if Account.current.itam_advanced? %><th></th><% else %><th><input id="select_all" type="checkbox"></th><% end %>
+						<th><%=t('scan_agent.machine_name')%></th>
+						<th><%=t('portal.assets.asset_type')%></th>
+						<th><%=t('cmdb.items.asset_state')%></th>
+						<th><%=t('scan_agent.version')%></th>
+						<th><%=t('scan_agent.last_sync')%></th>
+						<th><%=t('ci_type_fields.default_os')%></th>
+						<th><%=t('scan_agent.used_by')%></th>
+						<th><%=t('js_translations.cmdb.serial_number')%></th>
+					</tr>
+				</thead>
+		    </table>
+		</div>
+	</div>
+	 <%end%>
+ </div>
+
+	<%= javascript_tag do%>
+
+		var table_header = <%= raw table_headers.to_json %>;
+		// Data Table init
+
+		var mdataId = 0, chk_boxes = [],
+			colMinWidth = '200px',
+			bSortIndex = {
+				'name':  1,
+				'user_name':  2,
+				'operating_system':  3,
+				'scan_agent_updated_at':  4,
+			},
+			bSortable = {
+				1: 'name', // machine_name
+				5: 'scan_agent_updated_at', // last_sync
+				6: 'operating_system', // os
+				7: 'user_name', // used_by
+			}, colWidth = {
+				0: '40px', // checkbox
+				1: '250px' // machine_name
+			},
+			aoColumnDefs = [], 
+			commonRowRenderFunc = function(i, aaData, item) {
+				if ( i === 0 ) {  // checkbox
+					window.mdataId = item.id; 
+					t = (<%= Account.current.itam_advanced? %>) ? '' : '<input type="checkbox" id="'+item.id+'" class="chkbox" />'; 
+					if(item.uninstalled){
+						t = '<span class="ficon-uninstall tooltip" title="Scheduled for uninstall"></span>'; 
+					}
+					return t;
+				} else if ( i === 1 ) { // machine_name
+					return '<a href="/cmdb/items/'+item.id+'" title="'+ItilUtil.escapeSpecialChars(item.machine_name) +'" class="tooltip">' + ItilUtil.escapeSpecialChars(item.machine_name) + '</a>';
+				}
+				return item ? '<span title="'+ItilUtil.escapeSpecialChars(item)+'">' + ItilUtil.escapeSpecialChars(item) + '</span>' : '--';
+			};
+		table_header.forEach(function(_, i) {
+			aoColumnDefs.push({
+				aTargets: [i],
+				sWidth: colWidth[i] ? colWidth[i] : colMinWidth,
+				bSortable: bSortable[i] ? true : false,
+				fnRender: commonRowRenderFunc.bind(this, i)
+			});
+		});
+
+		var oTable = jQuery('#scan_agents_data_table').dataTable({
+			"sAjaxSource": "/itil/scan_agents_ui/filter_scan_agents",
+			"sServerMethod": "POST",
+			"fnServerData": function ( sSource, aoData, fnCallback ) {
+				var settings = this.fnSettings(),
+					sortColName = bSortable[settings.aaSorting[0][0]];
+					sortCol = aoData.find(function(c) {
+						return c.name === 'iSortCol_0'
+					});
+				sortCol && (sortCol.value = bSortIndex[sortColName]);
+				aoData.push({ "name": "iSortCol_0_name", "value": sortColName });
+				aoData.push({ "name": "scan_agent_filter", "value" : jQuery("#scan_agents_filter").val() } )
+				jQuery.post(sSource, aoData, function (json) {
+					fnCallback(json);
+					selectAllInit();
+					if(json.iTotalRecords <= 50)
+						jQuery('#scan_agents_data_table_wrapper .paging_full_numbers:last').hide();
+				}, 'json');
+			},
+			"bProcessing": true,
+			"bServerSide": true,
+			"bAutoWidth": false,
+			"aoColumns": table_header,
+			"sDom": '<"tbl-ctrls clearfix"f<"custom_buttons floatl"><"custom_paginate floatr pb8"pi><"flash_message clear">rt>p',
+			"oLanguage": {
+				"sPrevious": "",
+				"sNext": "",
+				"sSearch": "",
+				"sProcessing": "<%= I18n.t('cmdb.search_processing') %>",
+				"sInfo": "<%= I18n.t('cmdb.items.showing_label') %> _START_ <%= I18n.t('cmdb.items.showing_to_label') %> _END_ <%= I18n.t('cmdb.items.showing_of_label') %> _TOTAL_",
+				"paginate": {
+					"sPrevious": "",
+					"sNext": ""
+				}
+			},
+			"sPaginationType": "full_numbers",
+			"iDisplayLength": 50,	
+			"sProcessing": "",
+			"multipleSelection": true,
+			"fnCreatedRow": function( nRow, aData, iDataIndex ) {
+				var row = jQuery(nRow);
+				if(row.find(".ficon-uninstall").length){
+					row.addClass("uninstalled-row");
+				}
+			},
+			aoColumnDefs
+		});
+
+		
+
+		var a = '<%=escape_javascript(select_tag("scan_agents_filter",options_for_select(filter_options)))%>';
+		jQuery('.custom_buttons')
+			.append('<span>Showing : </span>')
+			.append('<span id="agent_scan_filter_container">'+ a + '</span>');
+		if(<%= !Account.current.itam_advanced? %>){
+			jQuery('.custom_buttons').append('<a id="uninstall_multiple" class="btn disabled floatr" > <%= I18n.t('itil.scan_agent.uninstall_btn') %> </a>');
+		}
+
+
+		 
+		 function select2Init(){
+		 		jQuery("#scan_agents_filter").select2({
+			     dropdownCssClass: "scan_agents_filter",
+			     minimumResultsForSearch: -1
+		 		});
+		 }
+
+		 setTimeout(select2Init, 5000);
+
+		<!-- #TODO - Ui - yes or no option before uninstall  -->
+		jQuery(document).on('click', '.uninstall', function(){
+
+			jQuery(".flash_message").hide();
+
+			jQuery.ajax({
+					url: '/itil/scan_agents_ui/uninstall',
+					data: {id: jQuery(this).data('id')},
+					type: "POST",
+					datatype: "JSON",
+			  		success: function(result){
+			  			var msg = "Has been queued for uninstall. Will be uninstalled next time";
+			  			if(!result.success)	{
+							msg = '<p>'+result.message+'</p>';
+						}
+						displayFlashNotice(msg);
+					}
+			});
+		});
+
+		jQuery(".custom_buttons").on('change', "#scan_agents_filter", function(){
+			oTable.fnDraw();
+		});
+
+
+
+
+		jQuery('#uninstall_multiple').click(function(){
+					jQuery(".flash_message").hide();
+
+		      		items_to_uninstall = checkedItems();
+					var table_settings = oTable.fnSettings();
+					var msg = '<p>'+'The selected agent(s) have been scheduled for uninstall.'+'</p>';
+					if(table_settings._iDisplayLength == 0){
+						var page = 1;
+					}else{
+						var page = table_settings._iDisplayStart/table_settings._iDisplayLength + 1;
+					}
+		    		jQuery.ajax({
+		       			url: '/itil/scan_agents_ui/uninstall',
+		       			data: {ids: items_to_uninstall, page: page},
+		       			type: "POST",
+		       			datatype: "JSON",
+					  	success: function(result){
+					  		if(items_to_uninstall.length == 1)
+					  	    	var msg = "<%= I18n.t('itil.scan_agent.schd_agent_uninstall_msg') %>";
+				  	    	else
+				  	    		var msg = "<%= I18n.t('itil.scan_agent.schd_agents_uninstall_msg') %>";
+				  	    	
+					  		if(!result.success)	{
+								msg = '<p>'+result.message+'</p>';
+							}
+							jQuery(".flash_message").hide();
+							displayFlashNotice(msg);
+		        		}
+		   			});
+		    	});
+		// **** SelectAll Toggle **** //
+
+		function getTotalAgents(){
+			var totalAgents = jQuery("#scan_agents_data_table_info").text();
+				var t = totalAgents.lastIndexOf(" ");
+				totalAgents = totalAgents.substring(t+1,totalAgents.length);
+				return totalAgents;
+		}
+
+		selectAllInit = function(){
+
+				var totalAgents = getTotalAgents();
+		    jQuery('#select_all').click(function() {
+		    	var checkAll = jQuery(this).prop('checked');
+
+		    	if(checkAll){
+		    		if(oTable.fnSettings()._iRecordsTotal > 0)	{
+		    			showOptions();
+		    			jQuery('.chkbox').prop('checked', true);
+		    			jQuery(".flash_message").text(I18n.t('js_translations.itil.scan_agent.selected', {count: jQuery('.chkbox:checked').length, max_count: totalAgents})).show();
+		    		}
+		    	}
+				else {
+				jQuery(".flash_message").hide();
+					hideOptions();
+					jQuery('.chkbox').prop('checked', false);
+					chk_boxes = [];
+				}
+			});
+
+			jQuery('.chkbox').on('click', function(){
+				var totalAgents = getTotalAgents();
+				if(jQuery('.chkbox:checked').length == 0){
+					jQuery(".flash_message").hide();
+					hideOptions();
+
+				}else{
+					jQuery(".flash_message").text(I18n.t('js_translations.itil.scan_agent.selected', {count: jQuery('.chkbox:checked').length, max_count: totalAgents})).show();
+					showOptions();
+				}
+				  
+
+		        if(jQuery('.chkbox').length == jQuery('.chkbox:checked').length){
+		        	jQuery('#select_all').prop('checked', true);
+		        }
+		        else {
+		        	jQuery('#select_all').removeAttr('checked');
+		        	chk_boxes = [];
+		        }
+			});
+
+			checkedItems = function(){
+				jQuery('.chkbox:checked').each(function(index){
+					chk_boxes[index] = jQuery(this).attr('id');
+				});
+				return chk_boxes;
+			}
+
+			resetItems = function(){
+				jQuery('#select_all:checked').removeAttr("checked");
+				jQuery('.chkbox:checked').removeAttr("checked");
+				hideOptions();
+				chk_boxes=[];
+			}
+
+		}
+
+
+
+		function showOptions()	{
+			if(jQuery('#uninstall_multiple').is(":visible"))	{
+				jQuery('#uninstall_multiple').removeClass('disabled')
+			} else {
+				jQuery('#restore, #destroy').removeClass('disabled');
+				//jQuery('#clear_trash').addClass('disabled');
+			}
+		}
+
+		function hideOptions()	{
+			if(jQuery('#uninstall_multiple').is(":visible"))	{
+				jQuery('#uninstall_multiple').addClass('disabled')
+			} else {
+				jQuery('#restore, #destroy').addClass('disabled');
+				//jQuery('#clear_trash').removeClass('disabled');
+			}
+		}
+
+
+		function startDownload(osVal){
+			jQuery.ajax({
+            url: "discovery/start_dload/"+osVal,
+            type: "get",
+            success: function(data) {
+            	initPolling();
+            },
+            error: function(XMLHttpRequest, textStatus, errorThrown) {
+            	stopPolling();
+                console.log("Status: " + textStatus);
+                console.log("Error: " + errorThrown);
+            }
+        });
+		}
+		var pollingInterval, download_success = false;
+		function stopPolling() {
+			jQuery("#probe_download span:last").text("<%= I18n.t('itil.scan_agent.download_agent') %>");
+			clearInterval(pollingInterval);
+			if(!download_success)
+				jQuery("#download_fail").show();
+		}
+		function initPolling(){
+			pollingInterval = setInterval(initProbeDownload, 5000);
+			setTimeout(stopPolling, 60*1000); //60 seconds
+		}
+
+		jQuery(".radio-button-wrapper input[type='radio']").on("change",function(){
+
+			var osVal = jQuery('input[type="radio"]:checked').val();
+			jQuery(".installation-instructions-wrapper").find("#"+osVal).show().siblings(".installation-instructions-item").hide();
+		})
+		var pollingFlag;
+
+		function initProbeDownload(){
+			 var osVal = jQuery('input[type="radio"]:checked').val();
+			 jQuery.ajax({
+            url: "discovery/agent_exist/"+osVal,
+            type: "get",
+            success: function(data) {
+                if(data.exist){
+                  download_success = true;
+                  stopPolling();
+                  jQuery("#probe_download").removeClass("disabled");
+                	window.location.replace("discovery/dload_agent/"+osVal);
+
+                }else{
+                	if(pollingFlag){
+                		startDownload(osVal);
+                		pollingFlag = false;
+                	}
+                }
+            },
+            error: function(XMLHttpRequest, textStatus, errorThrown) {
+                console.log("Status: " + textStatus);
+                console.log("Error: " + errorThrown);
+            }
+        });
+			 return false;
+		}
+
+		jQuery("#probe_download").on("click",function(){
+			jQuery(this).addClass("disabled").find("span:last").text("<%= I18n.t('itil.scan_agent.downloading_agent') %>");
+			pollingFlag = true;
+			jQuery("#download_fail").hide();
+			initProbeDownload();
+		})
+
+
+		function displayFlashNotice(msg)	{
+			oTable.fnClearTable();
+			toastr.success(msg);
+			resetItems();
+		}
+		jQuery('.custom_paginate span').hide();
+		jQuery('.first').hide();
+		jQuery('.last').hide();
+		jQuery(".previous").html("Previous");
+		jQuery(".next").html("Next");
+		jQuery('#scan_agents_data_table').wrap('<div class="table-scroll-wrapper"></div>').wrap('<div class="table-wrapper"></div>');
+		jQuery('#scan_agents_data_table_wrapper').find('.table-scroll-wrapper').append('<div class="scroll-indicator"></div>');
+		jQuery('#scan_agents_data_table_previous').html("&#x25c0;");
+		jQuery('#scan_agents_data_table_next').html("&#x25b6;");
+		jQuery("#scan_agents_data_table_filter input").attr("placeholder","<%= I18n.t('itil.search') %>");
+
+		jQuery(document).ready(function(){
+			jQuery(".show_more").on("click",function(){
+				jQuery(this).hide();
+				jQuery(".show_hide_content").show();
+			})
+
+			jQuery(".show_less").on("click",function(){
+				jQuery(".show_hide_content").hide();
+				jQuery(".show_more").show();
+			})
+
+			
+	        jQuery('.probe_choices').change(function(){
+	            var val = jQuery(this).val();
+	            jQuery("[class*='platform-cls']").hide();
+	            jQuery("." + val + "-platform-cls").show();
+	        });
+
+		});
+	<%end%>

@@ -1,0 +1,882 @@
+<% content_for :layoutType do %>email_notification_edit<% end %>
+<% translation_key = @notification_type == 'user' ? 'ticket' : @notification_type %>
+<% readonly_mode = Account.current.msp? && !Workspace.current.global_workspace? && !@ws_specific_email_notifications %>
+<%change_translation = [:service_request_approval, :service_request_approved_or_rejected].include?(@email_notification.token) && @email_notification.token.to_s.gsub('service_request', 'ticket').to_sym %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :back_text => get_link_name, :back_url => resource_locator('email_notifications', :index, :notification_type => @email_notification.project_task? ? "project" : @notification_type), :page_title => change_translation.present?  ? CustomTranslate.by_strategy("itil.#{translation_key}.#{change_translation}") : CustomTranslate.by_strategy("itil.#{translation_key}.#{@email_notification.token}") , :show_button => false, :no_sticky_header => true) %>
+<% end %>
+<%
+    not_old_sandbox = !Account.current.old_sandbox?
+    has_restricted_placeholder = @has_restricted_placeholder
+    has_restricted_placeholder_access = User.current.privilege?(:manage_restricted_field_group_placeholders)
+    disable_input = not_old_sandbox && has_restricted_placeholder && !has_restricted_placeholder_access
+    banner_content = ''
+    if not_old_sandbox && has_restricted_placeholder
+	banner_content = has_restricted_placeholder_access ? I18n.t('js_translations.user_field_groups.banner.private_fields_used_warning') : I18n.t('js_translations.user_field_groups.banner.private_fields_access_warning')
+    end
+%>
+<%= javascript_include_tag :'cdn/esm-utils' %>
+<% notification_type = @email_notification.notification_type %>	
+<% is_default_reply_template = notification_type == EmailNotification::DEFAULT_REPLY_TEMPLATE %>
+<% rest_group_exist_and_new_ticket_notify = (notification_type == EmailNotification::NEW_TICKET) && current_account.secret_groups_enabled? && current_account.groups_from_cache.any? { |group| group.restricted? }%>
+<%= javascript_tag do %>
+	jQuery(document).ready(function(){
+		// validation for reminder hours input
+		jQuery("#reminder_interval_default").blur(function(){
+			validate_reminder_hours();
+		});
+	
+	if(jQuery('#email-approval-check-box').is(':checked')) {
+		jQuery('.email-preview-btn').show();
+	}
+
+	<% if disable_input.present? %>
+			jQuery('.notif_form').addClass('inaccessble-pf-used');
+			jQuery('#description_default_save').addClass('disabled');
+	<% end %>
+
+	jQuery('.email-preview-btn').on('click', function() {
+		var tabPane = jQuery(this.closest('.tab-pane'));
+		var editor = tabPane.find('.redactor_editor');
+		var currentContent = editor.html();
+		setTimeout(function() {
+			jQuery('.email-preview-modal .email-preview-container').html(currentContent);	
+		}, 0)
+	})
+
+	jQuery('#email-approval-check-box').on('click', function () {
+		var isChecked = jQuery(this).is(':checked');
+		jQuery('.email-approval-toggle').prop('checked', isChecked);
+		var tabPane = this.closest('.tab-pane');
+		var previewButton = jQuery('.email-preview-btn');
+		if(isChecked) {
+			previewButton.show();
+		} else {
+			previewButton.hide();
+		}
+	});
+   
+		// Search languages in dropdown
+		var is_default_reply_template =  <%=is_default_reply_template %>;
+
+		if(is_default_reply_template) {
+			jQuery("#account_quoted_text").itoggle();
+		}
+
+    	jQuery('#language_search input').on("input",function(){
+    		var term = jQuery(this).val();
+    		var li_items =jQuery(this).parents('#language-tab').find("li");
+    		jQuery(this).parents('#language-tab').find('#no_row').remove();
+    		li_items.each(function(index, item){
+    			var item_text =jQuery(item).find('a').text();
+    			if(item_text.toUpperCase().indexOf(term.toUpperCase()) >= 0)
+    				jQuery(item).show();
+    			else
+    				jQuery(item).hide();
+    		});
+    		if(li_items.find(":visible").length == 0 && term != ""){
+    			var first_ele = jQuery(this).parents('#language-tab').find("li:first");
+    			var div = jQuery('<div>').addClass("pl15").attr("id", "no_row").text("No matches found");
+    			first_ele.before(div);
+    		}
+    	});
+
+    	function handle_reply_template(){
+    		if(is_default_reply_template ){
+				setTimeout(function(){
+ 					jQuery('#'+ current_tab ).data("redactor").focusOnCursor();
+ 				}, 500);
+			}
+    	}
+
+	    //For clearing results
+		jQuery('.list-page.email-notification-edit #selected_language').click(function(){
+			var input =  jQuery(this).parents(".list-page.email-notification-edit").find("#language-tab .select2-input");
+			input.val("").trigger("input");
+			var selected_txt = jQuery('#selected_language .language_name_display').text().trim();
+			jQuery("#language-tab li").removeClass('selected');
+			jQuery('#language-tab li').each(function(index, item){
+				if(jQuery(item).find('a').text().trim() == selected_txt)
+				{
+					jQuery(this).addClass('selected');
+				}
+			});
+			jQuery('#language-tab #supported_languages_li_item').scrollTop(0);
+			var scroll_pos=jQuery('#language-tab').find("li.active").position().top;
+			jQuery('#language-tab #supported_languages_li_item').scrollTop(scroll_pos-41);
+		});
+
+		jQuery("#language-tab li").on('mouseover',function(){
+			jQuery(this).siblings().removeClass('selected');
+			jQuery(this).addClass('selected');
+		});
+
+    	jQuery('select#itil_email_notification_notification_settings_attributes_notify_before').select2({minimumResultsForSearch:10});
+    	var current_tab = 'description_default';
+
+		jQuery('[name=timer]').change(function() {
+		  var form_data = {};
+		  form_data[jQuery(this).data('type')] = jQuery(this).is(':checked');
+			jQuery.ajax({
+				type: "PUT",
+				url: jQuery(this).data('url'),
+				data: form_data,
+			});
+		});
+
+		jQuery('.link_placeholder').on("click", function(ev){
+		    ev.preventDefault();
+		    active_email_body= active_email_body || jQuery('#' + current_tab);
+		   jQuery('#place-dialog').show();	
+
+		});
+
+		jQuery('#agent_dialog_form').submit(function(){
+			var notifyAgents = $H();
+			notifyAgents.set( <%=@email_notification.id%> ,jQuery("#notify_agents_data").val());
+			jQuery("#NotifyAgents").val(notifyAgents.fs_toJSON());
+		});
+
+		function validate_reminder_hours(){
+			var value = jQuery("#reminder_interval_default").val();
+			if (value == undefined)
+				return true;
+			var regex = /^\d+$/;
+			if (!regex.test(value) || value < 1 || value > 72) {
+				jQuery('#reminder_error').show();
+				return false;
+			} else {
+				jQuery('#reminder_error').hide();
+				return true;
+			}
+		}
+
+	    jQuery(document).on('click','.email_notfn', function () {
+	    	var _this= jQuery('.notif_form:visible');
+	    	<% if @email_notification.asset_notification? %>
+				var obj = {optional:function(arg){return false}}; //Dummy object to bypass Optional Validation on //multimail method
+				var emails = ""
+				var multi_email_field = '[name="itil_email_notification[notification_settings_attributes][to_emails][]"]'
+				jQuery(multi_email_field).each(function(i, email) { emails = emails+ (i==0 ? "" : ",") + email.value
+				});
+				jQuery('label.error.notified_to_error').remove();
+				var isInvalidEmail = !jQuery.validator.methods.multiemail.call(obj, emails,jQuery(multi_email_field));
+				if(emails == "")
+				{
+					_this.find('ul.multi_value_field').after("<label class='error notified_to_error'><%= t('itil.email_notifications.to_empty_alert')%></label>");
+					return false;
+				}
+				else if(isInvalidEmail)
+				{
+					_this.find('ul.multi_value_field').after("<label class='error notified_to_error'><%= t('itil.email_notifications.multiemail_error')%></label>");
+					return false;
+				}
+			<% end %>
+
+      current_workspace_id = <%= Workspace.current.try(:display_id) || false %>;
+			var field = jQuery(this);
+			var lang = field.data('language');
+			if (jQuery('#subject_'+lang).valid() && validate_reminder_hours()) {
+				var redr = jQuery('#description_'+lang).data('redactor');
+				field.attr('disabled','true');
+				field.text(field.data('loadingText'));
+				var id = field.data('id');
+        var saveUrl = ESM_UTILS.url_generator(current_workspace_id, '/admin/email_notifications');
+				var contr = (lang == 'default') ? saveUrl : "/admin/dynamic_notification_templates";
+				var targetUrl = contr+"/"+id
+				var form  = jQuery('form#description_'+lang+'_form');
+				if(!jQuery(form.find("textarea")).data("remove-cursor"))				
+					form.trigger("customSubmit");
+				var serializedForm = form.serializeJSON();
+				// replaces <p> and <p style="">
+				var emptyMarginRegex = /<p(?:\s*style="")?>/g, zeroMarginTag = '<p style="margin:0;">';
+
+				if(serializedForm.itil_email_notification) {
+					if (serializedForm.itil_email_notification.requester_template) {
+						serializedForm.itil_email_notification.requester_template = serializedForm.itil_email_notification.requester_template.replace(emptyMarginRegex, zeroMarginTag);
+					} else if (serializedForm.itil_email_notification.agent_template) {
+						serializedForm.itil_email_notification.agent_template = serializedForm.itil_email_notification.agent_template.replace(emptyMarginRegex, zeroMarginTag);
+					}
+				}
+				
+				jQuery.ajax({
+					url: targetUrl,
+					type: "PUT",
+					contentType: 'application/json',
+					data: ItilUtil.jsonStringifyWrapper(serializedForm),
+
+					success: function(data){
+								if(lang=="default"){
+									location.reload();
+								}
+								if(data.success) {
+									if(data.url) {
+										window.location = data.url;
+									}
+									window.location.reload();
+								}
+								else if(data.msg) {
+										field.attr('disabled', false);
+										field.val(field.data('originalText'));
+										if(!data.success){
+											toastr.error(data.msg);
+										}else{
+											toastr.success(data.msg);
+										}
+										jQuery(document).scrollTop(0);
+									}
+								},
+
+					error: function(data){
+						console.log(data.responseText);
+						field.attr('disabled', false);
+						field.val(field.data('originalText'));
+
+	}
+				});
+			}
+		});
+
+  		if (<%=@supported_languages.blank? %>){
+			jQuery('#language-tab').hide();
+			jQuery('#last_saved_reset').hide();
+			if(<%=feature?(:dynamic_content)%>){
+			jQuery('#outdate_other_lang').hide();
+			}
+		}
+
+		var current_tab = 'description_default';
+		var current_language = 'default'; 
+		jQuery('#place-dialog').hide();
+		jQuery('.tab-pane').each(function() {
+			var tab_pane = jQuery(this);
+			if(tab_pane.find('.common-icon-outdated').length) {
+				jQuery('#' + tab_pane.data('lang') + '-tab' + ' .language_symbol').addClass('outdated');
+			} else if(tab_pane.find('.common-icons-updated').length < 1) {
+        		jQuery('#' + tab_pane.data('lang') + '-tab' + ' .language_symbol').addClass('unavailable');
+			}
+		});
+
+		function getLanguageSymbol(){
+			var languageSymbol = location.hash;
+			if(languageSymbol=="#default"){
+				return "<%= current_account.main_portal_from_cache.language[0,2] %>"; //replace with default symbol
+			}
+			languageSymbol = languageSymbol.substring(1,3);
+			return languageSymbol;
+		}
+
+		function changeSymbol(){
+			var languageSymbol = getLanguageSymbol();
+			if(languageSymbol){
+				jQuery("#selected_language .language_name").text(languageSymbol);
+			}
+		}
+
+		jQuery('.list-page-body form').unbind("submit").submit(function(event){
+			event.preventDefault();
+		});
+
+		jQuery(".email-notification-subject").keydown(function(event){
+			if (event.keyCode == 13) {
+            	jQuery("#description_default_save").trigger('click');
+         	}
+		});
+
+		jQuery('.list-page-body .tab-pane').keydown('.redactor_editor',function(event){
+			if (event.metaKey && event.keyCode == 13) {
+				jQuery("#description_default_save").trigger('click');
+			}
+		});
+		
+		jQuery(document).mouseup(function(e){
+		    if(jQuery(e.target).attr('id')=="selected_language" || jQuery(e.target).parents("#selected_language").length != 0 || jQuery(e.target).parent().attr('id')=="outdated_container_div"){
+		    	jQuery("#language-tab").toggle();
+		    }
+		    else if (jQuery( e.target ).parents("#language-tab").length == 0 ) {
+		        jQuery("#language-tab").hide();
+		    }
+		});
+
+		function getClass(_self){
+			return jQuery(_self).siblings(".language_symbol").attr("class");
+		}
+		
+		if(location.hash==""){
+			jQuery('#default.tab-pane').addClass('active');
+			show_elements();
+		}
+
+		function show_elements(){
+			jQuery('.language_holder,.list-page-header.admin_title, .sidepanel').removeClass('hide');
+			jQuery('#sticky_header .header-opt-menu , #sticky_header .buttons_container').removeClass('hide');
+			jQuery('#loader_box').remove();
+		}
+
+		function cleanText(html) {
+			return jQuery('<div>').html(html).text().trim();
+		}
+
+		jQuery('a[data-toggle="tab"]').on('show', function(e) {
+			var lang = location.hash;
+			lang = lang.substring(1);
+			jQuery(".language_name_display").text(jQuery(this).text());
+			jQuery("#language-tab").hide();
+			changeSymbol();
+			show_elements();
+			var data_id = lang=='default' ? <%= @email_notification.id %> : jQuery(".email_notfn[data-language='"+lang+"']").data('id');
+			jQuery('#description_default_save').data('language',lang).data('id',data_id);
+			if(!jQuery(this).hasClass("default_lang")){
+				jQuery('#default_help').show();	
+				jQuery('#default_help_show').hide();
+				jQuery('.hide-default').show();	
+				jQuery('#place-dialog').hide();
+			}else{
+				jQuery('#default_help').hide();	
+				jQuery('#default_help_show').hide();
+				jQuery('.hide-default').hide();
+			}
+
+			var className = getClass(this);
+			jQuery(".language_name_display").siblings(".language_symbol ").removeClass().addClass(className);
+
+			var previous_tab = jQuery(e.relatedTarget).data('content-id');
+			var previous_language = jQuery(e.relatedTarget).data('lang');
+			if(previous_tab == undefined) previous_tab="description_default";
+			if(previous_language == undefined) previous_language="default";
+			current_tab = jQuery(e.target).data('content-id');
+			current_language = jQuery(e.target).data('lang');
+			jQuery('.redactor_box').removeClass('redactor_focus');
+
+			if(current_tab == "description_default"){
+				jQuery('#default_help').hide();
+				jQuery('.hide-default').hide();	
+			}
+
+			var previous_message = jQuery("#"+previous_tab).val();
+			var previous_message_reset = jQuery("#reset_template_"+previous_language).data('html'); //update value from database here
+			var previous_subject = jQuery("#subject_"+previous_language).val();
+			var previous_subject_reset = jQuery("#reset_template_"+previous_language).data('subject');
+
+			if(previous_subject == "") previous_subject=undefined;
+			if(previous_message == "") previous_message=undefined;
+			if(previous_message_reset == "") previous_message_reset=undefined;
+			if(previous_subject_reset == "") previous_subject_reset=undefined;
+
+			if((cleanText(previous_message) != cleanText(previous_message_reset)) || (previous_subject != previous_subject_reset) ){
+				jQuery('#confirmation-link').click();
+				var footer = jQuery('#toggle-confirm').children('.modal-footer');
+				var proceed_btn = footer.children('[data-dismiss]');
+				var take_back_btn = footer.children('[data-submit]');
+				proceed_btn.off('click.email_notif');
+				take_back_btn.off('click.email_notif');
+				proceed_btn.on('click.email_notif', function(ev){
+					var reset_to = jQuery('#reset_template_'+previous_language).data("html");
+					jQuery('#description_'+previous_language).setCode(reset_to);
+					jQuery('#subject_'+previous_language).val(jQuery('#reset_template_'+previous_language).data("subject"));
+					active_email_body = jQuery("#subject_"+current_language).focus();
+				});
+
+				take_back_btn.on('click.email_notif', function(ev){
+					jQuery('#toggle-confirm').modal('hide');
+					jQuery('#'+previous_language+'-tab').tab('show');
+					jQuery('#toggle-confirm').modal('hide');
+					jQuery(".modal-backdrop").hide();
+				});
+			}
+
+			jQuery('.redactor_editor').on('click', function(){
+	            active_email_body = jQuery("#"+ current_tab);        
+	        }); 
+
+				jQuery('#default_help').click(function(ev){
+			  ev.preventDefault();
+				jQuery('#default_help').hide();
+				jQuery('.hide-default').hide();
+				jQuery('#default_help_show').show();
+			});
+
+			jQuery('#default_help_show').click(function(ev){
+				ev.preventDefault();
+				jQuery('#default_help_show').hide();
+				jQuery('.hide-default').show();
+				jQuery('#default_help').show();
+			});
+			handle_reply_template();
+		});
+		handle_reply_template();
+		<% if rest_group_exist_and_new_ticket_notify %>
+			//adding warning banner in new ticket create event page when the account has atleast one restricted group
+			jQuery(".agent-email-notify").fsBanner({
+				content: "<%= escape_javascript(t('email_notifications.agent_email_notifiy')) %>",
+				canClose: false,
+				type: 'warning',
+			});
+		<% end %>
+	});
+	function lookup(searchString, callback) { 
+	    new Ajax.Request('<%= autocomplete_helpdesk_authorizations_path %>?v='+searchString, { 
+		    method: "get",
+			onSuccess: function(response) {
+				var choices = $A();
+				response.responseJSON.results.each(function(item){
+					if(item.value == "") {
+						choices.push([item.id, item.id]);
+					} else {
+						choices.push([item.value +" <"+item.id+">", item.id]);
+					}
+	            });
+	            callback(choices);
+	        }
+		});
+	}
+	var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 10});
+	var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+<% end %>
+<% default_templates = [EmailNotification::DEFAULT_REPLY_TEMPLATE] %>
+<% portal_language = current_account.main_portal_from_cache.language[0,2] %>
+
+<div class="list-page email-notification-edit row-fluid">
+		<div id="sticky_header" rel="sticky" data-scroll-top = "true" class="tkt-details-sticky" data-collapsed="true" data-sticky-bottom="true">
+		  	<%= generate_breadcrumbs(params, nil, :ignore_path => true, :back_text => get_link_name, :back_url => resource_locator('email_notifications', :index, :notification_type => @email_notification.project_task? ? "project" : @notification_type), :page_title => change_translation.present?  ? CustomTranslate.by_strategy("itil.#{translation_key}.#{change_translation}") : CustomTranslate.by_strategy("itil.#{translation_key}.#{@email_notification.token}") , :show_button => false, :no_sticky_header => true) %>
+			<% unless readonly_mode %>
+				<div class="buttons_container hide pull-right">
+					<%= link_to t('cancel'), resource_locator('email_notifications', :index, :notification_type => @email_notification.project_task? ? "project" : @notification_type), { class: "btn" } %>
+					<%= button_tag t('save'), { type: 'button', id: "description_default_save", class: "btn btn-primary email_notfn", "data-id" => @email_notification.id, "data-language" => "default", "data-loading-text" => t('saving'), "data-original-text" => t('save') } %>
+				</div>
+				<div class="clear"></div>
+				</div>
+				<div class='sloading loading-small loading-block' id='loader_box'></div>
+				<div class="list-page-header row-fluid pull-left admin_title hide">
+				<% if banner_content.present? %>
+					<div class="fs-banner warning banner-spacing"><div class="banner-content"><%= banner_content %></div></div>
+				<% end %>
+				<span class="text-right pull-right ">
+					<%if (@type == 'requester_template' || @type == 'cc_notifications') and @email_notification.can_turn_off_for_requester? %>
+						<span class="muted small-text"><%=t('itil.email_notifications.singular_title')%></span>
+						<input rel="toggle" type="checkbox" id="email" name="timer" data-checked-label="ON" data-unchecked-label="OFF" <%= (@email_notification.requester_notification) ? "checked" : "" %> data-type="email_notification[requester_notification]" data-url=<%= resource_locator('email_notification', :toggle, id: @email_notification.id) %>  >
+					<%elsif (@type == 'agent_template') and @email_notification.can_turn_off_for_agent? %>
+						<span class="muted small-text"><%=t('itil.email_notifications.singular_title')%></span>
+						<input rel="toggle" type="checkbox" id="em" name="timer" data-checked-label="ON" data-unchecked-label="OFF" <%= (@email_notification.agent_notification) ? "checked" : "" %> data-type="email_notification[agent_notification]" data-url=<%=resource_locator('email_notification', :toggle, id: @email_notification.id) %> >
+					<%end%>	
+				</span>
+			<% end %>
+			<div class="span5 pull-right hide">
+				<%= link_to "#{t('email_notifications.reset_last_saved')}", "#", :id => "reset_template_default", :class =>"reset_template" %>
+			</div>
+			<% if feature?(:multi_language) && @supported_languages.length >0 && !@email_notification.options&.dig("disable_multi_lang") && !readonly_mode %>
+				<div class="language_holder hide">
+					<div id="selected_language" class="dropdown-toggle selected_language">
+						<span class="language_symbol">
+					        <span class="language_name">
+					           <%= portal_language %>
+					        </span>
+		        		</span>
+	        			<span class="language_name_display"><%= I18n.available_locales_with_name.select{ |val| val.last == @default_language.to_sym}.flatten.first%> </span>
+	        			<span class="caret"></span>
+					</div>
+					<% if current_account.features_included?(:dynamic_content) && ( (@type.eql?("reply_template".freeze) && @email_notification.outdated_requester_content) || (@type.eql?("cc_notifications".freeze) && @email_notification.outdated_requester_content) || (@type.eql?("requester_template".freeze) && @email_notification.outdated_requester_content) || ( @type.eql?("agent_template".freeze) && @email_notification.outdated_agent_content))%>
+						<div class="outdated_container" id='outdated_container_div'>
+								<span class="outdated-symbol_container">
+									<span class="outdated-symbol">!</span>
+								</span>
+								<span class="muted"><%=t('email_notifications.index_outdated')%></span>
+						</div>
+					<%end%>	
+					<div id="default_helper_button_div" class="pull-right text-right">		
+						<a href="" id="default_help_show" class="hide default-lang-text"><%=t('email_notifications.show_default')%></a>
+						<a href="" id="default_help"  class="hide default-lang-text"><%=t('email_notifications.hide_default')%></a>	
+						<% if (@type == 'agent_template')
+						 		description_help_template	= @email_notification.agent_template
+								description_help = description_help_template.html_safe unless description_help_template.nil?
+								subject_help_template = @email_notification.agent_subject_template
+								subject_help = subject_help_template unless subject_help_template.nil?
+						else	
+						 		description_help_template	= @email_notification.requester_template
+								description_help = description_help_template.html_safe unless description_help_template.nil?
+								subject_help_template = @email_notification.requester_subject_template
+								subject_help = subject_help_template unless subject_help_template.nil?
+						end	%>
+						<%subject_help = h(subject_help)%>
+					</div>
+				</div>
+			<% end %>
+		</div>
+		<% if feature?(:multi_language) && @supported_languages.length >0 %>
+			<div class="hide-default hide default-lang-wrapper">
+				<div class="default-lang-content">
+					<p><%= t('email_notifications.primary_language') %>: <%= I18n.available_locales_with_name.select{ |val| val.last == @default_language.to_sym}.flatten.first%></p>
+					<p><span><b><%= t('email_notifications.subject') %></b> </span> <%= subject_help %> <br /></p><br />
+					<p><span><b><%= t('message') %></b> </span> <%= description_help %> </p>
+				</div>
+			</div>
+		<%end%>
+		<% if readonly_mode %>
+			<div class="fs-banner info client-edit-banner">
+				<div class="banner-content">
+					<%= I18n.t("itil.email_notifications.common.msp.client_edit_banner", url: request.referer).html_safe %>
+				</div>
+			</div>
+		<% end %>
+		<div id='language-tab' class='language-tab'>
+			<%if @supported_languages.length > 10%>
+				<div class="select2-search" id="language_search">
+		               <input type="text" autocomplete="off" class="select2-input" tabindex="0">   
+		 		</div>
+		 	<%end%>
+			<ul class="tabs nav-tabs " id="supported_languages_li_item">
+				<li>
+					<span class="language_symbol">
+				        <span class="language_name">
+				        	<%= portal_language %>
+				        </span>
+		    		</span>
+		    		<a class="other_language_tabs default_lang" href="#default" id="default-tab" data-lang="default" data-content-id="description_default" data-toggle="tab"><%= I18n.available_locales_with_name.select{ |val| val.last == @default_language.to_sym}.flatten.first%></a>
+				</li>
+				<% @supported_languages.each do |lang| %>
+					<% type = @type.eql?("agent_template") ? DynamicNotificationTemplate::CATEGORIES[:agent] : DynamicNotificationTemplate::CATEGORIES[:requester] %>
+					<li>
+						<span class="language_symbol <%="#{class_color_code(@email_notification, lang, type)}"%>">
+		         			<span class="language_name">
+		           				<%=lang[0,2]%>
+		          			</span>
+		    			</span>
+						<a id="<%=lang%>-tab" href="#<%=lang%>" class="other_language_tabs" data-lang="<%=lang%>" data-content-id="description_<%=lang%>"  data-toggle="tab">
+							<%= I18n.available_locales_with_name.select{ |val| val.last == lang.to_sym}.flatten.first%> </a>
+					</li>
+				<%end%>	
+				<% if (@type == 'agent_template')
+				 		description_help_template	= @email_notification.agent_template
+						description_help = description_help_template.html_safe unless description_help_template.nil?
+						subject_help_template = @email_notification.agent_subject_template
+						subject_help = subject_help_template unless subject_help_template.nil?
+				 else	
+				 		description_help_template	= @email_notification.requester_template
+						description_help = description_help_template.html_safe unless description_help_template.nil?
+						subject_help_template = @email_notification.requester_subject_template
+						subject_help = subject_help_template unless subject_help_template.nil?
+				 end	%>
+				 <%
+				 subject_help = h(subject_help)
+				 %>
+			</ul>
+		</div>
+		<div class="list-page-body row-fluid tab-content">
+			<div class="tab-pane fade in" id="default">
+			<%= form_for @email_notification, :url => resource_locator('email_notification', :index, :id => @email_notification.id), :html => { :method => :put, :id => "description_default_form", :class => "notif_form", "data-id" => @email_notification.id , "data-language" => "default"} do |f| %>
+				<div class="notification-message muted" title="<%=@email_notification.updated_at%>" >
+					<%= t('itil.email_notifications.last_saved') %>: <%= distance_of_time_in_words(Time.now(), @email_notification.updated_at ) %> ago
+				</div>
+				<% if !@email_notification.asset_notification? && !readonly_mode %>
+					<div>
+						<a href="#" class="link_placeholder btn"><%=t('email_notifications.insert_placeholder')%> &raquo;</a>
+					</div>	
+				<% end %>
+				<%	if @type == 'requester_template'.freeze || @type == 'reply_template'.freeze || @type == 'cc_notifications'.freeze %> 
+					<%= hidden_field_tag 'requester', '1'%>
+				<%else%>
+					<%= hidden_field_tag 'agent', '1'%>
+				<%end%>	
+				<%= hidden_field_tag 'notification_type', @notification_type%>
+				<div class="subject_div">
+				  	<% if @email_notification.asset_notification? %>
+				  		<%= f.fields_for :notification_settings_attributes do |n| %>
+     				  		<span><b><%= required_star(t('itil.email_notifications.to')) %></b></span>
+     				   		<%= n.text_field :to_emails, :id => "to_default" %>
+     				     	<%= javascript_tag do %>
+			                    <% to_emails = @email_notification.notification_settings.to_emails[:to_email_ids].collect {|email| [email.to_s.html_safe, email.to_s.html_safe]}%>
+			              	           new Autocompleter.MultiValue("to_default", cachedLookup, $A(<%= to_emails.to_json.html_safe %>), {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/, minChars: 1});
+		                  	<% end %>
+				 	  		<%= n.hidden_field :id, {:value => @email_notification.notification_settings.id} %>
+				  		<% end %>
+					<% end %>
+					<span><b><%= required_star(t('email_notifications.subject')) %></b></span>
+					<% if (@type == 'agent_template')
+					 		description_field = :agent_template
+					 		subject_field = :agent_subject_template
+					 else			
+							description_field = :requester_template
+							subject_field = :requester_subject_template
+					 end	%>
+					<%= f.text_field subject_field, {:id => "subject_default", :class => "email-notification-subject insert-placeholder-target required", :readonly => readonly_mode} %>
+					<% if !notification_type.between?(1001,1099) and notification_type != EmailNotification::PASSWORD_RESET and notification_type != EmailNotification::DEFAULT_REPLY_TEMPLATE and !@notification_type.eql?("task") and !@email_notification.asset_notification? and !@email_notification.contract_notification? and !@email_notification.journey_notification? and !@notification_type.eql?("project") and !@notification_type.eql?("fr_project") and !@notification_type.eql?('oncall_scheduling') and !@notification_type.eql?('status_page') and !@email_notification.notification_type.eql?Itil::EmailNotificationConstants::AGENT_ADDED_TO_WORKSPACE and !@email_notification.notification_type.eql?Itil::EmailNotificationConstants::AGENT_REMOVED_FROM_WORKSPACE and !@notification_type.eql?("user")%>
+						<label class="muted"> <%=t("itil.email_notifications.do_not_delete_#{translation_key}_id_from_subject_new")%> </label>
+					<%end%>
+					<% if notification_type == EmailNotification::DEFAULT_REPLY_TEMPLATE %>
+						<label class="muted"> <%=t('email_notifications.default_reply_template_info')%> </label>
+					<%end%>
+					<% email_template = JSON.parse(email_template_settings) %>
+				</div>
+				<div class="<%= 'disable-notification-settings' if readonly_mode %>">
+					<div class="message_div clearfix">
+						<b><%= t('message') %></b>
+						<% if @supported_languages.present? && ((@type == 'agent_template' && @language_to_template_map.values.any? {|h| h[DynamicNotificationTemplate::CATEGORIES[:agent]].present? }) ||(['requester_template','reply_template','cc_notifications'].include?(@type) && @language_to_template_map.values.any?{|h| h[DynamicNotificationTemplate::CATEGORIES[:requester]].present? })) %>
+							<div class="pull-right pt4" id="outdate_other_lang">
+								<label class="checkbox">
+					      			<%= check_box_tag "outdated",'yes',true %> <%=t('email_notifications.mark_outdated')%>
+					   			</label>
+							</div>
+						<%end%>
+					</div>
+					<%= f.rich_editor description_field,
+						{'editor-type' => :email_notification, :id => 'description_default', :class =>'desc_info', :height => "200px", 'data-remove-cursor' => notification_type != EmailNotification::DEFAULT_REPLY_TEMPLATE ? true : false, :wrapFontSettings => {"font-family" => email_template["font-family"] , "font-size" => email_template["font-size"] } }  %>
+				</div>
+				<% if @email_notification.asset_notification? %>
+					<%= f.fields_for :notification_settings_attributes do |n| %>
+						<div class="notify_container">
+					 		<%= n.label :notify_before, t("itil.email_notifications.notify_before"), :class => "notify_label" %>
+					 		<%= n.select(:notify_before, asset_expiry_notify_before_choices, {:selected => @email_notification.notification_settings.notify_before},  :class=> "select") %>
+     					</div>
+     				<% end %>
+     			<% end %>
+
+					<% if notification_type == Itil::EmailNotification::PURCHASE_ORDER_OVERDUE_NOTIFICATION%>
+					<%= f.fields_for :notification_settings_attributes do |n| %>
+							<%= n.hidden_field :to_emails, :id => "to_default" %>
+							<%= n.hidden_field :id, {:value => @email_notification.notification_settings.id} %>
+						<div class="notify_container">
+					 		<%= n.label :notify_before, t("itil.email_notifications.notify_after"), :class => "notify_label" %>
+					 		<%= n.number_field :notify_before ,:min => 0 ,:value=> @email_notification.notification_settings.notify_before.abs , :class => "po_notify_after" %><span><%= t("itil.schedule.days") %></span>
+     					</div>
+     				<% end %>
+     			<% end %>
+     			<% if Itil::EmailNotification::AGENT_NOTIFICATION.include?(notification_type) and @type == 'agent_template' %>
+					<div class="email_notifi_agent">
+						<label> <b><%= t('itil.email_notifications.notify_agents')%></b> </label>
+						<% if rest_group_exist_and_new_ticket_notify && @email_notification.agents.exists? %>
+							<div class="agent-email-notify"></div>
+						<% end %>
+						<span class="notify-agent-name">
+							<% @email_notification.agents.collect do |a| %>
+						 		<label> <%= a.name%></label>
+							<% end %>
+						</span>
+						<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+						<a href="#agent-dialog" class="link_agents btn" rel="freshdialog" data-width="600" data-classes="modal-medium" data-backdrop="static" title=<%= t('itil.email_notifications.agent_select_title')%> data-submit-label="<%=t('save')%>" data-close-label="<%=t('cancel')%>"><%=t('itil.email_notifications.edit')%> </a>
+					</div>	
+				<%end%>
+
+        		<% if email_approval?(@email_notification.notification_type) %> 
+					<div class= 'send-email-approval-check'>
+						<% check = (@email_notification.options)&.key?('email_approval') ? true : false %>
+						<%= f.check_box_tag('email_approval_checked', 1, check, options = {id: 'email-approval-check-box', class: 'email-approval-toggle'}) %><%=t('itil.email_notifications.email_approval')%>
+							<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+							<a 
+								class='email-preview-btn hide' 
+								rel='freshdialog'
+								data-width='700'
+								data-backdrop='static'
+								data-target='#email-preview-default'
+								data-classes='email-preview-modal modal-large'
+								title="<%= t('email_notifications.email_approvals_preview')%>" 
+								data-submit="false"
+								data-close-label="<%= t('close')  %>">
+									<%= t('preview') %> 
+							</a>
+
+							<div id='email-preview-default' class='hide'>
+								<div class='email-preview-container'></div>
+								<div>
+									<a href='javascript:void(0)' class='btn btn-primary approval-btns mr10'><%= t('itil.approvals.approve') %></a>
+									<a href='javascript:void(0)' class='btn approval-btns'><%= t('itil.approvals.reject') %></a>
+								</div>
+							</div>
+					</div>
+				<% end %>
+
+				<% if reminder_notification? %>
+					<div class= "send_reminder_check">
+						<% @email_notification.options? && @email_notification.options.key?('reminder') ? ( value = @email_notification.options['reminder']; check = true ) : ( value = 24; check = false ) %>
+						<%= f.check_box_tag('reminder_checked', 1, check, options = {id: "reminder_check_box"}) %><%=t("itil.email_notifications.send_reminder")%><%= f.text_field_tag('interval', value, options = { id: "reminder_interval_default", class: "reminder_hrs required"})%><%=t("itil.email_notifications.hours")%>
+						<label id = "reminder_error" class="error hide"><%=t("itil.email_notifications.error_reminder")%></label>
+					</div>
+				<% end %>
+				
+				<% if is_default_reply_template %>
+					<div class="toggle-quoted-text">
+						<%= check_box('account', 'quoted_text', options = { checked: !Workspace.current.remove_quoted_text? }) %>
+						<label> <%= I18n.t("quoted_text.toggle_label") %> </label>
+						<p class="muted"> <%= I18n.t("quoted_text.toggle_msg") %> </p>
+					</div>
+				<% end %>
+
+				<% if Itil::EmailNotificationConstants::JOURNEY_SCHEDULED_NOTIFICATIONS.include?(@email_notification.notification_type) %>
+					<% @email_notification.options? && @email_notification.options.key?('reminder') ? ( value = @email_notification.options['reminder']; ) : ( value = 24; ) %>
+					<div class="row-fluid mt12">
+						<div>
+							<b><%= t('itil.journey.journey_task_reminder') %></b>
+						</div>
+
+						<div class="task-reminder-banner">
+							<%= t('itil.journey.journey_task_reminder_info') %>
+							<%= f.text_field_tag('interval', value, options = { id: "reminder_interval_default", class: "reminder_hrs" })%><%=t("itil.email_notifications.hours")%>
+						</div>
+					</div>
+				<% end %>
+
+				<% if feature?(:multi_language) && @supported_languages.length ==0 %>
+					<div class="row-fluid email-notification-footer">
+						<div class="pull-left" id="add_more_lang">
+							<span><%= t('support_multi_languge') %>
+								<%= link_to t('add_more_lang'), 
+										feature?(:multi_language) ? 
+												manage_languages_path : "/account/edit" %>
+							</span>
+						</div>
+					</div>
+				<%end%>
+			</div>
+    <%end%>
+		  	<%= javascript_tag do %>
+				jQuery("#reset_template_default").data('html', jQuery('#description_default').val());
+				jQuery("#reset_template_default").data('subject', jQuery('#subject_default').val());
+			<%end%>
+			<% @supported_languages.each do |lang| %>
+				<% if (@type == 'agent_template')
+					content = get_agent_content(@email_notification.id, @language_to_template_map, lang) 
+				else
+					content = get_requester_content(@email_notification.id, @language_to_template_map, lang)
+				end %>	
+				<div class="tab-pane fade" id="<%=lang%>" data-lang="<%=lang%>">  
+					<%= form_for content, :url => { :controller => 'admin/dynamic_notification_templates', :action => "update" , :id => content.id}, :html => { :method => :put, :id => 'description_'+lang+'_form', :class => "notif_form" , :rel =>"validate"}  do |c| %>	
+						<%= c.hidden_field :language %>
+						<%= c.hidden_field :category %>
+						<%= c.hidden_field :active %>
+						<%= c.hidden_field :email_notification_id %>
+						<div class="row-fluid">
+							<% if content.outdated?%>
+								<div class="notification-message muted" title="<%= content.updated_at %>">
+									<%= t('email_notifications.last_saved') %>: <%= distance_of_time_in_words(Time.now(), content.updated_at )%> ago
+								</div>
+							<% elsif content.description.nil?%>
+								<div></div>	 
+							<% elsif !content.outdated? %>
+								<div class="notification-message muted" title="<%= content.updated_at %>">
+									<b><%=t('email_notifications.translation_uptodate')%></b> <br/>
+									<%= t('email_notifications.last_saved') %>: <%= distance_of_time_in_words(Time.now(), content.updated_at )%> ago
+								</div> 
+							<%end%>	
+							<div class="span4 hide">
+								<%= link_to "#{t('email_notifications.reset_last_saved')}", "#", :id => "reset_template_#{lang}",:class => (content.description.nil?) ? "hide" : "pull-right reset_template" %>
+							</div>
+						</div>
+						<div class="subject_div">
+							<% if !@email_notification.asset_notification? && !readonly_mode %>
+								<span class="pull-right"><a href="#" class="pull-right link_placeholder btn"><%=t('email_notifications.insert_placeholder')%> &raquo;</a></span>
+							<%end%>
+							<div><b><%= t('email_notifications.subject') %></b> <span class="required_star">*</span> </div> 
+							<%= c.text_field :subject, {:id => "subject_#{lang}", :readonly => readonly_mode, :class => "email-notification-subject insert-placeholder-target required" } %>
+							<% if notification_type == EmailNotification::DEFAULT_REPLY_TEMPLATE %>
+								<span class="input-information"> <%=t('email_notifications.default_reply_template_info')%> </span>
+							<%end%>
+							<% if notification_type != EmailNotification::PASSWORD_RESET and notification_type != EmailNotification::DEFAULT_REPLY_TEMPLATE and !@notification_type.eql?("task") and !@email_notification.asset_notification? and !@email_notification.contract_notification? and !@email_notification.purchase_order_notification? and !@notification_type.eql?("fr_project") and !@notification_type.eql?('oncall_scheduling') and !@notification_type.eql?('status_page') and !@notification_type.eql?("user") and !@email_notification.journey_notification? %>
+								<label class="muted"> <%=t("itil.email_notifications.do_not_delete_#{translation_key}_id_from_subject_new")%> </label>
+							<%end%>
+						</div>
+						<div class="<%= 'disable-notification-settings' if readonly_mode %>">
+							<div class="message_div clearfix">
+								<b><%= t('message') %></b>
+								<% if content.outdated? or content.description.nil? %>
+									<div class='pull-right pt4'>
+										<label class="checkbox">
+								      		<%= c.check_box :outdated, { checked: true }, false, true %> <%= t('email_notifications.mark_uptodate')%>
+								    	</label>
+									</div>
+								<%end%>
+							</div>
+							<% email_template = JSON.parse(email_template_settings) %>
+							<%= c.rich_editor :description, {
+								'editor-type' => :email_notification, 
+								:id => 'description_'+lang, 
+								:class =>"desc_info", 
+								:height => "200px", 
+								'data-remove-cursor' => !default_templates.include?(notification_type) ? true : false,  
+								:wrapFontSettings => {"font-family" => email_template["font-family"] , "font-size" => email_template["font-size"]} 
+							} %>
+						</div>
+						<% if email_approval?(@email_notification.notification_type) %> 
+							<div class= 'send-email-approval-check'>
+								<% check = (@email_notification.options)&.key?('email_approval') ? true : false %>
+								<%= c.check_box_tag('email_approval_checked', 1, check, options = {id: 'email-approval-check-box', disabled: true, class: 'email-approval-toggle'}) %><%=t('itil.email_notifications.email_approval')%>
+								<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+								<a 
+									class='email-preview-btn hide' 
+									rel='freshdialog'
+									data-width='700'
+									data-backdrop='static'
+									data-target='#email-preview-<%=lang%>'
+									data-classes='email-preview-modal modal-large'
+									title="<%= t('email_notifications.email_approvals_preview')%>" 
+									data-submit="false"
+									data-close-label="<%= t('close')  %>">
+										<%= t('preview') %> 
+								</a>
+
+								<div id='email-preview-<%=lang%>' class='hide'>
+									<div class='email-preview-container'></div>
+									<div>
+										<a href='javascript:void(0)' class='btn btn-primary approval-btns mr10'><%= t('itil.approvals.approve', locale: lang) %></a>
+										<a href='javascript:void(0)' class='btn approval-btns'><%= t('itil.approvals.reject', locale: lang) %></a>
+									</div>
+								</div>
+							</div> 
+						<% end %>
+
+						<% if reminder_notification? %>
+							<div class= "send_reminder_check">
+								<% @email_notification.options? && @email_notification.options.key?('reminder') ? ( value = @email_notification.options['reminder']; check = true ) : ( value = 24; check = false ) %>
+								<%= c.check_box_tag('reminder_checked', 1, check, options = {id: "reminder_check_box", disabled: true}) %><%=t("itil.email_notifications.send_reminder")%><%= c.text_field_tag('interval', value, options = {  disabled: true, class: "reminder_interval reminder_hrs required"})%><%=t("itil.email_notifications.hours")%>
+							</div>
+						<% end %>
+						<div class="row-fluid email-notification-footer">
+						 	<div class="span4 pull-right">
+								<div class="text-right hide">
+									<%= link_to t('cancel'), resource_locator('email_notifications', :index), :class => "btn" %>
+									<input type="button" data-id="<%= content.id %>" value="<%= t('save').html_safe %>" 
+										data-language="<%=lang%>" class="btn btn-primary email_notfn" 
+										data-loading-text= "<%=t('saving').html_safe%>" data-original-text="<%= t('save').html_safe %>" />
+								</div>
+							</div> 
+						</div>
+					<%end%>
+				</div>
+				<%= javascript_tag do %>
+					jQuery("#reset_template_<%=lang%>").data('html', jQuery('#description_<%=lang%>').val());
+					jQuery("#reset_template_<%=lang%>").data('subject', jQuery('#subject_<%=lang%>').val());
+				<%end%>	
+			<%end%>
+		</div> 
+</div>
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+<a href="#toggle-confirm" id="confirmation-link" class="hide" rel="freshdialog" data-width="600" data-classes="modal-medium" data-backdrop="static" 
+data-close-label="<%= t('email_notifications.proceed_anyway')%>"
+data-submit-label="<%= t('email_notifications.take_back')%>"
+title="<%= t('email_notifications.unsaved_title')%>"
+></a>
+<div id="toggle-confirm" class="hide">
+	<p> <%=t('email_notifications.unsaved_confirm')%></p>
+</div>
+
+<% if Itil::EmailNotification::AGENT_NOTIFICATION.include?(notification_type) and @type == 'agent_template' %>
+	<div id="agent-dialog" class="hide">
+		<p> <%=t('email_notifications.agent_select')%></p>
+		<% if rest_group_exist_and_new_ticket_notify && !@email_notification.agents.exists? %>
+			<div class="agent-email-notify"></div>
+		<% end %>
+		<%= form_for :email_notification_agents , :url => resource_locator('email_notification', :update_agents, id: @email_notification.id), :html => { :method => :put , :id => "agent_dialog_form"}  do |v| %>
+			<%= v.hidden_field :notifyagents_data, { :id => "NotifyAgents" } %>
+			<% agent_hash = {:options => get_agent_options } if Itil::EmailNotification::AGENT_NOTIFICATION.include?(notification_type) and @type == 'agent_template'%>
+			<%= select_tag "notify_agents_#{@email_notification.id}", options_for_select( agent_hash[:options].map {|a| [a[1], a[0]] },@email_notification.agents.collect {|a| a.id} ), { :multiple => true, "data-placeholder"=> t('email_notifications_agent_selection_msg'), :id =>"notify_agents_data", :class => "select2 span5 clear-left-margin select-agent-notify", "data-default" => @email_notification.agents.collect{|a| a.id}.join(",") } %>
+		<%end%>	
+	</div>
+<%end%>
+
+<% if !@email_notification.asset_notification? %>
+  <% content_for :pagefixed do %>
+	<%= render :partial => "notification_placeholder" %>
+  <% end %>
+<% end %>
+
+<% content_for :sidebar do %> 
+	<%= render :partial => "helpnote" %>	
+<% end %>

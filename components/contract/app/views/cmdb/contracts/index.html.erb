@@ -1,0 +1,386 @@
+<% content_for :layoutType do -%>contract-list<%- end %>
+<% if is_assets_enabled? %>
+   <% content_for :header_title do-%>
+      <h1 class='page-heading'><%=t('header.tabs.contracts')%></h1>
+   <%- end %>
+<% end%>
+
+<% if show_empty_state? %>
+  <%= render :partial => "itil/shared/empty-state/empty_state", :locals => { data: empty_state_config }%>
+<%else%>
+   <div id="sticky_header" rel="sticky" data-scroll-top = "true" class="tkt-details-sticky clearfix" data-collapsed="true" data-sticky-bottom="true">
+         <div class="pull-right buttons_container">
+            <a href="javascript:void(0)" class="padding6 export_contract"><%=t('cmdb.contract.export')%></a>
+            <% if privilege?(:manage_contracts)%>
+               <a href="/cmdb/contracts/new" class="btn btn-primary add_new"><%=t("cmdb.items.new.add_new_link")%></a>
+            <% end%>
+         </div>
+   <div class="page-filter">
+         <div>
+            <a class="slider-btn btn ficon-filter active" href="#leftcol" data-parent="#rightCol" id="sliding"></a>
+         </div>
+   </div>
+   <div id="page-slider">
+         <div>
+               <a class="slider-btn btn-primary btn ficon-filter" data-dismiss="slider"></a>
+         </div>
+      </div>
+   </div>
+   <div class= "containerFull contracts-container">
+
+   <div id="leftcol" class="page-sidebar-neutral">
+      <div class="contract-fields-container">
+        <%# TODO [CLEANUP_CLASSIC_UI]: Remove the below block once classic ui is sunset%>
+        <% if classic_ui_enabled? %>
+            <label class="attach-heading">
+                <%= I18n.t('cmdb.items.filters.filter_button_label') %>
+            </label>
+         <% end %>
+         <form autocomplete="off">  <!-- Added form to remove selected dropdown options from select2 on browser back button-->
+            <% if Workspace.multi_workspace_mode? %>
+               <div id="div_ff_workspace_id" class="ff_item show" condition="workspace_id" operator="is_in" ff_name="default">
+                  <label class="title">
+                     <%=I18n.t('cmdb.contract.workspace') %>
+                  </label>
+                  <%=
+                     select_tag :workspace_id,
+                        options_for_select(workspaces_choices_for_filter),
+                        class: 'show select2',
+                        id: 'contract_workspace_filter'
+                  %>
+               </div>
+            <% end %>
+
+
+            <div id="div_ff_contract_type" class="ff_item show" condition="contract_type" operator="is_in" ff_name="default">
+               <label class="title">
+                  <%=I18n.t('cmdb.contract.contract_type') %>
+               </label>
+
+               <%=
+                  select_tag :contract_type,
+                     "<option value>#{I18n.t('all')}</option>".html_safe << options_for_select(fetch_contract_types.to_a.collect{ |c| [c[0], c[1]] }),
+                     class: 'show select2'
+               %>
+            </div>
+
+            <div id='load_filter_cont' class="hide">
+               <div class='sloading loading-circle'></div>
+            </div>
+
+            <div id="custom_contract_fields"> 
+               <%=render partial: 'contract_fields'%>
+            </div>
+
+            <div id="more" class="mt10">
+               <i class="ficon-add-white"></i>
+               <a><%= t('itil.tabs.show_more') %></a>
+            </div>
+         </form>
+      </div>
+   </div>
+
+   <div id="rightCol"> 
+   <div class="cmdb-contracts-list-body">
+   <div class="clearfix">
+      <div class="custom_buttons pull-left">
+         <%if privilege?(:delete_contracts)%>
+            <input class="btn tooltip" id="delete" onclick="if(confirm('<%= I18n.t("cmdb.contract.confirm_delete")%>')){helpdesk_submit('/cmdb/contracts/multiple', 'delete');}" type="button" value="<%=t('delete')%>" disabled="disabled" >
+         <% end %>
+      </div>
+   </div>
+
+   <form  id="tickets-expanded" class="contracts_export_wrapper" method="post">
+      <div>
+         <input name="_method" type="hidden" value="put">
+      </div>
+   <div id="cmdb_contract_list">
+            <%= render :partial => "list_contracts" %>                                    
+   </div>
+   </form>
+
+   <div class="hide" id="contracts_export_cont">
+      <%= form_for(:export_csv, url: '/contract_export/export_csv') do |f| %>
+      <input type="hidden" name="export_type" value="contract" />
+      <input type="hidden" name ="contract_filter" id="contract_filter" />
+      <input type="hidden" name ="contract_filter_hash" id="contract_filter_hash" />
+      <% end %>
+   </div>
+   </div>
+
+   </div>
+   </div>
+<%end%>
+
+<%= javascript_tag do %>
+
+jQuery(".export_contract").on('click',function(){
+  var exportView = jQuery("#contract-export-view").val();
+  jQuery("#contract_filter").val(exportView);
+  var filterDetail = jQuery("#contract-export-filter").val();
+  if(filterDetail!== "null"){
+    jQuery("#contract_filter_hash").val(filterDetail);
+  }
+	jQuery("#contracts_export_cont form").trigger("submit");
+});
+
+ 
+
+jQuery(document).ready(function(){
+   
+   jQuery("#sliding").invokeitilslide({ cookieName: "contract-filter-closed" });
+
+   function loadFilter(){
+      var accFormat = getDateFormat("filter_format");
+      var dates;
+      var value = moment().locale('en').format(accFormat) + " - " + moment().locale('en').add(1, 'month').format(accFormat); 
+      jQuery(".date_value_container").hide();
+      jQuery(".date_value").each(function(index, item) {
+      item.value = value;
+      dates = item.value.split("-");
+      var options = {
+        ranges: {},
+        startDate: new Date(dates[0]),
+        endDate: new Date(dates[1]),
+        minDate: new Date(dates[0]),
+        format: accFormat
+      };
+      if(item.id === 'custom'){
+        options["minDate"] = Date.parse('1/1/2010');
+      }
+
+      jQuery(item).bootstrapDaterangepicker(options);
+      });
+
+      jQuery(".date_value").bind("keypress keyup keydown", function(ev) {
+         ev.preventDefault();
+         return false;
+      });
+
+      jQuery(".date_value").on("show",function(){
+         jQuery(".daterangepicker").find("select").select2("destroy");
+         jQuery(".ranges .active").click();
+      });
+
+      jQuery(".range_inputs, .ranges").hide();
+
+    }
+
+    function drawContractTable(){
+       var data = { };
+       var hash=[];
+       jQuery(".contract-fields-container .ff_item.show").each(function(){
+          var $item = jQuery(this);
+          var val = $item.find("select").val();
+          var container = this.getAttribute("container");
+          var operator = this.getAttribute("operator");
+          if(val === "set_date"){
+             val = $item.find(".date_value").val();
+          }
+          else if (container === "numeric"){
+             operator = $item.find('select').val();
+             val = $item.find('input.number_field').val();
+          }
+          else if (container === "application"){
+             val = $item.find('input#software_filter').val();
+          }
+          else if (container === "d42_application"){
+            val = $item.find('input#d42_software_filter').val();
+          }
+          else if (container === "d42_vendor"){
+            val = $item.find('input#d42_vendor_filter').val();
+          }
+          else if (container === "vendors_component"){
+            val = $item.find('input#vendors_component_filter').val();
+          }
+          if(Array.isArray(val) ? val.length : !!val){
+             hash.push(queryParams(this,val,operator));
+          }
+       });
+       data["data_hash"] = hash.fs_toJSON();
+       jQuery.ajax({   // renders response via RJS ()
+          url: "/cmdb/contracts/filter/all",
+          type: "GET",
+          data: data,
+          dataType: "script",
+          error: function(){
+            ItilUtil.showToastr('<%= t("itil.task.errors.something_went_wrong") %>','error');
+          }
+       });   
+    }
+
+   function queryParams(element,value,operator){
+      return{
+         condition   : element.getAttribute("condition"),
+         operator    : operator,
+         value       : value.toString()
+      }
+   }
+
+   loadFilter()
+
+   jQuery(".contract-fields-container #contract_type").bind("change", function(){
+      var params = {};
+      params.contract_type_id = this.value;
+      jQuery("#contract_type").prop('disabled',true);
+      jQuery("#more, #custom_contract_fields").hide();
+      jQuery("#load_filter_cont").show();
+      jQuery.ajax({                                  // renders response via RJS ()
+          url: "/cmdb/contracts/filterable_fields",
+          type: "GET",
+          data: params,
+          dataType: "script",
+          success: function(result){
+             jQuery("#more, #custom_contract_fields").show();
+             jQuery("#load_filter_cont").hide();
+             jQuery("#contract_type").prop('disabled',false);
+             loadFilter();
+             jQuery("#div_ff_cmdb_contract_renewals\\.status select").val(4).trigger("change");
+           },
+           error: function(){
+           ItilUtil.showToastr('<%= t("itil.task.errors.something_went_wrong") %>','error');
+           }
+      });
+   });
+
+   jQuery(".contract-fields-container").on("change","select.filter_item, input#software_filter", function(event){
+      var $item = jQuery(this);
+         if(this.classList.contains('date_options')){
+           if(this.value === "set_date"){
+              $item.next().show();
+              $item.next().children().focus();
+           }
+           else{
+              $item.next().hide();
+           }
+         }
+         if(this.classList.contains('number_operator')){
+           if(!$item.next(".cost_value_field").find("input").val()){
+             return false;
+           }  
+         }
+         drawContractTable();
+      });
+
+   jQuery(".contract-fields-container").on("change","select.filter_item, input#d42_software_filter", function(event){
+      var $item = jQuery(this);
+         if(this.classList.contains('date_options')){
+           if(this.value === "set_date"){
+              $item.next().show();
+              $item.next().children().focus();
+           }
+           else{
+              $item.next().hide();
+           }
+         }
+         if(this.classList.contains('number_operator')){
+           if(!$item.next(".cost_value_field").find("input").val()){
+             return false;
+           }  
+         }
+         drawContractTable();
+      });
+
+   jQuery(".contract-fields-container").on("change","select.filter_item, input#d42_vendor_filter", function(event){
+         drawContractTable();
+      });
+
+   jQuery(".contract-fields-container").on("change","select.filter_item, input#vendors_component_filter", function(event){
+         drawContractTable();
+      });
+
+   jQuery(".contract-fields-container").on("clickdate",".date_value",function(){
+      drawContractTable();
+   });
+
+   jQuery(".contract-fields-container").on("keyup", ".number_field",function(event){
+      event.stopPropagation();
+      var $item = jQuery(this);
+      var attribute = $item.closest(".ff_item").attr("ff_name");
+      var pattern = new RegExp("[^0-9\.]","g");
+      if (attribute === 'custom'){
+        pattern = new RegExp("[^0-9]","g");
+      }
+      var val = $item.val();
+      val = val.replace(pattern,'');
+      if(attribute === 'default'){
+        if(val.split('.').length > 2){
+          var i = val.indexOf('.');
+          val = val.substring(0,i+1) + (val.substring(i+1).replace(/[^0-9]/g,'')); //allow only one decimal pt.
+        }
+        if(val.split('.')[1] && val.split('.')[1].length > 2){
+          var k = val.indexOf('.');
+          val = val.substring(0,k+1)+ val.substring(k+1, k+3); //allow only two decimal places
+        }
+      }
+      $item.val(val);  
+      drawContractTable();      
+   });
+
+   jQuery(".contract-fields-container").on("change", "#more-options", function(){
+      var $item = jQuery(this);
+      var length = jQuery(".ff_item.show").length;
+      var target = jQuery(jQuery(".ff_item.show")[length-1]);
+      var condition_id = $item.val();
+      target.after(jQuery("[condition='"+condition_id+"']"));
+      target.next().removeClass("hide").addClass("show");
+      jQuery("[condition='"+condition_id+"']").find(".select2").select2("open");
+      $item.find("option:selected").remove();
+      $item.select2("val","");
+      $item.prev(".select2-container").addClass("hide");
+      if($item.find("option").length == 1){
+         jQuery("#more").hide();
+      }
+   });
+
+   <% if Workspace.multi_workspace_mode? %>
+      jQuery("#contract_workspace_filter").change(
+         function() {
+            var selectedWs = jQuery(this).val();
+            var url = API_V2_PATH + (selectedWs ? ("/ws/" + selectedWs + "/groups/workspace_groups") : "/groups/all_groups");
+            privateApiAjax(
+               {
+                  url: url,
+                  type: "GET",
+                  contentType: "application/json",
+                  success: function(result) {
+                     var grpElement = jQuery("#Group");
+
+                     grpElement.empty();
+                     grpElement.append(new Option("<%= I18n.t("none") %>", "-1"));
+
+                     jQuery.each(result.groups, function(index, object) {
+                        grpElement.append(new Option(object.name, object.id));
+                     });
+
+                     grpElement.select2('destroy');
+                     grpElement.select2();
+
+                     drawContractTable();
+                  }
+               }
+            );
+         }
+      );
+
+      function selectedWorkspaceFormat(option) {
+         if (!jQuery(option.element).val()) {
+            return jQuery("<div>").text(option.text);
+         }
+         return ItilUtil.wsDropdownOptions(option);
+      }
+
+      setTimeout(function() { ItilUtil.redefineWsSelect2("#contract_workspace_filter", selectedWorkspaceFormat); }, 0);
+   <% end %>
+
+   jQuery("#more").click(function() {
+      jQuery("#more-options").select2({
+         minimumResultsForSearch: 5
+      });
+      jQuery("#more-options").prev(".select2-container").removeClass("hide").show();
+      jQuery("#more-options").select2("open");
+   });
+
+  });
+
+<%end %>

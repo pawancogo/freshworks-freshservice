@@ -1,0 +1,90 @@
+<%= javascript_include_tag :'cdn/esm-utils' %>
+<% content_for :sidebar do %>
+  <div class="sidepanel wordwrap closure-rules-sidepanel">
+    <div class="line-break"><%= CustomTranslate.by_strategy("closure_rules.helpnote.closure_rule_title").html_safe %></div>
+    <div class="line-break"><%= pcr_disabled_content_change("closure_rules.helpnote.closure_rule_info").html_safe %></div>
+    <% if Account.current.itsm? %>
+      <%= t("closure_rules.helpnote.closure_rule_article_link").html_safe %>
+    <% end %>
+  </div>
+<% end %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :page_title => t("closure_rules.title"), :show_button => false, :no_sticky_header => true, back_text: (t('admin.home.index.policies_rules') if current_account.itsm_policy_grouping? ), back_url: (url_generator('/a/admin/policies-rules') if current_account.itsm_policy_grouping?))%>
+<%end%>
+<%= form_for current_account, html: {id: "update_closure_rules"} do |f| %>
+  <div class="closure-rules">
+    <%= generate_breadcrumbs(params, nil, :page_title => CustomTranslate.by_strategy("closure_rules.title"), ignore_path: true, :show_button => false, :extra_buttons_html => "#{link_to t("cancel").html_safe, resource_locator('admin_home_index', :index), :class => "btn"}<button id='cr-save' type='button' class='btn btn-primary'>#{t('save')}</button>") %>
+    <div class="parent_rectangle">
+      <!-- Tabs -->
+      <div class="closure-rules-tabs">
+        <%= closure_rules_tab %>
+      </div>
+      <!-- Tab content -->
+      <div class="tab-content closure-rules-tab-content">
+        <div class="tab-pane active" id="ticket_closure" data-type="ticket">
+          <div class="hint"><%= CustomTranslate.by_strategy('closure_rules.ticket_rule_info') %></div>
+            <% workspace_type_keys.each do |key| %>
+              <%=
+                render(partial: "admin/closure_rules/ticket_closure_rules_conditions",
+                  locals: {type: key, type_name: I18n.t("ticket.#{key}")})
+              %>
+            <% end %>
+        </div>
+        <% if Workspace.current.itil_enabled? && !User.current.business_agent? %>
+          <div class="tab-pane" id="problem_closure" data-type="problem">
+            <div class="hint"><%= t('closure_rules.problem_rule_info') %></div>
+            <%= render partial: "admin/closure_rules/problem_closure_rules_conditions" %>
+          </div>
+        <% end %>
+      </div>
+    </div>
+  </div>
+<% end %>
+<script type="application/javascript">
+    /* Nested Child Disable Functionality */
+    jQuery(document).ready(function ($) {
+        var current_workspace_id = '<%= Workspace.current.try(:display_id) || false %>';
+        $('input.nested:checkbox').change(function () {
+            var childList = $(this).siblings('.nested-list');
+            childList.children().find('input').attr('disabled', !this.checked);
+            childList.toggleClass("disabled", !this.checked);
+            if (!childList.find('input[type="radio"]:checked').length) {
+                childList.children().first().find('input').attr('checked', true);
+            }
+        });
+        $(document).on('click', '#cr-save', function () {
+            var type = jQuery('.tab-content .tab-pane.active').data('type');
+            var $saveButton = $(this);
+            $saveButton.text('<%=t("project.updating")%>').addClass("disabled");
+            privateApiAjax({
+                url: ESM_UTILS.url_generator(current_workspace_id, "/closure_rules/update_" + type + "_rules",true),
+                type: 'PUT',
+                dataType: 'json',
+                data: ItilUtil.jsonStringifyWrapper($("#update_closure_rules").serializeJSON()),
+                success: function (data) {
+                    if (data.success)
+                        toastr.success(data.msg);
+                    else
+                        toastr.error(data.msg);
+                },
+                error: function () {
+                    toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+                },
+                complete: function () {
+                    setTimeout(function () {
+                        $saveButton.text('<%= t("save") %>').removeClass("disabled");
+                    }, 500);
+                }
+            });
+        });
+
+        // on load of the page: switch to the currently selected tab
+        var hash = window.location.hash;
+        var hashValue = hash.replace('#', '');
+        var closures = ['ticket_closure', 'problem_closure'];
+        if (closures.indexOf(hashValue) > -1) {
+            var tabId = hashValue + 'Tab';
+            $('.closure-rules-tabs  a[id="' + tabId + '"]').tab('show');
+        }
+    });
+</script>

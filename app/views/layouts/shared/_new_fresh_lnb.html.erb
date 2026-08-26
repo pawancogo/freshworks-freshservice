@@ -1,0 +1,127 @@
+<%# React FreshLNB renders the entire side nav; we only bootstrap data and provide the mount point. %>
+<script type="text/javascript">
+  <% logo_href = if personalized_onboarding_enabled?
+        "/a/onboarding"
+      else
+        logo_link = portal_pref(current_portal, :logo_link)
+        logo_link.empty? ? "/home" : logo_link
+      end %>
+  <%
+    show_footer = current_user.present? && !current_user.requester_with_pm_access?
+    has_omnibar_v2 = show_footer && current_account.freshid_org_v2_enabled? && current_user.present?
+
+    omnibar_v2_config = nil
+    if has_omnibar_v2
+      omnibar_v2_theme = { mode: (classic_ui_enabled? ? 'classic' : 'dew'), theme: (current_user.theme_preference || 'light').to_s }
+      omnibar_v2_config = {
+        environment: OmnibarConfig['omnibarEnvironment'],
+        product: 'freshservice',
+        userRole: (current_user.is_admin? ? 'Admin' : 'User'),
+        region: current_region_for_omnibar,
+        organisationDomain: current_account_org_domain,
+        clientId: FRESHID_V2_CLIENT_ID,
+        sessionState: session[:_fid_state],
+        productLogoutUrl: current_portal.full_url.concat(logout_path),
+        sessionToken: session[:_fid_token],
+        theme: omnibar_v2_theme,
+        placeholderLabel: t('portal.freshworks_apps'),
+        authorizeUrl: freshid_logout_path
+      }
+      omnibar_v2_config[:accountUrlOrigin] = current_account_domain if current_account.freshid_org_v2_enabled?
+    end
+
+    footer_config = {
+      showFooter: show_footer,
+      omnibarV2: omnibar_v2_config
+    }
+
+    lnb_nav_config = bootstrap_lnb_preferences
+    app_nav_shortcuts = Shortcut::KEY_BINDINGS[:app_nav] || {}
+    # Aligns with bootstrap_lnb_preferences: settings tab vs admin tab href overrides (FrshLnbAppPaths).
+    frsh_lnb_app_paths = {
+      settings: settings_admin_home_index_path
+    }
+    frsh_lnb_app_paths[:admin] = resource_locator('admin_home_index', :index) if current_user&.user_workspaces(:view_admin).present?
+  %>
+  window.FRSH_LNB_CONFIG = {
+    appIconConfig: {
+      logoUrl: <%= logo_url.to_json.html_safe %>,
+      href: <%= logo_href.to_json.html_safe %>,
+      name: <%= current_portal.name.to_json.html_safe %>,
+    },
+    footer: <%= footer_config.to_json.html_safe %>,
+    lnbNavConfig: <%= lnb_nav_config.to_json.html_safe %>,
+    appNavShortcuts: <%= app_nav_shortcuts.to_json.html_safe %>,
+    appPaths: <%= frsh_lnb_app_paths.to_json.html_safe %>
+  };
+</script>
+<div id="layout-left" class="layout-left"></div>
+<div id="fresh-lnb-host" class="fresh-lnb-host">
+  <div class="fresh-lnb-shimmer" aria-hidden="true">
+    <div class="fresh-lnb-shimmer__app-icon<%= ' fresh-lnb-shimmer__app-icon--has-logo' if logo_url.present? %>">
+      <% if logo_url.present? %>
+        <%= image_tag logo_url, alt: current_portal.name, class: 'fresh-lnb-shimmer__app-icon-img', loading: 'eager', decoding: 'async' %>
+      <% end %>
+    </div>
+    <div class="fresh-lnb-shimmer__main">
+      <div class="fresh-lnb-shimmer__main-item"></div>
+      <div class="fresh-lnb-shimmer__main-item"></div>
+      <div class="fresh-lnb-shimmer__main-item"></div>
+      <div class="fresh-lnb-shimmer__main-item"></div>
+      <div class="fresh-lnb-shimmer__main-item"></div>
+    </div>
+    <div class="fresh-lnb-shimmer__footer">
+      <div class="fresh-lnb-shimmer__footer-item"></div>
+      <div class="fresh-lnb-shimmer__footer-item"></div>
+    </div>
+  </div>
+  <div id="fresh-lnb-root" class="fresh-lnb-react-root"></div>
+</div>
+
+<script type="text/javascript">
+  window.FRSHLNB_CUSTOMIZATION_ENABLED = true;
+  if (window.RUMMetricsTimer) {
+    window.RUMMetricsTimer.start('FreshLnbLoadTime');
+  }
+  (function() {
+    var resizeHandler = null;
+
+    function updateFreshLnbShimmerHeight() {
+      var host = document.getElementById('fresh-lnb-host');
+      if (!host || host.classList.contains('fresh-lnb-ready')) return;
+      var shimmer = host.querySelector('.fresh-lnb-shimmer');
+      if (!shimmer) return;
+      var top = shimmer.getBoundingClientRect().top;
+      var h = window.innerHeight - top;
+      shimmer.style.height = Math.max(0, h) + 'px';
+    }
+
+    function onFreshLnbReady() {
+      if (window.RUMMetricsTimer) {
+        window.RUMMetricsTimer.stop('FreshLnbLoadTime');
+      }
+      var host = document.getElementById('fresh-lnb-host');
+      if (host) host.classList.add('fresh-lnb-ready');
+      if (resizeHandler) {
+        window.removeEventListener('resize', resizeHandler);
+        resizeHandler = null;
+      }
+      window.removeEventListener('FRSHLNB:READY', onFreshLnbReady);
+    }
+
+    resizeHandler = function() {
+      updateFreshLnbShimmerHeight();
+    };
+    window.addEventListener('resize', resizeHandler);
+    window.addEventListener('FRSHLNB:READY', onFreshLnbReady);
+
+    requestAnimationFrame(updateFreshLnbShimmerHeight);
+  })();
+</script>
+
+<%= render partial: "react/render_component/index", locals: {
+  moduleName: 'layout',
+  componentName: 'FreshLNB',
+  domElementSelectorId: '#fresh-lnb-root',
+  props: {}
+} %>

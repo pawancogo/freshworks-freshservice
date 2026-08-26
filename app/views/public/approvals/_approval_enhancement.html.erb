@@ -1,0 +1,107 @@
+<div class="public-approval-enhancement">
+	<div>
+		<% content_for :layoutType do -%>public_approval_page<%- end %>
+		<% content_for :header_title do -%>
+			<div class="nav-logo-wrapper">
+					<%= link_to (portal_pref(current_portal, :logo_link).empty?) ? "/home" : portal_pref(current_portal, :logo_link), :"aria-label" => "logo" , :"tab-index" => "1" ,:class => "logo nav-logo-link" do %>
+						<%= image_tag logo_url, :alt => t('logo'), :onerror => "default_image_error(this)", :"data-type" => "logo" ,:"class" => "nav-logo-img" %>
+					<% end %>
+						<%= content_tag(:a,h(current_portal.name),"href"=>"/home","data-dynamic-trim-lines" =>"2","data-dynamic-ellipsis" =>"true"  ,"class"=>"ellipse-wrap logo_text large_title","title"=>h(current_portal.name)) %>
+			</div>
+		<%- end %>
+        <%= content_tag(:div, render(:partial => "sticky_public_approval"), :class => "approval-enhance-header") %>
+	<div>
+	
+	<%= content_tag(:div, render(:partial => "approval_enhance_sidecontent"), :class => "approval-enhance-aside") %>
+	<div class="approval-enhance-subject">
+		<div class="title"><%=@parent.subject%></div>
+		<div class="ticket-author-info">
+			<span class="author"><%= @parent.requester_name %></span>
+			<span><%= t('itil.approvals.enhance_public_page.reported') %></span>
+			<abbr data-livestamp="<%= @parent.created_at.to_i %>"></abbr> 
+			(<%= formated_date(@parent.created_at) %>)
+			<%if Account.current.parallel_approvals? %>
+				| <%= t('portal.approval_group') %>: <%= @item.group.name %>
+			<% end %>
+			<%if @is_ticket%>
+				<%= t('itil.approvals.enhance_public_page.via') %> <%= @parent.source_name %>
+			<% end %>
+		</div>
+	</div>
+
+	<%= content_tag(:div, render(:partial => "approval_enhance_maincontent"), :class => "approval-enhance-section")  unless (@parent.description.length <=0 and @parent.all_attachments.empty?) %>
+	<%= content_tag(:div, render(:partial => "/public/approvals/enhance_approval_remark"), :id => "enhance_approval_remark") if @current_view.eql?(:public_view) %>
+	<% if (@is_change  && (@parent.config_items.count > 0 || @parent.config_service_items.count > 0)) or @requested_items.present?%>
+		<%= content_tag :div, :class => "enhance-approval-text" do %>
+			<%= content_tag(:div, render(:partial => "/public/approvals/enhance_approval_content"), :id => "approval_content") %>
+		<%end%>
+	<% end %>
+	<% if @is_change %>
+		<%= content_tag :div, :class => "enhance-approval-planning" do %>
+			<%= content_tag(:div, render(:partial => "/public/approvals/enhance_approval_planning"), :id => "enhance_approval_planning")%>
+		<%end%>
+	<% end %>
+  
+	
+</div>
+
+
+<%= javascript_tag do %>
+	jQuery(function($){
+		$("#header-page-title-container").addClass("pad-lt-40");
+		$(".header_links a").addClass("enhance-approval-header-sidebar");
+		$("#sticky_header").addClass("enhance-approval-title-color");
+		$("#header-top-bar").addClass('head-cg-border-btm');
+
+		$('#cancel_approval').on('click', function(e){
+			$("#approval_form_container").hide();
+		});
+
+		if($('[rel=plans]').children().size() === 0)
+			$('#enhance_approval_planning').hide();
+
+		
+			
+		$('#sticky_header.tkt-details-sticky .remark_toggle').on('click', function(e){
+			$("#approval_form_container").hide();
+			if($(this).data("status") == 1) {
+				$(".remark_form .required_star").hide();
+				$("#itil_approval_remark-error").hide();
+				$("#itil_approval_remark").removeClass("required");
+				$("#approval_form_container").removeClass("reject_posrel");
+				$("#approval_form_container").addClass("approval_posrel");
+				button_text = "<%= t('itil.approvals.approve') %>";
+			} else {
+				$(".remark_form .required_star").show();
+				$("#itil_approval_remark").addClass("required");
+				$("#approval_form_container").removeClass("approval_posrel");
+				$("#approval_form_container").addClass("reject_posrel");
+				button_text = "<%= t('itil.approvals.reject') %>";
+			}
+			$(".remark_form input[type='submit']").val(button_text);
+			$("#approval_form_container").show();
+			$('#itil_approval_approval_status').val($(this).data("status"));
+		});
+	});
+
+	jQuery(document).ready(function($){
+      //Fix for code being displayed on home button click due to pjax in requester login
+      $('.header-tabs li:first a').removeAttr('data-pjax');
+      $('#approval_form').on('ajax:before', function(){
+        if(!jQuery(this).valid()){ return false; } 
+	$('#itil_approval_submit').attr("disabled", "true"); 
+      }).on('ajax:success', function(e,data){
+        <% if current_account.force_authn_for_public_url? %>
+          if(data.expired_key){
+            <% request_details = @parent.is_a?(Helpdesk::Ticket) ? helpdesk_ticket_path(@parent.display_id) : itil_change_path(@parent.display_id)%>
+            window.location.href= "<%= support_login_path %>" + "?request_details=" + "<%= request_details %>"
+          }
+        <% end %>
+        $('div.buttons_container').remove();
+      }).on('ajax:error', function() {
+	$('#itil_approval_submit').removeAttr("disabled");
+      })
+
+  	});
+	
+<% end %>

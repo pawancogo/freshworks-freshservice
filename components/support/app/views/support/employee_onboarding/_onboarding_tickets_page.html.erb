@@ -1,0 +1,135 @@
+<%# Bulk import side modal container %>
+<div role="dialog" aria-labelledby="bulk-onboard-modal-heading" aria-modal="true" class="sideModal-wrapper hide eob-bulk-import-form" id="sideModal-wrapper">
+  <a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+  <div class="sideModal">
+    <div class="eob-import-wrapper">
+      <div class="header-sideModal">
+        <h3 id="bulk-onboard-modal-heading" class="import-heading"><%= t("support.employee_onboarding.index.bulk_onboard") %></h3>
+      </div>
+      <div class="sideModal-content">
+        <%# dynamic modal content goes here %>
+      </div>
+      <div class="footer-sideModal">
+        <div id="import-load" class="hide">
+          <div class="sloading loading-small"></div>
+        </div>
+        <button type="reset" class="btn close-sideModal-btn"><%= t("support.employee_onboarding.index.cancel") %></button>
+        <button type="submit" class="btn btn-primary" id="submit_csv"><%= t("support.employee_onboarding.index.next") %></button>
+        <button type="submit" class="btn btn-primary hide" id="submit_map_fields"><%= t("support.employee_onboarding.index.import") %></button>
+      </div>
+      <div id="ajax-error-list" class="hide">
+        <div class="server-error"></div>
+        <div id="something-went-wrong"><%= t("support.employee_onboarding.index.something_went_wrong") %></div>
+        <div class="please-try-later"><%= t("support.employee_onboarding.index.try_again_later") %></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  jQuery(function($){
+
+      window.EOBBulkImportUtils = window.EOBBulkImportUtils || {
+          URLS    : {
+              selfUrl           : "/support/employee_onboarding",
+              showImport        : "/support/employee_onboarding/show_import",
+              mapFieldsUrl      : "/support/employee_onboarding/process_file",
+              importUrl         : "/support/employee_onboarding/bulk_import",
+              generateCsv       : "/support/employee_onboarding/generate_csv",
+              getFileLinkStatus : "/support/employee_onboarding/header_file_status",
+              importStatusUrl   : "/support/employee_onboarding/status_message"
+          },
+          STRINGS : {
+              next           : '<%= t("support.employee_onboarding.index.next") %>',
+              import         : '<%= t("support.employee_onboarding.index.import") %>',
+              uploading      : '<%= t("support.employee_onboarding.index.uploading") %>' + '...',
+              importing      : '<%= t("support.employee_onboarding.index.importing") %>' + '...',
+              completed      : '<%= t("support.employee_onboarding.index.import_successful") %>',
+              partialSuccess : '<%= t("support.employee_onboarding.index.import_partial_success") %>',
+              failure        : '<%= t("support.employee_onboarding.index.import_failed") %>'
+          },
+          jsonAjax : function(options) {
+              options = $.extend({}, options, { dataType: 'json' });
+              jQuery.ajax(options);
+          },
+          initSpinner : function() { jQuery('.sloading').spin('tiny'); },
+          showError   : function() {
+              $('#import-load').hide();
+              $('.sideModal-wrapper.eob-bulk-import-form').find('.sideModal-content, .footer-sideModal').hide();
+              $('#ajax-error-list').show();
+          },
+          MAX_FAILED_DISPLAY_COUNT     : <%= Support::EmployeeOnboarding::ImportHelper::MAX_FAILED_DISPLAY_COUNT %>,
+          IMPORT_STATUS_FETCH_INTERVAL : 5 * 1000,   // 5s
+      };
+
+      var $onbTktsListContainer = $("#onboarding-tickets-view");
+
+      var eobBulkImportSidePanel = new sideModal();
+      var $bulkImportSideModal = $('.eob-bulk-import-form');
+      var modalCloseBtns = '.close-sideModal, .close-sideModal-btn';
+      var URLS = EOBBulkImportUtils.URLS;
+      var STRINGS = EOBBulkImportUtils.STRINGS;
+
+      EOBBulkImportUtils.initSpinner();
+
+      $('.dropdown-menu li a').click( function(e) {
+          e.preventDefault();
+      });
+
+      // On sidepane open
+      $onbTktsListContainer
+          .off('click', '#bulk_onboard')
+          .on('click','#bulk_onboard', function() {
+              $(this).addClass('disabled');
+              var self = this;
+              EOBBulkImportUtils.jsonAjax({
+                  url: URLS.showImport,
+                  type: 'GET',
+                  success: function(data) {
+                      if(data.success){
+                          eobBulkImportSidePanel.initialize('eob-bulk-import-form');
+                          $bulkImportSideModal.find('.sideModal-content').html(data.content); // side pane content (step1 : import_new.html.erb)
+                          $('#ajax-error-list').hide();
+                          $bulkImportSideModal.find('.sideModal-content, .footer-sideModal').show();
+                      }
+                      else {
+                          window.location.href = URLS.selfUrl;
+                      }
+                  },
+                  error: function(err){
+                      eobBulkImportSidePanel.initialize('eob-bulk-import-form');
+                      EOBBulkImportUtils.showError();
+                  },
+                  complete: function(){
+                      var isImportStep = $bulkImportSideModal.find('.import-status').length > 0;
+                      isImportStep && $bulkImportSideModal.find('.footer-sideModal').hide();
+                      $(self).removeClass('disabled');
+                      
+                      focusModalHeaderOnOpen();
+                  }
+              });
+          });
+      
+      function focusModalHeaderOnOpen(){
+        /**
+         * Focussing first focussable element in the modal content after modal opens, for accessibility purposes
+         * Using jquery .queue as the slider open is already queued in itil_sidemodal.js to manage animations and DOM updates in a controlled sequence
+        */
+        var $sideModalElem = $('#sideModal-wrapper.eob-bulk-import-form');
+        $sideModalElem.queue(function(){
+          $sideModalElem.find('.sideModal-content :focusable').eq(0).focus();
+          $(this).dequeue();
+        })
+      }
+
+      // On sidepane close
+      $('body')
+          .off('click', modalCloseBtns)
+          .on('click', modalCloseBtns, function(){
+            $('#importcsvfile').val('');
+            $('#submit_csv').text(STRINGS.next);
+            $('#import-load').hide();
+            $('#submit_map_fields').text(STRINGS.import).hide().removeClass('disabled');
+        });
+  });
+</script>

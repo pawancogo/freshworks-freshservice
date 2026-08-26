@@ -1,0 +1,126 @@
+{{#each @childTicketsList as |childTicket index|}}
+	<UiComponents::Card @class="associated-tickets ct-{{childTicket.id}} content-row-item-card" data-test-id="ticket-card">
+		{{#if @allowSelect}}
+			<UiComponents::CheckBox
+				@id                    = {{concat "ticket-card-select" childTicket.id}}
+				@value                 = {{if childTicket.selected "checked"}}
+				@checkBoxEvent         = {{fn @onTicketSelect childTicket}}
+				data-test-id="check-box-cell" />
+		{{/if}}
+		{{#if ( and this.allowDelete (not childTicket.archived))}}
+			<button type="button" data-test-id="delete-child-ticket" aria-label={{t "fs.common.delete"}} {{on "click" (fn this.onClickTicketDelete childTicket)}} class="delete-img">
+				{{svg-jar "dew-minus-error"}}
+			</button>
+		{{/if}}
+		<div class="ticket-img" data-test-id="ticket-image-wrapper">
+			{{svg-jar "dew-child-tickets"}}
+		</div>
+		<div class="ticket-info">
+			<div class="subject ellipsis">
+				{{#if (is-multi-workspace-mode) }}
+					<UiComponents::Workspace::Logo @workspace={{compute this.workspaces.getWorkspaceObjectById childTicket.workspaceId}} @class="element-inline-middle mini-logo mr4" @showTooltip="true"/>
+				{{/if}}
+				<span class="ticket-display" data-test-id="ticket-display-id">{{concat '#' childTicket.humanDisplayId}}</span>
+				<a href={{concat this.parentPath childTicket.id}} target="_blank" rel="noopener noreferrer" title={{childTicket.subject}} {{on "click" (fn this.onTicketSubjectClick childTicket index)}} class="ellipsis ticket-link" data-test-id="ticket-link">
+					<span class="subject-text ellipsis">{{childTicket.subject}}</span>
+					{{#unless @openTicketInModal}}
+						<span class="new-tab">{{svg-jar "dew-new-tab"}}</span>
+					{{/unless}}
+				</a>
+				{{#if childTicket.archived}}
+					<div class="related-archived-ticket-badge" data-test-id="related-archived-ticket-badge">
+						<div class="ember-badge-warning ember-badge ellipsis">
+							{{t "fs.common.module_views.default_views.archived_tickets"}}
+						</div>
+					</div>
+				{{/if}}
+			</div>
+			<div class="ticket-details subheading">
+				<span class="ticket-requester-name ellipsis" title={{childTicket.requester.name}}>{{childTicket.requester.name}} </span>
+				<span class="ellipse"></span>
+				<span class="creation-and-due ellipsis">
+					<span class="date-from-now">{{get-date-time childTicket.createdAt "dateFromNow"}}</span>
+					{{#if (and (not-eq childTicket.status.id 5) (not childTicket.slaPaused)) }}
+						<span data-test-id="ticket-due-info" class="ticket-due-info">
+							,
+							{{#if (is-after childTicket.dueBy)}}
+								{{t "fs.tickets.sla_status.already_overdue" time_words=(get-date-time childTicket.dueBy "dateFromNow" "noSuffix")}}
+							{{else}}
+								{{t "fs.tickets.sla_status.due_in" time_words=(get-date-time childTicket.dueBy "dateFromNow" "noSuffix")}}
+							{{/if}}
+						</span>
+					{{/if}}
+				</span>
+			</div>
+		</div>
+		{{#if (and @showLinkedItems (or childTicket.problemsCount childTicket.relatedTicketsCount))}}
+			<div class="separator"></div>
+			<div class="ticket-linked">
+				<div class="linked-text">
+					{{t "fs.tickets.linked_with"}}
+				</div>
+				<div>
+					{{#if childTicket.problemsCount}}
+						<span data-test-id="linked-with-problem" role="button" class="ember-badge ember-badge-light linked-badge ellipsis cursor-pointer mb4" {{on "click" (fn @openLinkedAssociations childTicket 'linked_problem')}}>
+							{{svg-jar "dew-problems" class="ember-svg size-12 fill-col-link"}}
+							<span class="linked-count-text">{{t "fs.tickets.problem_count" count=childTicket.problemsCount}}</span>
+						</span>
+					{{/if}}
+					{{#if childTicket.relatedTicketsCount}}
+						<span data-test-id="linked-with-ticket" role="button" class="ember-badge ember-badge-light linked-badge ellipsis cursor-pointer mb4" {{on "click" (fn @openLinkedAssociations childTicket 'linked_tickets')}}>
+							{{svg-jar "dew-ticket" class="ember-svg size-12 fill-col-link"}}
+							<span class="linked-count-text">{{t "fs.tickets.ticket_count" count=childTicket.relatedTicketsCount}}</span>
+						</span>
+					{{/if}}
+				</div>
+			</div>
+		{{/if}}
+		{{#unless @hideTicketState}}
+			<span class="ticket-state subject-style ellipsis" data-test-id="ticket-state">
+				<ModuleTickets::Details::State
+					@modelState = {{childTicket.state}} />
+			</span>
+		{{/unless}}
+		<div class="separator"></div>
+		<div class="ticket-stats">
+			<div class="ticket-stats-key">
+				<div class="subheading ellipsis pb4">{{t "fs.common.status"}}</div>
+				<div class="subheading ellipsis">{{t "fs.common.agent"}}</div>
+			</div>
+			<div class="ticket-stats-value">
+				<div class="ellipsis pb4" data-test-id="ticket-status-name">{{childTicket.status.name}}</div>
+				<div class="ellipsis" data-test-id="ticket-agent-name"> {{add-default-double-dash childTicket.responderName}} </div>
+			</div>
+		</div>
+
+		{{#if @isSimilarticketsCard}}
+			<div class="sts-feedback">
+				<AppComponents::FeedbackButtons
+					@entityId={{childTicket.id}}
+					@parentEntityId={{@ticketModel.id}}
+					@onDownvote={{@onDownvote}}
+					@feedbackType="similar-tickets-suggestions"
+				/>
+			</div>
+		{{/if}}
+	</UiComponents::Card>
+{{/each}}
+
+{{#if this.showSimilarIncidentModal}}
+	<ModuleTickets::TicketSummaryModal
+		@toggleModal                      = {{this.showSimilarIncidentModal}}
+		@modalTriggerId                   = "#similar-incident-{{this.currentIncident.id}}"
+		@ticketConfig                     = {{this.currentIncident}}
+		@parentTicketModal                = {{@ticketModel}}
+		@similarIncidentsList             = {{this.childTicketsArray}}
+		@curentSiIndex                    = {{this.currentIndex}}
+		@sourceLocation                   = "ticketFreddySimilarIncidents"
+		@customClassName                  = "ticket-freddy-si-summary-modal"
+		@showPriorityDropdown             = {{true}}
+		@hideConvoAction                  = {{true}}
+		@showCreatedDate                  = {{true}}
+		@disableQuickActionEdit           = {{@disableSummaryEdit}}
+		@onDownvote                       = {{this.onModalDownvote}}
+		@closeModal                       = {{this.refreshSimilarListIfDownvoted}}
+	/>
+{{/if}}

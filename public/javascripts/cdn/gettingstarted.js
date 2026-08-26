@@ -1,0 +1,11 @@
+//= require jquery-1.7.1.min.js
+//= require jquery_ujs.js
+//= require utils.js
+//= require fast_autocompleter.js
+//= require frameworks/plugins/jquery.livequery.js
+//= require frameworks/plugins/jquery.form.js
+//= require frameworks/plugins/jquery.validate.js
+//= require frameworks/plugins/jquery.browser.js
+//= require hackz.js
+//= require plugins/colorpicker.js
+//= require security.js

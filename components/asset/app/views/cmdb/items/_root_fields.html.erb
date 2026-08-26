@@ -1,0 +1,62 @@
+<%
+	icons = Hash[:default_product => 'icon-info-2 tooltip', :default_warranty_expiry_date => 'icon-clock tooltip', :default_asset_state => 'icon-paperplane tooltip', :default_asset_tag => 'icon-tag-2 tooltip', :default_serial_number => 'icon-barcode tooltip', :default_cost => 'icon-ticket tooltip'];
+	titles = Hash[:default_product => I18n.t('cmdb.items.product'), :default_warranty_expiry_date => t('cmdb.contract.doe'), :default_asset_state => I18n.t('cmdb.items.asset_state'), :default_asset_tag => I18n.t('ci_type_fields.default_asset_tag'), :default_serial_number => I18n.t('ci_type_fields.default_serial_number'), :default_cost => I18n.t('cmdb.items.cost')];
+%>
+
+<% fields.each_with_index do |value, index| %>
+	<% if Cmdb::ConfigItem::FIELDS_SHOWN.include?(value.field_type)%>
+	<% val = @config_item.send(value.table_name.singularize) && @config_item.send(value.table_name.singularize).send(value.column_name)%>
+		<% unless val.blank? %>
+		<% next if value.field_type.eql?("default_cost") && @config_item.roots_ref_id != Cmdb::CmdbConstants::CI_TYPES[:hardware] %>
+			<div class="item-summery">
+				<span class="ticket-label" title="<%= titles[value.field_type.to_sym] %>"><%= titles[value.field_type.to_sym].html_safe %></span>
+				<span title="<%= titles[value.field_type.to_sym] %>">
+					<%if value.field_type.eql?("default_warranty_expiry_date")%>
+						 <%=formated_date(val,{:format=>:short_day_separated,:include_year => true}) %>
+					<% elsif value.is_default_asset_state? %>
+						<%= Cmdb::CiTypeFieldValues.translate_state_name(current_account.ci_asset_states.find_by(state_id: val),Cmdb::CmdbHelper::DEFAULT_CI_ASSET_STATES) %>
+					<% elsif value.field_type.eql?("default_product")%>
+						<% product = current_account.itil_products.find(val) %>
+						<%= current_user.privilege?(:manage_configuration_settings) ? link_to(product.name, itil_product_path(product.id)) :  product.name%>
+					<% elsif value.field_type.eql?("default_cost") %>
+						<%="#{@currency_symbol} " + number_with_precision(val, :precision => 2) %>
+						<% if current_account.features_included?(:finance) && @config_item.depreciation_id %>
+							</span>
+							</div>
+							<div class="item-summery">
+								<span class="ticket-label" title=<%= t('cmdb.items.book_value')%>><%= t('cmdb.items.book_value')%></span>
+								<span>
+									<%= (depr_val = @config_item.calculate_depreciation).nil? ? "NA" : "#{@currency_symbol} " + depr_val %> 
+									<% if (depr_val = @config_item.calculate_depreciation).nil? %>
+										<i class="icon-info book_value_info pull-right ml5 pt3" data-qtitle="<%= t('cmdb.items.book_value_info')%>"></i>
+									<% end %>
+						<% end %>
+					<%else%>
+						<%= val %>
+					<%end%>
+				</span>
+			</div>
+		<% end %>
+	<%end%>
+<% end %>
+<script type="text/javascript">
+	jQuery(document).ready(function(){
+  		var tooltipValue = jQuery(".icon-info.book_value_info").attr("data-qtitle");
+		jQuery('.icon-info.book_value_info').qtip({
+	      content: {
+	         text: tooltipValue
+	      },
+	      position: {
+	          my: 'bottom center',
+	          at: 'top center'
+	        },
+	      style: { 
+	        classes: "infotooltip",
+	        tip: {
+	          mimic: 'center'
+	        }
+	      }
+	   });
+	});
+	
+</script>

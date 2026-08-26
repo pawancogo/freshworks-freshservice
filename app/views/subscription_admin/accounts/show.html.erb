@@ -1,0 +1,409 @@
+<div class="page-header">
+  <h2><%= @page_title = @account %></h2>                                                                         
+</div>
+<div class="row">     
+  <div class="span4">
+    <h3>Summary</h3>
+    <table id="subscription" class="table table-bordered">
+      <tr>
+        <th>Account ID</th>
+        <td><%= h(@account.id) %></td>
+      </tr> 
+      <tr>
+        <th id="ubx_subscription_id">Subscription ID</th>
+        <td><%= @account.subscription.ubx_subscription_id %></td>
+      </tr>
+      <tr>
+        <th id="ubx_subscription_id">Migrated to UBX?</th>
+        <td><%= true %></td>
+      </tr>
+      <tr>
+        <th id="busines_agent">Account eligible for 'Business Agents' addon?</th>
+        <td><%= @account.allowed_to_add_esm_addon?%></td>
+      </tr>         
+      <tr>
+        <th>Name</th>
+        <td><%= h(@account) %></td>
+      </tr>
+      <tr>
+        <th>Shard</th>
+        <td><%= @shard_name %></td>
+      </tr>
+      <tr>
+        <th>Shard Status</th>
+        <td><%= @shard_status %></td>
+      </tr>
+      <tr>
+        <th>Contact information</th>
+        <td><%= @account.admin_email %> <%= @account.admin_phone %> </td>
+      </tr>
+      <tr>
+        <th>Created</th>
+        <td><%= @account.created_at.to_fs(:short_day) %></td>
+      </tr>
+      <tr>
+        <th>Billing site</th>
+        <td><%= link_to(@account.subscription.currency_billing_site, @account.subscription_from_cache.billing_site) %></td>
+      </tr>
+
+      <% if @account.account_cancel_revertible_key_exists? && @account.subscription.state == "active" %>
+        <tr>
+          <th>State</th>
+          <% total_seconds = (Time.parse(@account.get_account_cancel_revertible_key['time_of_auto_cancel']).utc - Time.zone.now.utc) %>
+          <td>
+            <%= @account.subscription.state %> (Canceled. Account will be suspended in <%= formatted_time_diff(total_seconds) %>)
+            <% if current_user.has_role?(:win_back_account) %>
+              <%= form_tag({ action: 'win_back_account' }, id: 'win_back_account', class: "form-inline", data: { confirm: "Do you really want to revert account cancellation?" }) do %>
+                <input type="hidden" name="account_id" value="<%=@account.id%>"/>
+                <input type="submit" value="Revert Cancellation" class="btn" />
+              <% end %>
+            <% end %>
+          </td>
+        </tr>
+      <% elsif current_user.has_role?(:restrict_account) && ["active","restricted"].include?(@account.subscription.state) %>
+        <tr>
+          <th>State</th>
+          <td>
+            <%= form_tag({:action => 'restrict_account'}, :id => 'restrict_account_form', :class => "form-inline") do %>
+               <%= select_tag("state",  options_for_select([["Active", "active"], ["Restricted", "restricted"]], @account.subscription.state), { :id => "subscription_state", :class => "" }) %>
+               <input type="hidden" id="account_id" name="account_id" value = "<%= @account.id%>"/>
+            <% end %>
+          </td>
+          <br> 
+        </tr>
+      <% else %>
+        <tr>
+          <th>State</th>
+          <td><%= @account.subscription.state %></td>
+        </tr>
+      <% end %>
+
+      <% if current_user.has_role?(:payment_banner) %>
+        <tr id="payment_remainder">
+          <th>Payment Reminder</th>
+          <td>
+            <%= form_tag({:action => 'toggle_banner'}, :id => 'toggle_banner_form', :class => "form-inline") do %>
+              <%= check_box_tag(:enable_banner, 1, @account.account_additional_settings_from_cache.additional_settings[:pmt_banner_enabled], {:rel => "toggle"}) %>  Enable Banner
+              <p class="enable_banner_sub_text">This will show a persisted banner for all agents and admins.</p>
+              <input type="hidden" id="account_id" name="account_id" value = "<%= @account.id%>"/>
+            <% end %>
+            </td>
+              
+          </td>
+        </tr>
+      <% end %>
+
+      <tr>
+        <th>Plan</th>
+        <td><%= @account.subscription.subscription_plan.display_name %></td>
+      </tr>
+      <tr>
+        <th>Billing cycle (in months)</th>
+        <td><%= @account.subscription.renewal_period %></td>
+      </tr>
+      <tr>
+        <th>Monthly Revenue (adjusted to current exchange rate)</th>
+        <td>$<%= format_float_value(@account.subscription.cmrr) %></td>
+      </tr>
+      <tr>
+        <th>Next Renewal</th>
+        <td><%= @account.subscription.next_renewal_at.to_fs(:short_day) %></td>
+      </tr>
+      <tr>
+        <th>Currency</th>
+        <td><%= @account.currency_name %></td>
+      </tr>
+      <tr>
+        <th>Amount (charged on next renewal)</th>
+        <td><%= (@account.subscription.amount) %> <%= @account.currency_name %></td>
+      </tr>
+      <tr>
+        <th>Lifetime Revenue</th>
+        <td><%= @account.subscription_payments.sum(:amount) %> <%= @account.currency_name %></td>
+      </tr>       
+      <tr>
+        <th>Remaining Day Passes</th>
+        <td><%= @account.day_pass_config.available_passes %></td>
+      </tr>
+      <tr>
+        <th>Agents</th>
+        <td>Subscribed - <%=@account.subscription.agent_limit%>  Free - <%= @account.subscription.free_agents %>  Full time - <%= @account.full_time_agents.count %> Total - <%= @account.agents.count %> Ocassional - <%=@account.agents.count - (@account.full_time_agents.count ||= 0)%></td>
+      </tr>
+      <tr>
+        <th>Total Assets</th>
+        <td><%= @account.itil_subscription.total_assets %></td>
+      </tr>
+      <tr>
+        <th>Subscribed Assets</th>
+        <td><%= @account.itil_subscription.asset_limit %></td>
+      </tr>
+      <tr>
+        <th>Tickets</th>
+        <td><%= @account.tickets.count %></td>
+      </tr>
+      <tr>
+        <th>Multi product</th>
+        <td><%= @account.portals.count > 1 %></td>
+      </tr>
+      <tr>
+        <th>Email Configured</th>
+        <td><%= (@account.all_email_configs.collect {|ec| "#{ec.name} - #{ec.reply_email} - #{ec.active}"}).join("<br>") %></td>
+      </tr>
+      <tr>
+        <th>Portals</th>
+        <td><%= (@account.portals.collect {|por| "#{por.name} - #{por.portal_url} - #{por.language}"}).join("<br>") %></td>
+      </tr>
+      <tr>
+        <th>Security</th>
+        <td>SSO(Main Portal) - <%= @account.main_portal_from_cache.sso_enabled? %>  https - <%= @account.ssl_enabled? %>   Custom SSL - <%= @account.main_portal.ssl_enabled %> </td>
+      </tr>
+    </table>   
+  </div> 
+
+  <div class="span8">
+    <% if @account.multi_account_msp_enabled? %>
+      <div id="multi-account-msp">
+        <h4 class='well'>
+          Multi Account MSP - Peer accounts
+          <button class="btn" id="get_msp_peer_acc">Show</button>
+        </h4>
+        <i><p class="uid_head"></p></i>
+        <table class="multi-account-msp-table table table-bordered hide">
+          <tr class="multi-account-msp-rows"></tr>
+        </table>
+      </div>
+    <%end%>
+  </div>
+
+  <div class="span4">
+    <table id="sample-tickets" class="table table-bordered">
+      <tr>
+        <th>Sample tickets</th>
+      </tr>
+      <% @account.tickets.order(created_at: :desc).limit(5).each do |tkt| %>
+        <tr>
+          <td><%=tkt.subject%></td>
+        </tr>
+      <%end%>
+    <table> 
+  </div>        
+
+  <div class="span4">
+    <h3>Agents</h3>
+    <table class="table">
+      <tr>
+        <th>Email</th>
+        <th>Verified</th>
+        <th>Occasional</th>
+      </tr>
+      <% @account.agents_from_cache.each do |agent| %>
+        <tr>
+          <td><%= agent.user.email %></td>
+          <td><%= agent.user.active %></td>
+          <td><%= agent.occasional %></td>
+        </tr>
+      <% end %>     
+    </table>
+
+    <b>Invoices are sent to</b>
+      <table class="table">
+        <% @account.invoice_emails.each do |email| %>
+          <tr><td><%= email %></td></tr>
+        <% end %>
+      </table>
+  </div>  
+
+  <div class="span4">
+    <% if current_user && ( current_user.has_role?(:day_passes) )  %>   
+      <h3>Add Day Passes</h3>
+
+      <%= form_tag({:action => 'add_day_passes'}, :id => 'trial_form', :class => "well form-inline") do %>
+        <input type="text" name="passes_count" id="passes_count" placeholder="No. of day passes" />
+        <input type="submit" value="Add Passes" class="btn" />
+      <% end %>
+    <% end %>
+
+    <% if current_user && ( current_user.has_role?(:manage_account_flags) ) %>
+      <% temp_features = @account.flags ? @account.flags.select{ |k, v| v }.keys : [] %>
+      <h3> Enable Account Flags </h3>
+       <%= form_tag({:action => 'add_flag'}, :id => 'add_flags', :class=> "well form-inline") do %>
+          <label for="feature_name">Select Flag</label>
+          <%= select_tag("flag_name",  options_for_select(Account::FLAGS - temp_features),{:include_blank => true}) %> <br>
+          <input type="submit" value="Add Flag" class="btn" />
+       <% end %>
+      <h3> Remove Flag </h3>
+       <%= form_tag({:action => 'remove_flag'}, :id => 'remove_flags', :class=> "well form-inline", data: {confirm: "Do you really want to remove this flag?"}) do %>
+          <label for="feature_name">Select Flag</label>
+          <%= select_tag("flag_name",  options_for_select(temp_features),{:include_blank => true}) %> <br>
+          <input type="submit" value="Remove Flag" class="btn" />
+       <% end %>
+       <h3>Add a feature</h3>
+       <%= form_tag({:action => 'add_feature'}, :id => 'add_feature_form', :class => "well form-inline") do %>
+        <label for="feature_name"> Feature name</label>
+        <input type="text" name="feature_name" id="feature_name" style="width:150px"/>
+        <input type="hidden" id="account_id" name="account_id" value = "<%= @account.id%>"/>
+        <input type="submit" value="Add" class="btn" />
+       <% end %>
+       <h3>Remove a feature</h3>
+       <%= form_tag({:action => 'remove_feature'}, :id => 'remove_feature_form', :class => "well form-inline") do %>
+        <label for="feature_name"> Feature name</label>
+        <input type="text" name="feature_name" id="feature_name" style="width:150px"/>
+        <input type="hidden" id="account_id" name="account_id" value = "<%= @account.id%>"/>
+        <input type="submit" value="Remove" class="btn" />
+      <% end %>
+    <% end %>
+
+    <% if current_user && ( current_user.root_user? ) %>
+      <h3> CHANGE API LIMIT </h3>
+      <% current_api_limit = @account.api_limit_from_cache %>
+    <%= form_tag({:action => 'change_api_limit'}, :id => 'change_api_limit_form', :class=> "well form-inline") do %>
+        <label for="feature_name">Select API LIMIT</label><br>
+        <%= "Current API limit is: #{current_api_limit}" if current_api_limit>10000%>
+        <%= select("api", "limit" ,options_for_select([1000,2000,3000,4000,5000,6000,7000,8000,9000,10000], current_api_limit)) %> <br>
+        <input type="hidden" id="account_id" name="account_id" value = "<%= @account.id%>"/>
+        <input type="submit" value="Change API LIMIT" class="btn" />
+   <% end %>
+  <% end %>
+      
+    <% if current_user && current_user.has_role?(:manage_account) %>
+
+      <h3>Change Account name</h3>
+      <%= form_tag({:action => 'change_account_name'}, :id => 'account_name_change', :class => "well form-inline") do %>
+        <label for="feature_name"> Account name</label>
+        <input type="text" name="account_name" id="account_name" style="width:150px"/>
+        <input type="hidden" id="account_id" name="account_id" value = "<%= @account.id%>"/>
+        <input type="submit" value="Add" class="btn" />
+      <% end %>
+
+      <h3>Change Account url</h3>
+      <%= form_tag({:action => 'change_url'}, :id => 'change_url_form', :class => "well form-inline") do %>
+        <label for="old_url"> Your current url </label><br />
+        <input type="text" name="old_url" value="<%= @account.full_domain %>" disabled id="old_url" style="width:200px"/>
+        <br/><br/>
+        <label for="new_url"> Enter Your new url Subdomain Name </label>
+        <input type="text" name="new_url" id="new_url" style="width:200px"/>
+        <input type="hidden" name="old_url" id="old_url" value="<%=@account.full_domain%>"/>
+        <input type="submit" value="Change" class="btn" />
+      <% end %>
+    <% end %>
+
+    <% if current_user && current_user.has_role?(:manage_admin) %>
+      <h3>SpamWatcher Whitelist</h3>
+      <% if SpamWatcher::MonitorAlerts.temporarily_whitelisted_account?(@account.id) %>
+        <p style="color:green"> SpamWatcher whitelisted! </p>
+      <% else %>
+        <%= form_tag({:action => 'temporary_whitelist' }, :id => 'temporary_whitelist', :class => "well form-inline") do %>
+          <%= select("spam_watch", "duration" ,options_for_select([86400, 604800])) %> 
+          <input type="submit" value="Whitelist" class="btn" />
+        <% end %>
+      <% end %>
+    <% end %>
+
+    <% if current_user && (current_user.has_role?(:manage_account) || current_user.support?) %>
+      <h3>Enable outgoing emails</h3>
+      <% if @account.spam_email? %>
+        <p style="color:red"> *Outgoing emails are disabled for this account </p>
+      <% end %>
+      <%= form_tag({:action => 'enable_outgoing_email' }, :id => 'enable_outgoing_email_form', :class => "well form-inline") do %>
+        <input type="submit" value="Whitelist Account" class="btn" />
+      <% end %> 
+
+      <% unless @account.spam_email? %>
+      <h3>Block outgoing emails </h3>
+      <p> Outgoing emails will be disabled for this account </p>
+      <%= form_tag({:action => 'block_outgoing_email' }, :id => 'block_outgoing_email_form', :class => "well form-inline") do %>
+        <input type="submit" value="Block Account" class="btn" />
+      <% end %>
+      <% end %> 
+    <% end %>
+
+    <% if current_user && current_user.has_role?(:manage_admin) %>
+      
+      <h3> Remove Observer's and Dispatch'r </h3>
+      <%= form_tag({:action => "disable_dispatchr"}, :id => "disable_dispatchr", :class => "well form-inline") do %>
+        <input type="hidden" name="account_id" value="<%=@account.id%>"/>
+        <input type="submit" value="Remove Observer's & Dispatch'r" class="btn" />
+      <%end%>
+
+      <% unless @blocked_account %>
+        <h3>Block account</h3>
+        <%= form_tag({:action => 'block_account'}, :id => 'block_account', :class => "well form-inline") do %>
+          <input type="hidden" name="account_id" value="<%=@account.id%>"/>
+          <input type="submit" value="Block account" class="btn" />
+        <% end %>
+
+      <% else %>
+        <h3>Unblock account</h3>
+        <%= form_tag({:action => 'unblock_account'}, :id => 'unblock_account', :class => "well form-inline") do %>
+          <input type="hidden" name="account_id" value="<%=@account.id%>"/>
+          <input type="submit" value="Unblock Account" class="btn" />
+        <% end %>
+      <%end%>
+
+      <h3>Blacklist BG</h3>
+      <% additional_settings = @account.account_additional_settings_from_cache.additional_settings %>
+      <%= form_tag({:action => 'blacklist_bg'}, :id => 'blacklist_bg', :class => "well form-inline") do %>
+          <input type="hidden" name="account_id" value="<%=@account.id%>"/>
+          <% sidekiq_blacklist = @account.bg_blacklists(:sidekiq) %>
+          <label for="blacklist_sidekiq_queues"> Sidekiq Queues</label>
+          <input type="text" name="blacklist_sidekiq_queues" id="blacklist_sidekiq_queues" placeholder="queue1,queue2,queue3" value="<%= sidekiq_blacklist.join(",") if sidekiq_blacklist %>" style="width:330px"/><br><br>
+          <% if sidekiq_blacklist && sidekiq_blacklist.count > 0 %>
+            <%= check_box_tag(:skip_processing, 1, false, {:rel => "toggle"}) %>  Skip Processing
+            <p style="font-size: 12px; margin-top: 10px;">Can be changed while removing any/all queues from the balcklist. If enabled, jobs pushed to SQS wont be processed after polling.</p>
+          <% end %>
+          <input type="submit" value="Blacklist BG" class="btn" />
+      <% end %>
+         
+      <%if @account.subscription.state == "trial"%>
+      <h3>Whitelist</h3>
+        <%= form_tag({:action => 'whitelist'}, :id => 'whitelist', :class => "well form-inline") do %>
+          <input type="hidden" name="account_id" value="<%=@account.id%>"/>
+          <input type="submit" value="Whitelist" class="btn" />
+        <% end %>
+      <%end%>
+
+    <% end %>
+
+     <% if current_user && current_user.root_user? && @account.created_at > 7.days.ago %>
+       <%= form_tag({:action => 'schema_less_notes_count'}, :id => 'get_notes_form', :class => "well form-inline") do %>
+        <input type="hidden" id="account_id" name="account_id" value = "<%= @account.id%>"/>
+        <input type="submit" value="Get Note Count" class="btn" />
+      <% end %>
+     <% end %>
+    <% if current_user && current_user.has_role?(:switch_currency)  %>
+       <%= form_tag({:action => 'switch_currency'}, :id => 'switch_currency', :class => "well form-inline") do %>
+        <label for="switch_currency">Switch Currency</label>
+        <%= select_tag("currency",  options_for_select(@currencies),{:include_blank => true}) %> <br>
+        <input type="hidden" id="account_id" name="account_id" value = "<%= @account.id%>"/>
+        <input type="submit" value="switch currency" class="btn" />
+      <% end %>
+     <% end %>
+</div>
+
+<script type="text/javascript">
+  jQuery(function($) {
+    $("#subscription_state").change(function () { $('#restrict_account_form').submit(); });
+    $("#enable_banner").change(function () { $('#toggle_banner_form').submit(); });
+
+    jQuery(document).on('click', '#get_msp_peer_acc', function(){
+      $.ajax({
+        url: "<%= multi_acc_msp_summary_admin_account_url(@account.id) %>",
+        type: 'GET',
+        dataType: 'json',
+        success: function(data){
+          var list = '';
+          if(data.summary.length > 0){
+            jQuery('.uid_head').text("Organisation UID: "+ data.org_uid);
+            list += '<tr class="multi-account-msp-table-head"><th>Account Id</th><th>Subscription Id</th><th>Migrated to UBX?</th><th>State</th><th>Plan</th><th>MRR</th><th>Next Renewal</th><th>Billing Cycle (In Months)</th><th>Agent Limit</th></tr>'
+            jQuery.each(data.summary, function(key, val){
+              list += '<tr><td><a target=_blank href=' + val.account_url + '>' + val.account_id + '</a>'+ '</td><td>' + val.ubx_subscription_id + '</td><td>' + true + '</td><td>' + val.state + '</td><td>' + val.plan + '</td><td>' + val.revenue + '</td><td>' + val.next_renewal + '</td><td>' + val.billing_cycle + '</td><td>' + val.agent_limit + '</td></tr>'
+            });
+            jQuery('#multi-account-msp .multi-account-msp-rows').replaceWith(list);
+            jQuery('#multi-account-msp .multi-account-msp-table').removeClass('hide');
+            jQuery('#get_msp_peer_acc').addClass('hide');
+          }
+        }
+      });
+    });
+  });
+</script>

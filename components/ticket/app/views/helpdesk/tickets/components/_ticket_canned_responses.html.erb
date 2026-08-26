@@ -1,0 +1,280 @@
+<div id="canned_responses_list" class="solutions-list-wrapper canned-responses-wrapper">
+	<div class="searchmoreform">
+		<input class="text search_text_box" type="text" id="cannes_response_searchbox" placeholder= "<%= t('canned_folders.search') %>">
+	  <i class="ficon-search fsize-14"></i>
+	</div>
+
+	<div class="mt10 mb20">
+		<div id="default_canned_responses_list" class="article-list">
+		</div>
+
+		<div id="more_search_results" class="article-list">
+		</div>
+	</div>
+</div>
+<div id="canned_response_detail" class="solution-article-details hide">
+</div>
+
+<script type="text/javascript">
+	jQuery(document).off(".canned_responses");
+
+	var cannedResponseTemplates = HBSUtils.getTemplates('canned-response-modal');
+	var cannedResponsesSearchUrl = "<%= search_helpdesk_canned_responses_path %>?ticket=<%= params[:tkt_id] %>&tkt_cr=<%= params[:tkt_cr]%>";
+
+	var promiseArray = [];
+	var esm_enabled = <%=Workspace.multi_workspace_mode?%>;
+
+	var url = '/helpdesk/canned_responses';
+	if ('<%=params[:tkt_id]%>') {
+		url = '/helpdesk/canned_responses/index/' + '<%=params[:tkt_id] %>';
+	}
+	data = { "recent_ids": '<%= params[:recent_ids] %>' }
+	<% if (Workspace.multi_workspace_mode? && params[:workspace_id]) %>
+		data['workspace_id'] = '<%=params[:workspace_id]%>';
+	<%end%>
+	var cannesResListAjax = jQuery.ajax({
+		type: 'GET',
+		url: url,
+		data: data,
+		dataType: 'json'
+	});
+	function format_canned_response(canned_folders, workspace_data){
+		if(esm_enabled && workspace_data){
+			workspace_data.forEach(function(workspace){
+				workspace['ca_folders'] = _.filter(canned_folders, function(obj){ return obj.workspace_id == workspace.display_id});
+			})
+			return workspace_data;
+		}else{
+			return canned_folders;
+		}
+	}
+
+	promiseArray.push(cannesResListAjax);
+	var esm_enabled = <%=Workspace.multi_workspace_mode?%>;
+
+	if (<%= current_account.features?(:predictive_intelligence) && !User.current.business_agent? %> && <%=params[:show_freddy_suggestion] == "true"%>) {
+		var url = API_V2_PATH + '/tickets/' + '<%=params[:tkt_display_id]%>' + '/freddy_suggestions?include=CR';
+		if(esm_enabled){
+			url += '&workspace_id=<%=params[:workspace_id]%>';
+		}
+		var freddyCannedSuggestionAjax = privateApiAjax({
+			url: url,
+			type: 'GET',
+			dataType: 'json',
+			error: function() { 
+				// fail silently 
+			}
+		});
+		promiseArray.push(freddyCannedSuggestionAjax);
+	} else {
+		// adding dummy promise to maintain .when output structure
+		promiseArray.push(jQuery.Deferred().resolve().promise());
+	}
+
+	jQuery(document).ready(function() {
+		jQuery("#cannes_response_searchbox").focus();
+		
+		jQuery("#default_canned_responses_list").html(HBSUtils.getTemplate('shimmers/card-list')({
+			count: 5
+		}));
+
+		jQuery.when.apply(jQuery, promiseArray)
+			.then(function(listResponse, freddyResponse) {
+				var freddySuggestedCanned = [];
+				if (freddyResponse && freddyResponse[1] === 'success') {
+					freddySuggestedCanned = freddyResponse[0].canned_response_suggestion;
+				}
+
+				if (listResponse && listResponse[1] === 'success') {
+					var cannResponsesListHtml = cannedResponseTemplates['canned-responses-list']({
+						recents: listResponse[0].recents,
+						cannedFolders: format_canned_response(listResponse[0].ca_folders, listResponse[0].workspace_data),
+						cannedFolderResponses: listResponse[0].ca_responses,
+						freddySuggestedCanned: freddySuggestedCanned,
+						freddyHeaderImagePath: "<%= asset_path('freddy-circle-new.png') %>",
+						esm_enabled: esm_enabled,
+						hideSectionFeedback: (typeof TICKET_DETAILS_DATA !== 'undefined') ? TICKET_DETAILS_DATA['hide-cannedResponses-feedback-button'] : true
+					});
+
+					jQuery("#default_canned_responses_list").html(cannResponsesListHtml);
+				} else {
+					toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+				}
+			});
+
+		jQuery('#cannes_response_searchbox').on('keyup', debounce(function(event) {
+			var query = event.target.value;
+
+			if(query.length > 0) {
+				jQuery('#default_canned_responses_list').hide();
+				jQuery("#more_search_results").show().html('<div class=\"loading-box\"> </div>');
+				  var search_data = { "search_string": query }
+					<% if (Workspace.multi_workspace_mode? && params[:workspace_id]) %>
+						search_data['workspace_id'] = '<%=params[:workspace_id]%>';
+					<%end%>
+				
+				jQuery.ajax({
+					type: 'GET',
+					url: cannedResponsesSearchUrl,
+					dataType: 'json',
+					data: search_data,
+
+					success: function(searchResults) {
+						jQuery("#more_search_results")
+							.html(cannedResponseTemplates['canned-responses-search-result']({ 
+								responses: searchResults
+							}));
+					},
+					error: function() {
+						toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+
+						showDefaultCannedResponses();
+					}
+				});
+			} else {
+				showDefaultCannedResponses();
+			}
+		}, 200));
+	});
+
+	jQuery(document).on('click.canned_responses', "#canned_responses_list .article-actions button",  insertCannedResponseEditor);
+
+	jQuery(document).on('click.canned_responses', '#canned_responses_list #canned_folder_options a', function(event) {
+		var target = jQuery(event.currentTarget);
+		var folderId = target.attr('data-folder-id');
+
+		jQuery("#canned_folder_options .active").removeClass("active");
+		target.addClass("active");
+
+		jQuery(".canned-responses-list > :not(.hide)").removeClass("show").addClass("hide");
+		jQuery('#ca_responses-'+folderId).removeClass("hide");
+
+		jQuery('#canned_selected_folder_name')
+			.text(target.attr('data-folder-name'));
+		jQuery('#canned_selected_folder_count')
+			.text('(' + target.attr('data-folder-response-count') + ')');
+	});
+
+	jQuery(document).on('click.canned_responses', '#canned_response_details_modal .article-details-header a', function() {
+		hideCannedDetailsAndShowDefaultList();
+		jQuery("#cannes_response_searchbox").focus();
+	});
+
+	jQuery(document).on('click.canned_responses', '#canned_response_details_modal .article-details-footer button', insertCannedResponseEditor);
+
+	jQuery(document).on('click.canned_responses', '#canned_responses_list .article-list-card', function(event) {
+		var target = jQuery(event.currentTarget);
+		openCannedResponseDetails(
+			target.attr('data-response-id'),
+			target.attr('data-response-folder_id'),
+			target.attr('data-response-has_validation_errors') === "true",
+			target.attr('data-response-visible_to_me') === "true",
+			target.attr('data-response-isMlSuggestedItem') === "true"
+		)
+	});
+
+	jQuery(document).on('click.canned_responses', '#canned_responses_list .freddy-sol-suggestion--feedback-button button', function() {
+		giveNegativeFeedbackSolCanned("#canned_responses_list .freddy-sol-suggestion--feedback-button button", 'cannedResponses');
+	});
+
+	function showDefaultCannedResponses() {
+		jQuery('#default_canned_responses_list').show(); 
+		jQuery('#more_search_results').hide();
+	}
+
+	function hideCannedDetailsAndShowDefaultList() {
+		jQuery("#canned_response_detail").hide();
+		jQuery("#canned_responses_list").show();
+	}
+
+	function insertCannedResponseEditor(event) {
+		var target = jQuery(event.currentTarget);
+		var cannedResponseId = target.attr('data-response-id');
+		var isMlSuggestedItem = target.attr('data-response-isMlSuggestedItem') === "true";
+		var isTicketCreate = <%= params[:tkt_cr] == "true" %>;
+		var isTicketNotTemplate = <%= params[:is_tkt] == 'true'%>;
+		var isBulkCannedAdd = <%= params[:bulk_canned] == "true" %>;
+		
+		if (isTicketCreate) {
+			GetCannedResponse.init('<%= params[:tkt_display_id] %>', cannedResponseId, target, isTicketNotTemplate);
+		} else if (isBulkCannedAdd) {
+			getBulkCannedResponse(cannedResponseId, target);
+		} else {
+			getCannedResponse('<%= params[:tkt_display_id] %>', cannedResponseId, {
+				hasPredictiveIntelOn: <%= current_account.features?(:predictive_intelligence) %>,
+				isMlSuggestedItem: isMlSuggestedItem
+			});
+		}
+
+		addCannedIdToLocalStorage(cannedResponseId);
+		return false
+	}
+
+	function openCannedResponseDetails(cannedResponseId, folderId, hasValidationErrors, canEditCanned, isMlSuggestedItem) {
+		if (hasValidationErrors) {
+			if (canEditCanned) {
+				var url = "/helpdesk/canned_responses/folders/" + folderId + "/responses/" + cannedResponseId + "/edit";
+				window.open(url, '_blank').opener = null;
+			}
+			return;
+		}
+
+		jQuery(".canned-response-modal-desc-tooltip").hide(); // tooltip was shown for a split sec while transitioning to details sections
+		jQuery("#canned_responses_list").hide();
+		jQuery("#canned_response_detail").show().html('<div class=\"loading-box mt20 pt20\"> </div>');
+
+		var url = "/helpdesk/canned_responses/show?ca_resp_id="+cannedResponseId+"&tkt_cr=true"
+
+		var method = 'POST';
+
+		if(<%= !params[:tkt_display_id].nil? %>) {
+			method = 'GET';
+			url = "/helpdesk/canned_responses/show/<%= params[:tkt_display_id] %>?ca_resp_id="+cannedResponseId+"&tkt_cr=true";
+		}
+
+		jQuery.ajax({
+			url: url,
+			type: method,
+			dataType: 'json',
+			success: function(cannedResponse) {
+				jQuery("#canned_response_detail")
+					.html(cannedResponseTemplates['canned-response-detail-modal']({
+						id: cannedResponseId,
+						title: cannedResponse.title,
+						contentHtml: cannedResponse.content_html,
+						folderId: cannedResponse.folder_id,
+						attachments: cannedResponse.attachments_sharable,
+						isMlSuggestedItem: isMlSuggestedItem
+					}));
+			},
+			error: function() {
+				toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+				
+				hideCannedDetailsAndShowDefaultList();
+			}
+		});
+	}
+
+	function addCannedIdToLocalStorage(cannedResponseId) {
+		var recentCannedIds;
+
+		try {
+			var localStoreRecentCannedIds = localStorage["local_ca_response"] || '';
+			recentCannedIds = jQuery.parseJSON('[' + localStoreRecentCannedIds + ']');
+		} catch (error) {
+			localStorage["local_ca_response"] = '';
+			recentCannedIds = [];
+		}
+		
+		var newRecentCannedIds = [];
+		newRecentCannedIds.push(cannedResponseId); // add new canned id to the front
+
+		recentCannedIds.forEach(function(cannedId, index) {
+			if (String(cannedId) !== String(cannedResponseId) && index < 8) { // prevent dupicate and maintain only max 8 items
+				newRecentCannedIds.push(cannedId);
+			}
+		});
+
+		localStorage["local_ca_response"] = newRecentCannedIds.toString();
+	}
+</script>

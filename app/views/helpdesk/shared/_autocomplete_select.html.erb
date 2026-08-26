@@ -1,0 +1,345 @@
+<%
+
+max_limit ||= 3
+container ||= 'customers'
+min_input_length ||= 2
+module_name ||= ''
+autocomplete_id = (defined? key) ? "#{container}-#{key}" : "#{container}"
+dropdownCss = (defined? dropdownCss) ? "#{dropdownCss} #{autocomplete_id}_dropdown" : "#{autocomplete_id}_dropdown"
+hash_val = []
+if selected_values
+  selected_values.each do |item|
+    if item.is_a?(Hash)
+      hash_val << "{id: '#{item[:id]}',
+                    value: '#{escape_javascript(item[:name])}',
+                    text: '#{escape_javascript(item[:name])}'}"
+    elsif Account.current.features_included?(:cmdb) && item[:ci_type_id].eql?(Cmdb::CiType.services.id)
+      hash_val << "{id: '#{item.display_id}',
+                    value: '#{escape_javascript(item.name)}',
+                    text: '#{escape_javascript(item.name)}'}"
+    else
+      hash_val << "{id: '#{item.id}',
+                    value: '#{escape_javascript(item.name)}',
+                    text: '#{escape_javascript(item.name)}'}"
+    end
+  end
+end
+%>
+
+<div class = "autocomplete_filter">
+  <input type="hidden" id="<%= autocomplete_id %>_filter" name="<%=autocomplete_id%>" />
+</div>
+<script>
+jQuery(document).ready(function() {
+  var select2_format = function(result, container, query) {
+    return result.value;
+  }
+
+  var select2_results = function(result, container, query) {
+    if (['workflow_updated_by', 'workflow_activated_by', 'workflow_deactivated_by'].includes('<%= container %>')) {
+      return "<div class='name semi-bold'>" + result.value + "</div><div class='email'>" + result.email + "</div>";
+    }
+    var name = result.value, detail,
+        display_result = "<b>"+ name + "</b>";
+    if("<%= container %>" == 'analytics_users') {
+      display_result = "<span class='agents'>" + name + "</span>";
+    }
+    if(result.info != undefined){
+      var split_info = result.info.split(/<|\(/);
+      if(split_info[1])
+        detail = split_info[1].slice(0,-1);
+      else
+        detail = result.info
+      if(detail.length > 25)
+        detail = split_info[1].substring(0,26)+ "...";
+      display_result += "<br><span class='select2_list_detail'>" + detail + "</span>";
+    }
+    return display_result;
+  }
+
+  function formatAlertData(term) {
+    switch ('<%= container %>') {
+      case 'asset': {
+        return {
+          search: term
+        }
+        break;
+      }
+      case 'integration': {
+        return {
+          q: term
+        }
+        break;
+      }
+      default:
+        return { context: '<%= container %>', term: term };
+    }
+  }
+
+  function formatAlertResults(data) {
+    switch ('<%= container %>') {
+      case 'asset': {
+        results = data.services ? data.services.map(function (item) {
+          return {
+            id: item.display_id,
+            value: item.name
+          }
+        }) : [];
+        return { results: results };
+      }
+      case 'tags': {
+        results = data.results ? data.results.map(function (item) {
+          return {
+            id: item,
+            value: item
+          }
+        }) : [];
+        return { results: results };
+      }
+      case 'resource': {
+        results = data.resources ? data.resources.map(function (item) {
+          return {
+            id: item.value,
+            value: item.value
+          }
+        }) : [];
+        return { results: results };
+      }
+      case 'integration': {
+        return { results: data.integrations };
+      }    
+    }
+  }
+
+  function formatData(term, page) {
+    if('<%= module_name %>' === 'alert') {
+      return formatAlertData(term)
+    } 
+    else if('<%= module_name %>' === 'custom_lookup_asset'){
+      return {
+        q: term,
+        qf: 'value',
+        field_name: "<%= container %>"
+      }
+    }
+    else if('<%= module_name %>' === 'products_filter_asset'){
+      const ciTypeId = jQuery('#ci_type_id').val();
+      return {
+        q: term,
+        ci_type_id: ciTypeId
+      }
+    }
+    else if('<%= module_name %>' === 'vendors_filter_asset'){
+      return {
+        q: term
+      }
+    }
+    else {
+      switch ('<%= container %>') {
+        case 'software': {
+          return {
+            search_term: term,
+            filter: "managed",
+          }
+          break;
+        }
+        case 'd42_software': {
+          // Return query string directly to preserve '+' characters
+          // Only encode the term value (which will encode quotes to %22)
+          const encodedTerm = encodeURIComponent(`"${term}"`);
+          return `advanced=software_type+=+"managed"+AND+name+CONTAINS+(${encodedTerm})&page=${page}&paginate_by=30`;
+        }
+          case 'd42_vendor': {
+              // Return query string directly to preserve '+' characters
+              // Only encode the term value (which will encode quotes to %22)
+              const encodedTerm = encodeURIComponent(`"${term}"`);
+              return `advanced=is_vendor="yes"+AND+name+CONTAINS+(${encodedTerm})&page=${page}&paginate_by=30`;
+          }
+        case 'analytics_users': {
+          return {
+            q: term,
+            page: page,
+            privilege: 'view_itil_advanced_reports',
+          }
+          break;
+        }
+        case 'requester': {
+          const isMSP = <%= Account.current.msp? %>;
+          const workspaceId = jQuery('#Workspace') && jQuery('#Workspace').val();
+          if (isMSP && workspaceId) {
+            return {
+              q: term,
+              belongs_to_workspace_id: workspaceId,
+            }
+          }
+        }
+        default:
+          return { q: term, all_users: true };
+      }
+    }
+  }
+
+  function formatResults(data) {
+    var results = [];
+    if('<%= module_name %>' === 'alert') {
+      return formatAlertResults(data)
+    } 
+    else if(['products_filter_asset', 'vendors_filter_asset'].includes('<%= module_name %>')) {
+          var fieldKey = '<%= module_name %>' === 'products_filter_asset' ? 'products' : 'vendors';
+          jQuery.each(data[fieldKey], function(i, item){
+            results.push({id: item.id, value: escapeHtml(item.name)});
+          });
+          return { results: results }
+    }
+    else if('<%= module_name %>' === 'vendors_filter_asset') {
+          jQuery.each(data.vendors, function(i, item){
+            results.push({id: item.id, value: escapeHtml(item.name)});
+          });
+          return { results: results }
+    }
+    else {
+      switch ('<%= container %>') {
+        case 'software': {
+          results = jQuery.map(data.applications, function(item) {
+            return {
+              id: item.id,
+              value: item.name,
+            }
+          });
+          return { results: results };
+        }
+        case 'd42_software': {
+            results = jQuery.map(data.results, function(item) {
+                return {
+                    id: item.id,
+                    value: item.text,
+                }
+            });
+            return { results: results };
+        }
+          case 'd42_vendor': {
+              results = jQuery.map(data.results, function(item) {
+                  return {
+                      id: item.id,
+                      value: item.text,
+                  }
+              });
+              return { results: results };
+          }
+        case 'analytics_users': {
+          var currAgentId = null;
+          <% if @agent %>
+            currAgentId = <%= @agent.user_id %>
+          <% end %>
+          results = jQuery.map(data.results, function (item) {
+            if(item.user_id !== currAgentId) {
+              return {
+                id: item.user_id,
+                value: "<span class='agent_name'>" + item.value + "</span>" + "<span class='agent_email'> (" + item.id + ") </span>"
+              }
+            }
+          });
+          return { results: results, more: !!data.more };
+        }
+        case 'workflow_updated_by': 
+        case 'workflow_activated_by':
+        case 'workflow_deactivated_by': {
+          results = jQuery.map(data.results, function(item) {
+            return {
+              id: item.user_id,
+              value: escapeHtml(item.value),
+              email: item.id
+            }
+          });
+          return { results: results };
+        }
+        case 'autocomplete_requester': {
+          results = jQuery.map(data.results, function(item) {
+            return {
+              id: item.id,
+              value: item.value
+            }
+          });
+          return { results };
+        }
+        default: {
+          results = jQuery.map(data.results, function(item) {
+            return {
+              id: item.id,
+              value: escapeHtml(item.value),
+              info: item.details
+            }
+          });
+          return { results: results };
+        }
+      }
+    }
+  }
+
+  function formatNoMatches () {
+    return "<%= I18n.t((defined? noMatchesString) ? noMatchesString : 'no_matching_results_found') %>";
+  }
+
+  <% autoCompletePlaceHolder = defined?(autoCompletePlaceHolder) && autoCompletePlaceHolder ? autoCompletePlaceHolder : (container === "autocomplete_requester" ? "tickets_filter.requester_placeholder" : "tickets_filter.#{container}_placeholder") %>;
+  jQuery("#<%=autocomplete_id%>_filter").select2({
+    placeholder: '<%= t(autoCompletePlaceHolder) %>',
+    minimumInputLength: <%= min_input_length %>,
+    multiple: true,
+    allowClear: true,
+    maximumSelectionSize: <%= max_limit %>,
+    data: [<%=hash_val.join(",").html_safe%>],
+    dropdownOffset: true,
+    dropdownCssClass: "<%= dropdownCss %>",
+    ajax: {
+        url: '<%= url %>',
+        dataType: 'json',
+        data: formatData,
+        results: formatResults,
+        cache: ('<%= module_name %>' === 'alert' || '<%= module_name %>' === 'products_filter_asset' || '<%= module_name %>' === 'd42_vendor' || '<%= module_name %>' === 'd42_software' || '<%= module_name %>' === 'vendors_filter_asset' )
+    },
+    initSelection : function (element, callback) {
+      callback( [<%=hash_val.join(",").html_safe%>] );
+    },
+    specialFormatting: true,
+    formatResult: select2_results,
+    formatSelection: select2_format,
+    formatNoMatches: formatNoMatches,
+    formatInputTooShort: function (input, min) { 
+      return I18n.t("js_translations.enter_characters", {char_count: (min - input.length)}); },
+    formatSelectionTooBig: function (limit) {
+      function getCondition() {
+        <% if defined? objectName %>
+          return {
+            singular: "<%= I18n.t(objectName[:singular]) %>",
+            plural: "<%= I18n.t(objectName[:plural]) %>"
+          }
+        <% else %>
+          return {
+            singular: "<%= I18n.t('users.activations.user') %>",
+            plural: "<%= I18n.t('users.activations.users') %>"
+          }
+        <% end %>
+      }
+      return I18n.t('js_translations.change_windows.select2_maximum_limit', {
+        limit: limit,
+        condition: getCondition()[limit > 1 ? 'plural' : 'singular']
+      });
+    },
+  });
+
+  jQuery("#<%= autocomplete_id %>_filter").select2("val",[]);
+
+  if("<%= container %>" === "analytics_users") {
+    var subheading = document.createElement('div')
+    subheading.classList.add('agents_dropdown_heading');
+    subheading.innerText = "<%= t('user.agents_with_analytics') %>";
+    jQuery(".<%= autocomplete_id %>_dropdown").prepend(subheading);
+  }
+
+  jQuery(".ticket_list #<%=container%>_filter").on("change", function(){
+    toggle_save_and_refresh();
+  });  
+
+});
+
+</script>

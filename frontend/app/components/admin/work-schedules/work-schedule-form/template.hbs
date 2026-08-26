@@ -1,0 +1,190 @@
+{{#if this.agentsGroupsService.isRunning}}
+ <div class="work-schedule-loader-container"> 
+  <UiComponents::Shimmer @count={{8}} />
+ </div>
+{{else}}
+ <div class="ember-form">
+  <FormFor
+    data-test-id = "work-schedule-create-update-form"
+    class="work-schedule-form-section"
+    @object = {{@modelSchema}}
+    @update = {{@updateWorkScheduleForm}} as |f|>
+   {{f.text-field
+    "name"
+    required=true
+    maxlength="255"
+    disabled=(if @modelSchema.isDefault true)
+    fieldClasses="work-schedule-form-field"
+    label=(t "fs.common.name")
+    placeholder=(t "fs.workload.work_schedule.name_placeholder")
+    autocomplete="off"
+   }}
+   {{#if (call (fn this.showErroMessage "name" @validationFailures))}}
+    <div class="form-field--errors">{{t "fs.blank"}}</div>
+   {{/if}}
+   {{f.textarea-field
+    "description"
+    fieldClasses="work-schedule-form-field"
+    maxlength=250
+    disabled=(if @modelSchema.isDefault true)
+    label=(t "fs.common.description")
+    placeholder=(t "fs.workload.work_schedule.description_placeholder")
+    autocomplete="off"
+   }}
+   {{#if (and (not-eq @type "createWorkSchedule") (not @modelSchema.businessCalendarId))}}
+    <UiComponents::Alerts @class="empty-business-calendar" @type={{"error"}} @isOpen={{true}}
+        @icon={{"circle-error"}}>
+     {{t "fs.workload.work_schedule.deleted_business_hours"}}
+    </UiComponents::Alerts>
+   {{/if}}
+   <section class="business-hours-section">
+    {{f.power-select-field
+      "businessCalendarId"
+      searchEnabled = true
+      options=@businessHoursList
+      fieldOptions = (if (is-multi-workspace-mode) (hash hasGroupOptions=true))
+      fieldClasses="work-schedule-form-field"
+      optionsComponent = (if (is-multi-workspace-mode) 'ui-components/dropdown/workspace/group-option')
+      selectedItemComponent=(if (is-multi-workspace-mode) 'ui-components/dropdown/with-workspace/selected-option')
+      optionValuePath="id"
+      optionLabelPath="name"
+      renderInPlace=true
+      disabled=(if @modelSchema.isDefault true)
+      required=true
+      label=(t "fs.common.business_hours")
+      placeholder=(t "fs.common.business_hours_placeholder")
+   }}
+    {{#if (get @modelSchema 'businessCalendarId')}}
+     <a class="view-business-calendar" href="{{concat this.businessCalendarPath (get @modelSchema 'businessCalendarId') "/edit"}}" target="_blank" rel="noopener noreferrer">
+      {{t "fs.common.view_business_hours"}} {{svg-jar "open-new-tab" class="ember-svg size-12 ml5 open-new-tab"}}
+     </a>
+    {{/if}}
+   </section>
+   <span class="work-schedule-state-text">{{t "fs.workload.work_schedule.business_hour_state_text"}}</span>
+   {{#if (call (fn this.showErroMessage "businessCalendarId" @validationFailures))}}
+    <div class="form-field--errors">{{t "fs.blank"}}</div>
+   {{/if}}
+   {{#if (get @modelSchema 'businessCalendarId')}}
+    <section class="work-schedule-information-section">
+     <h3 class="work-schedule-info-title">{{t "fs.workload.work_schedule.title"}}</h3>
+     <p class="timezone-label">{{t "fs.assets.relationship_map.details_modal.time_zone"}}</p>
+     <h4 class="timezone-text">{{this.timeZone}}</h4>
+     <p class="timezone-label business-list-heading">{{t "fs.oncall_schedule.schedule.name"}}</p>
+     <h4 class="timezone-text">{{t "fs.workload.work_schedule.weekly_working_hours"}} : <span class="total-hours">{{this.totalWorkingHours}}</span></h4>
+     <UiComponents::Card @class="work-schedule-card work-schedule-working-hours" as |card|>
+      <card.content>
+       {{#each this.workingHoursList as |item|}}
+        <section class="work-schedule-list-actions">
+         <div class="working-hours-row">
+          <div class="day">{{item.day}}</div> 
+          <div class="info">{{item.info}}</div>
+         </div>
+        </section>
+        <div class="line-separator"></div>
+       {{/each}}
+      </card.content>
+     </UiComponents::Card>
+     {{#if this.yearlyHolidayList.length}}
+      <p class="timezone-label business-list-heading">{{t "fs.workload.work_schedule.yearly_holiday_list"}}</p>
+      <UiComponents::Card @class="work-schedule-card work-schedule-working-hours" as |card|>
+       <card.content>
+        {{#each this.yearlyHolidayList as |holiday|}}
+         <section class="work-schedule-list-actions">
+          <div class="working-hours-row">
+           <div class="day">{{holiday.day}}</div> 
+           <div class="info">{{holiday.name}}</div>
+          </div>
+         </section>
+         <div class="line-separator"></div>
+        {{/each}}
+       </card.content>
+      </UiComponents::Card>
+     {{/if}}
+    </section>
+   {{/if}}
+   <section class="member-assignment">
+    {{#if this.isAgentAvailabilityEnabled}}
+     <h4 class="member-assignment-title">{{t "fs.workload.work_schedule.assign_work_schedule"}}</h4>
+     <span class="work-schedule-state-text">{{this.assignWorkScheduleText}}</span>
+    {{else}}
+     <h4 class="member-assignment-title">{{t "fs.workload.work_schedule.assignment_title"}}</h4>
+     <span class="work-schedule-state-text">{{t "fs.workload.work_schedule.assignment_state_text"}}</span>
+    {{/if}}
+    {{#unless this.currentUser.preferences.work_schedule_banner_disabled}}
+     <UiComponents::Alerts 
+      @class="work-schedule-add-members"
+      @type={{"info"}}
+      @removable={{true}}
+      @isOpen={{this.showPopup}} @onClose={{this.closePopup}} @icon={{"circle-info"}}>
+      {{#if @modelSchema.isDefault}}
+       {{t "fs.workload.work_schedule.default_work_schedule_banner"}}
+      {{else}}
+       {{t "fs.workload.work_schedule.new_workschedule_info_message"}}
+      {{/if}}
+     </UiComponents::Alerts>
+    {{/unless}}
+    <UiComponents::Tabs 
+     @onChange={{fn @updateCurrentTab @modelSchema}}
+     @activeTabIndex={{0}} class="work-schedule-members" data-test-id="carousel-tabs" as |tab|>
+     {{#each this.tabs as |tabItem|}}
+      <tab.pane 
+        @elementId={{tabItem.elementId}} 
+        @title={{t tabItem.title}} 
+        @showCount={{true}} 
+        @count={{if (eq tabItem.elementId 'agents') @agentsCount @pmRequestersCount}}
+        @paneItemClass="work-schedule-agents">
+       {{#if @showAssignMembersBanner}}
+        <UiComponents::Alerts @class="work-schedule-add-members work-schedule-empty-members" @type={{"error"}} @isOpen={{true}}
+        @icon={{"circle-error"}}>
+         {{t "fs.workload.work_schedule.mandate_assign_users"}}
+        </UiComponents::Alerts>
+       {{/if}}
+       <div class="tab-contents">
+        {{#if (or (and (eq tabItem.elementId 'agents') this.showAgentsSuggest) (and (eq tabItem.elementId 'pm_requesters') this.showUsersSuggest))}}
+         {{f.auto-complete "users"
+					searchEnabled=true
+					allowClear=true
+					url="/api/_/search/autocomplete/pm-requesters"
+					minSearchCharLength=1
+					optionLabelPath="name"
+          optionsComponent="ui-components/dropdown/requester-autocomplete"
+					optionTargetPath="requesters"
+					multiple=true
+          hidden = (if (eq @currentSelectedTab 'agents') true)
+					creatable=false
+					renderInPlace=true
+					hasDefaultChoices=true
+					placeholder=(t "fs.common.search_and_add_users")
+          fieldActions=this.requesterFieldActions
+					fieldOptions=(hash
+						searchMessage=(t "fs.applications.select2.input_too_short" minCharacter="2")
+						allowExternalAction=true
+					)
+				}}
+         {{f.multi-select-dropdown-field "agents"
+					options = (call this.agentGroupList)
+					optionLabelPath	=	"name"
+					renderInPlace	=	true
+          optionsComponent="ui-components/dropdown/agent"
+          placeholder=(t "fs.common.search_and_add_agents")
+          hidden = (unless (eq @currentSelectedTab 'agents') true)
+          selected=@modelSchema.agents
+				}}
+
+         <div><button data-test-id="add-additional-members" {{on "click"(queue (fn @addMembers @modelSchema) (fn this.setShowSuggestField false))}} type="button" class="btn btn-primary {{if (or @modelSchema.agents @modelSchema.users) "" "disabled"}}">{{t "fs.common.add"}}</button></div>
+        {{else}}
+         <div>
+          <button type="button" class="btn-link add-members-to-schedule" {{on "click" this.setShowSuggestField}}>
+           <span class="add-icon">{{svg-jar "plus-blue-inverted" class="ember-svg size-16"}}</span>
+           <span>{{t tabItem.btnText}}</span>
+          </button>
+         </div>
+        {{/if}}
+       </div>
+      </tab.pane>
+     {{/each}}   
+    </UiComponents::Tabs>
+   </section>
+  </FormFor>
+ </div>
+{{/if}}

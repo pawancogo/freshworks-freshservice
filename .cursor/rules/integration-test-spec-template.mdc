@@ -1,0 +1,844 @@
+---
+alwaysApply: false
+description: "Multi-agent workflow for generating correct, stable integration tests. Three specialized agents each handle a distinct concern -- external service discovery, auth/feature/flag analysis, and test generation -- passing results through a shared YAML spec. Use this when writing or requesting integration tests (type: :request) for API endpoints."
+---
+
+# Integration Test Case Specification -- Multi-Agent Workflow
+
+This rule defines a 3-agent pipeline for generating integration tests. Each agent has a focused task, and they communicate through a shared YAML spec. This avoids the trial-and-error failures caused by missing external service mocks, feature caching issues, and auth misconfiguration.
+
+## Why a Multi-Agent Approach
+
+A single agent generating integration tests misses context that causes repeated failures:
+- **External services**: HTTP/gRPC calls buried in service objects, model callbacks (`after_create`, `after_commit`), observers, and concerns are invisible to an agent that only reads the controller action.
+- **Feature caching**: `enable_feature` creates a DB record, but Memcache (not running locally) serves stale data to the controller's `Account` instance.
+- **Auth mechanism**: Private API uses cookies, public API uses Basic Auth, channel API uses JWT. Using the wrong one causes silent 403s.
+- **Admin module / ESM**: Controllers with `admin_module: true` trigger workspace privilege checks that cause unexpected 403s.
+
+Splitting the work across three specialized agents ensures thorough discovery before any code is generated.
+
+---
+
+## Core Principles (MUST follow -- no exceptions)
+
+These two rules apply to every integration test. Agents MUST NOT deviate from them.
+
+### Rule 1: Data Setup via API, Not Factories or Helpers
+
+All test data (tickets, users, requesters, assets, etc.) MUST be created by calling the actual API endpoints. This exercises the real controller, validations, model callbacks, and associations -- exactly as production does.
+
+Wrap API-based data creation in `Sidekiq::Testing.fake!` to prevent background jobs from firing during setup.
+
+**Correct -- create via API:**
+
+```ruby
+def create_ticket_via_api(attrs = {})
+  ticket_params = {
+    subject: attrs[:subject] || Faker::Lorem.sentence(word_count: 3),
+    description: attrs[:description] || Faker::Lorem.paragraph,
+    email: attrs[:email] || "#{SecureRandom.hex(6)}@example.com",
+    status: attrs[:status] || 2,
+    priority: attrs[:priority] || 1
+  }
+
+  Sidekiq::Testing.fake! do
+    post '/api/v2/tickets', params: ticket_params.to_json, headers: headers
+  end
+
+  expect(response).to have_http_status(:created),
+    "Ticket creation via API failed (#{response.status}): #{response.body}"
+
+  json = JSON.parse(response.body)
+  Helpdesk::Ticket.find(json['ticket']['id'])
+end
+```
+
+**INCORRECT -- never do this:**
+
+```ruby
+# WRONG: FactoryBot bypasses controller validations and callbacks
+create(:ticket, status: 2)
+
+# WRONG: Helper methods bypass the API layer
+create_ticket(status: 2)
+```
+
+### Rule 2: Mock External Services at the HTTP Boundary Only
+
+Use WebMock (`stub_request`) or Sinatra fakes to intercept the actual HTTP/gRPC network call. NEVER use `allow_any_instance_of` on internal Ruby classes to short-circuit external service calls. Mocking at the HTTP boundary ensures all internal Ruby code (query building, request construction, response parsing, record loading) is exercised.
+
+```
+Controller
+  -> QueryHandler        (TESTED -- builds search payload)
+  -> ServiceClient       (TESTED -- constructs HTTP request, adds headers)
+  -> HTTP call           <- MOCK HERE with stub_request / Sinatra fake
+  -> Response parsing    (TESTED -- deserializes JSON, loads AR records)
+```
+
+**Correct -- mock at HTTP boundary:**
+
+```ruby
+# Option A: Use an existing stub helper (preferred when available)
+include SearchStubHelper
+stub_search_service_request([ticket1.id, ticket2.id], 'ticket')
+
+# Option B: Use a Sinatra fake
+stub_request(:post, /central-staging\.freshworksapi\.com/).to_rack(FakeCentralServ)
+
+# Option C: Direct stub_request when no helper/fake exists
+stub_request(:post, "http://localhost:8080/v1/freshservice/#{@account.id}/query")
+  .to_return(status: 200, body: { total: 2, results: [...] }.to_json)
+```
+
+**INCORRECT -- never do this:**
+
+```ruby
+# WRONG: Mocks internal Ruby class -- skips QueryHandler, Client, and response parsing
+allow_any_instance_of(Search::V2::QueryHandler).to receive(:query_results).and_return([...])
+
+# WRONG: Mocks the client -- skips request construction and response parsing
+allow_any_instance_of(SearchService::Client).to receive(:query).and_return(...)
+```
+
+**Note**: `allow_any_instance_of(Account).to receive(:features_included?)` for feature gates is acceptable -- that is not an external service mock. It works around the Memcache caching layer that is unavailable in local test environments. Rule 2 applies specifically to external HTTP/gRPC service calls.
+
+### Rule 3: Helper `include` modules live under `spec/support/integration`
+
+For **`spec/integration/**`** request specs, every **`include`** MUST target a module defined under **`spec/support/integration/**`** (see **`generate_request_specs.mdc`** — Integration helper policy). That includes API helpers (`Integration::…`), factory wrappers (`RolesFactoryHelper`, `Integration::UsersTestIntegrationHelper`, …), and the shared harness **`IntegrationTestHelpers`** (loaded from **`spec/support/integration/integration_test_helpers.rb`**; also applied via **`config.include`** in **`integration_spec_helper`**).
+
+**Legacy**: older specs may still include helpers from `spec/support/` root or component `spec/helpers` — **do not add new** such includes when writing or extending integration tests; add or use a wrapper under **`spec/support/integration`** instead.
+
+---
+
+## Workflow Overview
+
+The user provides the endpoint details. Agent 1 and Agent 2 run in parallel to analyze the codebase. Agent 3 takes their combined output and generates the test.
+
+```
+User provides:  endpoint + path + controller + action + expected responses
+       |
+       v
+  +-----------+     +-----------+
+  |  Agent 1  |     |  Agent 2  |     (run in parallel)
+  |  External |     |  Auth /   |
+  |  Service  |     |  Features |
+  |  Discovery|     |  / Flags  |
+  +-----------+     +-----------+
+       |                 |
+       v                 v
+  +---------------------------+
+  |   Completed YAML Spec     |
+  +---------------------------+
+       |
+       v
+  +-----------+
+  |  Agent 3  |
+  |   Test    |
+  | Generation|
+  +-----------+
+       |
+       v
+  spec/integration/<resource>/<action>_spec.rb
+```
+
+---
+
+## Agent 1: External Service Discovery
+
+**Goal**: Trace the full call chain from the controller action to every external HTTP/gRPC call that must be mocked.
+
+**Input from user**: Controller class name and action name.
+
+### Tracing Depth (follow this order)
+
+1. **Controller action method** -- direct HTTParty, Net::HTTP, Faraday, RestClient, HTTP gem, or gRPC calls
+2. **Service objects** -- classes instantiated in the action (e.g., `RoleCreateService.new(...)`) and their internal HTTP calls
+3. **Model callbacks** -- if the action creates/updates/destroys records, check the model for:
+   - `after_create`, `after_save`, `after_update`, `after_destroy`
+   - `after_commit` (most common for external calls)
+   - `before_create`, `before_save` that make HTTP calls
+4. **Observers** -- check for observer classes registered on the model (in `app/observers/`)
+5. **Concerns** -- modules included in the model or controller that make HTTP calls
+6. **Sidekiq workers** -- workers enqueued inline during the request (especially via `after_commit`)
+7. **Central publish** -- look for `CentralPublish`, `central_publish_worker`, `publish_to_central`, `CentralPublishWorker` patterns in model or concerns
+8. **Existing test mocks** -- check existing specs for the same controller (search `spec/` for the controller name) to see what other test authors had to mock
+
+### What to Search For
+
+```
+# HTTP client patterns
+HTTParty.post / .get / .put / .delete
+Net::HTTP
+RestClient
+Faraday.new / .post / .get
+HTTP.post / .get
+
+# gRPC patterns
+stub.method_name(request)
+GRPC::ClientStub
+
+# Central publish patterns
+CentralPublish
+central_publish_worker
+publish_to_central
+CentralPublishWorker
+
+# Common callback triggers
+after_commit
+after_create
+after_save
+after_destroy
+```
+
+### Output Format
+
+Fill in the `external_services` section of the YAML spec. Include a `trigger` field explaining the full call chain, and a `mock_type` field indicating how the mock should be wired.
+
+**Before recommending a mock**, the agent MUST search `spec/support/` for existing `*_stub_helper.rb` files (e.g., `SearchStubHelper`) and existing Sinatra fakes. Prefer reusing these over raw `stub_request` calls.
+
+Mock types (Agent 3 uses this to generate the correct code):
+- `stub_helper` -- an existing Ruby module with helper methods (e.g., `SearchStubHelper#stub_search_service_request`)
+- `sinatra_fake` -- a Sinatra app in `spec/support/` (e.g., `FakeCentralServ`)
+- `stub_request` -- direct WebMock `stub_request` when no helper or fake exists
+
+```yaml
+external_services:
+  - service: search_service
+    mock: SearchStubHelper
+    mock_type: stub_helper               # stub_helper | sinatra_fake | stub_request
+    pattern: "localhost:8080/v1/freshservice"
+    methods: [post]
+    trigger: "filter -> Search::V2::QueryHandler -> SearchService::Client -> Typhoeus POST"
+  - service: central
+    mock: FakeCentralServ
+    mock_type: sinatra_fake
+    pattern: "central-staging.freshworksapi.com"
+    methods: [post]
+    trigger: "Role model -> CentralPublishConcern after_commit -> CentralPublishWorker -> HTTParty.post"
+  - service: formserv
+    mock: FakeFormserv
+    mock_type: sinatra_fake
+    pattern: "formserv-staging.freshworksapi.com"
+    methods: [put]
+    trigger: "RoleCreateService#call -> FormServ::Client.sync -> HTTParty.put"
+```
+
+If no external services are found after thorough tracing, output:
+
+```yaml
+external_services: []  # Verified: no external calls in action or model callbacks
+```
+
+### Known Stub Helpers (in spec/support/)
+
+| Module | Service | Usage |
+|--------|---------|-------|
+| SearchStubHelper | SearchService / Elasticsearch | `stub_search_service_request(id_list, document)` |
+
+### Known Sinatra Mocks (in spec/support/)
+
+| Mock Class | Service | Domain Pattern |
+|------------|---------|----------------|
+| FakeFormserv | FormServ | formserv-staging.freshworksapi.com |
+| FakeFreshid | FreshID | freshidtest.local.dev |
+| FakeLegoServ | Lego | leg-stage.freshworksapi.com |
+| FakeCentralServ | Central | central-staging.freshworksapi.com |
+| FakeEmailserv | Email | mailservice.email-stag.com |
+
+If the service has no existing mock or helper, note that a new Sinatra mock needs to be created at `spec/support/fake_<name>.rb` or a stub helper at `spec/support/<name>_stub_helper.rb`.
+
+---
+
+## Agent 2: Auth / Features / Flags Discovery
+
+**Goal**: Determine all authorization, feature gate, flag, and workspace requirements by reading the controller's inheritance chain and before_action filters.
+
+**Input from user**: Controller class name and action name.
+
+### What to Check (follow this order)
+
+1. **`feature_name` method** -- what symbol does it return? This is checked by `requires_feature` in `before_action`.
+   - If the controller does not override `feature_name`, it returns `nil` (no feature gate).
+   - Search the controller file and its parent class for `def feature_name`.
+
+2. **`validate_action_feature?`** -- any per-action feature checks beyond the global `feature_name`?
+   - Search for `def requires_feature_for_<action>` methods.
+
+3. **`admin_module` method** -- does the controller override it to return `true`?
+   - If `true`: `allowed_to_access?` calls `esm_allowed?` which checks workspace privileges via `ABILITIES` and `WorkspaceStrategies`.
+   - If `false` (default): `allowed_to_access?` uses standard ABILITIES-based privilege checks.
+
+4. **Auth mechanism** -- determined by the route prefix:
+   - `/_/` routes (private API) -> cookie auth (`generate_cookie`)
+   - `/v2/` routes (public API) -> Basic Auth (`generate_authorization_header`)
+   - `/channel/` routes (channel API) -> JWT (`auth_token` or `auth_token_for`)
+
+5. **`requires_temp_feature`** -- any flag checks via `account_additional_settings_from_cache.flags`?
+   - Search for `requires_temp_feature` in the controller.
+
+6. **Workspace requirements** -- does the action use `params[:workspace_id]`?
+   - Admin module endpoints often need workspace context.
+   - Use `workspace.display_id` (NOT `workspace.id`).
+
+7. **`scoper` method** -- what records are queried, any filters or restrictions?
+
+8. **User privileges** -- which seeded user has the right permissions?
+   - `sample@freshservice.com` is the admin agent (use for admin endpoints).
+   - For non-admin endpoints, check what ABILITIES/privileges are required.
+
+### Output Format
+
+Fill in the `auth`, `features`, `flags`, and `workspace` sections:
+
+```yaml
+auth:
+  mechanism: cookie                    # cookie | basic_auth | jwt
+  user: sample@freshservice.com        # seeded email or "factory:<trait>"
+  admin_module: true                   # true if controller overrides admin_module
+
+features:
+  required: [custom_roles]             # features checked by requires_feature
+  stub_method: allow_any_instance      # always use allow_any_instance for local dev
+  # allow_any_instance: Stub features_included? on Account (Memcache not running locally)
+  #   generates: allow_any_instance_of(Account).to receive(:features_included?).with(:feature).and_return(true)
+  # enable_feature: Use enable_feature/disable_feature helpers (Memcache IS running, e.g. CI)
+  # none: No feature gate
+
+flags:
+  required: []                         # flags checked by requires_temp_feature
+
+workspace:
+  required: false                      # true if action uses params[:workspace_id]
+```
+
+---
+
+## Agent 3: Test Generation
+
+**Goal**: Take the completed YAML spec and generate a correct, stable integration test file.
+
+**Input**: The fully populated YAML spec (endpoint from user + external_services from Agent 1 + auth/features/flags from Agent 2).
+
+### Generation Rules
+
+1. **Data setup via API (MANDATORY -- see Core Principles Rule 1)**:
+
+   When the test needs to create entities (tickets, requesters, assets, etc.), Agent 3 MUST generate a helper method that creates them through the actual API endpoint. The helper method must:
+   - Send a `POST` to the relevant API endpoint (e.g., `POST /api/v2/tickets`)
+   - Wrap the call in `Sidekiq::Testing.fake! { ... }` to suppress background jobs during setup
+   - Assert `201 Created` with a clear failure message
+   - Return the ActiveRecord object via `Model.find(json[root_key]['id'])`
+
+   Example helper for ticket creation:
+
+   ```ruby
+   def create_ticket_via_api(attrs = {})
+     ticket_params = {
+       subject: attrs[:subject] || Faker::Lorem.sentence(word_count: 3),
+       description: attrs[:description] || Faker::Lorem.paragraph,
+       email: attrs[:email] || "#{SecureRandom.hex(6)}@example.com",
+       status: attrs[:status] || 2,
+       priority: attrs[:priority] || 1
+     }
+
+     Sidekiq::Testing.fake! do
+       post '/api/v2/tickets', params: ticket_params.to_json, headers: headers
+     end
+
+     expect(response).to have_http_status(:created),
+       "Ticket creation via API failed (#{response.status}): #{response.body}"
+
+     json = JSON.parse(response.body)
+     Helpdesk::Ticket.find(json['ticket']['id'])
+   end
+   ```
+
+   For each entity type the test needs, generate a similar `create_<entity>_via_api` method. Consult the public API v2 routes for the correct endpoint and required params.
+
+2. **External service mocking at HTTP boundary (MANDATORY -- see Core Principles Rule 2)**:
+
+   Use the `mock_type` from the YAML spec to generate the correct mock code:
+
+   ```ruby
+   # mock_type: stub_helper -- include the module and call its helper method
+   include SearchStubHelper
+   # then in the test:
+   stub_search_service_request([ticket1.id, ticket2.id], 'ticket')
+
+   # mock_type: sinatra_fake -- route to the Sinatra app via WebMock
+   stub_request(:post, /central-staging\.freshworksapi\.com/).to_rack(FakeCentralServ)
+
+   # mock_type: stub_request -- direct WebMock stub when no helper or fake exists
+   stub_request(:post, "http://localhost:8080/v1/freshservice/#{@account.id}/query")
+     .to_return(status: 200, body: { total: 2, results: [...] }.to_json, headers: {})
+   ```
+
+   When using `stub_helper` type, set `@account = Account.current` in the `before` block (helpers often need `@account.id` for URL construction).
+
+3. **File placement**:
+   - Monolith endpoints: `spec/integration/<resource>/<action>_spec.rb`
+   - Component endpoints: `components/<component>/integration_spec/<resource>_spec.rb`
+
+4. **Account context**: Always call `make_account_current` in the top-level `before` block.
+
+5. **Feature stubbing** (based on `features.stub_method`):
+
+   ```ruby
+   # allow_any_instance (default for local dev without Memcache)
+   before do
+     make_account_current
+     allow_any_instance_of(Account).to receive(:features_included?).and_call_original
+     allow_any_instance_of(Account).to receive(:features_included?).with(:custom_roles).and_return(true)
+   end
+   # No after block needed -- RSpec cleans up stubs automatically
+
+   # enable_feature (when Memcache is available)
+   before do
+     make_account_current
+     enable_feature(:custom_roles)
+   end
+   after do
+     make_account_current  # Must re-establish context in after hook
+     disable_feature(:custom_roles)
+   end
+   ```
+
+6. **Auth setup** (based on `auth.mechanism`):
+
+   ```ruby
+   # cookie (private API)
+   headers['HTTP_COOKIE'] = generate_cookie(user)
+
+   # basic_auth (public API)
+   headers['Authorization'] = generate_authorization_header(user)
+
+   # jwt (channel API)
+   headers['Authorization'] = auth_token
+   # or: headers['Authorization'] = auth_token_for(iss: 'service_name', account_id: account.id)
+   ```
+
+7. **Test structure**:
+   - Use `type: :request`
+   - Include `testID:` metadata on every `it` block. Use the test case ID from `endpoint.test_case_id` (e.g., `testID: '61757100'`). Only use `'-'` if no test case ID was provided.
+   - Assert via API response, not direct DB queries
+   - One `describe` block per HTTP method + path
+   - Contexts for: happy path, auth failures, feature disabled, validation errors
+
+8. **Seeded users reference**:
+
+   | Email | Role | Use for |
+   |-------|------|---------|
+   | sample@freshservice.com | Admin agent | Happy path, admin endpoints |
+   | rachel@freshservice.com | Deactivated agent | Deactivated user rejection |
+   | jack@freshservice.com | Requester | Non-agent rejection |
+
+   For other user types, use FactoryBot: `create(:user_agent)`, `create(:user)`, etc.
+
+9. **Sidekiq** (based on `sidekiq.mode`):
+
+   ```ruby
+   # fake mode
+   before { Sidekiq::Testing.fake! }
+   after  { Sidekiq::Worker.clear_all }
+
+   # inline mode (wrap the request)
+   Sidekiq::Testing.inline! do
+     post '/api/_/endpoint', params: payload.to_json, headers: headers
+   end
+   ```
+
+### Anti-patterns (Agent 3 MUST NOT generate any of these)
+
+```
+NEVER: create(:ticket, status: 2)                                             -- use create_ticket_via_api instead
+NEVER: create_ticket(status: 2)                                               -- use create_ticket_via_api instead
+NEVER: FactoryBot.create(:ticket, ...)                                        -- use the API endpoint instead
+NEVER: allow_any_instance_of(Search::V2::QueryHandler).to receive(...)        -- mock at HTTP boundary
+NEVER: allow_any_instance_of(SearchService::Client).to receive(...)           -- mock at HTTP boundary
+NEVER: allow_any_instance_of(<AnyServiceClass>).to receive(:query/call/post)  -- mock at HTTP boundary
+```
+
+**Allowed uses of `allow_any_instance_of`**: Feature gate stubbing on `Account` (e.g., `features_included?`) and workspace mode stubbing (e.g., `Workspace.multi_workspace_mode?`). These are internal Rails concerns, not external service calls.
+
+---
+
+## Shared YAML Spec Template
+
+The user provides the `endpoint`, `request`, `responses`, and `notes` sections. Agent 1 fills `external_services`. Agent 2 fills `auth`, `features`, `flags`, `workspace`. Agent 3 consumes the completed spec.
+
+```yaml
+# ---- ENDPOINT (user provides) ----
+endpoint:
+  method: GET                          # HTTP method: GET | POST | PUT | PATCH | DELETE
+  path: /api/_/roles                   # Full URL path including prefix
+  api_type: private                    # private (/_/) | public (/v2/) | channel (/channel/)
+  controller: ApiRolesController       # Controller class name
+  action: index                        # Controller action name
+  openapi_ref: ""                      # Optional: OpenAPI operationId or spec reference
+  test_case_id: ""                     # e.g. "61757100" from TC-61757100 -- populates testID: metadata
+
+# ---- AUTH (Agent 2 fills) ----
+auth:
+  mechanism: cookie                    # cookie | basic_auth | jwt
+  user: sample@freshservice.com        # seeded email or "factory:<trait>"
+  admin_module: true                   # triggers ESM checks if true
+
+# ---- FEATURES (Agent 2 fills) ----
+features:
+  required: []                         # features checked by requires_feature
+  stub_method: allow_any_instance      # allow_any_instance | enable_feature | none
+
+# ---- FLAGS (Agent 2 fills) ----
+flags:
+  required: []                         # flags checked by requires_temp_feature
+
+# ---- WORKSPACE (Agent 2 fills) ----
+workspace:
+  required: false                      # true if action uses params[:workspace_id]
+
+# ---- EXTERNAL SERVICES (Agent 1 fills) ----
+external_services: []
+  # Each entry:
+  # - service: <name>
+  #   mock: <StubHelper or SinatraMockClass>
+  #   mock_type: stub_helper | sinatra_fake | stub_request
+  #   pattern: "<domain or URL pattern>"
+  #   methods: [get, post, put, delete]
+  #   trigger: "<full call chain from controller to HTTP call>"
+
+# ---- REQUEST (user provides) ----
+request:
+  params: {}                           # Query params
+  body: null                           # JSON body for POST/PUT/PATCH
+  headers: {}                          # Extra headers beyond defaults
+
+# ---- RESPONSES (user provides) ----
+responses:
+  success:
+    status: 200
+    content_type: "application/json; charset=utf-8"
+    body_root_key: roles               # Top-level key in JSON response
+    required_fields: [id, name]        # Fields to validate on each item
+  error_cases:
+    - name: unauthenticated
+      status: 403
+      setup: "no cookie"
+    - name: requester_user
+      user: jack@freshservice.com
+      status: 403
+    - name: feature_disabled
+      status: 403
+      note: "Stub features_included? to return false"
+
+# ---- SIDEKIQ (user provides or Agent 1 discovers) ----
+sidekiq:
+  mode: none                           # none | fake | inline
+  workers: []                          # Worker classes to assert on
+
+# ---- NOTES (user provides) ----
+notes: |
+  Any gotchas, special setup, or additional context.
+```
+
+---
+
+## Filled Example: List All Roles
+
+### User provides
+
+```yaml
+endpoint:
+  method: GET
+  path: /api/_/roles
+  api_type: private
+  controller: ApiRolesController
+  action: index
+  openapi_ref: "operationId: list-roles from freshservice-private-apis/spec/index.yaml"
+  test_case_id: ""                     # no test case ID for this example
+
+request:
+  params: { page: 1, per_page: 30 }
+
+responses:
+  success:
+    status: 200
+    content_type: "application/json; charset=utf-8"
+    body_root_key: roles
+    required_fields: [id, name, default]
+  error_cases:
+    - name: unauthenticated
+      status: 403
+    - name: requester_user
+      user: jack@freshservice.com
+      status: 403
+    - name: feature_disabled
+      status: 403
+
+notes: |
+  The scoper filters out role_type: admin_and_data.
+```
+
+### Agent 1 discovers
+
+```yaml
+external_services: []  # Verified: GET index is read-only, no external calls in action or Role model callbacks
+```
+
+### Agent 2 discovers
+
+```yaml
+auth:
+  mechanism: cookie
+  user: sample@freshservice.com
+  admin_module: true  # ApiRolesController overrides admin_module -> true
+
+features:
+  required: [custom_roles]  # feature_name returns :custom_roles
+  stub_method: allow_any_instance
+
+flags:
+  required: []
+
+workspace:
+  required: false
+```
+
+### Agent 3 generates
+
+```ruby
+# frozen_string_literal: true
+
+RSpec.describe 'List All Roles', type: :request do
+  let(:user) { User.find_by(email: 'sample@freshservice.com') }
+  let(:headers) { {} }
+
+  before do
+    make_account_current
+    allow_any_instance_of(Account).to receive(:features_included?).and_call_original
+    allow_any_instance_of(Account).to receive(:features_included?).with(:custom_roles).and_return(true)
+  end
+
+  describe 'GET /api/_/roles' do
+    context 'when authenticated as an admin agent' do
+      before { headers['HTTP_COOKIE'] = generate_cookie(user) }
+
+      it 'returns a list of roles', testID: '-' do
+        get '/api/_/roles', headers: headers
+
+        expect(response).to have_http_status(:ok)
+        expect(response.content_type).to eq('application/json; charset=utf-8')
+
+        json = JSON.parse(response.body)
+        roles = json['roles']
+
+        expect(roles).to be_an(Array)
+        expect(roles.size).to be > 0
+
+        role = roles.first
+        expect(role).to have_key('id')
+        expect(role).to have_key('name')
+        expect(role).to have_key('default')
+      end
+
+      it 'supports pagination via page and per_page params', testID: '-' do
+        get '/api/_/roles', params: { page: 1, per_page: 2 }, headers: headers
+
+        expect(response).to have_http_status(:ok)
+
+        json = JSON.parse(response.body)
+        roles = json['roles']
+
+        expect(roles).to be_an(Array)
+        expect(roles.size).to be <= 2
+      end
+    end
+
+    context 'when unauthenticated' do
+      it 'returns 403 Forbidden', testID: '-' do
+        get '/api/_/roles', headers: headers
+
+        expect(response).to have_http_status(:forbidden)
+      end
+    end
+
+    context 'when authenticated as a requester' do
+      it 'returns 403 Forbidden', testID: '-' do
+        requester = User.find_by(email: 'jack@freshservice.com')
+        headers['HTTP_COOKIE'] = generate_cookie(requester)
+
+        get '/api/_/roles', headers: headers
+
+        expect(response).to have_http_status(:forbidden)
+      end
+    end
+
+    context 'when the custom_roles feature is disabled' do
+      before do
+        allow_any_instance_of(Account).to receive(:features_included?).with(:custom_roles).and_return(false)
+        headers['HTTP_COOKIE'] = generate_cookie(user)
+      end
+
+      it 'returns 403 Forbidden', testID: '-' do
+        get '/api/_/roles', headers: headers
+
+        expect(response).to have_http_status(:forbidden)
+      end
+    end
+  end
+end
+```
+
+---
+
+## Filled Example: Filter Tickets (demonstrates API data setup + HTTP-boundary mocking)
+
+This example shows both Core Principles in action: tickets created via the public API, and SearchService mocked at the HTTP boundary using `SearchStubHelper`.
+
+### User provides
+
+```yaml
+endpoint:
+  method: GET
+  path: /api/v2/tickets/filter
+  api_type: public
+  controller: Ticket::TicketsController
+  action: filter
+  openapi_ref: "https://api.freshservice.com/#filter_tickets"
+  test_case_id: "61757100"             # example: from TC-61757100
+
+request:
+  params: { query: '"(status:2 OR status:3 OR status:4) AND workspace_id:0"' }
+
+responses:
+  success:
+    status: 200
+    content_type: "application/json"
+    body_root_key: tickets
+    required_fields: [id, status, priority]
+  error_cases:
+    - name: unauthenticated
+      status: 403
+
+notes: |
+  workspace_id:0 means "all workspaces" when multi_workspace_mode is enabled.
+  SearchService is the external dependency (Elasticsearch via Typhoeus HTTP).
+```
+
+### Agent 1 discovers
+
+```yaml
+external_services:
+  - service: search_service
+    mock: SearchStubHelper
+    mock_type: stub_helper
+    pattern: "localhost:8080/v1/freshservice"
+    methods: [post]
+    trigger: "filter -> Search::V2::QueryHandler#query_results -> SearchService::Client#query -> Typhoeus POST to localhost:8080"
+```
+
+### Agent 2 discovers
+
+```yaml
+auth:
+  mechanism: basic_auth
+  user: sample@freshservice.com
+  admin_module: false
+
+features:
+  required: []
+  stub_method: none
+
+flags:
+  required: []
+
+workspace:
+  required: false  # workspace_id is in the query string, not params[:workspace_id]
+```
+
+### Agent 3 generates
+
+```ruby
+# frozen_string_literal: true
+
+RSpec.describe 'Filter Tickets', type: :request do
+  include SearchStubHelper
+
+  let(:admin_user) { User.find_by(email: 'sample@freshservice.com') }
+  let(:headers) { {} }
+
+  before do
+    make_account_current
+    @account = Account.current
+  end
+
+  # Data setup via API (Core Principle Rule 1)
+  # Creates a ticket through POST /api/v2/tickets.
+  # The API auto-creates a requester from the email if one doesn't exist.
+  def create_ticket_via_api(attrs = {})
+    ticket_params = {
+      subject: attrs[:subject] || Faker::Lorem.sentence(word_count: 3),
+      description: attrs[:description] || Faker::Lorem.paragraph,
+      email: attrs[:email] || "#{SecureRandom.hex(6)}@example.com",
+      status: attrs[:status] || 2,
+      priority: attrs[:priority] || 1
+    }
+
+    Sidekiq::Testing.fake! do
+      post '/api/v2/tickets', params: ticket_params.to_json, headers: headers
+    end
+
+    expect(response).to have_http_status(:created),
+      "Ticket creation via API failed (#{response.status}): #{response.body}"
+
+    json = JSON.parse(response.body)
+    Helpdesk::Ticket.find(json['ticket']['id'])
+  end
+
+  describe 'GET /api/v2/tickets/filter' do
+    context 'when filtering with workspace_id:0 (all workspaces)' do
+      before do
+        headers['Authorization'] = generate_authorization_header(admin_user)
+        allow(Workspace).to receive(:multi_workspace_mode?).and_return(true)
+      end
+
+      it 'returns tickets from all workspaces', testID: '61757100' do
+        # Data setup via API -- exercises real controller, validations, callbacks
+        ticket1 = create_ticket_via_api(status: 2)
+        ticket2 = create_ticket_via_api(status: 3)
+        ticket3 = create_ticket_via_api(status: 4)
+
+        # External service mock at HTTP boundary (Core Principle Rule 2)
+        # SearchStubHelper intercepts the Typhoeus POST to SearchService
+        # while letting QueryHandler, Client, and response parsing all execute
+        stub_search_service_request(
+          [ticket1.id, ticket2.id, ticket3.id],
+          'ticket'
+        )
+
+        query = '"(status:2 OR status:3 OR status:4 OR status:5) AND workspace_id:0"'
+
+        get '/api/v2/tickets/filter', params: { query: query }, headers: headers
+
+        expect(response).to have_http_status(:ok)
+        expect(response.content_type).to include('application/json')
+
+        json = JSON.parse(response.body)
+        expect(json).to have_key('tickets')
+        expect(json).to have_key('total')
+        expect(json['tickets'].size).to eq(3)
+        expect(json['total']).to eq(3)
+      end
+    end
+
+    context 'when unauthenticated' do
+      it 'returns 403 Forbidden', testID: '-' do
+        query = '"status:2 AND workspace_id:0"'
+
+        get '/api/v2/tickets/filter', params: { query: query }, headers: headers
+
+        expect(response).to have_http_status(:forbidden)
+      end
+    end
+  end
+end
+```

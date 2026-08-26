@@ -1,0 +1,159 @@
+<%# Project Summary - Members list section %>
+
+<%
+	#all_agents = Hash[current_account.collab_agents_with_view_projects_priv.collect { |u| [u.id, u] }]
+	all_agents = Hash[current_account.agents_from_cache.collect { |p| [p.user_id, {id: p.user_id, name: p.user.name}] }]
+  if current_user&.id && all_agents[current_user.id]
+    user = all_agents[current_user.id]
+    user[:name] = current_user.name_with_suffix
+  end
+	if @users
+		global_users = @users # ***@users MUST
+	end
+	
+	if project
+		project_owner = global_users[project['owner_id']]
+		member_ids = (project['member_ids'] || []) & global_users.keys
+		member_ids = member_ids - [project['owner_id']] # filtering out owner to be displayed as a member
+	end
+	
+	can_show_add_btn = can_add_member(project)
+	can_remove_member = !project['deleted'] && owns_project?(project)
+%>
+
+<div class="item-summery title" style="position: relative;">
+	<%= t('project.members') %>
+	<span id="header-add-btn" class="<%= '_hide' if !can_show_add_btn %>"><%= t('project.add_member') %></span>
+</div>
+
+<div class="dropdown-wrapper">
+	<div class="members-display-section">
+
+		<%# Owner avatar %>
+		<div class="owner-avatar tooltip"
+				 data-owner-id="<%= project_owner && project_owner.id %>"
+				 data-owner-name="<%= project_owner && project_owner.name %>"
+				 title="<%= project_owner && project_owner.name ? t('project.is_owner', :name => project_owner && project_owner.name) : t('project.no_owner') %>">
+			<%= user_avatar(project_owner) %>
+		</div>
+		
+		<div class="separator <%= '_hide' if (!can_show_add_btn || member_ids.length == 0) %>">
+			<span></span>
+		</div>
+
+        <%# Member avatars %>
+		<% if member_ids.present? %>
+
+            <%# First 4 member avatars %>
+            <% member_ids[0, 4].each do |member_id| %>
+                <% member = global_users[member_id] %>
+                    <div class="member-avatar-list-4 tooltip" data-member-id="<%= member && member.id %>" title="<%= member && member.name %>">
+                        <%= user_avatar(member) %>
+                    </div>
+            <% end %>
+
+            <%# Remaining member avatars in extended tooltip %>
+            <% if member_ids.count > 4 %>
+                <div class="dotted tooltip" title="<%= t('project.more') %>">
+                    <span>+<%= member_ids.count - 4 %></span>
+                </div>
+                <div id="member-list-holder" class="dropdown-menu custom-dropdown _hide">
+                    <div id="member-list" class="row-fluid">
+                        <ul>
+                            <% member_ids.drop(4).each do |member_id| %>
+                                <% member = global_users[member_id] %>
+                                <li class="member-list-item" data-member-id="<%= member && member.id %>">
+                                    <div class="task-avatar"><%= user_avatar(member) %></div>
+                                    <div class="member-name">
+                                        <a href="/users/<%= member.id %>" target="_blank" class="ellipsis" title="<%= member && member.name_with_suffix %>"><%= member && member.name_with_suffix.html_safe %></a>
+                                    </div>
+                                    <% if can_remove_member %>
+										<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+                                        <div class="remove-member ficon-close-filled ellipsis"
+                                             data-backdrop="static"
+                                             data-title='<%= t('project.remove_member') %>'
+                                             data-target="#remove-member-modal"
+                                             data-submit-label='<%= t('project.remove') %>'
+                                             data-close-label='<%= t('project.cancel') %>'
+                                             data-submit-loading='<%= t('project.removing') %>'
+                                             data-close-on-submit=true
+                                             data-classes="itil_new_dialog modal-medium"
+                                             data-width="600"
+                                             rel="freshdialog">
+                                            <%= t('project.remove') %>
+                                        </div>
+                                    <% end %>
+                                </li>
+                            <% end %>
+                        </ul>
+                    </div>
+                </div>
+            <% end %>
+            
+		<% end %>
+
+	</div>
+	<div class="members-add-section">
+		
+		<div class="add-members-text"><%= t('project.add_member') %></div>
+		
+		<%# Select2 dropdown container for members %>
+		<div id="member-list-drop-down"></div>
+		
+		<div class="status-row"></div>
+		<div class="buttons-row">
+			<div class="buttons-wrapper">
+				<button class="btn btn-secondary" id="add-members-cancel"><%= t('project.cancel') %></button>
+				<button class="btn btn-primary disabled" disabled="disabled" id="add-members-submit"><%= t('project.add') %></button>
+			</div>
+		</div>
+	</div>
+</div>
+
+<%# This hidden <div> is meant for updating the view_tasks tab's add-task owner selection dropdown list with new/removed members %>
+<div id="temp-member-list" class="hide">
+	<ul>
+		<li class="member-list-item" data-member-id="0" data-member-name="<%= t('project.set_owner') %>">
+			<div class="task-avatar"><%= user_avatar(nil) %></div>
+			<div> ...</div>
+		</li>
+		<% (project['owner_id'].nil? ? member_ids : (member_ids + [project['owner_id']])).each do |member_id| %> <%# owner is also a member  %>
+				<% member = global_users[member_id] %>
+				<li class="member-list-item" data-member-id="<%= member && member.id %>" data-member-name="<%= member && member.name_with_suffix %>">
+					<div class="task-avatar"><%= user_avatar(member) %></div>
+					<div class="ellipsis" title="<%= member && member.name_with_suffix %>"><%= member && member.name_with_suffix.html_safe %></div>
+				</li>
+		<% end %>
+	</ul>
+</div>
+
+<script type="text/javascript">
+$LAB.script(LAB_URL_LIST.itil_project_template).wait(function(){
+	jQuery(function ($) {
+		App.Projects.Summary.membersSection.init({
+			canAddMember: <%= !project['deleted'] && task_admin?(project) %>,
+			canRemoveMember: <%= !project['deleted'] && owns_project?(project) %>,
+
+			addMembersPathUrl: '<%= add_members_project_path %>',
+			removeMemberPathUrl: '<%= remove_member_project_path %>',
+			
+			allAgents: JSON.parse('<%= escape_javascript(all_agents.to_json({:methods => []})).html_safe %>'),
+			memberIds: JSON.parse('<%= (project['owner_id'].nil? ? member_ids : (member_ids + [project['owner_id']])).to_json %>') || [],
+			errors: JSON.parse('<%= (@errors || nil).to_json.html_safe %>'),
+			
+			projectMemberUpdateFailureText: '<%= t('project.member_update_failure') %>',
+			noOwnerText: '<%= t('project.no_owner_text') %>',
+			noOwnerAssignedText: '<%= t('project.no_owner') %>',
+			removeText: '<%= t('project.remove') %>',
+			cancelText: '<%= t('project.cancel') %>',
+			removeMemberText: '<%= t('project.remove_member') %>',
+			removingText: '<%= t('project.removing') %>',
+			visibilityErrorText: '<%= t('project.member_update_no_priv') %>',
+			updateMembersFailedText: '<%= t('project.member_update_failure') %>',
+			tryAgainText: '<%= t('project.try_again') %>',
+			addText: '<%= t('project.add') %>',
+			addingText: '<%= t('project.adding') %>'
+		});
+	});
+});
+</script>

@@ -1,0 +1,147 @@
+# Check if changed JS files in Legacy are compatible with Uglifier (harmony: true).
+name: Uglifier Compat Check (Legacy JS)
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'public/javascripts/**.js'
+  workflow_dispatch:
+    inputs:
+      scan_mode:
+        description: 'Scan mode'
+        required: true
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - cdn
+          - changed
+      base_branch:
+        description: 'Base branch for "changed" mode (ignored for all/cdn)'
+        required: false
+        default: 'origin/prestaging'
+      format:
+        description: 'Output format'
+        required: false
+        type: choice
+        default: 'github'
+        options:
+          - github
+          - text
+
+concurrency:
+  group: uglifier-compat-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  Uglifier-Compat-Check-Legacy-JS:
+    runs-on: [fs-shared]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+
+      - name: Fetch base branch (PR mode)
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags --prune origin ${{ github.event.pull_request.base.ref }}
+
+      - name: Fetch base branch (changed mode)
+        if: github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'changed'
+        run: git fetch --no-tags --prune origin "${{ inputs.base_branch }}"
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4.2'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '16.20.2'
+
+      - name: Install dependencies
+        run: |
+          gem install uglifier -v 3.2.0 --no-document
+          gem install execjs -v 2.9.1 --no-document
+
+      # ── PR trigger: detect changed files and scan them ──
+      - name: Detect changed JS files (PR)
+        if: github.event_name == 'pull_request'
+        id: detect_changes
+        run: |
+          base_ref="${{ github.event.pull_request.base.ref }}"
+          files=$(git --no-pager diff --name-only --diff-filter='ACMR' "origin/${base_ref}...HEAD" -- 'public/javascripts/**.js') || true
+          if [ -z "$files" ]; then
+            echo "No JS files changed in public/javascripts/"
+            echo "has_changes=false" >> $GITHUB_OUTPUT
+          else
+            echo "Changed JS files:"
+            echo "$files"
+            echo "has_changes=true" >> $GITHUB_OUTPUT
+            echo "files<<EOF" >> $GITHUB_OUTPUT
+            echo "$files" >> $GITHUB_OUTPUT
+            echo "EOF" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run check (PR — changed files)
+        if: github.event_name == 'pull_request' && steps.detect_changes.outputs.has_changes == 'true'
+        run: |
+          mapfile -t changed_files <<< "${{ steps.detect_changes.outputs.files }}"
+          ruby scripts/uglifier-compat/check.rb --format github "${changed_files[@]}" || exit_code=$?
+          if [ "${exit_code:-0}" -ne 0 ]; then
+            echo ""
+            echo "──────────────────────────────────────────────────────────────"
+            echo "❌ Uglifier compatibility check failed."
+            echo ""
+            echo "The above file(s) contain ES2017+ syntax that will break"
+            echo "rake assets:precompile (Uglifier 3.2.0, harmony: true)."
+            echo ""
+            echo "To see detailed diagnostics locally:"
+            echo "  ruby scripts/uglifier-compat/check.rb <file>"
+            echo ""
+            echo "To see all available presets and rules:"
+            echo "  ruby scripts/uglifier-compat/check.rb --list-presets"
+            echo ""
+            echo "Mandatory CI. Exception Not Applicable."
+            echo -e "Confluence Link: \033[1;34mTBA\033[0m"
+            echo "──────────────────────────────────────────────────────────────"
+            exit 1
+          fi
+
+      - name: No JS changes detected (PR)
+        if: github.event_name == 'pull_request' && steps.detect_changes.outputs.has_changes != 'true'
+        run: echo "⏭️ No JS file changes in public/javascripts/ — skipping check."
+
+      # ── Manual trigger: use selected scan mode ──
+      - name: Run check (manual)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          mode="${{ inputs.scan_mode }}"
+          fmt="${{ inputs.format }}"
+
+          case "$mode" in
+            all)     args="--all --format $fmt" ;;
+            cdn)     args="--cdn --format $fmt" ;;
+            changed) args="--changed --base ${{ inputs.base_branch }} --format $fmt" ;;
+          esac
+
+          echo "Mode: $mode | Format: $fmt"
+          echo "Running: ruby scripts/uglifier-compat/check.rb $args"
+          echo "──────────────────────────────────────────────────────────────"
+
+          ruby scripts/uglifier-compat/check.rb $args || exit_code=$?
+          if [ "${exit_code:-0}" -ne 0 ]; then
+            echo ""
+            echo "──────────────────────────────────────────────────────────────"
+            echo "❌ Uglifier compatibility check failed. See violations above."
+            echo "──────────────────────────────────────────────────────────────"
+            exit 1
+          fi
+
+      - name: All checks passed
+        if: always() && job.status == 'success'
+        run: |
+          echo "✅ All checked JS files are compatible with Uglifier (harmony: true)."

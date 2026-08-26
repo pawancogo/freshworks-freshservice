@@ -1,0 +1,340 @@
+---
+description: "ITILDesk MSP/ITSM design patterns implementation guide - comprehensive patterns for consistent mode-specific development with WorkspaceStrategies, controllers, models, and testing"
+alwaysApply: false
+---
+
+# ITILDesk MSP/ITSM Design Patterns Rule
+
+## 🚨 CRITICAL PATTERN POLICY
+**ALWAYS USE ESTABLISHED PATTERNS FOR MODE-SPECIFIC BEHAVIOR**
+
+- **✅ USE** Msp::Controller::Callbacks for controller mode separation
+- **✅ USE** Msp::Model::Validations for model mode-specific validations
+- **✅ USE** Msp::Blueprinter::FieldExtension for serialization
+- **✅ USE** WorkspaceStrategies::Helpers for mode-specific configuration
+- **🚨 NEVER** write manual `Account.current.mode` checking in controllers/services
+- **🚨 NEVER** duplicate mode-specific logic across multiple files
+- **🚨 ALWAYS** test both MSP and ITSM modes for new features
+
+## 🎯 Core ITILDesk Design Patterns
+
+### **Technology Stack**
+- **Backend**: Ruby 3.4.2, Rails 6.1.7.8
+- **Architecture**: Multi-tenant MSP/ITSM with Account modes
+- **Patterns**: WorkspaceStrategies, Strategic Scope, Repository Pattern
+- **Testing**: RSpec with mode-specific contexts (`account_mode: :msp/:itsm`)
+
+### **Account Mode Foundation**
+- **Modes**: `itsm` (IT Service Management), `msp` (Managed Service Provider)
+- **Detection**: `Account.current.mode`, `Account.current.msp?`, `Account.current.itsm?`
+- **Current Context**: `Account.current`, `Workspace.current` (MSP only)
+- **Testing Contexts**: `account_mode: :msp` RSpec contexts (ITSM default - no account_mode needed)
+
+### **Core Pattern Categories**
+- **WorkspaceStrategies**: Dynamic configuration based on account mode
+- **Controller Patterns**: Mode-specific callbacks and scoping
+- **Model Patterns**: Validations, strategic scopes, associations
+- **Routing Patterns**: Mode-specific constraints and automatic scoping
+- **Fixtures Patterns**: Class-based seeding with mode-specific directory structure
+- **Serialization**: Blueprinter field extensions for API responses
+- **Testing**: Mode-specific RSpec contexts and fixture handling
+
+## 🔍 7-Phase Pattern Implementation
+
+### Phase 1: 🎯 ANALYZE (Feature Requirements)
+1. **Mode dependency analysis** - Does feature behave differently in MSP vs ITSM?
+2. **Configuration needs** - What values/services differ by mode?
+3. **Scoping requirements** - Different data access patterns by mode?
+4. **API differences** - Different fields/associations in responses?
+
+### Phase 2: 🎛️ CONTROLLER (Mode-Specific Callbacks)
+```ruby
+class MyController < ApplicationController
+  before_action_for_account :set_msp_context, mode: :msp
+  before_action_for_account :set_itsm_context, mode: :itsm
+  
+  def index
+    service_class = WorkspaceStrategies::Helpers::MyFeature.fetch(:service_class)
+    @results = service_class.new.call(scoped_data)
+    render json: MyBlueprint.render(@results)
+  end
+end
+```
+
+### Phase 3: 🗃️ MODEL (Strategic Scope & Validations)
+```ruby
+class MyModel < ApplicationRecord
+  strategic_scope :active
+  scope :active_msp, -> { where(status: 'enabled').includes(:workspace) }
+  scope :active_itsm, -> { where(status: 'active').includes(:department) }
+
+  validates_for_account :name, format: { with: /\Amsp_\w+\z/ }, mode: :msp
+  validates_for_account :name, format: { with: /\Aitsm_\w+\z/ }, mode: :itsm
+end
+```
+
+### Phase 4: ✅ TEST (Mode-Specific Coverage)
+```ruby
+RSpec.describe MyModel do
+  context 'MSP mode', account_mode: :msp do
+    it 'applies MSP scoping and validation' do
+      model = MyModel.create!(name: 'msp_test')
+      expect(MyModel.active).to include(model)
+    end
+  end
+  
+  # Separate account_mode: :itsm is not required, by default it will take ITSM when not specified
+  context 'ITSM mode' do
+    it 'applies ITSM scoping and validation' do  
+      model = MyModel.create!(name: 'itsm_test')
+      expect(MyModel.active).to include(model)
+    end
+  end
+end
+```
+
+### Phase 5: 🛣️ ROUTING (Mode-Specific Constraints)
+```ruby
+# Route accessible only in MSP mode
+Rails.application.routes.draw do
+  constraints Msp::RoutingConstraint.new(:msp) do
+    namespace :api do
+      resources :workspaces
+      resources :clients
+    end
+  end
+  
+  # Route accessible only in ITSM mode  
+  constraints Msp::RoutingConstraint.new(:itsm) do
+    namespace :api do
+      resources :departments
+    end
+  end
+  
+  # Routes accessible in all modes but different scopes
+  namespace :api do
+    resources :tickets do
+      member do
+        get :related # Uses route_scoper to determine scope
+      end
+    end
+  end
+end
+
+# Controller with route scoping
+class TicketsController < ApplicationController
+  route_scoper :set_workspace_scope, only: [:related]
+  
+  def related
+    # Automatically scoped based on account mode and strategy
+    @related_tickets = scoper.scope_for(:tickets).related_to(params[:id])
+  end
+  
+  private
+  
+  def set_workspace_scope
+    # Called automatically based on workspace strategy configuration
+    # No manual mode checking needed - handled by route_scoper
+  end
+end
+```
+
+### Phase 6: 🎭 Blueprinter Serialization Requirements:
+```ruby
+class MyBlueprint < Blueprinter::Base
+  view :default do
+    field :id
+    field :name
+    
+    # Mode-specific fields
+    field :client_name, account_mode: :msp
+    field :department_name, account_mode: :itsm
+    
+    # Mode-specific associations  
+    association :billing_info, account_mode: :msp, blueprint: BillingBlueprint
+    association :sla_info, account_mode: :itsm, blueprint: SlaBlueprint
+  end
+end
+```
+
+### Phase 7: ✅ GOOD WorkspaceStrategies Pattern:
+```ruby
+module WorkspaceStrategies::Helpers::TicketConfig
+  extend Base
+  extend self
+
+  private
+
+  def allowed_keys
+    @allowed_keys ||= %i[default_status notification_service priority_options].freeze
+  end
+
+  def msp_default_status; 'new'; end
+  def itsm_default_status; 'open'; end
+  def msp_notification_service; Msp::TicketNotificationService; end  
+  def itsm_notification_service; Itsm::TicketNotificationService; end
+  def msp_priority_options; %w[low normal high urgent]; end
+  def itsm_priority_options; %w[low medium high critical]; end
+end
+
+# Usage in controller
+class TicketsController < ApplicationController
+  def create
+    defaults = WorkspaceStrategies::Helpers::TicketConfig.fetch(:default_status)
+    @ticket = scoped_tickets.build(ticket_params.merge(status: defaults))
+    
+    if @ticket.save
+      notification_service = WorkspaceStrategies::Helpers::TicketConfig.fetch(:notification_service)
+      notification_service.new.call(@ticket)
+    end
+  end
+end
+```
+
+## 🗂️ Fixtures Design Pattern
+
+### ✅ GOOD Fixtures Pattern - Class-Based Seeding:
+```ruby
+# Directory structure for fixtures seeding:
+# lib/seeds/account/msp/
+# lib/seeds/account/itsm/
+# lib/seeds/workspace/msp/
+# lib/seeds/workspace/itsm/
+
+# Configuration files:
+# config/seeds/msp_fixtures.yml
+# config/seeds/itsm_fixtures.yml
+
+# Manual seeding using FixtureHandler
+Seeds::FixtureHandler.seed(:account, ['configs', 'roles'])
+Seeds::FixtureHandler.seed(:workspace, ['departments', 'users'])
+
+# Automatic seeding based on account mode
+class Seeds::Account::Configs
+  def self.seed
+    if Account.current.msp?
+      # Seed MSP-specific configurations
+      Config.create!(name: 'workspace_limit', value: 50)
+      Config.create!(name: 'billing_enabled', value: true)
+    else
+      # Seed ITSM-specific configurations  
+      Config.create!(name: 'global_workspace', value: true)
+      Config.create!(name: 'department_hierarchy', value: true)
+    end
+  end
+end
+
+# Background vs Foreground execution
+Seeds::FixtureHandler.seed(:background, :account, ['non_critical_data'])
+Seeds::FixtureHandler.seed(:foreground, :account, ['essential_configs'])
+```
+
+### ❌ BAD Anti-Pattern - Path-Based Seeding:
+```ruby
+# ❌ Old approach - hard to maintain and doesn't support mode-specific logic
+def seed_from_path(path)
+  yaml_file = "#{Rails.root}/lib/seeds/#{path}.yml"
+  # Manual path construction, no mode differentiation
+  YAML.load_file(yaml_file).each { |data| Model.create!(data) }
+end
+```
+
+## 📝 Critical Pattern Rules
+
+### 🚨 MUST DO (Core Requirements):
+- **Controller Callbacks**: Use `before_action_for_account` (inherited from ApplicationController)
+- **Strategic Scope**: Use `strategic_scope` for dynamic model scoping (inherited from ApplicationRecord)
+- **Routing Constraints**: Use `Msp::RoutingConstraint` for mode-specific routes and `route_scoper` for scoping
+- **Blueprinter Extensions**: Use `account_mode:` parameter for API fields (inherited from base)
+- **Fixtures Pattern**: Use `Seeds::FixtureHandler` with class-based seeding structure
+- **WorkspaceStrategies**: Create helpers for all mode-specific configuration
+- **Test Both Modes**: Every feature must test MSP and ITSM contexts
+- **Configuration**: Externalize mode-specific values to strategy helpers
+
+### ❌ MUST NOT DO (Anti-Patterns):
+- ❌ Manual `if Account.current.mode == 'msp'` or `if Account.current.msp?` checks in business logic
+- ❌ Manual `if Account.current.mode == 'itsm'` or `if Account.current.itsm?` checks in business logic
+- ❌ Duplicate mode-specific code without using patterns
+- ❌ Hardcoded mode-specific values instead of WorkspaceStrategies
+- ❌ Controller actions that handle both modes with case statements
+- ❌ Missing routing constraints for mode-specific endpoints
+- ❌ Path-based fixture seeding instead of `Seeds::FixtureHandler`
+- ❌ Tests that don't cover both account modes
+- ❌ Missing strategic scopes when model behavior differs by mode
+
+### ❌ BAD Anti-Pattern Example:
+```ruby
+# ❌ Multiple anti-pattern violations
+class TicketsController < ApplicationController
+  def create
+    # ❌ Manual mode checking
+    if Account.current.mode == 'msp' || Account.current.msp?
+      @ticket = current_workspace.tickets.build(ticket_params)
+      @ticket.status = 'new' # ❌ Hardcoded value
+      @ticket.client_id = current_client.id
+      Msp::TicketNotificationService.new.call(@ticket) # ❌ Hardcoded service
+    elsif Account.current.mode == 'itsm' || Account.current.itsm?
+      @ticket = current_account.tickets.build(ticket_params)
+      @ticket.status = 'open' # ❌ Hardcoded value
+      @ticket.department_id = current_department.id
+      Itsm::TicketNotificationService.new.call(@ticket) # ❌ Hardcoded service
+    end
+    # ❌ Duplicated logic, no patterns used
+  end
+end
+```
+
+## 🤝 Always Offer Interactive Assistance
+
+After suggesting patterns, ALWAYS include:
+
+```
+---
+💡 **NEED HELP IMPLEMENTING THESE PATTERNS?**
+🚀 **Quick Implementation Options:**
+• Type "Implement patterns for me" and I'll apply the design patterns automatically
+• Type "Show me WorkspaceStrategies" for detailed configuration examples
+• Type "Generate the tests" to create mode-specific RSpec contexts
+• Type "Explain the pattern" for more context on why this approach works
+**Simply reply with what you'd like me to do!**
+---
+```
+
+## 📊 Pattern Success Criteria
+
+**Accept when code:**
+- Uses WorkspaceStrategies::Helpers for mode-specific configuration
+- Implements controller callbacks with `before_action_for_account`
+- Uses strategic scopes for dynamic model behavior
+- Tests both MSP and ITSM modes with proper RSpec contexts
+- Serializes API responses with Blueprinter field extensions
+- Follows separation of concerns with mode-specific service objects
+
+**Flag when code:**
+- Contains manual `Account.current.mode` checks in business logic
+- Duplicates mode-specific logic without using established patterns
+- Has hardcoded mode-specific values instead of configuration
+- Missing tests for either MSP or ITSM mode behavior
+- Uses case statements for mode-specific controller behavior
+- Lacks strategic scopes when model behavior differs by account mode
+
+## 🔧 Pattern Reference Files
+
+### **Core Pattern Files:**
+- **WorkspaceStrategies Base**: `lib/workspace_strategies/helpers/base.rb`
+- **Controller Callbacks**: `lib/msp/controller/callbacks.rb`
+- **Model Validations**: `lib/msp/model/validations.rb` 
+- **Strategic Scope**: `lib/msp/model/strategic_scope.rb`
+- **Blueprinter Extensions**: `lib/msp/blueprinter/field_extension.rb`
+
+### **Configuration Files:**
+- **MSP Strategy**: `config/workspace_strategies/msp_strategy.yml`
+- **ITSM Strategy**: `config/workspace_strategies/itsm_strategy.yml`
+- **Fixture Configuration**: `config/seeds/msp_fixtures.yml`
+
+### **Example Implementations:**
+- **Account Mode Detection**: `app/models/account.rb` (ACCOUNT_MODES enum)
+- **Support Configuration**: `lib/freshservice/support.rb` (mode-specific config)
+- **Routing Constraints**: `lib/msp/routing_constraint.rb`
+
+**Remember**: Always use established patterns instead of manual mode checking, implement WorkspaceStrategies for configuration, test both account modes, and always offer interactive assistance for pattern implementation.

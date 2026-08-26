@@ -1,0 +1,196 @@
+<script>
+// Common redaction logic for UserPilot analytics
+var paramsToRedactForUP = ['name', 'email', 'username', 'password', 'token', 'access_token', 'accesstoken', 'authenticity_token', 'authenticitytoken', 'term='];
+var regExpForUP = new RegExp('(' + paramsToRedactForUP.join('=|') + ')', 'i');
+
+function redactValueFromPayloadForUP(payload, attribute) {
+  try {
+    if (!payload || typeof payload !== 'object' || !attribute) {
+      return;
+    }
+    
+    var str = payload[attribute];
+    if (str) {
+      if (attribute === 'elements_chain') {
+        // Special handling for elements_chain - process both href and attr__ attributes
+        var redactedStr = str;
+        
+        // First, handle href attributes that contain query parameters
+        redactedStr = redactedStr.replace(/href="([^"]*)"/gi, function(match, hrefValue) {
+          var paramRegExp = new RegExp('(' + paramsToRedactForUP.join('|') + ')=([^&]*)', 'gi');
+          var redactedHref = hrefValue.replace(paramRegExp, function(m, param, value) {
+            return param + '=********';
+          });
+          return 'href="' + redactedHref + '"';
+        });
+        
+        // Then, handle attr__ prefixed attributes
+        var attrRegExp = new RegExp('(attr__(' + paramsToRedactForUP.join('|') + ')="[^"]*")', 'gi');
+        redactedStr = redactedStr.replace(attrRegExp, function(match) {
+          return match.replace(/="([^"]*)"/, '="********"');
+        });
+        
+        payload[attribute] = redactedStr;
+      } else {
+        // Handle regular query parameters for other attributes (like href)
+        var paramRegExp = new RegExp('(' + paramsToRedactForUP.join('|') + ')=([^&]*)', 'gi');
+        var redactedStr = str.replace(paramRegExp, function(match, param, value) {
+          return param + '=********';
+        });
+        payload[attribute] = redactedStr;
+      }
+    }
+  } catch (e) {
+    console.error('Error in redact value from payload for userpilot:', e);
+  }
+}
+
+window.userpilotSettings = {
+	token: "<%= userpilot_token %>",
+	domain: 'userpilotsdk.freshservice.com',
+	// pageview: "pathonly", // enable this if you want to capture only the pathname
+	connection: "polling", // enabling this will fallback to polling if websocket is not available
+	auto_capture: {
+		enabled: true,
+		excluded_elements: ["[data-up-ignore='true']"],
+		masked_elements: ["[data-up-mask]"],
+		excluded_attributes: paramsToRedactForUP
+	},
+	callbacks: {
+		on_url_change: (page) => {
+			 if (!page || typeof page !== 'object') {
+				return;
+			 }
+
+			// Remove sensitive information from page object
+			page.hostname = '';
+			
+			if (page.url) {
+				// Extract only pathname and query parameters, removing hostname
+				try {
+
+					page.url = page.url.replace(/^https?:\/\/[^/]+/, '');
+					// Apply redaction to the cleaned URL
+					redactValueFromPayloadForUP(page, 'url');
+				} catch (e) {
+					// Fallback: if URL parsing fails, just apply redaction to original URL
+					console.error('Error parsing URL for userpilot', e);
+				}
+			}
+		},
+		on_autocapture: (payload, type) => {
+			if (!payload || typeof payload !== 'object') {
+				return;
+			}
+
+			// Redact sensitive information from href attribute only
+			if (payload.href) {
+				payload.href = payload.href.replace(/^https?:\/\/[^/]+/, '');
+				redactValueFromPayloadForUP(payload, 'href');
+			}
+
+			if (payload.elements_chain) {
+				payload.elements_chain = payload.elements_chain.replace(/https?:\/\/[^/"]+/g, '');
+				redactValueFromPayloadForUP(payload, 'elements_chain');
+			}
+
+			<% if fe_logger_enabled? %>
+            	FELogger.pushAnalyticsData(payload);
+          	<% end %>
+		}
+	}
+};
+</script>
+
+<script src="https://userpilotsdk.freshservice.com/sdk/latest.js"></script>
+
+<script type="text/javascript">
+    function addWorkspaceInfo(key) {
+      return window.currentWorkspace != null ? window.currentWorkspace[key] : null;
+    }
+
+    var minimalCompanyAttributes = {
+      id: <%= Account.current.id %>,
+      account_domain: '<%= Account.current.full_domain %>',
+      account_plan: '<%= Account.current.plan_name %>'
+    };
+
+    function buildUserAttributes() {
+      var initialPage = { url: window.location.href.replace(/^https?:\/\/[^/]+/, '') };
+      redactValueFromPayloadForUP(initialPage, 'url');
+
+      return {
+        account_id: "<%= Account.current.id %>",
+        user_id: "<%= current_user.id %>",
+        workspace_id: addWorkspaceInfo('id'),
+        workspace_type: addWorkspaceInfo('template_type'),
+        workspace_state: addWorkspaceInfo('state'),
+        screenSize: window.screen.width + 'x' + window.screen.height,
+        screenResolution: parseInt(window.screen.width * window.devicePixelRatio) + 'x' + parseInt(window.screen.height * window.devicePixelRatio),
+        current_page_title: document.title,
+        current_page_url: initialPage.url,
+        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        user_agent: navigator.userAgent,
+        playGodPrivileges: "<%= current_user.privilege?(:admin_tasks) %>",
+        workloadPrivilege: "<%= current_user.workload_privileges %>",
+        host_name: "<%= Account.current.full_domain %>",
+        last_browser_language: "<%= I18n.locale %>",
+        user_role: "<%= current_user.is_admin? ? 'Admin' : 'Agent' %>",
+        user_last_login_at: "<%= current_user.last_login_at %>",
+        email: "<%= current_user.email %>",
+        ticket_ui_preference: "<%= current_user.ticket_ui_preference %>",
+        account_plan: "<%= Account.current.plan_name %>",
+        account_state: "<%= Account.current.subscription_from_cache.state %>",
+        account_mode: "<%= Account.current.marketplace_sku %>",
+        ask_geo_limitation_consent: "<%= ask_geo_limitation_consent %>"
+      }
+    }
+
+    window.addEventListener("load", () => {
+      // Initialize UserPilot with minimal data immediately
+      window.userpilot && window.userpilot.identify("<%= current_user.id %>", Object.assign(buildUserAttributes(), {
+        company: minimalCompanyAttributes
+      }));
+      console.log('[load-event] UserPilot initialized with minimal attributes');
+    });
+
+    // Will be triggered only from Ember, React, Vue pages alone.
+    // To avoid multiple calls to backend on every page load, we are sending the data for only once for
+    // one account in 24 hours. This data will only be sent from modern UI pages. Not from lagacy page.
+    // Assumption: Atleast one modern UI page is loaded for an account in 24 hours.
+    window.addEventListener("frontend-app-loaded", () => {
+      <% if !user_pilot_company_attributes_sent? %>
+        var userPilotMinimalAttributes = Object.assign({}, buildUserAttributes(), { company: minimalCompanyAttributes });
+
+        var API_V2_PATH = '<%= API_V2_PATH %>';
+        var ajaxSettings = {
+          url: API_V2_PATH + '/user_pilot_analytics/attributes',
+          type: 'GET',
+          dataType: 'json',
+          contentType: 'application/json',
+          success: function(data) {
+            if (data.company_attributes) {
+              window.userpilot && window.userpilot.identify("<%= current_user.id %>", Object.assign(userPilotMinimalAttributes, data.user_attributes, { company: data.company_attributes }));
+              if (typeof jQuery !== 'undefined') {
+                <% set_user_pilot_company_attributes_sent %>
+              }
+              console.log('[frontend-app-loaded] UserPilot updated with full attributes');
+            }
+          },
+          error: function(jqXHR, textStatus, errorThrown) {
+            console.error('Failed to fetch UserPilot attributes:', textStatus, errorThrown);
+          }
+        };
+
+        if (window.APP_ENV === 'development') {
+          ajaxSettings.crossDomain = true;
+          ajaxSettings.xhrFields = { withCredentials: true };
+        }
+
+        if (typeof jQuery !== 'undefined') {
+          jQuery.ajax(ajaxSettings);
+        }
+      <% end %>
+    });
+</script>
+

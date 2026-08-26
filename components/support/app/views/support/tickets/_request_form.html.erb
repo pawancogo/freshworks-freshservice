@@ -1,0 +1,235 @@
+<% if Account.current.multiple_portals_itsm_enabled? && !::Portal.current_or_main.atleast_one_accessible_ws_mapped? %>
+  <%= render partial: 'support/shared/no_portal_workspaces_empty_state', locals: { message_key: 'support_portal.empty_states.tickets' } %>
+<% else %>
+<% init_new_ticket unless @item.present? %>
+  <%
+    show_ws_field = false
+    info_config = { :show_ws_info => false, :ws_info_text => '' }
+    attach_assets = current_user && current_account.ham_enabled? && Helpdesk::TicketField.is_attach_ci_visible?(current_account)
+    if Workspace.multi_workspace_mode?
+      ws_field = Helpdesk::TicketField.find_by(name: 'workspace_id')
+      show_ws_field = ws_field.editable_in_portal && (Workspace.fetch_accessible_workspace_ids.length >= 2)
+      workspace_states = Workspace.fetch_accessible_workspaces.pluck(:state)
+      active_ws_count = workspace_states.count(1);
+      if workspace_states.length - active_ws_count > 0
+        info_config[:show_ws_info] = true;
+        ws_preview_support_article_link = 'https://support.freshservice.com/en/support/solutions/articles/50000010585-managing-in-setup-workspaces-to-preview-the-experience-before-publishing'
+        info_config[:ws_info_text] = t("portal.tickets.draft_ws_info_#{active_ws_count == 1 ? 'singular' : 'plural'}", workspace: ws_field.label_in_portal, link: ws_preview_support_article_link).html_safe
+      end
+    end
+    editable_ticket_fields = current_portal.customer_editable_ticket_fields(workspace: @item.workspace)
+    trace_id = params[:trace_id]
+    is_helpful = params[:is_helpful]
+  %>
+
+<%= form_for @ticket, :url => send("#{namespace}_tickets_path"), :html => { :multipart => true, 
+    :class => "form-portal ticket-form new_helpdesk_ticket", :rel => "validate", autocomplete: "off" } do |f| %>
+    
+  <% if show_ws_field %>
+      <% if info_config[:show_ws_info] %>
+        <div class="draft-ws-info ws-preview alert-info alert">
+          <i class="ficon-info_icon info-icon"></i>
+          <%= info_config[:ws_info_text] %>
+          <span class="ficon-close"></span>
+        </div>
+      <% end %>
+    <div class="control-group <%= ws_field.label %>" data-field-section="<%= ws_field.field_name %>">
+      <%= ticket_field_container f, :helpdesk_ticket, ws_field, @item.workspace_id, nil, in_support_portal: true %>
+    </div>
+  <% elsif Account.current.multiple_portals_itsm_enabled? %>
+    <%= f.hidden_field :workspace_id, value: @item.workspace_id %>
+  <% end %>
+
+  <%= f.error_messages %>
+  <%= render :partial => "request_form_fields", :locals => { :f => f, :editable_ticket_fields => editable_ticket_fields } %>
+    <% if attach_assets %>
+    <div data-field-section="config_item_ids">
+      <div class="item-list control-group controls" id="ci_list_drop">
+        <span class="no-data hide ">
+          <h3 class="title">
+          </h3>
+        </span>
+        <div data-field-name="config_item_ids" class="associate_ci_list"></div>
+        <div class="clear"></div> 
+        <a data-field-label="config_item_ids" href="javascript:void(0)" id="associate_ci_portal_btn" class="ficon-plus-0"><%= current_account.itam_powered_from_device42? ? t('cmdb.add_cis') : t(ci_type_to_asset_type('cmdb.add_ci')) %></a>
+      </div>
+        <%= render :partial => "support/shared/associate_ci_portal", :locals => { :module_type => "ticket", :requester_id => current_user.id, :requestor_name => current_user.name } %>
+
+        <% if current_account.itam_powered_from_device42? %>
+          <% device42_cmdb_fields.each do |field| %>
+            <input type="hidden" name="helpdesk_ticket[device42_cmdb_requests_attributes][<%= field[:name] %>]" id="<%= field[:id] %>" />
+          <% end %>
+        <% else %>
+          <input type="hidden" type="text" name="helpdesk_ticket[cmdb_requests_attributes][item_ids]" id="helpdesk_ticket_cmdb_requests_attributes_item_ids">
+        <% end %>
+
+    </div>
+    <% end %>
+
+  <% if is_application_installed?("screenr") %>
+    <div class="controls">
+      <%= render :partial => "shared/screenr_recorder", :locals => { :location => "portal_ticket" } %>
+    </div>
+  <% end %>
+
+  <% if !logged_in? %>
+    <div class="control-group">
+        <div class="controls recaptcha-control">
+        <% if current_account.legacy_recaptcha? %>
+          <%= recaptcha_tags :display => { :theme => "white" } %>
+        <% else %>
+        <%= invisible_recaptcha_tags ui: :invisible, site_key: current_account.recaptcha_site_key %>
+
+        <% end %>
+        </div>
+    </div>
+  <% end %>
+  <%# Any fields named like meta[fieldname] will be saved by the helpdesk as metadata %>
+  <%= hidden_field_tag "meta[user_agent]", request.env["HTTP_USER_AGENT"] %>
+  <%
+    referrer = h(request.referrer)
+  %>
+  <%= hidden_field_tag "meta[referrer]", referrer %>
+
+  <div class="form-actions">
+		<%= f.submit t('ticket.submit_ticket'), :class => "btn btn-primary has_attachment_form" %>		
+		<%= link_to t("cancel"), support_home_path, :class => "btn" %>
+	</div>
+<% end %>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+<%= render partial: 'itil/shared/apply_workspace', locals: { mod: :ticket, name_space: 'helpdesk_ticket', portal: true } %>
+<%= javascript_tag do %>
+  (function($){
+    jQuery(document).ready(function(){ 
+      $LAB.script("<%= asset_path('cdn/serialize_json.js') %>");
+      jQuery('input.email').focus();
+      jQuery('#meta_referrer').val(document.referrer.escapeHTML());
+      
+      <%# Only active workspace groups to be loaded when global form is loaded. %>
+      <% if show_ws_field && params[:action] == 'new' %>
+        workspaceField = document.getElementById('helpdesk_ticket_workspace_id');
+        PortalUtil.loadWsGroupForPortal('helpdesk_ticket', workspaceField);
+      <% end %>
+      
+      <% if current_account.portal_config?(:auto_suggest_solutions) && allowed_in_portal?(:open_solutions)%>
+        if(typeof callbackToSolutionSearch == 'undefined')
+          jQuery('#new-ticket-search').append("<%= escape_javascript( render( :partial => 'solution/shared/related_articles_list') ) %>")
+
+        jQuery("#new-ticket-search").addClass("lsideborder");
+        jQuery("#new-ticket-search-soln").show();
+      <% end %>
+
+      jQuery('#helpdesk_ticket_email').attr('autofocus', true);
+      jQuery('#helpdesk_ticket_email').focus();
+
+      jQuery('.draft-ws-info .ficon-close').on('click', function(event) {
+        event.preventDefault();
+        localStorage.setItem('hideWsInfoTicketReq', true);
+        jQuery('.draft-ws-info').addClass('hide');
+      });
+      jQuery('.draft-ws-info a').addClass('hide');
+
+      var hideWsInfo = localStorage.getItem('hideWsInfoTicketReq');
+      if (hideWsInfo) {
+        jQuery('.draft-ws-info').addClass('hide');
+      } 
+    });
+
+      jQuery('#add-cc-button').on("click", function(e){
+        if(jQuery('#cc-emails').hasClass('search_box_cc_emails') && !jQuery('.search_box_select_container').length){
+          jQuery('#cc-emails #cc_emails').select2({
+            placeholder: unescapeHtml('<%=msp_content_change("ticket_form.select_contacts")%>'),
+            minimumInputLength: 3,
+            multiple: true,
+            allowClear: true,
+            containerCssClass:"search_box_select_container",
+            ajax: {
+                url: "/support/tickets/search_cc_emails",
+                dataType: 'json',
+                data: function (term) {
+                    return {
+                        query: term,
+                    };
+                },
+                results: function (data) {
+                  var results = [];
+                  jQuery.each(data.cc_emails, function(i, user){
+                    results.push({id: user.email, text: user.email});
+                  });
+                  return {results: results}
+
+                }
+            },
+            formatNoMatches: function () { return "<%= msp_content_change('itil.departments.requester_not_found')%>"; },
+          });
+        }
+      });
+
+      jQuery('#new_helpdesk_ticket').bind("submit", function (e) {
+        e.preventDefault();
+        var _form = jQuery(this);
+      
+        if (_form.valid()) {
+          var cc_emails = _form.find('input[name="cc_emails"]');
+          var cc_emails_val = cc_emails.val();
+          if (cc_emails_val && cc_emails_val.split(",").length > 50) {
+            alert('You can add up to 50 CC emails');
+            return false;
+          }
+
+          _form.find("button, a.btn").attr('disabled', true);
+      
+          <% if trace_id.present? %>
+          _form.append(
+            '<input type="hidden" name="helpdesk_ticket[freddy_trace_id]" value="<%= trace_id %>">'
+          );
+          <% end %>
+          <% if is_helpful.present? %>
+          _form.append(
+            '<input type="hidden" name="helpdesk_ticket[is_helpful]" value="<%= is_helpful %>">'
+          );
+          <% end %>
+          <%# Execute reCAPTCHA only if not logged in user %>
+          <% if !logged_in? && !current_account.legacy_recaptcha? %>
+          e.stopImmediatePropagation();
+          const executeCaptcha = grecaptcha.enterprise
+            ? grecaptcha.enterprise.execute()
+            : grecaptcha.execute();
+      
+          executeCaptcha
+            .then(function (token) {
+              if (token) {
+                <%# Add reCAPTCHA response token to the form %>
+                if (_form.find('input[name="g-recaptcha-response"]').length === 0) {
+                  _form.append(
+                    '<input type="hidden" name="g-recaptcha-response" value="' + token + '">'
+                  );
+                } else {
+                  _form.find('input[name="g-recaptcha-response"]').val(token);
+                }
+                <%# Unbind the current handler and resubmit the form %>
+                _form[0].submit();
+              }
+            })
+            .catch(function (error) {
+              console.error("reCAPTCHA Error:", error);
+              toastr.error(I18n.t("js_translations.common.recaptch_execution_faild"));
+            });
+          <% end %>
+        }
+      });
+  })(jQuery);
+<% end %>
+
+<%# support/shared/associate_ci_portal loads handlebars; so loading handlebars conditionally %>
+<% if show_ws_field %>
+  <%= javascript_include_tag :'cdn/handlebars' unless attach_assets %>
+  <%= javascript_tag do %>
+    jQuery(document).ready(function(){
+      setTimeout(function() {
+        PortalUtil.redefineWsSelect2('#helpdesk_ticket_workspace_id');
+      });
+    });
+  <% end %>
+<% end %>
+<% end %>

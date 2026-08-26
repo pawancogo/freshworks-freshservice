@@ -1,0 +1,1 @@
+//= require itil/custom-form/custom-form-page/ticket_fields.js

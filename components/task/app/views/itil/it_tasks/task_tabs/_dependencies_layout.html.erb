@@ -1,0 +1,347 @@
+<%
+	project = results['project']
+	predecessors = results['predecessors']
+	successors = results['successors']
+	globalUsers = @users
+	predecessors.keys.each { |key| predecessors[JSON.parse(key)] = predecessors.delete(key) }
+	successors.keys.each { |key| successors[JSON.parse(key)] = successors.delete(key) }
+	
+	canAddDependency = !project['deleted'] && task_admin?(project)
+%>
+
+<div id="dependencies_prev">
+	<span><%= t("project_tasks.sidepane.subtasks_tabs.predecessor.title") %></span>
+	<span class="subtext"><%= t("project_tasks.sidepane.subtasks_tabs.predecessor.desc") %></span>
+	
+	<div id="predecessor_tasks">
+		<% predecessors.each do |dependency| %>
+				<%= render :partial => "itil/it_tasks/task_tabs/dependencies", :locals => {:dependency => dependency, :project => project} %>
+		<% end %>
+	</div>
+	
+	<a id="add_dependencies_prev_tasks" class="<%= '_hide' unless canAddDependency %>" href="#">
+		<%= t("project_tasks.sidepane.subtasks_tabs.add_dependency_task") %>
+		<div id="tasks-dependencies_prev" class="custom_dropdown dropdown-menu">
+			<div class="select2-search">
+				<input type="text" autocomplete="off" placeholder="<%= t('project_tasks.sidepane.subtasks_tabs.search_dependency_task') %>" class="select2-input" tabindex="0">
+			</div>
+			<div class="tasks_fields_table row-fluid">
+				<ul>
+					<% if results['predecessor_list'].length != 0 %>
+							<% results['predecessor_list'].each do |predecessor| %>
+									<li data-id="<%= predecessor['id'] %>"
+											data-date="<%= DateTime.parse(predecessor['due_date']).strftime('%d %b') %>"
+											data-tooltip-date-text="<%= t('project.due_by') + ' : ' + DateTime.parse(predecessor['due_date']).strftime('%d %b %Y') %>"
+											data-owner-name="<%= @users[predecessor['owner_id']].try(:name) || t('project.no_owner_text') %>">
+										<%= predecessor['title'] %>
+										<div class="hide"><%= user_avatar(globalUsers[predecessor['owner_id']]) %></div>
+									</li>
+							<% end %>
+					<% else %>
+							<li data-id="0" class="no_tasks"><%= t('project_tasks.sidepane.no_tasks') %></li>
+					<% end %>
+				</ul>
+			</div>
+		</div>
+	</a>
+</div>
+
+<div class="seperator"></div>
+
+<div id="dependencies_next">
+	<span><%= t("project_tasks.sidepane.subtasks_tabs.successor.title") %></span>
+	<span class="subtext"><%= t("project_tasks.sidepane.subtasks_tabs.successor.desc") %></span>
+	
+	<div id="successor_tasks">
+		<% successors.each do |dependency| %>
+				<%= render :partial => "itil/it_tasks/task_tabs/dependencies", :locals => {:dependency => dependency, :project => project} %>
+		<% end %>
+	</div>
+	
+	<a id="add_dependencies_next_tasks" class="<%= '_hide' unless canAddDependency %>" href="#">
+		<%= t("project_tasks.sidepane.subtasks_tabs.add_dependency_task") %>
+		<div id="tasks-dependencies_next" class="custom_dropdown dropdown-menu">
+			<div class="select2-search">
+				<input type="text" autocomplete="off" placeholder="<%= t('project_tasks.sidepane.subtasks_tabs.search_dependency_task') %>" class="select2-input" tabindex="0">
+			</div>
+			<div class="tasks_fields_table row-fluid">
+				<ul>
+					<% if results['successor_list'].length != 0 %>
+							<% results['successor_list'].each do |successor| %>
+									<li data-id="<%= successor['id'] %>"
+											data-date="<%= DateTime.parse(successor['due_date']).strftime('%d %b') %>"
+											data-tooltip-date-text="<%= t('project.due_by') + ' : ' + DateTime.parse(successor['due_date']).strftime('%d %b %Y') %>"
+											data-owner-name="<%= @users[successor['owner_id']].try(:name) || t('project.no_owner_text') %>">
+										<%= successor['title'] %>
+										<div class="hide"><%= user_avatar(globalUsers[successor['owner_id']]) %></div>
+									</li>
+							<% end %>
+					<% else %>
+							<li data-id="0"><%= t('project_tasks.sidepane.no_tasks') %></li>
+					<% end %>
+				</ul>
+			</div>
+		</div>
+	</a>
+</div>
+
+<% unless project['deleted'] %>
+		
+		<script type="text/javascript">
+			
+			var project_id = jQuery('.task_modal_header').data('pid');
+			
+			// add selected new dependency to the existing dependencies list
+			function append_task(removal_id, context) {
+
+				// Fix to prevent child elements text getting included in the context.text() value
+				var title = context.clone().children().remove().end().text(); 
+
+				var dueDate = context.data('date');
+				var dueDateTooltip = context.attr('data-tooltip-date-text');
+				var ownerAvatarSrc = context.find('img').attr('data-src') || context.find('img').attr('src');
+				var ownerNameTooltip = context.attr('data-owner-name');
+				return jQuery("<div data-id=" + removal_id + " data-taskid=" + context.data('id') + ">").addClass('dependencies_task')
+				.append(jQuery('<span>').addClass('ficon-task'))
+				.append(jQuery('<span>').text(title).attr({'title': title}).addClass('ellipsis'))
+				.append(jQuery('<span>').text(dueDate).attr({'title': dueDateTooltip}).addClass('tooltip'))
+				.append(jQuery('<span>').html(context.find("div.preview_pic").clone()).addClass('tooltip').attr({'title': ownerNameTooltip}))
+				.append(jQuery('<span class="remove_task_dependency">'));
+			}
+			
+			// append the removed dependency to the dropdown
+			function generate_list_task(context) {
+				var taskId = context.data('taskid');
+				var dueDate = context.children().eq(2).text();
+				var dueDateTooltip = context.children().eq(2).attr('data-original-title');
+				var title = context.children().eq(3).attr('data-original-title');
+				
+				var cloned = context.find('.preview_pic').clone();
+				var avatar = jQuery('<div/>').addClass('hide').html(cloned);
+				
+				return jQuery('<li/>').attr({'data-id':taskId, 'data-date':dueDate, 'data-tooltip-date-text':dueDateTooltip, 'data-owner-name':title})
+						.text(context.children().eq(1).text())
+						.append(avatar);
+			}
+			
+			function add_dependency(dependency_task_type, dependency_task_id, context) {
+				var el_context = context;
+				var dependency_task_type = dependency_task_type;
+				var taskId = jQuery('.task_modal_header').data('tid');
+				var url = createURL('projects', project_id, 'tasks', taskId, 'add_dependency');
+				
+				jQuery.ajax({
+					url: url,
+					type: 'POST',
+					data: {
+						task_dependency: {
+							dependency_type: dependency_task_type,
+							id: dependency_task_id
+						}
+					},
+					dataType: 'html',
+					success: function (res, state, xhr) {
+						res = JSON.parse(res);
+						if(res.status) {
+							el_context.remove();
+							jQuery("#" + dependency_task_type + "_tasks").append(append_task(res.item.id, el_context));
+							
+							updateTabCount();
+							if(typeof(ganttView) !== "undefined") 
+								ganttView.options.dependencyLinkData.dependencyUpdated = true;//set flag for gantt reload
+							toastr.success("<%= t("project_tasks.sidepane_success.dependencies.added") %>");
+
+							xhr['handle_events_from_external_files'] = { eventName: "Project - Dependency Added" };
+							
+							/* Propagate dependency increment count update : Sidepane --> (dom) --> Mainpane tasks tree */
+							updateCountInParentNode('add', res.item);
+
+						} else {
+							toastr.error("<%= t("project.error_txt") %>" + " : " + res.errors[0]);
+						}
+					},
+					error: function (e) {
+						toastr.error("<%= t("project_tasks.sidepane.add_dependency_failure") %>");
+					}
+				});
+			}
+			
+			// hide the removed dependency from the list & add to the dropdown
+			function add_task_to_list(context) {
+				var id = context.data('taskid');
+				context.hide();
+				var el = context.parent().next().find('.tasks_fields_table').find('li[data-id="' + id + '"]');
+				if(el.length) {
+					el.show();
+				} else {
+					var $newListItem = generate_list_task(context);
+					var type = (context.parent().attr('id') === "predecessor_tasks") ? 'prev' : 'next';
+					var $list = jQuery('#tasks-dependencies_'+type).find('.tasks_fields_table ul');
+					$list.find('li[data-id="0"]').remove();
+					$list.append($newListItem);
+				}
+				context.remove();
+			}
+			
+			function remove_dependency(dependency_task_id, context, cb) {
+				var el_context = context;
+				var task_id = jQuery('.task_modal_header').data('tid');
+				var url = createURL('projects', project_id, 'tasks', task_id, 'remove_dependency');
+				
+				jQuery.ajax({
+					url: url,
+					data: {
+						task_dependency: {
+							id: dependency_task_id
+						}
+					},
+					type: 'DELETE',
+					success: function (res) {
+						if(res && res.status) {
+							add_task_to_list(el_context);
+							
+							updateTabCount();
+							if(typeof(ganttView) !== "undefined") 
+								ganttView.options.dependencyLinkData.dependencyUpdated = true;//set flag for gantt reload
+							toastr.success("<%= t("project_tasks.sidepane_success.dependencies.removed") %>");
+							
+							/* Propagate dependency decrement count update : Sidepane --> (dom) --> Mainpane tasks tree */
+							updateCountInParentNode('remove', res.status);
+
+							cb && cb(true);
+						} else {
+							toastr.error("<%= t("project.error_txt") %>" + " : " + res.errors[0]);
+							cb && cb(false);
+						}
+					},
+					error: function (e) {
+						toastr.error("<%= t("project_tasks.sidepane.remove_dependency_failure") %>");
+						cb && cb(false);
+					}
+				});
+			}
+
+			function updateTabCount(){
+				var dependenciesCount = jQuery('#predecessor_tasks .dependencies_task').length + jQuery('#successor_tasks .dependencies_task').length;
+				jQuery('#sidepane_task_tabs li a#dependencies_tab span:last-child').text(dependenciesCount || '');
+			}
+
+			/**
+			 * Update the dependencies(p & s) count in corresponding parent node in the tasks tree
+			 * 
+			 * @param  {String} operation : 'add' | 'remove'
+			 * @param  {Object} res       : Dependency update success response
+			 * @return null
+			 */
+			function updateCountInParentNode(operation, res){
+
+				if(!operation || !res)
+					return;
+
+				['predecessor_id', 'successor_id'].each(function(_id){
+					var nodeId = res[_id];
+					var $parentNode = App.Projects.util.findTaskInParentTree(nodeId);
+					var $depSection = $parentNode.find('.dependencies');
+					var $sub = $depSection.find('.sub-content');
+					$sub.removeClass('hide');
+					var count = parseInt($sub.text());
+
+					var newCount = 0;
+					switch(operation){
+						case 'add':
+							newCount = count + 1;
+							break;
+						case 'remove':
+							newCount = count - 1;
+							newCount = newCount < 0 ? 0 : newCount;
+							break;
+					}
+
+					$sub.text(newCount);
+
+					if(newCount == 0){
+						$depSection.removeClass('tooltip');
+						$sub.addClass('hide');
+					}else{
+						$depSection.addClass('tooltip');
+					}
+				});
+			}
+			
+			jQuery(document).ready(function () {
+
+				updateTabCount();
+				
+				var tasks_dependencies_prev = jQuery("#tasks-dependencies_prev");
+				var tasks_dependencies_next = jQuery("#tasks-dependencies_next");
+				
+				// to prevent default page scroll on input focus
+				tasks_dependencies_prev.find('input').on('click', function (e) {
+					e.preventDefault();
+					e.stopPropagation();
+					return false;
+				});
+				
+				// to prevent default page scroll on input focus
+				tasks_dependencies_next.find('input').on('click', function (e) {
+					e.preventDefault();
+					e.stopPropagation();
+					return false;
+				});
+				
+				jQuery('#add_dependencies_prev_tasks').on('click', function (e) {
+					e.stopPropagation();
+					e.preventDefault();
+					tasks_dependencies_prev.find('input').val('').trigger('input'); // Hack !! To reset the filtered list
+					tasks_dependencies_prev.toggle();
+					hideOtherDropdowns("#tasks-dependencies_prev");
+				});
+				
+				jQuery('#add_dependencies_next_tasks').on('click', function (e) {
+					e.stopPropagation();
+					e.preventDefault();
+					tasks_dependencies_next.find('input').val('').trigger('input'); // Hack !! To reset the filtered list
+					tasks_dependencies_next.toggle();
+					hideOtherDropdowns("#tasks-dependencies_next");
+				});
+				
+				tasks_dependencies_prev.on('click', 'li', function (e) {
+					e.preventDefault();
+					var context = jQuery(this);
+					if(parseInt(context.data('id')) !== 0) {
+						tasks_dependencies_prev.find('input[type="text"]').val('');
+						add_dependency('predecessor', context.data('id'), context);
+					}
+					tasks_dependencies_prev.toggle();
+					return false;
+				});
+				
+				tasks_dependencies_next.on('click', 'li', function (e) {
+					e.preventDefault();
+					var context = jQuery(this);
+					if(parseInt(context.data('id')) !== 0) {
+						tasks_dependencies_next.find('input[type="text"]').val('');
+						add_dependency('successor', context.data('id'), context);
+					}
+					tasks_dependencies_next.toggle();
+					return false;
+				});
+
+				jQuery('#dependencies').off('click').on('click', '.remove_task_dependency', function(e){
+					e.preventDefault();
+					var context = jQuery(this);
+					var task = context.closest('.dependencies_task');
+
+					// turn off for accidental successive clicks
+					context.closest('.dependencies_task').addClass('disabled').attr('disabled', 'disabled');
+
+					remove_dependency(task.data('id'), task, function (success) {
+						context.closest('.dependencies_task').removeClass('disabled').removeAttr('disabled');
+					});
+					return false;
+				});
+			});
+		
+		</script>
+
+<% end %>

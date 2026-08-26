@@ -1,0 +1,342 @@
+<% context.associated_module = context.associated_module || context.module %>
+<div class="placeholder-info workflow-placeholder-info" id="place-dialog">
+	<button type="button" class="x_close" aria-hidden="true"></button>
+	<h4><%= translate('placeholder_title') %></h4>
+	<p><%= translate('placeholder_helptext') %></p>
+	<% if((context.associated_module != context.module || context.module === 'task') && ['change', 'ticket', 'task'].includes(context.module)){ %>
+	<div class="performed" >
+			<div class="fd-menu" id="context-id">
+			      <ul>             
+			        <% jQuery.each(context.store.placeholder_dropdown[context.associated_module], function(i,e){ %> 
+			            <li>
+			              <a class="association_action_performed_on" href="javascript:void(0);" data-context-value = "<%= e.name %>" >
+			              	<%= e.value %>
+			              </a>
+			            </li>
+			        <% }); %>
+			      </ul>
+		      </div>
+		      <a id="placeholder-context" class="drop-right nav-trigger" href="javascript:void(0);" menuid="#context-id" data-pl-type = "" >
+		      	<%= translate('placeholders_from') %> <b><%= translate('change') %></b>
+		      </a>
+        </div>
+    <% } %>
+	<div class="placeholder-list">
+		<%= JST['workflow/templates/forms/placeholder_items']({ placeholders: placeholders }) %>
+	</div>
+</div>
+<script type="text/javascript">
+	var active_email_body = null;
+
+
+	(function($){
+
+		function changeModuleDropdown(module) {
+			var $selectedMod = !module ? $('#context-id a:first') : $('#context-id a[data-context-value="'+ module +'"]');
+			$selectedMod.addClass('active');
+			$('#placeholder-context b').text($selectedMod.text());
+		}
+
+		$.fn.groupPlaceholders = function(options) {
+			var defaults = { groupingParent : '.placeholder-category', btnPrefix : 'placeholder-btn-', ignorePhs : "", truncateItems : true };
+			var settings = $.extend({},defaults, options);
+			
+			var ignorePlaceholders = function(options) {
+				options = $.extend({}, settings, options);
+				groupedElements = options.groupingParent;
+				if(options.selectedGroup) groupedElements = options.selectedGroup;
+
+				$(groupedElements).show();
+				$(groupedElements).find('li').show();	
+			 	options.ignorePhs.split(",").each(function(item){
+			 		var element = "#"+ options.btnPrefix + item;
+			 		$(element).hide();
+			 		if($(element).parent().children(':not('+ options.toggleClass +'):visible').length == 0) {
+			 			var parent = $(element).parents(options.groupingParent);
+			 			$(parent).hide();
+			 		}
+			 	});
+			};
+
+			this.init = function() {
+				ignorePlaceholders({ 'ignorePhs' : $(active_email_body).data('ignorePlaceholders') || "" });
+				return this;
+			}
+			return this.init();
+		};
+
+		var placeholder_div = $('.workflow-placeholder-info');
+		var modal = $('#workflow-modal');
+
+        // --- Webhook Callback URL textarea
+		changeModuleDropdown($('#workflow-modal').data('module'));
+		$('body').off('focus',".insert-placeholder-target").on('focus',".insert-placeholder-target", function(){
+			active_email_body = $(this);
+			$('#place-dialog').groupPlaceholders({'truncateItems': false});
+		});
+
+		$(document).off('click','.redactor_editor').on('click','.redactor_editor', function(){
+			active_email_body = $(this).siblings('textarea');	
+			$('#place-dialog').groupPlaceholders({'truncateItems': false});
+	    });
+
+		// --- Placeholder modal - placeholder item click handler
+		$(document).off('click','.placeholder-list button, .placeholder-list a.ph-btn').on('click','.placeholder-list button, .placeholder-list a.ph-btn',function(ev){
+			preventDefault(ev);
+			var $this = $(this);
+			var $phModal = $this.closest("#place-dialog");
+            var customApp = WF_UTILS.isCustomApp($phModal.data("clickSrc"));
+
+			if($this.parent().hasClass('ph-more-less')) {
+				return false;
+			}
+
+	  	if(active_email_body){
+	      var placeHolderText = $(this).data("placeholder"); 
+
+	      if(active_email_body.attr('cursor-position')){ // For Exp node body
+	      	active_email_body.get(0).selectionEnd = active_email_body.attr('cursor-position');
+	      }
+
+	      if(active_email_body.hasClass("desc_info") || active_email_body.hasClass("ca_content_body")){
+	      	active_email_body.data('redactor').insertOnCursorPosition('inserthtml',placeHolderText);
+	      }else if(active_email_body.hasClass("paragraph-redactor")){
+	        active_email_body.data('redactor').insertOnCursorPosition('inserthtml',placeHolderText);
+	      }else{
+	        insertTextAtCursor(active_email_body.get(0), placeHolderText);
+	      }
+
+	      var editor = active_email_body.data("CodeMirrorInstance");
+	      if (editor){
+	    		editor.replaceRange(placeHolderText, editor.getCursor());   
+	    	}
+			}
+		});
+
+      // --- Insert/Hide placeholder link click handler
+	  $(document).off('click', '.l_placeholder').on('click', '.l_placeholder', function(e, data){
+	  	if($('.webhook_static_content').is('.open')){
+	  		$('.webhook_static_content .x_close').click();	
+	  	}
+
+		// close the service items issues modal while opening placeholders modal
+		WF_UTILS.closePopupIfOpen('.service-items-issues-modal', '.x_close');
+
+	  	var $currentTarget = $(e.currentTarget);
+	  	var mode = data && data.mode;                                                        // mode sent from the trigger source
+	  	var customApp = WF_UTILS.isCustomApp($currentTarget);
+	  	mode = mode ? mode : ($currentTarget.hasClass("active") ? "close" : "open" )         // close modal only when same link is toggled
+
+	  	$(".l_placeholder").removeClass("active");
+	  	setTimeout(function(){
+	  		$currentTarget.toggleClass("active", $(".workflow-placeholder-info").hasClass("open"));
+        }, 100);
+	    WF_UTILS.placeholderHandler($currentTarget, mode);
+        if(customApp){
+            active_email_body = $currentTarget.siblings('.resize-ph-input') ;           // set placeholder target
+        }
+        if($currentTarget.attr('data-target')){
+        	active_email_body = jQuery($currentTarget.attr('data-target'));
+        }
+        if(modal.hasClass('has-test-results')){
+        	modal.removeClass('expand has-test-results');
+        	jQuery('.test-results-pane').hide();
+        }
+	  });
+
+		// --- Placeholder modal tab switch handler
+  	$(document).off('click','#placeholdersTabs a').on('click','#placeholdersTabs a',function (e) {		
+		  e.preventDefault();
+			$(this).tab('show');
+
+			if ($(this).attr('href') == '#pl-service_request' || $(this).attr('href') == '#pl-service_item') {
+				var itemSearchDom=jQuery("#requestItemSearch");
+				var current_workspace_id = <%= context.workspace_data['current'] || false %>;
+				itemSearchDom.select2({
+					minimumInputLength: 2,	
+					ajax: {	
+						url: '/catalog/items/fetch_catalog_items',
+						dataType: 'json',
+						data: function(params) {
+							var payload = {
+									search_term:params,
+									workspace_id: current_workspace_id								
+							};
+							if(window.isSharedCatalog) {
+								payload.applicable_to_workspace_id = current_workspace_id;
+								payload.workspace_id = workflowModal.workspace_data.global;
+							}
+							return payload;
+						},
+						results: function(data, params) {
+							return {
+								results: data.items
+							};
+						}
+					},
+					placeholder: I18n.t('js_translations.item_search_placeHolder'),
+					allowClear: true,
+					closeOnSelect: true,
+					triggerChange: true,
+					initSelection: function(element, callback) {
+						itemSearchDom.select2("val", "");
+					},
+					escapeMarkup: function(markup) {
+						return markup;
+					},
+					minimumInputLength: 2,
+					formatResult: function(item){
+						return "<div class='clearfix'>" +"<span>" + item.name + "</span></div>";
+					}
+				})
+				.on("select2-selecting", function(e) {
+					itemSearchDom.empty().trigger('change');
+					jQuery.ajax({
+						type: 'GET',
+						contentType: "application/json",
+						url: '/api/_/catalog/items/'+e.choice.display_id+'/fields',
+						success: function(data, status, xhr) {
+								data.fields.push({ name: "descriptions", label: translate('description'), fields: [] }); //catalog item descrition placeholder
+								jQuery(".wf-searched-ph").remove();
+								jQuery(".customPlaceHolder").append(JST['workflow/templates/forms/searched_items']({choice:e.choice,fields:data.fields}));
+								itemSearchDom.select2("val", "");
+						}
+					});
+				});
+			}
+      
+      if ($(this).attr('href') == '#pl-employee_journeys') {
+
+        var workflowId=window.workflow_id;
+
+        var debounceTimer;
+        function searchItems(query) {
+					jQuery(".journeyCustomPlaceHolder").empty();
+					jQuery("#journey-activities").empty();
+
+					if (query.length == 0) {
+						return; // Stop further processing if the search term is empty
+					}
+
+			const currWorkspaceId = workflowModal.workspace_data.current || null;
+            $.ajax({
+                url: "/admin/ticket_automators/" + workflowId + "/journey_metadata",
+                method: "GET",
+                dataType: "json",
+                data: {
+                    search_term: query,
+                    token: workflow_token,
+                    workspace_id: currWorkspaceId
+                },
+                success: function (data) {
+                    if (data.meta_data.length === 0) {
+                        jQuery("#journey-activities").html("<div class='no-results'>" + translate('no_results_found') +"</div>").show();
+                        return; // Stop further processing if no results found
+                    }
+                    var compiledHTML = JST['workflow/templates/rule-group-dropdown']({
+                        options: data.meta_data
+                    });
+                    jQuery("#journey-activities").html(compiledHTML).show();
+                    var dropdown = document.querySelector("#journey-activities");
+                    if (dropdown) {
+                      dropdown.classList.add("select2-drop");
+                    }
+
+            // Add class to the <ul> inside the dropdown
+						var dropdownList = dropdown && dropdown.querySelector("ul[data-type='value']");
+            if (dropdownList) {
+                dropdownList.classList.add("select2-results");
+            }
+
+            // Add classes to each <li> item inside the dropdown
+            document.querySelectorAll("#journey-activities ul[data-type='value'] li").forEach(function(li){
+                li.classList.add("select2-result", "select2-result-selectable");
+                li.addEventListener("mouseenter", function () {
+                    li.classList.add("select2-highlighted");
+                });
+
+                li.addEventListener("mouseleave", function () {
+                    li.classList.remove("select2-highlighted");
+                });
+                if (li.getAttribute("data-type")== "view-all") return
+                li.addEventListener("click", function () {
+              
+                  jQuery('#journey-activities').hide();
+                    var selectedChoice = {
+                        id: li.getAttribute("name"),  
+                        text: li.innerText.trim(),
+                    };
+                    var inputBox = document.querySelector("#journey-search"); 
+                    if (inputBox) {
+                        inputBox.value = selectedChoice.text;
+                    }
+
+
+
+                    var div = document.createElement("div");
+                    div.classList.add("shimmer-container");
+                    for (var i = 0; i < WORKFLOW_CONSTANTS.ACCORDION_PILLS.SHIMMER_COUNT; i++) {
+                        var shimmerItem = document.createElement("li");
+                        shimmerItem.classList.add("ph-shimmer-item", "ph-item");
+                        div.append(shimmerItem);
+                    }
+                    jQuery(".journeyCustomPlaceHolder").html(div);
+
+       
+                    jQuery.ajax({
+                        type: "GET",
+                        contentType: "application/json",
+                        url: "/admin/ticket_automators/" + workflow_id + "/journey_metadata",
+                        data: {
+                            journey_id: selectedChoice.id,
+                            token: workflow_token,
+														page: 1
+                        },
+                        success: function (data) {
+                            jQuery(".journeyCustomPlaceHolder").html(
+                                JST["workflow/templates/placeholder-accordion"]({
+                                    activities: data.meta_data,
+                                    journey_id: selectedChoice.id,
+																		page: 2 // next set of page to be called
+                                })
+                            );
+                        },
+                    });
+                });
+            });
+
+
+        // Ensure dropdown items are selectable
+        document.querySelectorAll("#journey-activities .select2-results__option").forEach(function(item){
+            item.setAttribute("role", "option");
+        });
+
+            },
+            error: function  (error) {
+                console.error("Error fetching data:", error);
+            }
+        });
+    }
+    
+    // Listen to input event and debounce API calls
+  jQuery("#journey-search").on("input", function () {
+        clearTimeout(debounceTimer);
+
+        var searchTerm = $(this).val().trim();
+					debounceTimer = setTimeout(function(){
+							searchItems(searchTerm);
+					}, 300);
+    });
+	}
+
+		});
+
+      // --- Placeholder modal close icon click handler
+	  $(document).off('click', '.workflow-placeholder-info .x_close').on('click', '.workflow-placeholder-info .x_close', function(){
+	  	var src = $(this).parent().data("click-src");
+	  	WF_UTILS.placeholderHandler(src, "close");
+        $(src).removeClass("active");
+	  });
+
+	}(jQuery));
+</script>

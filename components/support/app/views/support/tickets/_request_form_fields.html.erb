@@ -1,0 +1,196 @@
+<%
+  has_business_rules = @has_business_rules.present?
+  editable_ticket_fields ||= current_portal.customer_editable_ticket_fields(workspace: @item.workspace)
+  ticket_subject = params[:subject]
+  ticket_description = params[:description]
+  unless defined?(f)
+    form_for @ticket do |form|
+      @f = form
+    end
+  end
+  f ||= @f
+%>
+
+<div id="ticket-form-fields">
+  <% editable_ticket_fields.each do |field| 
+    next if (field.section_field? || (field.all_lookup_field? && !current_user))
+    hide = 'hide' if has_business_rules && @br_show_hide_fields.include?(field.field_name)
+    label = field.label if field.field_type == Helpdesk::TicketField::CUSTOM_CONTENT
+    field_element_class = "control-group #{hide} #{label}"
+  %>
+
+  <div class="<%= field_element_class %>" data-field-section="<%= field.field_name %>">
+    <% value = @params && @params[:action] == 'apply_workspace' ? ticket_field_form_value(field, @ticket) : helpdesk_ticket_values(field, @params) %>
+    <%= ticket_field_container f,:helpdesk_ticket, field, value %>
+  </div>
+
+  <% if field.has_section?
+    field.picklist_values.includes(:section =>[:section_fields =>[:base_field]]).each do |picklist|
+      next if picklist.section.blank? %>
+      <textarea class="picklist_section_<%=picklist.id%> hide">
+        <% if picklist.section_ticket_fields.present? %>
+        <div class="control-group ticket_section">
+          <% picklist.section_ticket_fields.each do |section_tkt_field|
+            if section_tkt_field.editable_in_portal && (!section_tkt_field.all_lookup_field? || (section_tkt_field.all_lookup_field? && current_user)) %>
+            <div class="control-group" data-field-section="<%= section_tkt_field.field_name %>">
+              <%= (ticket_field_container f,:helpdesk_ticket, section_tkt_field, 
+                                    helpdesk_ticket_values(section_tkt_field,@params), picklist.id.to_s).gsub("</textarea>", "&lt/textarea&gt") %>
+            </div>
+            <% end
+          end %>
+        </div>
+        <% end %>
+      </textarea>
+      <% end
+    end %>
+  <% end %>
+</div>
+
+<%= javascript_tag do %>
+  (function($){
+    var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+
+    jQuery(document).ready(function(){ 
+      if(isWLMEnabled) {
+        if(jQuery('#helpdesk_ticket_planned_start_date_date').length && 
+        jQuery('#helpdesk_ticket_planned_end_date_date').length) {
+          datetime_pair_automation('#helpdesk_ticket_planned_start_date_date', '#helpdesk_ticket_planned_start_date_time', '#helpdesk_ticket_planned_end_date_date', '#helpdesk_ticket_planned_end_date_time');
+        }
+      }
+
+      <%# Adding subject value from url param %>
+      <% if ticket_subject.present? %>
+        jQuery("#helpdesk_ticket_subject").val("<%= escape_javascript(sanitize(ticket_subject)) %>");
+      <% end %>
+
+      <% if !msp_enabled? && current_account.portal_config?(:portal_requester_search) && logged_in? %>
+        jQuery("#helpdesk_ticket_email").autocomplete({
+          source: function (request, response) {
+            jQuery.ajax({
+              url: "/search/autocomplete/all_users",
+              data: { q: request.term },
+              success: function (data) {
+                response(jQuery.map(data.results,
+                function (item) {
+                  return {
+                    email: item.email,
+                    name: item.value,
+                    id: item.id,
+                    value: item.details
+                  }
+                }));
+              }
+            });
+          },
+          select: function (event, ui) {
+            var ele = "#"+ jQuery(event.target).attr("id");
+            jQuery(ele).val(ui.item.email);
+            event.preventDefault();
+          }
+        });
+
+        jQuery.each(jQuery("#helpdesk_ticket_email"),function(){
+          jQuery(this).data("autocomplete")._renderItem = function (ul, item) {
+            return jQuery("<li class='requester_email_search'></li>")
+              .data("item.autocomplete", item)
+              .append("<a>" + escape_tags(item.value) + "</a>")
+              .appendTo(ul);
+          }
+        });
+      <% end %>
+
+      <% if ticket_description.present? %>
+        var descriptionField = $("#helpdesk_ticket_ticket_body_attributes_description_html");
+        descriptionField.val("<%= escape_javascript(sanitize(ticket_description)) %>");
+      <% end %>
+
+      if( !isMobile.any() ){
+        <% if logged_in? %>
+          invokeRedactor('helpdesk_ticket_ticket_body_attributes_description_html', 'opt-ind-out');
+        <% else %>
+          invokeRedactor('helpdesk_ticket_ticket_body_attributes_description_html');
+        <% end %>
+      }
+
+      <% if params[:action] == 'apply_workspace' %>
+        jQuery('select:not(.select2-offscreen)').select2({minimumResultsForSearch: 10});
+        window.LookupUtils && LookupUtils.lookupAutocompleteChoices();
+      <% end %>
+
+      jQuery(".dynamic_sections").on("change", function(e){
+        var id;
+        var selected = jQuery(this).find(':selected');
+        if (selected.length > 0){
+          id = selected.data().id;
+        }
+
+        var section = jQuery(this).parent().parent().next();
+        if(section.hasClass('ticket_section')){
+          section.remove();
+        }
+
+        var element = jQuery('.picklist_section_'+id);
+        if(element.length != 0) {
+          jQuery(jQuery('.picklist_section_'+id).val()
+            .replace(new RegExp('&lt', 'g'), '<')
+            .replace(new RegExp('&gt', 'g'), '>'))
+            .insertAfter(jQuery("#"+this.id).parents('.control-group'));
+
+          if(jQuery('.ticket_section').find('select').length){
+            jQuery('.ticket_section').find('select').select2({minimumResultsForSearch: 10});
+          }
+        }
+        var ticketCustomLookupFlag = <%= Account.current.ticket_custom_lookup? %>;
+        window.LookupUtils && LookupUtils.lookupAutocompleteChoices(ticketCustomLookupFlag);
+      });
+
+      <% if current_account.portal_config?(:auto_suggest_solutions) && allowed_in_portal?(:open_solutions)%>
+        if(typeof callbackToSolutionSearch === 'undefined') {
+          jQuery('#new-ticket-search').append("<%= escape_javascript( render( :partial => 'solution/shared/related_articles_list') ) %>")
+        }
+
+        jQuery("#new-ticket-search").addClass("lsideborder");
+        jQuery("#new-ticket-search-soln").show();
+
+        jQuery("#helpdesk_ticket_subject").on("blur", function(ev){
+          jQuery(this).addClass("sloading loading-small loading-right");
+
+          var searchString = this.value.replace(/^\s+|\s+$/g, "");
+          if(searchString && searchString.length > 1){
+            <% if @item.workspace_id != Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>
+              var callback_url = "/support/search/solutions?web=true&workspace_id=<%= @item.workspace_id %>&term=" + searchString;
+              var search_url = "/support/search/solutions?web=true&max_matches=5&workspace_id=<%= @item.workspace_id %>&term=";
+            <% else %>
+              var callback_url = "/support/search/solutions?web=true&term=" + searchString;
+              var search_url = "/support/search/solutions?web=true&max_matches=5&term=";
+            <% end %>
+            callbackToSolutionSearch(searchString, search_url, callback_url, 4);
+          } else {
+            jQuery(this).removeClass("sloading loading-small loading-right");
+            jQuery('#new-ticket-search-soln').removeClass('no-related-article has-articles');
+          }
+        });
+      <% end %>
+    });
+
+    <% if editable_ticket_fields.first.field_type.eql?("default_description") %>
+      jQuery("#helpdesk_ticket_ticket_body_attributes_description_html").data('redactor').$editor.focus();
+    <% else %>
+      Form.focusFirstElement(document.forms[0]);
+    <% end %>
+
+    <% if params[:action] == 'new' %>
+      jQuery('[id^="helpdesk_ticket_custom_field_"]').val("").trigger('change');
+    <% end %>
+
+    jQuery('[id^="helpdesk_ticket_custom_field_"][type*="checkbox"]').val(1).trigger('change');
+  })(jQuery);
+<% end %>
+
+<% if has_business_rules %>
+  <%
+    rules_filters = { form_type: :new_form, user_type: :requester }
+    form_options = { formSelector: '#new_helpdesk_ticket', submitSelector: '#helpdesk_ticket_submit', moduleName: 'helpdesk_ticket', form_type: 'new_form' }
+  %>
+  <%= render partial: "support/shared/business_rules_validator", locals: { rules_filters: rules_filters, form_fields: editable_ticket_fields, form_options: form_options, support_ticket: true } %>
+<% end %>

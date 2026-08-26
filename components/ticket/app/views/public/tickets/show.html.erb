@@ -1,0 +1,144 @@
+<% content_for :layoutType do -%>ticket_details public_ticket<%- end %>
+<% content_for :header_title do -%>
+  <div class="nav-logo-wrapper">
+      <%= link_to (portal_pref(current_portal, :logo_link).empty?) ? "/home" : portal_pref(current_portal, :logo_link), :"aria-label" => "logo" , :"tab-index" => "1" ,:class => "logo nav-logo-link" do %>
+        <%= image_tag logo_url, :alt => t('logo'), :onerror => "default_image_error(this)", :"data-type" => "logo" ,:"class" => "nav-logo-img" %>
+      <% end %>
+        <%= content_tag(:a,h(current_portal.name),"href"=>"/home","data-dynamic-trim-lines" =>"2","data-dynamic-ellipsis" =>"true"  ,"class"=>"ellipse-wrap logo_text large_title","title"=>h(current_portal.name)) %>
+  </div>
+<%- end %>
+
+<%= render :partial => "/support/shared/ticket_show_sidebar" %>	
+<% is_ticket_archived = @ticket.archive_ticket? %>
+
+<div class="request_details">
+	<% if @ticket.deleted || is_ticket_archived %>
+		<div class="info-highlight-deleted">		
+			<%= is_ticket_archived ? t('ticket.ticket_archived') : t('ticket_deleted') %>
+		</div>
+	<% end %>
+    <div class="requestCnt request-cnt-first">
+		<h3 class="forum-title">
+			<em><%= "##{@ticket.display_id}" %></em>
+			<b><%= h(@ticket.subject) %></b>
+		</h3>
+		<div class="description">
+			<div class="ticket_actions action_icons" id="close_ticket_btn"></div>	 
+		    <div class="user_details">
+		        <%= user_avatar(@ticket.requester)  %>
+		        <%= t('reported_by') %> <%= link_to_user(@ticket.requester, { workspace_id: @ticket.workspace_id }) %>
+		        <div class="info"> 
+					<%= t('created_on') %><%= formated_date(@ticket.created_at) %>    
+				</div>					
+		    </div>                       
+			<div class="request-wrapper">
+				<% unless @ticket.description_html.empty? %>
+					<div id="description-full" class="details min_height">
+						<span class="seperator"></span>
+						<%= @ticket.description_html.html_safe if @ticket.description != "Not given." %>
+					</div>
+				<% end %> 
+			    <% unless @ticket.all_attachments.empty? %>
+					<span class="seperator"></span>
+					<h4><%= @ticket.all_attachments.size %> <%= t('attachments')%></h4>
+					<%= attachment_container(@ticket.attachment_list({ attachments: true, item_attachments: true}), true, "ticket", nil) %>
+				<% end %> 
+				<% unless @ticket.attachment_list({ cloud_files: true, item_cloud_files: true}).empty? %>
+						<%= attachment_container(@ticket.attachment_list({ cloud_files: true, item_cloud_files: true}), true, "cloud_file", nil) %>
+      			<% end %>
+			</div>
+		</div>               
+	</div>               
+	<% unless @ticket.deleted || is_ticket_archived %>
+		<div class="request-wrapper">	
+			<a href="javascript:void(0)" class="btn btn-primary" id="add_note_btn" 
+				onclick="jQuery('#ReplyToTicketPublic').show();
+				jQuery(this).hide();invokeRedactor('portal_ticket_note_public');"><%= t('add_note') %></a>				
+		</div>  
+	<% end %>
+	<br />
+
+	<div id="ReplyToTicketPublic" class="request_panel" style="display:none;">
+		<%= form_for Helpdesk::Note.new, 
+					:url => public_ticket_notes_path(params[:id]),
+					:html => {:multipart => true, :rel => "validate" }  do |f| %>
+			<%= f.error_messages %>
+			<ul class="ui-form">
+			    <li> 
+					<%= content_tag( :h4, t('ticket.note_form.form_title'), :class => "title" ) %>
+					<% unless current_user %>
+						<%= label_tag :requester_email, (t('your_email')+'<span class="required_star">*</span>').html_safe %>
+						<%= text_field_tag :requester_email, nil, :class => "email required"  %>
+					<% end %>
+					<%= f.fields_for(:note_body, Helpdesk::NoteBody.new) do |ff| %>
+      			<%= ff.text_area :body_html, :cols => "40", :rows => "20", :class => "required", :id=>"portal_ticket_note_public", :value => "" %>
+    			<% end %>
+				</li>
+				<li class="attachment-options"  id="attachment-options">
+					<% unless local_assigns[:no_attachments] %>
+						<%= render :partial => "/helpdesk/shared/attachment_form", :locals => { :nsc_param => "helpdesk_note" } %>
+					<% end %>
+				</li>
+				<li class="alignright">
+					<%= f.submit t('add'), {:class => "btn btn-primary"} %>
+					<a href="javascript:void(0)" class="btn" onclick="javascript:handleCancel();"><%= t('cancel') %></a>
+				</li>
+			</ul>
+		<% end %>		
+	</div>
+	<div class="notes-section hide">
+		<div class="seperator-shadow"></div>
+		<h3 class="forum-title"><%= t('conversation') %></h3>
+		<div class="sort-option">
+			<span><%= t('ticket.sort_by') %>:</span>
+			<select name="note-order" id="note-order">
+				<option value="asc"><%= t('portal.common.old') %></option>
+				<option value="desc"><%= t('portal.common.new') %></option>
+			</select>
+		</div>
+		<div id="notes-scrollable-container" class="requestCnt request-conversation<%= is_ticket_archived ? ' read-only' : '' %>"><div></div></div>
+	</div>
+</div>
+<%= javascript_tag do %>
+ 	function handleCancel(){
+    	jQuery("label.error").each(function(){
+    		jQuery(this).hide()
+    	});
+    	jQuery('#requester_email').val('');
+    	jQuery('#ReplyToTicketPublic').hide(); 
+    	jQuery('#add_note_btn').show();
+    }
+ 	jQuery('.home, .checkstatus').removeAttr('data-pjax');
+
+	(function() {
+		jQuery('#note-order').change(function(e) {
+			var note_order = e.target.value
+			// Clear existing notes
+			jQuery('#notes-scrollable-container').html('<div></div>');
+			jQuery('#notes-scrollable-container div').pageless(pagelessOptions(note_order));
+		});
+		// Lazy load Notes on scroll
+		function pagelessOptions(order) {
+			return {
+				totalPages: 2,
+				url: "<%= public_ticket_notes_path(params[:id]) %>",
+				params: { 'order': order || 'asc' },
+				currentPage: 0,
+				loaderHtml: '<div class="notes-loading"><image src="/images/loading.svg" class="notes-loading-icon"></div>',
+				scrape: function(data) {
+					if (data.length > 0) {
+						this.totalPages = this.currentPage + 2;
+						jQuery('.notes-section').removeClass('hide');
+					} else {
+						this.totalPages = this.currentPage;
+						jQuery('.notes-loading').addClass('hide hidden');
+					}
+				}
+			}
+		}
+		jQuery('#notes-scrollable-container div').pageless(pagelessOptions('asc'));
+		jQuery('.modern-ui #ReplyToTicketPublic .attach_file label').on('click', function(){
+			jQuery('#ReplyToTicketPublic .attach_file .uploader input[name="emptyfile"]').click();
+		});
+	})();
+<% end %>

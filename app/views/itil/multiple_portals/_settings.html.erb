@@ -1,0 +1,325 @@
+<%
+	isRFCEnabled = current_account.portal_config?(:request_for_change)
+	requesterGrpClass = isRFCEnabled ? 'select2 required' : 'select2 hide'
+	showSettingsInPortalPage = defined?(show_settings_in_portal) && show_settings_in_portal
+%>
+
+<%= javascript_tag do %>
+	jQuery(document).ready(function(){ 
+    <% if @restricted_helpdesk && !showSettingsInPortalPage %>
+      jQuery(".domains-list").show();
+      jQuery(".moderation-info").show();
+    <% end %>
+	}); 
+<% end %>
+
+<% unless showSettingsInPortalPage %>
+<%= form_for(:account, :html => { :class => "portal_settings"}) do |f| %>
+	<% if current_account.va_controlled_rollout_permitted? && !current_account.chat_ai_agent_studio_enabled? %>
+		<!-- ******* Freddy configs section ******** -->
+		<%= render partial: "freddy_config_settings",
+			locals: {
+				testingConfig: current_portal.va_testing_config,
+				portalActiveUsers: va_portal_active_users,
+				showDewFreddyIcon: dew_freddy_icon_enabled?
+			} 
+		%>
+		<hr>
+	<% end %>
+	<!-- ******* Signup Login section ******** -->
+	<div class="admin-portal-section login-signup-settings">
+  	<%= content_tag( :h3,  current_account.freshid_org_v2_enabled? ? t('admin.portal.index.user_signup') : t('admin.portal.index.signup_login'), :class => "heading" ) %>
+	  <ul class="ui-form admin-portal admin-portal-settings">
+	    <li>
+	    	<div class="control-group">
+		      <div class="label-container">
+			      <label>
+			          <%=t('admin.portal.index.allow_signup')%>
+			      </label>
+		      </div>
+		      <div class="controls">
+		      	<%= feature_radio_button({
+								:signup_link => t('plain_yes'),
+								:default => t('plain_no') }) %>
+		      </div>
+	      </div>
+		</li>
+		<% if !current_account.freshid_org_v2_enabled? %>
+	    <li>
+	    	<div class="control-group">
+		      <div class="label-container">
+			      <label>
+			          <%=t('portal_customizer_google_signin')%>
+			      </label>
+			      <%= content_tag( :div, t('portal_customizer_anon_for_g'), :class => "info-data tabbed" ) %> 
+		      </div>
+		      <div class="controls">
+		      	<%= feature_radio_button({
+								:google_signin => t('plain_yes'),
+								:default => t('plain_no') }) %>
+		      </div>
+	      </div>
+		</li>
+		<% end %>
+	   </ul> 
+	</div>    
+	<hr>
+
+	<!-- ******* User Permissions ******** -->
+	<div class="admin-portal-section user-permissions-sec">
+  	<%= content_tag( :h3,  t('admin.portal.user_permissions'),  :class => "heading" ) %>
+	  <ul class="ui-form admin-portal admin-portal-settings">
+	    <li>
+	    	<div class="control-group">
+		      <div class="label-container">
+			      <label>
+			          <%=t('admin.portal.index.submit_ticket')%>
+			      </label>
+		      </div>
+		      <div class="controls">
+		      	<%= feature_radio_button({
+								:default => t('admin.portal.index.logged_in'),
+								:anonymous_tickets => t('admin.portal.index.everyone') }) %>	
+				<div class="enable-captcha">
+					<%= content_tag( :div, t('admin.portal.index.default_captcha'), :class => "muted" ) %>
+				</div>
+		      </div>
+	      </div>
+	    </li>
+
+	    <li class="border-top">
+	    	<div class="control-group">
+		      <div class="label-container">
+			      <label>
+			          <%=t('admin.portal.index.view_solutions')%>
+			      </label>
+		      </div>
+		      <div class="controls">
+		      	<%= feature_radio_button({
+								:default => t('admin.portal.index.logged_in'),
+								:open_solutions => t('admin.portal.index.everyone') }) %>
+
+						<hr/>
+						<div class="checkbox">
+							<%= f.feature_check_box :auto_suggest_solutions, {:id => "auto_suggest_solutions"} %>
+							<%= label_for(t('admin.portal.index.auto_suggest_solutions'), 'auto_suggest_solutions')%>
+							<%= content_tag( :div, t('admin.portal.index.auto_suggest_solutions_help'), :class => "muted" ) %>
+						</div>
+
+		      </div>
+	      </div>
+	    </li>
+	    <% if !msp_enabled?  %>
+		    <li class="border-top">
+		    	<div class="control-group">
+			      <div class="label-container">
+				      <label>
+								<% service_request_enabled = current_account.features_included?(:service_catalog) && !current_account.esm_cloud_type? %>
+				         <%= service_request_enabled ? t("portal_requester_search.label_with_service_req") : t("portal_requester_search.label")%>
+				      </label>
+			      </div>
+			      <div class="controls">
+			      	<%= feature_radio_button({
+									:portal_requester_search => t('common_values.yes'),
+									:default => t('common_values.no') }) %>
+			      </div>
+		      </div>
+		    </li>
+		<%end%>
+
+		<% if rfc_allowed_account? %>
+			<li class="border-top">
+				<div class="control-group">
+				    <div class="label-container">
+					    <label>
+							<%= msp_content_change('admin.portal.index.enable_request_for_change')%>	
+						</label>
+					</div>
+					<div class="controls">
+						<%= feature_radio_button({
+										:request_for_change => t('common_values.yes'),
+										:default => t('common_values.no') }) %>
+
+						<div class="portal_requester_group mt15">
+							<%= f.fields_for :account_additional_settings do |settings| %>
+								<%= settings.select :change_request_group_ids, options_for_select(get_req_group_map, @req_groups), {include_hidden: false}, {:class => requesterGrpClass, :multiple => true, :id => 'portal_group_id', :disabled => !isRFCEnabled, :placeholder => msp_content_change("itil.requester_groups.select_requester_group")} %>
+							<% end %>
+						</div>
+					</div>
+				</div>
+			</li>
+		<%end%>
+	   </ul>
+	</div>
+
+	<!-- ******* Helpdesk restrictions section ****** -->	
+	<hr>
+	<div id = "permission">
+		<div class="helpdesk-restriction">
+			<%= content_tag( :h3,  t('account.permission.helpdesk_restrictions'), :class => "heading" ) %>
+		</div>	
+		<ul class="ui-form admin-portal admin-portal-settings admin-portal-section">
+			<li>
+				<div class="control-group">
+					<div class="moderation-setting">
+						<div class="label-container">
+							<label><%=t('account.permission.who_can_create')%></label>
+						</div>
+						<div class="controls">
+							<%= f.fields_for :account_additional_settings do |settings| %>
+								<div>
+									<%= settings.radio_button_tag :enable_restricted_helpdesk, "destroy", !@restricted_helpdesk, :class => "pull-left" %>
+									<%= label_for(t('account.permission.users_from_any_domain'), 'enable_restricted_helpdesk_destroy')%>
+										
+								</div>
+								<div>
+									<%= settings.radio_button_tag :enable_restricted_helpdesk, "create", @restricted_helpdesk, :class => "pull-left"  %>
+										<%= label_for(t('account.permission.users_from_selected_domains'), 'enable_restricted_helpdesk_create') %>
+										<div class="label-description muted"><%= t('account.includes_contacts')%></div>
+								</div>	
+							<% end %>
+								<div class="domains-list admin-portal-settings hide">
+								<%= f.text_field :permissible_domains, :class => "select2-domain-list", :id => "domains-list", :data => {:width => '100%', "select-on-blur" => "true", "placeholder" => "#{ t('admin.portal.enter_domain_name') } " } %>
+								<div id="duplicate-domain-error"></div>
+								</div>
+								<div id="empty-domain-warning"> </div>
+						</div>
+					</div>
+				</div>
+			</li>
+		</ul>
+	</div>
+
+
+	<div class="align-right itil-hide">
+		<%= link_to "#{t('account.cancel')}".html_safe, "/admin/home", { :class => "btn" } %>
+		<%= f.submit t('save'), { :class => "btn btn-primary portal-settings-submit" } %>
+	</div>
+<% end %>
+<% else %>
+	<%= render partial: "settings_fields", locals: { :f => portal_form, :show_settings_in_portal => show_settings_in_portal, :is_rfc_enable => isRFCEnabled } %>
+<% end %>
+
+<%= javascript_tag do %>
+
+	  jQuery(document).ready(function(){
+
+	    function validateEmptyDomainList() {
+	    	var showBanner = jQuery('#enable_restricted_helpdesk_create').prop('checked') && !jQuery("#domains-list").select2('val').length;
+	    	jQuery('#empty-domain-warning').toggle(showBanner);
+	    };
+	  	jQuery("#account_submit_top_btn, form.portal_settings").off();
+	
+		var restrictedHelpdeskEl = "<%= showSettingsInPortalPage ? '.enable-restricted-helpdesk-field' : "input[type=radio][name='enable_restricted_helpdesk']".html_safe %>";
+	  	jQuery(restrictedHelpdeskEl).change(function(){
+		    if(this.value == "create" || this.value == 1){
+		      jQuery(".domains-list").slideDown();
+		    }else{
+		      jQuery(".domains-list").slideUp();
+		    }
+		    validateEmptyDomainList();
+		  });
+
+			var anonymousTicketsEl = "<%= showSettingsInPortalPage ? '.settings_anonymous_ticket' : "[name='account[features][anonymous_tickets]']".html_safe %>";
+			if (jQuery(anonymousTicketsEl + ':checked').val() == '0') {
+				jQuery('.enable-captcha').hide();
+		  	}
+
+			jQuery(anonymousTicketsEl).on('change',function () {
+				if (jQuery(anonymousTicketsEl + ':checked').val() == '1') {
+					jQuery('.enable-captcha').slideDown();
+				} else {
+					jQuery('.enable-captcha').slideUp();
+				}
+			});
+
+			var req_for_change_field_selector = "<%= showSettingsInPortalPage ? '.request-for-change-field' : "[name='account[features][request_for_change]']".html_safe %>";
+			var req_for_change_field = jQuery(req_for_change_field_selector);
+			req_for_change_field.on('change', function() {
+				var req_for_change_flag = req_for_change_field.prop('checked');
+      			jQuery('#portal_group_id').attr("disabled",!req_for_change_flag).toggleClass('hide', !req_for_change_flag).toggleClass('required', req_for_change_flag);
+      			!req_for_change_flag && jQuery('#portal_group_id-error').remove();
+      		});
+
+
+			function submitForm() {
+					var $submitBtn = jQuery("#account_submit_top_btn");
+					if (!jQuery(".portal_settings").valid()) return;
+					
+					$submitBtn.attr("disabled", true).val($submitBtn.data("saveText"));
+					
+					jQuery.ajax({
+						url: '/itil/portals/update_settings',
+						data: jQuery("form.portal_settings").serialize(),
+						dataType: 'script',
+						type: 'PUT',
+						success: function(data){
+							toastr.success("<%= t('flash.portal_settings.update.success') %>");
+						},
+						complete: function() {
+							$submitBtn.attr("disabled", false).val('<%= t("itil.field_template.save") %>');
+							jQuery("html, body").animate({ scrollTop: 0}, 500);
+						}
+					});
+				}
+
+
+		jQuery('#account_submit_top_btn').on('click', function(){
+			jQuery('form.portal_settings').trigger('submit');
+		});
+
+		jQuery('form.portal_settings').on('submit', function(e){
+			e.preventDefault();
+			
+			// Check for React validation if available
+			var input = document.getElementById('validate-react-field');
+			if (input) {
+				input.dispatchEvent(new Event('validate'));
+				if (input.hasAttribute('invalid')) {
+					return false;
+				}
+			}
+			
+			submitForm();
+		});
+			var TOKEN_SEPERATORS = [",", " "];
+			jQuery("input.select2-domain-list").select2({
+				tags: [],
+				tokenSeparators: TOKEN_SEPERATORS,
+				formatNoMatches: function () {
+				return "  ";
+				}
+			});
+
+			jQuery('#empty-domain-warning').fsBanner({
+				content: I18n.t('js_translations.empty_domain_warning_msg'),
+				canClose: false,
+				type: 'info',
+				multiple: false
+			});
+
+			validateEmptyDomainList();
+
+			jQuery('#domains-list').on('change', function() {
+				validateEmptyDomainList();
+			});
+
+			<%# Alert on duplicate domain for domains-list select2 %>
+			var tempNewDomainTag='';
+			var tempAddedDomainsList='';
+			jQuery(".domains-list input.select2-input").keyup(function(event){
+				<%# Checking if token seperators comma or space is pressed %>
+				if(TOKEN_SEPERATORS.includes(event.key) && tempAddedDomainsList && tempAddedDomainsList.split(',').includes(tempNewDomainTag)){
+					jQuery("#duplicate-domain-error").text(I18n.t('js_translations.portal_settings.duplicate_domain_alert', {name: tempNewDomainTag})).fadeIn().fadeOut(5000)
+					<%# resetting newTag as this is a duplicate %>
+					tempNewDomainTag='';
+				}
+				else{
+					tempNewDomainTag = jQuery(this).val();
+					tempAddedDomainsList = jQuery("input.select2-domain-list").val();
+				}
+			})
+
+	});
+
+<% end %>

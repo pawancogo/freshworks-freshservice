@@ -1,0 +1,68 @@
+<% if is_application_installed?("jira") %>
+<% installedApp = get_app_details("jira") %>
+<% jira_integrated_resource = Integrations::IntegratedResource.find_by(installed_application_id: installedApp, local_integratable_id: @ticket.id, local_integratable_type: @ticket.class.name) %>
+
+<div class="widget dialog-widget inactive" id="jira_issue"> 
+	<h3 class="title lazyload" title="<%= h(installedApp.configs_title)%>" data-width="390">
+		<span id="jira_issue_icon"> 
+			<%= link_to image_tag(AssetHelper.cdn_url("misc/jira_logo.svg"), :width => "20px", :height => "20px"), "#", :class=> (jira_integrated_resource.nil?) ? 'integrations-jira vertical-alignment' : 'integrations-jira_color vertical-alignment' %>
+		</span> 
+		<%= h(installedApp.configs_title)%>
+	</h3>
+	<div id="jira_app_content" class="hide">
+		<div id="issue_list">
+			<%= render_jira_widget(jira_integrated_resource, "jira_ticket_sidebar", "helpdesk_tickets_show_jira_widget", "jira_widget_sidebar") %>
+		</div>
+	</div>
+
+	<div class="sideModal-wrapper hide jira_integration_sidemodal" id="sideModal-wrapper">
+		<a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+		<div class="sideModal">
+			<%= render_jira_widget(jira_integrated_resource, "jira_side_modal", "helpdesk_tickets_show_jira_widget", "jira_widget_sidemodal") %>
+		</div>
+	</div>
+</div>
+<% end %>
+
+<% # Do not remove this div - fa-dev-pholder, It is used by Freshapps SDK for local testing of plugs %>
+<div id="fa-dev-pholder" style="display:none"></div>
+
+<!-- Marketplace Plugs -->
+<% if can_render_mkp_apps_on_dev? %>
+  <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "ticket_sidebar"}%>
+<% end %>
+
+<% installed_app = get_app_details(Integrations::Constants::APP_NAMES[:logmein]) %>
+<% if @ticket.incident? && installed_app %> 
+	<div id="logmein" class="widget">
+		<%
+		 @liquid_objects = {"ticket" => @ticket, "account_id" => @ticket.account_id, "installed_app_id" => installed_app.id, "requester" => @ticket.requester, "agent" => current_user , "cache" => get_cached_values(@ticket.id), "secret" => get_secret, "auth_code" => get_user_credentials(installed_app, current_user.id).try(:[],"authcode")  }
+		 widget_code = get_app_widget_script(Integrations::Constants::APP_NAMES[:logmein], "logmein_widget", @liquid_objects) 
+		%>
+		<%= Liquid::Template.parse(widget_code).render("ticket" => @ticket).html_safe %>
+	</div>
+<% end %>
+
+<script type="text/javascript">
+	jQuery(document).ready(function($) {
+		
+		jQuery(document).off(".jira_sidebar_events");
+
+		jQuery(document).on('click.jira_sidebar_events', '#jira_issue h3', function() {
+			jQuery(this).parents("#jira_issue").toggleClass('inactive');
+			jQuery("#jira_app_content").toggleClass('hide');
+			var jiraAppContent = jQuery('#jira_app_content textarea[rel=lazyload]').val();
+	      	jQuery("#jira_app_content #issue_list").html(jiraAppContent);
+		});
+
+		var sidepanel = new sideModal();
+	    jQuery(document).on('click.jira_sidebar_events', '#link_issue_button', function(){
+			sidepanel.initialize('jira_integration_sidemodal'); 
+			var jiraAppContent = jQuery('.jira_integration_sidemodal textarea[rel=lazyload]').val();
+			jQuery(".jira_integration_sidemodal .sideModal").html(jiraAppContent);
+			ItilUtil.initJsonFix();
+	    });
+		
+	});
+
+</script>

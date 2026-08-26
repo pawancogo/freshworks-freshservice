@@ -1,0 +1,96 @@
+<% catalogItemLink = inPreviewMode ? "/a/catalog/request-items/" + item.display_id.to_s + "/preview?preview=true&lang=" + selectedLangForPreview  : resource_locator(:catalog_item, :edit, id: item.display_id) %>
+<% localeObj = inPreviewMode ? { locale: selectedLangForPreview.to_sym  } : {} %>
+<% is_shared_catalog = WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields') %>
+<tr class="catalog-table-content" <%= 'is_package' if item.package? %>" data-id = "<%= item.id %>" id = "catalog-show-<%= item.id %>" category="<%= item.category_id if item.category_id %>" data-all-clients="<%= (item.applicable_to_workspace_ids.present? && item.applicable_to_workspace_ids.include?(Workspace::GLOBAL_WORKSPACE_DISPLAY_ID)) %>">
+    <% if (!Workspace.current.global_workspace? || is_shared_catalog) && !inPreviewMode %>
+    <td>
+        <input type="checkbox" class="items-select-box" autocomplete="off" name="catalog-input-check"/>
+    </td>
+    <% end %>
+    <td>
+        <% if Workspace.current.global_workspace? && !is_shared_catalog %>
+        <a href="<%= resource_locator(:catalog_item, :edit, id: item.display_id, workspace_id: item.workspace_id) %>" class="catalog-item-container" target="_blank">
+            <div class="catalog-item-name overflow-item tooltip"  title="<%= item.name %>"><%= item.name.try(:html_safe) %></div>
+            <% if item.package%>
+                <div class="status bundle">
+                    <%=t('js_translations.catalog.items.bundle')%>
+                </div>
+            <%end%>
+        </a>
+        <% else %>
+        <a <%= 'target=_blank' if inPreviewMode %> href="<%= catalogItemLink %>" class="catalog-item-container">
+          <div class="catalog-item-name overflow-item tooltip" title="<%= inPreviewMode ? t("multi_lingual.click_to_preview", **localeObj) :  '' %>"><%= inPreviewMode ? (CGI.unescapeHTML(item.translation_context.translated_name || item.name.to_s)) : CGI.unescapeHTML(item.name.to_s) %></div>
+          <% if item.package%>
+            <div class="status bundle">
+              <%=t('js_translations.catalog.items.bundle', **localeObj)%>
+            </div>
+          <%end%>
+        </a>
+        <% end %>
+    </td>
+    <% categoryName = inPreviewMode ? (@category_context.translate(category_name: item.category.name) || item.category.name).html_safe : item.category.name.html_safe %>
+    <td class="category-hide">
+        <div class="overflow-item" title="<%= categoryName %>">
+            <%= categoryName %>
+        </div>
+    </td>
+    <% if Workspace.current.global_workspace? && !is_shared_catalog %>
+      <td class="workspace-hide">
+          <div class="overflow-item" title="<%= workspace_name.present? ? workspace_name.html_safe : Workspace::GLOBAL_WORKSPACE_NAME %>">
+            <%= workspace_name.present? ? workspace_name.html_safe : Workspace::GLOBAL_WORKSPACE_NAME %>
+          </div>
+      </td>
+    <% end %>
+    <% if is_shared_catalog %>
+      <td class="applicable-to-col">
+        <div class="overflow-item flex-box">
+          <%= render partial: '/catalog/items/applicable_clients', locals: { item: item, workspaces_cache: (defined?(workspaces_cache) ? workspaces_cache : current_account.workspaces_from_cache_by_display_ids) } %>
+        </div>
+      </td>
+    <% end %>
+    <% unless is_shared_catalog %>
+      <td>
+          <% if item.loaned? %>
+              <%=t('cmdb.items.usage_type.loaner')%>            
+          <%else%>
+              <%=t('cmdb.items.usage_type.permanent')%>
+          <%end%>
+      </td>
+    <% end %>
+    <td>
+        <div class="flex-box">
+            <div class="status-container">
+            <% if item.visibility === Catalog::ItemConstants::VISIBILITY_KEYS_BY_TOKEN[:published]%>
+                <div class="status published">
+                    <%=t('js_translations.sandbox.change_lifecycle.published', **localeObj)%>
+                </div>
+            <%else%>
+                <div class="status draft">
+                    <%=t('js_translations.sandbox.change_lifecycle.draft', **localeObj)%>
+                </div>
+            <%end%>
+            </div>
+            <% if (!Workspace.current.global_workspace? || is_shared_catalog) && !inPreviewMode %>
+              <%=
+                link_to(
+                  "",
+                  resource_locator(:catalog_item, :clone, id: item.display_id),
+                  class: "ficon-clone-new tooltip",
+                  "data-original-title": t('js_translations.clone'),
+                  "data-offset": -15
+                )
+              %>
+            <% end %>
+        </div>
+    </td>
+</tr>
+<%= javascript_tag do %>
+    jQuery(document).ready(function() {
+      <%if (@all_items.total_entries-@all_items.offset) < @all_items.per_page%>
+      setTimeout(function() {
+        jQuery('#pageless-loader').remove();
+      });
+      <%end%>
+    });
+<% end %>
+ 

@@ -1,0 +1,11 @@
+//= require itil/sam/react.min.js
+//= require itil/sam/react_dom.min.js
+//= require itil/sam/react_bootstrap_table.min.js
+//= require itil/sam/axios.min.js
+//= require itil/sam/common.js
+//= require itil/sam/applications.js
+//= require itil/sam/detail_chart.js
+//= require itil/sam/application_detail.js
+//= require itil/sam/installations.js
+//= require itil/sam/licenses.js
+//= require itil/sam/list_asset_softwares.js

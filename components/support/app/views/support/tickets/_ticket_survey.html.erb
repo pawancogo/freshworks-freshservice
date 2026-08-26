@@ -1,0 +1,186 @@
+<!-- Survey enhanced style, script -->
+<%= stylesheet_link_tag_with_rtl :'cdn/csat-response' %>
+<%= javascript_include_tag :'cdn/csat_response_head' %>
+
+<%
+  if Account.current.csat_survey_serv?
+    survey_trigger_info = @ticket.survey_trigger_info
+    ss_feedback_submitted = survey_trigger_info.dig(:requester_responded).present? && @ticket.requester_id.eql?(User.current.id)
+    ss_survey = fetch_csat_survey_data(survey_trigger_info) unless ss_feedback_submitted
+  else
+    sresult = @ticket.survey_results.recently_rated.first
+    response_data =  sresult&.response_data
+    form_display = sresult.present? && !sresult.ss_response_id ? "hide": ""
+    old_survey = sresult&.survey
+    sresult_new = @ticket.survey_results.last
+    survey = (sresult_new&.not_rated? && !sresult_new.ss_response_id) ? sresult_new&.survey : Survey.matching_survey(@ticket, Survey::PLACE_HOLDER)
+    rules = survey&.survey_rule_response
+    matching_survey_json = SurveyBlueprint.render_as_json(survey, view: :private_v4_show_support_view) if survey.present?
+    matching_survey_json['rules'] = rules if survey.present?
+    old_survey_json = SurveyBlueprint.render_as_json(old_survey, view: :private_v4_show_support_view) if old_survey
+    response_data = SurveyHelper.stitched_response_data(sresult) if sresult.present?
+    show_survey = customer_survey_required? && ( (survey && !@ticket.archive_ticket?) || sresult )
+    return '' unless show_survey
+  end
+%>
+<section class="widget" id="survey-sidebar-details">
+  <div class="survey-form csat-new-survey">
+
+    <% if ss_survey.present? %>
+      <div class="survey-enhanced">
+        <div id="survey-serv-details">
+          <h3 class="survey-title"><%= ss_survey[:portal_content] %></h3>
+          <button type="button" class="btn btn-primary ss-take-survey-btn"><%= ss_survey[:button_placeholder_content] %></button>
+        </div>
+      </div>
+    <% end %>
+
+    <% if ss_feedback_submitted %>
+      <div class="survey-enhanced">
+        <div id="survey-serv-details">
+          <div class="view-feedback">
+            <%= I18n.t("js_translations.csat_response.feedback_submitted") %>
+          </div>
+        </div>
+      </div>
+    <% end %>
+
+    <!-- displays old survey result -->
+    <% if sresult.present? && !sresult.ss_response_id %>
+      <div id="survey-information" class="new_survey">
+        <div id='view_result' class='csat_new_title done-rating'>
+          <div class="survey-enhanced">
+            <h3 class="survey-title"><%= h(old_survey[:name]) %></h3>
+            <div class="view-feedback">
+              <%= I18n.t("js_translations.csat_response.feedback_submitted") %>
+              <a href="javascript:void(0)" id="survey-enhanced-feedback" role="button">
+                <%= I18n.t("js_translations.csat_response.view_feedback") %>
+              </a>
+            </div>
+            <p class='thanks-msg'><%= h(old_survey[:config][:thanks_msg]) %></p>
+            <% if survey.present? && !@ticket.archive_ticket? %>
+              <div class="help-text">
+                <%= t('.change_of_mind') %>
+                <a href="#" data-toggle-dom="#survey-feedback, #survey-information">
+                  <%= t('.rate_again') %>
+                </a>
+              </div>
+            <% end %>
+          </div>
+        </div>
+      </div>
+    <% end %>
+
+    <!-- Display new form if any active survey present -->
+    <% if survey.present? %>
+      <div class="survey-enhanced">
+        <div id="survey-feedback" class="<%= form_display %>">
+          <h3 class="survey-title"><%= h(survey[:name]) %></h3>
+          <a class="btn btn-primary survey-btn" data-toggle="modal">
+            <%= survey.config[:csat_link_text] %>
+          </a>
+        </div>
+
+        <div class="survey-enhanced-modal modal hide fade" id="survey-enhanced-modal" aria-hidden="true" role="dialog" tabindex="-1">
+          <div class="modal-body">
+              <%= form_for :survey, :url => support_portal_survey_path(@ticket), :html => {:method => "put", :class => "clearfix csat_survey_response_form"} do %>
+                <div class="csat-response-wrapper"></div>
+              <% end %>
+            </div>
+          </div>
+      </div>
+    <% end %>
+  </div>
+  <hr class="content-divider" />
+</section>
+<!-- Questionnaire View here -->
+<a id="trigger_view_questionnaire" href="#" data-backdrop="static" data-target="#view_questionnaire" data-template-footer="" rel="freshdialog"
+   data-submit-label="<%= I18n.t("save") %>" data-classes="side-modal survey-enhanced-feedback" data-destroy-on-close="true" data-animation-delay="500"></a>
+
+<% if sresult.present? && !sresult.ss_response_id %>
+<div id="view_questionnaire" class="hide">
+  <div id="survey_feedback_modal" class="survey_side_modal">
+    <div class="csat-response-header">
+      <h2 class="title">
+        <%= I18n.t("js_translations.csat_response.requester_feedback_new") %>
+      </h2>
+      <div class="responded-time">
+        <%= I18n.t("js_translations.csat_response.response_time", date: short_day_with_time(sresult&.updated_at)) %>
+          
+        </div>
+    </div>
+    <div class="csat-response-wrapper"></div>
+  </div>
+</div>
+<% end %>
+<!-- Questionnaire View here -->
+<script type="text/javascript">
+<% if Account.current.csat_survey_serv? %>
+  if(<%= ss_survey.present? %>) {
+    const surveyObj = {
+      survey_id: '<%= ss_survey&.dig(:survey_id) %>',
+      survey_collector_id: '<%= ss_survey&.dig(:survey_collector_id) %>',
+      cdn_domain: '<%= Csat::SURVEY_SERV_CONFIG[:cdn_domain] %>',
+      region: '<%= ss_survey&.dig(:region) %>'
+    }
+
+    jQuery('#survey-serv-details').populateSurveyServWidget(surveyObj, '<%= @ticket.survey_trigger_info.dig(:transaction_id) %>', '<%= User.current.id %>');
+    jQuery(window).off('survey_widget:survey-submit-success').on('survey_widget:survey-submit-success', function (event) {
+      window.SurveyWidget.unmount();			
+      window.location.reload();
+    });
+  }
+<% else %>
+    /*----------  csat enhanced ----------*/
+
+    // open modal & init questionnaireResponse
+    var surveyEnhancedModal = jQuery("#survey-enhanced-modal"),
+        questionnaireResponseInitiated = false,
+        questionnaireViewInitiated = false;
+    var jPanelMenu = jQuery(".jPanelMenu-panel"), initialJPanelMenuInlineStyles = jPanelMenu.attr('style');
+      <% if matching_survey_json&.dig('csat_link_question').present? || matching_survey_json&.dig('widget_type') == "empty"%>
+        jQuery("#survey-feedback").populateQuestionWidget(<%= sanitize(raw json_escape(matching_survey_json.to_json)) %>);
+      <% end %>
+      jQuery("#survey-feedback").on("click", ".survey-btn", function() {
+          var clickedElement = jQuery(this);
+          var question_id = clickedElement.data("question_id");
+          var choice_id = clickedElement.data("choice_id");
+          if (!questionnaireResponseInitiated) {
+              var response = surveyEnhancedModal.find(".csat-response-wrapper").questionnaireResponse(<%= raw json_escape(matching_survey_json.to_json)&.html_safe %>);
+              if(question_id !== undefined && choice_id !== undefined) {
+                  response.prePopulateSelection(question_id.toString(), choice_id.toString());
+              }
+              questionnaireResponseInitiated = true;
+          }
+         surveyEnhancedModal.modal('show');
+         jQuery("body").addClass("survey-enhanced-modal-open");
+         jPanelMenu.css('transform', '').css('position', 'static');
+    }).on("hide.bs.modal", function() {
+      jQuery("body").removeClass("survey-enhanced-modal-open");
+      jPanelMenu.attr('style', initialJPanelMenuInlineStyles);
+    });
+
+    // modal close hanlder
+    jQuery(document).keyup(function(event) {
+      if (event.key === "Escape" && surveyEnhancedModal.hasClass("in")) {
+        surveyEnhancedModal.modal("hide");
+      }
+    });
+
+    surveyEnhancedModal.on("click", function(event) {
+      var element = jQuery(event.target);
+      if (!(element.hasClass("csat-response-wrapper") || element.closest(".csat-response-wrapper").length)) {
+        surveyEnhancedModal.modal("hide");
+      }
+    });
+
+    // view survey feedback
+    jQuery("#survey-information, .emotilayer").on("click", "#survey-enhanced-feedback", function() {
+      jQuery("#trigger_view_questionnaire").click();
+      if (!questionnaireResponseInitiated) {
+        jQuery("#survey_feedback_modal .csat-response-wrapper").questionnaireResponse(<%= raw json_escape(old_survey_json.to_json) %>, true, <%= raw json_escape(response_data.to_json) %>);
+        questionnaireViewInitiated = true;
+      }
+    });
+<% end %>
+</script>

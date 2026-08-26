@@ -1,0 +1,335 @@
+<%
+    is_current_user_admin = current_user.is_account_admin? || current_user.is_admin?
+
+    if is_current_user_admin && !current_user.occasional_agent? && FreshplugDeprecation.exists?(current_account.id)
+      freshplug_acceptance_details = FreshplugDeprecation.get(current_account.id)
+      unless freshplug_acceptance_details['agent_accepted'].present?
+        deprecation_time = Date.parse(freshplug_acceptance_details['deprecation_time'])
+        days_left = (deprecation_time - Time.now.utc.to_date).to_i
+        show_freshplug_deprecation_modal = days_left > 0
+      end
+    end
+%>
+
+<%
+    is_current_user_admin_ssl = current_user.is_account_admin? || current_user.is_admin?
+    key = Redis::RedisKeys.key(:http_ssl_migration_user_ids, current_account.id)
+    user_ids = BaseRedis.smembers(key)
+
+    if is_current_user_admin_ssl && !current_user.occasional_agent? && HttpSslDeprecation.exists?(current_account.id)
+      httpssl_acceptance_details = HttpSslDeprecation.get(current_account.id)
+      if httpssl_acceptance_details['ssl_bucket1'].present? && httpssl_acceptance_details['ssl_bucket1'] == "true" && !user_ids.include?(current_user.id.to_s)
+        deprecation_time = Date.parse(httpssl_acceptance_details['deprecation_time'])
+        days_left = (deprecation_time - Time.now.utc.to_date).to_i
+        show_httpssl_migration_modal_bucket1 = days_left > 0
+      elsif httpssl_acceptance_details['ssl_bucket1'].present? && httpssl_acceptance_details['ssl_bucket1'] == "false" && !user_ids.include?(current_user.id.to_s)
+        deprecation_time = Date.parse(httpssl_acceptance_details['deprecation_time'])
+        days_left = (deprecation_time - Time.now.utc.to_date).to_i
+        show_httpssl_migration_modal_bucket3 = days_left > 0
+      end
+    end
+%>
+
+<% if show_freshplug_deprecation_modal %>
+
+    <%
+        support_article_url = "https://support.freshservice.com/en/support/solutions/articles/50000003834-modern-alternatives-for-freshplugs"
+        learn_more_url = "https://support.freshservice.com/en/support/solutions/articles/50000004241-what-will-happen-if-you-do-not-remove-freshplugs-from-your-account"
+        fresh_plug_url = "/integrations/fresh_plugs"
+
+        deprecation_days_left = I18n.t("date.days", :number => days_left )
+        deprecation_due_date = deprecation_time.to_formatted_s(:long)
+    %>
+
+    <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+    <a  id="frsh-plug-deprecation-warning"
+        data-backdrop="static"
+        data-target="#frsh-plug-deprecation-warning-modal"
+        data-keyboard="false"
+        data-submit="false"
+        data-width="800px"
+        data-classes="modal-large persistent_modal"
+        data-template-header = ""
+        data-template-footer = ""
+        rel="freshdialog"
+        class="hide">
+    </a>
+
+    <div id="frsh-plug-deprecation-warning-modal" class="hide">
+        <div class="modal-content">
+            <div id="frsh-plug-main-container">
+                <div class="frsh-plug-modal-header">
+                    <h3 class="ellipsis modal-title" title="<%= I18n.t('frsh_plug_deprecation.modal_title')%>">
+                        <%= I18n.t('frsh_plug_deprecation.modal_title')%>
+                    </h3>
+                </div>
+                
+                <div id="mig-warning-banner"></div>
+                
+                <div class="frsh-plug-description">
+                    <div class="desc-title">
+                        <%= I18n.t('frsh_plug_deprecation.description_text') %>
+                    </div>
+                    <%= I18n.t('frsh_plug_deprecation.description_sub_text') %>
+                </div>
+                
+                <div class="frsh-plug-main-container-footer">
+                    <button id="frsh-plug-request-support-btn" class="btn">
+                        <%= I18n.t('frsh_plug_deprecation.request_support_help') %>
+                    </button>
+                    
+                    <button id="frsh-plug-do-nothing-btn" class="btn">
+                        <%= I18n.t('frsh_plug_deprecation.do_nothing') %>
+                    </button>
+                </div>
+            </div>
+
+            <div class="frsh-plug-upgrade-info">
+                <div id="frshplug-support-container" class="how-to-upgrade hide">
+                    <div class="frsh-plug-modal-header">
+                        <a href="javascript:void(0)" class="back-btn"> 
+                            <span class='ficon-chevron-down'></span>
+                            <%= I18n.t(".back") %> 
+                        </a>
+                    </div>
+                     
+                    <p class="upgrade-title"> <%= I18n.t("frsh_plug_deprecation.request_support_help") %> </p>
+                    <p class="upgrade-sub-title"> <%= I18n.t("frsh_plug_deprecation.how_to_upgrade") %> </p>
+                    <p class="upgrade-desc"> <%= I18n.t("frsh_plug_deprecation.follow_instruction") %> </p>
+                    
+                    <ul class="instruction-link">                            
+                        <li>
+                            <span class="dot-seperator"></span>
+                            <%= I18n.t("frsh_plug_deprecation.upgrade_info_freshplug", :fresh_plug_url => fresh_plug_url).html_safe %>
+                        </li>
+                        <li>
+                            <span class="dot-seperator"></span>
+                            <%= I18n.t("frsh_plug_deprecation.upgrade_info_instruction", :support_article_url => support_article_url).html_safe %>
+                        </li>
+                    </ul>
+                    
+                    <button id="frsh-plug-deprecation-warning-modal-cancel" class="configure-btn btn btn-primary" data-dismiss="modal">
+                        <%= I18n.t('frsh_plug_deprecation.contact_support') %>
+                    </button>
+                </div>
+
+                <div id="frshplug-agree-close-container" class="not-upgrating-risks hide">
+                    <div class="frsh-plug-modal-header">
+                        <a href="javascript:void(0)" class="back-btn"> 
+                            <span class='ficon-chevron-down'></span>
+                            <%= I18n.t(".back") %> 
+                        </a>
+                    </div>
+                    
+                    <p class="upgrade-title"> <%= I18n.t("frsh_plug_deprecation.do_nothing")%>! </p>
+                    <p class="upgrade-desc"> <%= I18n.t("frsh_plug_deprecation.warning_msg", :learn_more_url => learn_more_url).html_safe %> <p>
+                    
+                    <div class="self-upgrade-confirmation">
+                        <input type="checkbox" id="i-understand">
+                        <label for="i-understand"><%= sanitize I18n.t("frsh_plug_deprecation.i_understand_risks", :due_date => deprecation_due_date).html_safe %></label>
+                    </div>
+                    
+                    <button id="frsh-plug-deprecation-warning-modal-submit" class="configure-btn btn btn-primary disabled" data-submit="modal">
+                        <%= I18n.t('frsh_plug_deprecation.agree_and_close')%>
+                    </button>
+                </div>
+            </div>        
+        </div>
+    </div>
+
+    <%= javascript_tag do %>
+        jQuery(document).ready(function() {
+            var $frshPlugDeprecationWarningModal = jQuery('#frsh-plug-deprecation-warning-modal');
+            var $frshPlugDeprecationPopupBtn = jQuery('#frsh-plug-deprecation-warning');
+
+            
+            var $frshPlugMainContainer = jQuery('#frsh-plug-main-container');
+            var $frshPlugSupportContainer = jQuery('#frshplug-support-container');
+            var $frshPlugAgreeCloseContainer = jQuery('#frshplug-agree-close-container');
+            
+            $frshPlugDeprecationWarningModal.find('#mig-warning-banner').fsBanner({
+                content: '<%= sanitize escape_javascript(I18n.t("frsh_plug_deprecation.warning_banner_info", :days_left => "<span>#{deprecation_days_left}</span>")).html_safe %>',
+                canClose: false,
+                type: 'error',
+            });
+            
+            jQuery(document).on("keydown.stop_esc_event",function(e) {
+                if(event.keyCode == 27 || e.keyCode == 27){
+                    event.stopImmediatePropagation();
+                    e.stopImmediatePropagation();
+                }
+            });
+
+            if(!window.location.href.includes("/integrations/fresh_plugs") && !window.location.href.includes("/integrations/freshplugs")) {
+                $frshPlugDeprecationPopupBtn.click();
+            }
+
+           $frshPlugDeprecationWarningModal.find('#frsh-plug-request-support-btn').click(function(){
+                $frshPlugMainContainer.hide();
+                $frshPlugSupportContainer.show();
+                <%# TODO [CLEANUP_CLASSIC_UI]: Remove width assignment %>
+                jQuery('.persistent_modal').css("width", "680px");
+            });
+
+            $frshPlugDeprecationWarningModal.find('#frsh-plug-do-nothing-btn').click(function(){
+                $frshPlugMainContainer.hide();
+                $frshPlugAgreeCloseContainer.show();
+                <%# TODO [CLEANUP_CLASSIC_UI]: Remove width assignment %>
+                jQuery('.persistent_modal').css("width", "680px");
+            });
+
+             $frshPlugDeprecationWarningModal.find('.back-btn').click(function(){
+                $frshPlugMainContainer.show();
+                $frshPlugAgreeCloseContainer.hide();
+                $frshPlugSupportContainer.hide();
+                <%# TODO [CLEANUP_CLASSIC_UI]: Remove width assignment %>
+                jQuery('.persistent_modal').css("width", "800px");
+            });
+
+            var trapFocusInsideModal = new ItilUtil.TrapFocusInsideModal('#frsh-plug-deprecation-warning-modal');
+            trapFocusInsideModal.init();
+
+            var agreeForSelfServe;
+            $frshPlugDeprecationWarningModal.find('#i-understand').click(function(){
+                agreeForSelfServe = jQuery(this).prop('checked');
+                jQuery('#frsh-plug-deprecation-warning-modal-submit').toggleClass('disabled', !agreeForSelfServe);
+                trapFocusInsideModal.lastFocusableEleInModal = document.getElementById(agreeForSelfServe ? 'frsh-plug-deprecation-warning-modal-submit' : 'frsh-plug-deprecation-warning-modal-cancel');
+            });
+
+            jQuery(document).on('click.frsh_plug_force_deprecation', '#frsh-plug-deprecation-warning-modal .configure-btn', function(e) {
+                var isSupportHelpNeeded = e.target.id == 'frsh-plug-deprecation-warning-modal-cancel';
+                var toasterOptions = { target: jQuery('body').hasClass('ember-application-body') ? '#ember-body-content' : '#body-container', timeOut: 5000 };
+                privateApiAjax({
+                    type: 'POST',
+                    url: API_V2_PATH+'/freshplug-deprecation-configuration',
+                    datatype: "JSON",
+                    data: ItilUtil.jsonStringifyWrapper({ support_help_needed: isSupportHelpNeeded, custom_ssl: false }),
+                    success: function(data, status, xhr) {
+                        trapFocusInsideModal.detachEvents();
+                        jQuery(document).off('.frsh_plug_force_deprecation');
+                        jQuery('#frsh-plug-deprecation-warning-modal').modal('hide');
+                        if(isSupportHelpNeeded) {
+                            toastr.success('<%= I18n.t('frsh_plug_deprecation.support_help_success') %>', '', toasterOptions);
+                        }
+                        jQuery(document).off(".stop_esc_event");
+                    },
+                    error: function(xhr, status, error) {
+                        isSupportHelpNeeded && toastr.error('<%= I18n.t('frsh_plug_deprecation.support_help_error') %>', '', toasterOptions);
+                    },
+                });
+            });
+        });  
+    <% end %>
+<% end %>
+
+<% if show_httpssl_migration_modal_bucket1 || show_httpssl_migration_modal_bucket3 %>
+
+    <%
+        support_article_url_ssl = "https://support.freshservice.com/en/support/solutions/articles/193075-configuring-a-custom-ssl-certificate-for-your-helpdesk-portal"
+        deprecation_due_date = deprecation_time.to_formatted_s(:long)
+    %>
+
+    <% if show_httpssl_migration_modal_bucket1 %>
+        <%
+            agent_name = httpssl_acceptance_details['name']
+            agent_email = httpssl_acceptance_details['email']
+            accepted_time = Date.parse(httpssl_acceptance_details['agent_agreement_time'])
+            accepted_date = accepted_time.to_formatted_s(:long)
+        %>
+    <% end %>
+
+    <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+    <a  id="http-ssl-migration-warning"
+        data-backdrop="static"
+        data-target="#httpssl-migration-warning-modal"
+        data-keyboard="false"
+        data-submit="false"
+        data-width="800px"
+        data-classes="modal-large persistent_modal"
+        data-template-header = ""
+        data-template-footer = ""
+        rel="freshdialog"
+        class="hide">
+    </a>
+
+    <div id="httpssl-migration-warning-modal" class="hide">
+        <button id="httpssl-modal-close-user" class="ficon-close"></button>
+        <div class="modal-content">
+            <div id="http-ssl-main-container">
+                <div class="http-ssl-modal-header">
+                    <h3 class="ellipsis modal-title" title="<%= I18n.t('http_ssl_migration.modal_title')%>">
+                        <%= I18n.t('http_ssl_migration.modal_title')%>
+                    </h3>
+                </div>
+                
+                <div id="mig-warning-banner"></div>
+                <div class="http-ssl-description">
+                    <% if (show_httpssl_migration_modal_bucket1 || show_httpssl_migration_modal_bucket3) && !current_account.msp_enabled? %>
+                        <%= I18n.t('http_ssl_migration.non-msp.description_sub_text', :due_date => deprecation_due_date, :domain => current_account.full_domain, :cname => current_account.portals[0].portal_url).html_safe %>
+                    <% end %>
+                </div>
+                <div class="http-ssl-description-note-text">
+                    <%= I18n.t("http_ssl_migration.ssl_warning_text", :support_article_url => support_article_url_ssl).html_safe %>
+                </div>
+                
+            </div>   
+        </div>
+    </div>
+
+    <%= javascript_tag do %>
+        jQuery(document).ready(function() {
+            var $httpSslMigrationWarningModal = jQuery('#httpssl-migration-warning-modal');
+            var $httpSslMigrationPopupBtn = jQuery('#http-ssl-migration-warning');
+
+            $httpSslMigrationWarningModal.find('#mig-warning-banner').fsBanner({
+                <% if show_httpssl_migration_modal_bucket1 %>
+                    <% if current_account.msp_enabled? %>
+                        content: '<%= sanitize escape_javascript(I18n.t("http_ssl_migration.msp.bucket1.warning_banner_info", :due_date => deprecation_due_date, :agent_name => agent_name, :agent_email => agent_email, :accepted_date => accepted_date)).html_safe %>',
+                    <% else %>
+                        content: '<%= sanitize escape_javascript(I18n.t("http_ssl_migration.non-msp.bucket1.warning_banner_info", :due_date => deprecation_due_date, :agent_name => agent_name, :agent_email => agent_email, :accepted_date => accepted_date)).html_safe %>',
+                    <% end %>
+                <% elsif show_httpssl_migration_modal_bucket3 %>
+                    <% if current_account.msp_enabled? %>
+                        content: '<%= sanitize escape_javascript(I18n.t("http_ssl_migration.msp.bucket3.warning_banner_info", :due_date => deprecation_due_date)).html_safe %>',
+                    <% else %>
+                        content: '<%= sanitize escape_javascript(I18n.t("http_ssl_migration.non-msp.bucket3.warning_banner_info", :due_date => deprecation_due_date)).html_safe %>',
+                    <% end %>
+                <% end %>
+                canClose: false,
+                type: 'error',
+            });
+            
+            jQuery(document).on("keydown.stop_esc_event",function(e) {
+                // Adding this to avoid escape keyboard event from user
+                if(e.keyCode == 27){
+                    e.stopImmediatePropagation();
+                }
+            });
+
+            $httpSslMigrationPopupBtn.click();
+            
+            var trapFocusInsideModal = new ItilUtil.TrapFocusInsideModal('#httpssl-migration-warning-modal');
+            trapFocusInsideModal.init();
+
+
+            jQuery(document).on('click.frsh_plug_force_deprecation', '#httpssl-modal-close-user', function(e) {
+                var toasterOptions = { target: jQuery('body').hasClass('ember-application-body') ? '#ember-body-content' : '#body-container', timeOut: 5000 };
+                privateApiAjax({
+                    type: 'POST',
+                    url: API_V2_PATH+'/freshplug-deprecation-configuration',
+                    datatype: "JSON",
+                    data: ItilUtil.jsonStringifyWrapper({ support_help_needed: false, custom_ssl: true }),
+                    success: function(data, status, xhr) {
+                        trapFocusInsideModal.detachEvents();
+                        jQuery(document).off('.frsh_plug_force_deprecation');
+                        jQuery('#httpssl-migration-warning-modal').modal('hide');
+                        jQuery(document).off(".stop_esc_event");
+                    },
+                    error: function(xhr, status, error) {
+                        toastr.error('<%= I18n.t('http_ssl_migration.support_help_error') %>', '', toasterOptions);
+                    },
+                });
+            });
+        });  
+    <% end %>
+<% end %>

@@ -1,0 +1,58 @@
+if (!@project.nil?)
+
+	# Reload sidebar contents: top summary section, middle form section, bottom members section
+
+	page.replace_html "project-summary-sidebar", :partial => "project_summary", :object => @project, :as => 'project'
+
+	page.replace_html "proj-prop-update-section", :partial => "project_props_update_form", :object => @project, :as => 'project'
+	page << "App.Projects && App.Projects.Summary && App.Projects.Summary.propUpdateSection.initDatePickers();"
+
+	page.replace_html "prj-member-list", :partial => "project_members_list", :object => @project, :as => 'project'
+end
+
+page << "var projectUpdateErrorMsg = null;"
+if @errors && @errors.length > 0
+	page << "projectUpdateErrorMsg = '#{t("project.update_failure")}';"
+	if @errors.instance_of?(Array)
+		page << "projectUpdateErrorMsg = '#{t("project.error_txt")}' + ' : ' + '#{ @errors.join(', ') }';"
+	elsif @errors.instance_of?(String)
+		page << "projectUpdateErrorMsg = '#{t("project.error_txt")}' + ' : ' + '#{ @errors }';"
+	end
+end
+
+if @errors.nil?
+	page << "ItilUtil.showToastr('#{t("project.update_success")}');"
+
+	# Manually update add-task duration min & max range based on project's updated start & end dates
+	
+	range = get_available_task_range(@project['start_date'], @project['end_date'])
+
+	page << "var $addTaskCal = jQuery('#task-addition-form #task-date-range');"
+	page << "$addTaskCal.data('bootstrapdaterangepicker').setStartDate('#{range[:start]}');"
+	page << "$addTaskCal.data('bootstrapdaterangepicker').setEndDate('#{range[:due]}');"
+	page << "$addTaskCal.data('bootstrapdaterangepicker').setMinDate('#{range[:min]}');" 
+	page << "$addTaskCal.data('bootstrapdaterangepicker').setMaxDate('#{range[:max]}');"
+
+
+	# Manually update project owner avatar in the title section
+
+	page << "var $titleRow = jQuery('.title-desc-attachments-row').find('.owner-rw');"
+	page << "var $titleRowOwnerImage = $titleRow.find('.preview_pic');"
+
+	if @project['owner_id']
+		owner = @users[@project['owner_id']]
+		page << "var newOwnerImg = '#{ owner&.avatar_url_with_expiry(:thumb) }';"
+		page << "var avatar_image = '#{ user_avatar(owner,:thumb)}';"
+		page << "$titleRowOwnerImage.replaceWith(avatar_image);"
+		page << "$titleRow.find('.owner-name a').removeClass('no-owner').text('#{escape_javascript(owner.name)}');"
+		page << "$titleRow.find('.owner-name a').attr({ 'title': '#{escape_javascript(owner.name)}', 'href': '/users/' + '#{owner.id}' }).removeAttr('onclick');"
+	else
+		page << "var avatar_image = \"<div class=\'preview_pic image-lazy-load\' size_type=\'thumb\'><img alt=\'\' src=\'#{asset_host_url}/assets/misc/profile_blank_thumb.png\' data-src= \'#{asset_host_url}/assets/misc/profile_blank_thumb.gif\'/></div>\";"
+		page << "$titleRowOwnerImage.replaceWith(avatar_image);"
+		page << "$titleRow.find('.owner-name a').text('#{ t('project.no_owner') }').addClass('no-owner');"
+		page << "$titleRow.find('.owner-name a').attr({ 'title':'', 'href': '', 'onclick': 'return false;'});"
+	end
+
+else
+	page << "ItilUtil.showToastr(projectUpdateErrorMsg, 'error');"
+end

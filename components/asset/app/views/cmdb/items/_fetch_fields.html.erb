@@ -1,0 +1,223 @@
+<% flag = false %>
+
+<% (@field_array || []).each_with_index do |field,level| %>
+	<% if field[:ci_field].size != 0 %>
+	<h3 class="field_header ci_type"><span class="add_symbol icon-caret-down"></span><%=field[:ci_type_name]%> <%=t("cmdb.ci_type.properties")%></h3>
+	<div>
+	  <%= fields_for "#{field[:ci_field][0].table_name}_attributes".to_sym do |form|%>
+	  	<% counter = 0 %>
+	  	<div class="row-fluid">
+		<% field[:ci_field].each do |f| 
+      next if @is_hardware && ["default_cost"].include?(f.field_type) && current_account.features_included?(:finance)
+      is_paragraph = (f.col_type == "paragraph")
+			if counter<2 
+            	counter += 1
+        	else%>
+        		</div>
+        		<%counter = 1%>
+        		<div class="row-fluid">
+        	<%end %>
+        <% if is_paragraph && counter != 1%>
+            </div>
+            <div class="row-fluid">
+          <% end %>
+			<%= construct_fields(f,level, field[:ci_type_name]) %>
+      <% if is_paragraph %>
+        <%counter = 2%>
+      <% end %>
+		<% end %>
+		</div>
+	  <%end%>
+  </div>
+	<% end %>
+  <% if @is_hardware && !flag && current_account.features_included?(:finance)
+  flag = true %>
+  <h3 class="field_header ci_type"><span class="add_symbol icon-caret-down"></span><%= t('cmdb.items.cost') %></h3>
+  <div>
+    <div class="row-fluid">
+      <% if field[:ci_field].size != 0 %>
+        <%= fields_for "#{field[:ci_field][0].table_name}_attributes".to_sym do |form|%>
+          <% field[:ci_field].each do |f|%>
+            <% if ["default_cost"].include?(f.field_type) %>
+              <%= construct_fields(f,level, field[:ci_type_name]) %>
+            <% end %>
+          <% end %>
+        <% end %>
+      <% end %>
+      <span class="span6">
+        <span class="span6">
+          <label for="cmdb_config_item_salvage"><%= " #{t('cmdb.items.salvage')} (#{@currency_symbol})"%></label>
+          <%= text_field("cmdb_config_item","salvage", :class => "decimal salvage number", :value => get_salvage) %>
+        </span>
+      </span>
+    </div>
+    <div class="row-fluid">
+      <span class="span6">
+        <label for="cmdb_config_item_depreciation_id" class="inline pull-left"><%= t('itil.product_type.depreciation_type') %></label>
+        <%= get_depreciation %>
+      </span>
+    </div>
+  </div>
+  <% end %>
+<% end %>
+<%= javascript_tag do %>
+      var isVendorAutoCompleteComponent = '<%= Account.current.itam_vendor_component? %>';
+      var vendorSelectorType = '<%= Account.current.itam_vendor_component? ? 'input.vendor' : 'select.vendor' %>';
+      var productSelectorType = 'input.new_product';
+	jQuery(function(){
+      if(isVendorAutoCompleteComponent === 'true') {
+        var id = jQuery('input.new_product').val();
+        if(id !== undefined && id != "")  {
+          jQuery("#new_vendor").show();
+        }
+        else {
+          jQuery("#new_vendor").hide();
+        }
+      }	
+      else {		
+        var id = jQuery('input.new_product').val();
+        var vendor_id = jQuery(".vendor").select2('val');
+        if(id !== undefined && id != "")	{
+				  jQuery.ajax({
+				    url: "/itil/products/fetch_vendor_details",
+				    data: { product_id : id },
+				    type: "post",
+            success: function(result){
+              var option = "<option></option>";
+              var vendorId = jQuery("select.vendor").val();
+              for(var i=0;i< result.result.length; i++)	{
+                if(vendorId != "" && result.result[i].vendor.id == vendorId)
+                {
+                  option+= "<option value="+vendorId+" selected='selected'> "+result.result[i].vendor.name+"</option>";
+                }
+                else {
+                  option+= "<option value="+result.result[i].vendor.id+"> "+result.result[i].vendor.name+"</option>";
+                }
+              }
+            jQuery("select.vendor").select2().html(option);
+            jQuery("#new_vendor").show();
+          }
+        });
+      }
+		  else {
+        jQuery("#new_vendor").hide();
+      }
+    }
+	});
+
+  jQuery(productSelectorType).change(function (event){
+    jQuery("#cmdb_config_item_submit").attr("disabled","disabled");
+    var id = jQuery(productSelectorType).select2('val');
+    jQuery(productSelectorType).valid();
+    if (isVendorAutoCompleteComponent === 'fasle') {
+      jQuery(".vendor").html("<div class='sloading loading-small'></div>");
+    }
+    jQuery.ajax({
+      url: "/itil/products/fetch_vendor_details",
+      data: { product_id : id },
+      type: "post",
+        success: function(result){
+          if (isVendorAutoCompleteComponent === 'true'){
+            jQuery(vendorSelectorType).select2("val", null);
+          } else {
+            var option = "<option></option>";
+            for(var i=0;i< result.result.length; i++) {
+              option+= "<option value="+result.result[i].vendor.id+"> "+result.result[i].vendor.name+"</option>";
+            }
+            jQuery("select.vendor").select2().html(option);
+            jQuery("select.vendor").select2().html();
+          }
+          jQuery("#cmdb_config_item_depreciation_id").select2('val',result.depreciation);
+          jQuery("#new_vendor").show();
+          jQuery(".cost").val('');
+          jQuery("select#warranty_years").select2('val',null);
+          jQuery("select#warranty_months").select2('val',null);
+          jQuery("select#validity_years").select2('val',null);
+          jQuery("select#validity_months").select2('val',null);
+          if(jQuery(".acquisition").length > 0 && is_date_present(".acquisition")){
+            jQuery(".expiry").datepicker('setDate', jQuery(".acquisition").datepicker('getDate').addMonths(0)).next().val(jQuery(".acquisition").next().val());
+          }
+          if(jQuery(".software_installation").length > 0 && is_date_present(".software_installation")){
+            jQuery(".software_expiry").datepicker('setDate', jQuery(".software_installation").datepicker('getDate').addMonths(0)).next().val(jQuery(".software_installation").next().val());
+          }
+          jQuery("#cmdb_config_item_submit").removeAttr("disabled");
+        }
+    });
+  });
+
+	jQuery(".vendor").change(function ()
+  	{
+      jQuery("#cmdb_config_item_submit").attr("disabled","disabled");
+    	var _vendor_id = jQuery(vendorSelectorType).val();
+    	var _product_id = jQuery(productSelectorType).val();
+    	jQuery.ajax({
+      		url: "/itil/products/fetch_product_vendor_info",
+	      	data: { product_id: _product_id, vendor_id: _vendor_id } ,
+      		type: "post",
+		    success: function(result){
+				var cost = result.product_vendor.price;
+				var quantity = result.product_vendor.quantity;
+				jQuery(".cost").val((quantity > 1) ? (cost/quantity) : cost);
+        		jQuery("#warranty_years").select2('val',Math.floor(result.product_vendor.warranty / 12));
+        		jQuery("#warranty_months").select2('val',result.product_vendor.warranty % 12);
+        		if(jQuery(".acquisition").length > 0 && is_date_present(".acquisition")){
+        			jQuery(".expiry").datepicker('setDate', jQuery(".acquisition").datepicker('getDate').addMonths(result.product_vendor.warranty)).next().val(jQuery(".acquisition").next().val());
+        		}
+            jQuery("#validity_years").select2('val',Math.floor(result.product_vendor.warranty / 12));
+            jQuery("#validity_months").select2('val',result.product_vendor.warranty % 12);
+            if(jQuery(".software_installation").length > 0 && is_date_present(".software_installation")){
+              jQuery(".software_expiry").datepicker('setDate', jQuery(".software_installation").datepicker('getDate').addMonths(result.product_vendor.warranty)).next().val(jQuery(".software_installation").next().val());
+            }
+            jQuery("#cmdb_config_item_submit").removeAttr("disabled");
+      		} 
+    	});
+  	});
+
+  	jQuery("select#warranty_years, select#warranty_months").change(function(){
+  		updateExpiry(jQuery(".acquisition"), jQuery("select#warranty_years"), jQuery("select#warranty_months"), jQuery(".expiry"));
+  	});
+
+    jQuery(".acquisition").blur(function(){
+      updateExpiry(jQuery(".acquisition"), jQuery("select#warranty_years"), jQuery("select#warranty_months"), jQuery(".expiry"));
+    });
+
+    jQuery("select#validity_years, select#validity_months").change(function(){
+      updateExpiry(jQuery(".software_installation"), jQuery("select#validity_years"), jQuery("select#validity_months"), jQuery(".software_expiry"));
+    });
+
+    jQuery(".software_installation").blur(function(){
+      updateExpiry(jQuery(".software_installation"), jQuery("select#validity_years"), jQuery("select#validity_months"), jQuery(".software_expiry"));
+    });
+
+	jQuery(document).on('click', '#new_vendor', function(){
+		jQuery('#itil_vendor_product_vendor_warranty_years, #itil_vendor_product_vendor_warranty_months').select2({minimumResultsForSearch: 10});
+		var productSelectorTypeDOM = jQuery(productSelectorType).select2("data");
+		var p_name = productSelectorTypeDOM.value;
+ 		jQuery('#product_name_title').text('<%= I18n.t('cmdb.items.new.product') %>: '+p_name);
+	});
+
+	jQuery("#new_itil_vendor").submit(function(){
+ 		var p_id = jQuery(productSelectorType).val();
+ 		jQuery("#itil_vendor_product_vendor_product_id").val(p_id);
+	});
+
+	jQuery(".ci_type").click(function(){
+		jQuery(this).next("div").toggle();
+		jQuery("span",this).toggleClass('icon-caret-right icon-caret-down');
+	});
+
+  jQuery(document).ready(function(){
+    datetime_pair_automation('.acquisition', '.acquisition ~ .time', '.expiry', '.expiry ~ .time');
+    datetime_pair_automation('.software_installation', '.software_installation ~ .time', '.software_expiry', '.software_expiry ~ .time');
+    <% if @ref_id == Cmdb::CmdbConstants::CI_TYPES[:software] %>
+      jQuery('.ci_type_notify').show();
+    <% else %>
+      jQuery('.ci_type_notify').hide();
+    <% end %>
+  });
+
+  jQuery('select.required').on('change',function(){
+    jQuery(this).parent().find('label.error').hide();
+  });
+
+<% end %>

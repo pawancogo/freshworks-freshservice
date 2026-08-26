@@ -1,0 +1,237 @@
+<div class="import-status">
+  <div class="pb1">
+    <div id="import_status">
+      <div class="status_header">
+        <div class="floatl progress-section">
+
+          <%# Progress bar pie %>
+          <div class="floatl">
+            <div id="import-item-progress">
+              <i class="ficon-checkmark-round import-not-completed" id="import-status-icon"></i>
+              <div id="pbar" class="progress-pie-chart" data-percent="0">
+                <div class="ppc-progress">
+                  <div class="ppc-progress-fill"></div>
+                </div>
+                <div class="ppc-percents">
+                  <div class="pcc-percents-wrapper">
+                    <span>%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <%# Import status text & iniater details %>
+          <div class="progress-detail">
+            <span class="admin-title"><%= t("support.employee_onboarding.index.import_status") %>: </span>
+            <span id="progress_title"><%= t("support.employee_onboarding.index.progress") %></span>
+            <% if @import_agent %>
+							<span class="import-started-by">
+								<% if (employee_onboarding_import = current_account.employee_onboarding_import) %>
+									<%= t("support.employee_onboarding.index.started_on") %>: <%= formated_date(employee_onboarding_import.created_at) %>
+								<% end %>
+                <%= t("support.employee_onboarding.index.started_by") %> <%= @import_agent.name %>
+							</span>
+            <% end %>
+          </div>
+        </div>
+      </div>
+
+      <%# Records count list - total, created, updated, failed %>
+      <table class="itil_product_properties records-count-list">
+        <tr>
+          <td>
+            <label class="inline pull-left">
+              <%= t("support.employee_onboarding.index.total_records") %>&nbsp;:&nbsp;<span id="total"><%= @current_status&.dig(:total) %></span>
+            </label>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <label class="inline pull-left">
+              <%= t("support.employee_onboarding.index.created_records") %>&nbsp;:&nbsp;<span id="added"><%= @current_status&.dig(:added) %></span>
+            </label>
+          </td>
+        </tr>
+        <tr class="hide"> <!-- No records are updated currently for Bulk import flow -->
+          <td>
+            <label class="inline pull-left">
+              <%= t("support.employee_onboarding.index.updated_records") %>&nbsp;:&nbsp;<span id="updated"><%= @current_status&.dig(:updated) %></span>
+            </label>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <label class="inline pull-left">
+              <%= t("support.employee_onboarding.index.failed_records") %>&nbsp;:&nbsp;<span id="failed"><%= @current_status&.dig(:failed) %></span>
+            </label>
+          </td>
+        </tr>
+      </table>
+
+      <%# Failed records table %>
+      <div id="failed_report" class="hide">
+        <h3 class="title"> <%= t("support.employee_onboarding.index.failed_report") %>
+          (<span id="failed_count"><%= @current_status&.dig(:failed) %></span>)</h3>
+        <table class="itil_product_properties" id="failed_details">
+          <tr class="row_style">
+            <th class="field_header"><%= t("support.employee_onboarding.index.failed_report_field_name") %></th>
+            <th class="field_header"><%= t("support.employee_onboarding.index.failed_report_row_num") %></th>
+            <th class="field_header"><%= t("support.employee_onboarding.index.failed_report_reason") %></th>
+          </tr>
+        </table>
+        <span class="hide" id="more_error"></span>
+      </div>
+
+    </div>
+    <script>
+        jQuery(document).ready(function ($) {
+
+            var statusFetchInterval = EOBBulkImportUtils.IMPORT_STATUS_FETCH_INTERVAL;
+            var MAX_FAILED_DISPLAY_COUNT = EOBBulkImportUtils.MAX_FAILED_DISPLAY_COUNT;
+            var URLS = EOBBulkImportUtils.URLS;
+            var STRINGS = EOBBulkImportUtils.STRINGS;
+            var DOM = {
+                $failureReport       : $("#failed_report"),
+                $failureTableCount   : $("#failed_count"),
+                $failureDetailsTable : $("#failed_details"),
+                $totalCount          : $("#total"),
+                $addedCount          : $("#added"),
+                $updatedCount        : $("#updated"),
+                $failedCount         : $("#failed"),
+                $importStatusIcon    : $("#import-status-icon"),
+                $progressTitle       : $("#progress_title"),
+                $progressPie         : $("#pbar"),
+                $errorList           : $("#ajax-error-list"),
+                $importSidePanel     : $(".eob-bulk-import-form")
+            };
+            var importStatusText;
+            var importStatusClass = '';
+            var importStatusIcon;
+            var pollHandle;
+
+            // Adding a polyfill here, since Math.trunc is not a function supported by IE11
+            Math.truncPercentage = Math.trunc || function (x) {
+                if (isNaN(x)) { return ''; }
+                if (x > 0) { return Math.floor(x); }
+                return Math.ceil(x);
+            };
+
+            $('.footer-sideModal').hide();
+
+            var onImportSuccess = function() {
+                importStatusText = STRINGS.completed;
+                importStatusClass = 'success_title';
+                setTimeout(function () {                // auto close after 5s on success
+                    var $sidePanel = $('.eob-bulk-import-form');
+                    if ($sidePanel.css('display') !== 'none') {
+                        $sidePanel.find('.close-sideModal').click();
+                    }
+                }, 5000);
+            };
+
+            var showMaxError = function(failedCount) {
+                $("#more_error").text(I18n.t('js_translations.cmdb.import_failure_msg', failedCount)).show();
+            };
+
+            var loadStatus = function(percent) {
+                percent = percent > 100 ? 100 : percent;
+                var $ppc = $('#pbar');
+                var deg = 360 * percent / 100;
+                if (percent > 50) { $ppc.addClass('gt-50'); }
+                $('.ppc-progress-fill').css('transform', 'rotate(' + deg + 'deg)');
+                $('.ppc-percents span').html(percent + '%');
+            };
+
+            // Append failed records to failure list table
+            var appendFailedRecords = function(failedDetails) {
+                var failedCount = failedDetails.length;
+                for (var i = DOM.$failureDetailsTable.find("tr").length - 1; i < failedCount; i++) {
+                    var temp = failedDetails[i].split('~');
+                    var tr = $('<tr>');
+                    for (var x = 0; x < temp.length; x++) {
+                        var td = $("<td>");
+                        $("<label>").text(temp[x]).addClass('inline').appendTo(td);
+                        td.appendTo(tr);
+                    }
+                    DOM.$failureDetailsTable.append(tr);
+                }
+            };
+
+            var onStatusFetch = function(result) {
+                if (result.success) { 
+                    var added   = parseInt(result.import_status.added)   || 0;
+                    var updated = parseInt(result.import_status.updated) || 0;
+                    var failed  = parseInt(result.import_status.failed)  || 0;
+                    var total   = parseInt(result.import_status.total)   || 0;
+                    var failed_details = result.failed_details || [];
+                    var failed_count = failed_details.length;
+
+                    DOM.$totalCount.text(total);
+                    DOM.$addedCount.text(added);
+                    DOM.$updatedCount.text(updated);
+                    DOM.$failedCount.text(failed);
+                    DOM.$failureTableCount.text(failed_count);
+
+                    // Show failure report ?
+                    if (failed_count > 0) {
+                        DOM.$failureReport.show();
+                        appendFailedRecords(failed_details);
+                    }
+
+                    // Update progress percent
+                    (total === 0)
+                        ? loadStatus('')
+                        : loadStatus(Math.truncPercentage(((added + updated + failed) / total) * 100));
+
+                    clearTimeout(pollHandle);
+
+                    // Done ? Proceed for next fetch ?
+                    if (result.status) {                                  // not all records are done, so go for next fetch after 5s
+                        pollHandle = setTimeout(fetchImportStatus, statusFetchInterval);
+                    } else {                                              // all records done
+                        if ((added + updated + failed) === total) {       // count match check ?
+                            if (failed > MAX_FAILED_DISPLAY_COUNT) {      // max error
+                                showMaxError({ failed_count: failed - MAX_FAILED_DISPLAY_COUNT });
+                            }
+                            importStatusIcon = 'ficon-checkmark-round';
+                            if (failed === 0) {                           // success case
+                                onImportSuccess();
+                            }
+                            else {                                        // partial success case
+                                importStatusText = STRINGS.partialSuccess;
+                                importStatusClass = 'failure_title';
+                                DOM.$importStatusIcon.addClass("partial-success");
+                            }
+                        } else {                                          // consider count anomoly as failure
+                            importStatusIcon = 'ficon-warning';
+                            importStatusText = STRINGS.failure;
+                            DOM.$progressTitle.addClass("failure");
+                        }
+
+                        // Update ui
+                        DOM.$progressPie.hide();
+                        DOM.$progressTitle.text(importStatusText).addClass(importStatusClass);
+                        DOM.$importStatusIcon.removeClass('import-not-completed').addClass(importStatusIcon);
+                    }
+                }
+                else {
+                    window.location.href = URLS.selfUrl;
+                }
+            };
+
+            var fetchImportStatus = function () {
+                EOBBulkImportUtils.jsonAjax({
+                    url     : URLS.importStatusUrl,
+                    type    : "GET",
+                    success : onStatusFetch,
+                    error   : EOBBulkImportUtils.showError
+                });
+            };
+
+            fetchImportStatus();
+
+        });
+    </script>
+  </div>
+</div>

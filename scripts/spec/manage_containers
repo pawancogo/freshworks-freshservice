@@ -1,0 +1,293 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# manage_containers - Entry point for spec container management
+#
+# Usage:
+#   ./scripts/spec/manage_containers freeze                        # One-time: create frozen file from globs
+#   ./scripts/spec/manage_containers prune                         # Remove stale (deleted) spec files
+#   ./scripts/spec/manage_containers find_new                      # Find unmapped specs
+#   ./scripts/spec/manage_containers optimize                      # Group new specs by execution time
+#   ./scripts/spec/manage_containers merge                         # Append new containers to frozen file
+#   ./scripts/spec/manage_containers all                           # Run prune + find_new + optimize + merge
+#   ./scripts/spec/manage_containers prepare_integration_auto_track # Rebuild frozen from containers_with_specs.yml minus integration_spec_group
+#   ./scripts/spec/manage_containers help                          # Show this help
+#
+# Environment variables:
+#   BRANCH - Branch name for S3 execution time lookup (default: prestaging)
+
+require_relative 'smart_test_selector/constants'
+require_relative 'smart_test_selector/spec_expander'
+require_relative 'smart_test_selector/new_spec_finder'
+require_relative 'smart_test_selector/execution_time_fetcher'
+require_relative 'smart_test_selector/container_optimizer'
+require_relative 'smart_test_selector/container_merger'
+require_relative 'smart_test_selector/stale_spec_pruner'
+
+def print_help
+  puts <<~HELP
+    Spec Container Management Tool
+    ==============================
+
+    Usage: ./scripts/spec/manage_containers <command> [options]
+
+    Commands:
+      freeze      One-time migration: expand glob patterns to create
+                  frozen_containers_with_specs.yml with explicit paths
+
+      prune       Remove stale specs (deleted files) from
+                  frozen_containers_with_specs.yml
+
+      find_new    Discover spec files not assigned to any container
+                  Output: tmp/new_specs.txt
+
+      optimize    Group new specs into time-balanced containers
+                  Downloads execution time data from S3
+                  Output: tmp/new_containers.yml
+
+      merge       Append new containers to frozen_containers_with_specs.yml
+                  Preserves all existing container definitions
+
+      all         Run prune + find_new + optimize + merge in sequence
+
+      prepare_integration_auto_track
+                  Rebuild frozen_containers_with_specs.yml from the expanded
+                  containers_with_specs.yml, then strip integration_spec_group
+                  so that only integration specs appear as "new" when
+                  ENABLE_AUTO_TRACKING_INTEGRATION_SPECS_ONLY is on.
+                  Must be run before manage_containers all in that mode.
+
+      help        Show this help message
+
+    Environment Variables:
+      BRANCH      Branch name for S3 execution time lookup
+                  (default: prestaging)
+
+    Examples:
+      # First-time setup (run once)
+      ./scripts/spec/manage_containers freeze
+
+      # Regular workflow for adding new specs
+      ./scripts/spec/manage_containers all
+
+      # Or step by step
+      ./scripts/spec/manage_containers find_new
+      ./scripts/spec/manage_containers optimize
+      ./scripts/spec/manage_containers merge
+
+      # Use specific branch for timing data
+      BRANCH=my-feature ./scripts/spec/manage_containers optimize
+
+      # Integration-only auto-tracking baseline (used by CI when flag is on)
+      ./scripts/spec/manage_containers prepare_integration_auto_track
+
+    For more details, see .cursor/rules/rspec-workflow.mdc
+  HELP
+end
+
+def run_freeze
+  expander = SmartTestSelector::SpecExpander.new
+  success = expander.execute
+
+  exit(1) unless success
+end
+
+def run_prepare_integration_auto_track
+  frozen_path = SmartTestSelector::Constants::FROZEN_CONTAINERS_PATH
+  source_path = SmartTestSelector::Constants::CONTAINERS_WITH_SPECS_PATH
+  integration_container = 'integration_spec_group'
+
+  puts '=' * 60
+  puts 'Preparing integration-only auto-track baseline'
+  puts '=' * 60
+  puts "  Source: #{source_path}"
+  puts "  Output: #{frozen_path}"
+  puts
+
+  source_containers = YAML.load_file(source_path)
+
+  # Drop integration_spec_group before expanding. We strip it so its specs
+  # appear as unmapped to find_new. Dropping it first also avoids duplicate
+  # detection errors when a spec appears in both integration_spec_group and
+  # another container (e.g. spec_group13 covering spec/mailers/).
+  if source_containers.key?(integration_container)
+    integration_spec_count = Array(source_containers[integration_container]['specs']).size
+    source_containers.delete(integration_container)
+    puts "  Dropped '#{integration_container}' (#{integration_spec_count} pattern(s)) before expansion"
+  else
+    puts "  '#{integration_container}' not present in source — nothing to strip"
+  end
+
+  # Expand each container's glob patterns to explicit file paths.
+  # This mirrors what SpecExpander does but preserves parallel_tests_workers
+  # (which SpecExpander currently drops) so pods run with the correct worker count.
+  frozen_containers = {}
+  source_containers.each do |name, config|
+    next unless config.is_a?(Hash)
+
+    expanded = expand_glob_patterns(Array(config['specs']))
+    excluded = expand_glob_patterns(Array(config['exclude']))
+    final_specs = (expanded - excluded).sort
+
+    frozen_config = { 'specs' => final_specs }
+    frozen_config['parallel_tests_workers'] = config['parallel_tests_workers'] if config['parallel_tests_workers']
+    frozen_config['parallel_count'] = config['parallel_count'] if config['parallel_count']
+    frozen_containers[name] = frozen_config
+
+    puts "  #{name}: #{final_specs.size} specs"
+  end
+
+  write_integration_baseline_frozen(frozen_path, frozen_containers)
+
+  total_specs = frozen_containers.values.sum { |c| c['specs'].size }
+  puts
+  puts "Baseline ready: #{frozen_path}"
+  puts "  Containers in baseline: #{frozen_containers.size}"
+  puts "  Total specs covered:    #{total_specs}"
+  puts "  Integration specs will be detected as new by the next manage_containers all run"
+end
+
+def expand_glob_patterns(patterns)
+  specs = Set.new
+  patterns.each do |pattern|
+    if pattern.match?(/[*?\[]/)
+      FileList.new(pattern).each { |f| specs.add(f.sub(%r{^\./}, '')) }
+    else
+      specs.add(pattern.sub(%r{^\./}, '')) if File.exist?(pattern)
+    end
+  end
+  specs
+end
+
+def write_integration_baseline_frozen(frozen_path, containers)
+  File.open(frozen_path, 'w') do |file|
+    file.write("# frozen_containers_with_specs.yml\n")
+    file.write("# Generated by prepare_integration_auto_track - DO NOT add glob patterns\n")
+    file.write("# All paths must be explicit file paths\n")
+    file.write("# Generated at: #{Time.now.utc.iso8601}\n")
+    file.write("---\n")
+
+    containers.each do |container_name, config|
+      file.write("#{container_name}:\n")
+
+      workers = config['parallel_tests_workers']
+      file.write("  parallel_tests_workers: #{workers}\n") if workers
+
+      file.write("  specs:\n")
+      (config['specs'] || []).each { |spec| file.write("    - \"#{spec}\"\n") }
+
+      pc = config['parallel_count']
+      file.write("  parallel_count: #{pc}\n") if pc
+    end
+  end
+end
+
+def run_prune
+  pruner = SmartTestSelector::StaleSpecPruner.new
+  pruner.execute
+end
+
+def run_find_new
+  finder = SmartTestSelector::NewSpecFinder.new
+  categorized = finder.execute
+
+  total = categorized[:unit].size + categorized[:integration].size + categorized[:regular].size
+  exit(0) if total.zero?
+
+  categorized
+end
+
+def run_optimize(categorized_specs = nil)
+  branch = ENV['BRANCH'] || SmartTestSelector::Constants::FALLBACK_BRANCH
+
+  optimizer = SmartTestSelector::ContainerOptimizer.new(branch: branch)
+  result = optimizer.execute(categorized_specs)
+
+  # Result is now { new_containers: {...}, existing_container_additions: {...} }
+  has_changes = !result[:new_containers].empty? || !result[:existing_container_additions].empty?
+  exit(0) unless has_changes
+
+  result
+end
+
+def run_merge(optimizer_result = nil)
+  merger = SmartTestSelector::ContainerMerger.new
+
+  success = if optimizer_result
+              merger.execute(optimizer_result)
+            else
+              merger.execute_from_file
+            end
+
+  exit(1) unless success
+end
+
+def run_all
+  puts "Running full container optimization workflow..."
+  puts
+
+  # Step 1: Prune stale specs (deleted files still referenced in frozen YAML)
+  run_prune
+  puts
+
+  # Step 2: Find new specs
+  categorized = run_find_new
+
+  total = categorized[:unit].size + categorized[:integration].size + categorized[:regular].size
+  if total.zero?
+    puts "No new specs found - nothing to do!"
+    exit(0)
+  end
+
+  # Step 3: Optimize grouping (respects MAX_TOTAL_CONTAINERS limit)
+  optimizer_result = run_optimize(categorized)
+
+  has_changes = !optimizer_result[:new_containers].empty? ||
+                !optimizer_result[:existing_container_additions].empty?
+
+  unless has_changes
+    puts "No container changes needed!"
+    exit(0)
+  end
+
+  # Step 4: Merge changes into frozen file
+  run_merge(optimizer_result)
+
+  puts
+  puts "=" * 60
+  puts "Workflow complete!"
+  puts "=" * 60
+  puts
+  puts "Summary:"
+  puts "  New containers created: #{optimizer_result[:new_containers].size}"
+  puts "  Existing containers updated: #{optimizer_result[:existing_container_additions].size}"
+  puts
+  puts "Note: Changes are local only. The frozen file will be stashed for parallel workers."
+end
+
+# Main entry point
+command = ARGV[0]&.downcase
+
+case command
+when 'freeze'
+  run_freeze
+when 'prune'
+  run_prune
+when 'find_new', 'find-new', 'findnew'
+  run_find_new
+when 'optimize'
+  run_optimize
+when 'merge'
+  run_merge
+when 'all'
+  run_all
+when 'prepare_integration_auto_track', 'prepare-integration-auto-track'
+  run_prepare_integration_auto_track
+when 'help', '-h', '--help', nil
+  print_help
+else
+  puts "Unknown command: #{command}"
+  puts
+  print_help
+  exit(1)
+end

@@ -1,0 +1,59 @@
+<div id="sticky_header" rel="sticky" <%= 'data-scroll-top="true"' unless @is_purchase_order %> class="tkt-details-sticky" data-collapsed="true" data-sticky-bottom="true">
+  <%if @ticket%>
+    <div class="tickets_back">
+      <%= link_to t('header.tabs.tickets'), helpdesk_tickets_path,
+                    "data-pjax" => "#body-container"%>
+      / <%= "#<span id='ticket-display-id'>#{@ticket.human_display_id}</span>".html_safe%>
+    </div>
+  <% elsif @change %>
+    <div class="tickets_back">
+      <%= link_to t('header.tabs.changes'), itil_changes_path,
+                    "data-pjax" => "#body-container"%>
+      / <%= "#<span id='ticket-display-id'>#{@change.human_display_id}</span>".html_safe%>
+    </div>
+  <% elsif @is_purchase_order %>
+    <%= content_tag(:div, content_tag(:h3, ((t('public.approval.index')) << " - " << content_tag(:span, @parent.po_number)).html_safe, :class => "title"), :class => "approvals_header pull-left")%>
+  <%elsif @is_approval_module_mapping %>
+    <%= content_tag(:div, content_tag(:h3, t('public.approval.index').html_safe, :class => "title"), :class => "approvals_header pull-left")%>  
+  <% else %>
+    <%= content_tag(:div, content_tag(:h3, ((t('public.approval.index')) << " - " << content_tag(:span, ("#" + @parent.human_display_id))).html_safe, :class => "title"), :class => "approvals_header pull-left")%>  
+  <%end%>
+  <% if @current_view.eql?(:public_view) || (current_user && member_approval = @parent.approvals.requested_approvals.where(:member_id => current_user.id, :level_id => @parent.approval_level).first)%>
+    <% member_approval ||= @item%>
+    <% unless [:approved, :rejected, :cancelled, :peer_responded].include?(Itil::Approval::APPROVAL_TOKEN_BY_KEY[member_approval.approval_status])%>
+      
+      <div class="pull-right buttons_container approval_<%= member_approval.try(:id) %>">
+        <% force_authenticated = current_account.force_authn_for_public_url? &&
+            !check_force_authenticated_redis_key?(@parent)%>
+        <% if force_authenticated %>
+          <% request_details = @parent.is_a?(Helpdesk::Ticket) ? helpdesk_ticket_path(@parent.display_id) : itil_change_path(@parent.display_id) %>
+          <%= link_to t('itil.approvals.approve'), support_login_path(:request_details => request_details), :class => "btn" %>
+          <%= link_to t('itil.approvals.reject'), support_login_path(:request_details => request_details), :class => "btn" %>
+        <% elsif !is_assumed_user? %>
+          <%= link_to t('itil.approvals.approve'), "#", :class => "btn remark_toggle", "data-status"=> Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:approved]%>
+          <%= link_to t('itil.approvals.reject'), "#", :class => "btn remark_toggle", "data-status"=> Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:rejected]%>
+        <% end %>
+        <div class="posrel">
+          <div id="approval_form_container" class="hide">
+            <!-- dropdown menu -->
+            <% token = member_approval.generate_jwt_token(@is_delegatee) %>
+            <% approval_url = "#{public_approval_path(:id => 'token')}?value=#{token}" %>
+            <%= form_for member_approval, :remote => true, :url => approval_url, :html => { :id => "approval_form", :class => "navbar-form", :multipart => true, :method => :put } do |f| %>
+              <div class="remark_form">
+                <%= f.label :remark, required_star(t('itil.approvals.remarks.remark'))%>
+                <%= f.text_area :remark, :value => "", :placeholder => I18n.t('itil.approvals.remarks.placeholder'), :class => "required" %>
+                <%= f.hidden_field :approval_status%>
+                <%= hidden_field_tag :current_view, @current_view%>
+                <div class="clearfix form_button">
+                  <%= f.submit I18n.t('itil.approvals.send'), :class => "btn pull-right btn-primary" %>
+                  <%= link_to I18n.t('itil.approvals.cancel'), "javascript:void(0)", :id =>"cancel_approval", :class => "btn pull-right" %>
+                  </div>
+              </div>
+            <% end %>
+          </div>
+        </div>
+      </div>
+    <%end%>
+  <%end%>
+  <div class="clear"></div>
+</div>

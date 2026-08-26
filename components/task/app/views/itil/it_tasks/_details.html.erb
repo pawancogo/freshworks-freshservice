@@ -1,0 +1,89 @@
+<% 
+  group = task.group 
+  owner = task.owner
+  type = task.taskable_type.demodulize.downcase 
+  edit_task_prev = @item.is_a?(Helpdesk::Ticket) ? privilege?(:manage_tickets) : (edit_privilege?(@item) || verify_itil_tasks_permission?(@item))
+  isTicketClosed = @item.try(:closed?)
+  taskAdditionAllowed = @item.is_a?(Helpdesk::Ticket) ? privilege?(:manage_ticket_tasks) : verify_itil_tasks_permission?(@item)
+  taskModificationAllowed = (task.owner_id && task.owner_id.eql?(current_user.id)) || (task.group_id && task.group_id.in?(current_user.agent_groups.pluck(:group_id))) 
+  edit_allowed = !isTicketClosed && ((edit_task_prev && taskAdditionAllowed) || taskModificationAllowed)
+
+  ola_map = Itil::ItTasksHelper::OLA_DUE_DETAIL_MAP
+
+  task_due_warning = t(ola_map[type.to_sym][:translation_key], entity:t("admin.workflow.#{type}_new"))
+  parent_entity_due = @item[ola_map[type.to_sym][:due_value_key]]
+  task_agent = (owner ? "#{owner.name}" : t("js_translations.none"))
+  task_group = (group ? "#{group.name}" : t("js_translations.none"))
+  overdue = Time.now > task.due_date
+  ola_paused = task.ola_paused?
+%>
+<% unless task.title.blank? %>
+  <li id="task-<%= task.id %>" class="task clearfix">
+    <div>
+      <div class="task-details">
+        <%if !isTicketClosed && (taskAdditionAllowed || taskModificationAllowed)%>
+          <input type="checkbox" value="<%= task.id %>" class="toggle-task-status"
+            id="complete_task_<%= task.id %>" <%= "checked='checked'" if task.completed? %>
+            data-remote-url = <%= mark_as_completed_itil_it_task_path(
+                                    :task_id => task.id,
+                                    :module => task.taskable_type.demodulize.downcase.pluralize,
+                                    :id => @item.display_id) %>
+            data-method = 'put'
+            rel="task-toggle" class="tooltip <%= 'completed_task_checkbox' if task.completed? %>" title="<%= t('itil.it_tasks.close_task') %>" <%unless edit_task_prev || taskModificationAllowed%>disabled<%end%>/>
+          <% if task.completed? %>
+             <i class="icon-undo tooltip" title="<%= t('itil.it_tasks.open_task') %>" onclick="jQuery(this).prev().trigger('click');"></i>
+          <% end %>
+        <% end %>
+        <span rel="task-title" id="task-title-<%= task.id %>">
+          <% if Workspace.multi_workspace_mode? %>
+            <%= render partial: 'admin/workspace/logo', locals: { workspace_id: task.workspace_id, wrapper_cls: 'logo-inline ml5', css_cls: 'mini-drop' } %>
+          <% end %>
+          <b><%= "#{current_account.ticket_id_delimiter}#{task.human_display_id}" %></b>: <%= truncate(task.title.html_safe, :length => 60, :escape => false) %>
+          <br>
+          <div class="task-addtional-info">
+            <span class="task-username tooltip" title="<%= task_group %>/ <%= task_agent %>">
+                <span class="task-group"><%= task_group %></span>
+                <span class="task-agent">/ <%= task_agent %>,</span>
+            </span>
+            <span class="task-duedate ">
+              <% if ola_paused %>
+                <span class="ola-paused"><%= I18n.t('itil.task.ola_paused') %></span>
+                <i class="ficon-info_icon tooltip fsize-16" title="<%= due_status(task) %>"></i>
+              <% else %>
+                <span class="<% if (!task.completed? && overdue) %>overdue<% end %>">
+                  <%= due_status(task) %>
+                </span>
+              <% end %>
+            </span>
+            <% if (task.completed? || !ola_paused) && (parent_entity_due && task.due_date > parent_entity_due) %>
+                <i class="ficon-exclamation-outline tooltip" title="<%= task_due_warning %>"></i>
+            <% end %>
+          </div>
+          <!--span> - <%= "#{Itil::ItTask::STATUS_NAMES_BY_KEY[task.status]}" %></span-->
+        </span>
+        <%if edit_task_prev && !isTicketClosed && taskAdditionAllowed %>
+        <%= link_to_remote "", :url => itil_it_task_path(:id => params[:id], :task_id => task.id, :module => task.taskable_type.demodulize.downcase.pluralize), :method => :delete,
+              :html => { :class => "pull-right icon-trash delete_task edit_note_btn" } %>
+        <%end%>
+
+
+        <%= link_to( "", "#", 
+                  :class => "hide edit-custom-task", 
+                  :rel => "freshdialog", 
+                  :title => t("itil.task.edit_task"),
+                  :"data-classes" => "side-modal associate-modal task-custom-form",
+                  :"data-close-label" => t("cancel"),
+                  :"data-submit-label" => t("update"),
+                  :"data-reset-on-close" => "false",
+                  :"data-backdrop" => "static",
+                  :"data-target" => "#edit_form_container_#{ task.id }") %>
+
+      </div>
+      <% if edit_task_prev || taskModificationAllowed %>
+        <div id="edit_form_container_<%= task.id %>" class="edit_form_container edit-task-form ui-form hide dont-validate<%=" restrict-edit" unless edit_allowed%>" data-task-id="<%= task.id %>" data-item-id="<%= @item.display_id %>" data-item-type="<%= type.pluralize %>">
+          <div class='sloading edit-task-loader loading-small loading-block hide'></div>
+        </div>
+      <%end%>
+    </div>
+  </li>
+<% end %>

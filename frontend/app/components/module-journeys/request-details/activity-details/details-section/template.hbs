@@ -1,0 +1,164 @@
+<div class="details-panel">
+
+	{{!-- template-lint-disable no-passed-in-event-handlers --}}
+	<FormFor class="activity-details-form" data-test-id="activity-details-form" @object={{this.activity}}
+		@update={{this.formFieldChange}} @submit={{perform this.updateActivity}} as |f|>
+
+		{{#if this.isSRTypeActivity}}
+			<div class="field">
+				<label class="field-label" data-test-id="ticket-assignee-label">{{t "fs.journeys.journey_requests.activities.assigned_to"}}</label>
+				<span class="field-value ticket-assignee-value" data-test-id="ticket-assignee-value">
+					{{#if this.isTicketAssigneePresent}}
+						<span class="ellipsis" title="{{this.ticketAgentGroup}} / {{this.ticketAssignee}}">{{this.ticketAgentGroup}}</span>
+						<span class="ellipsis" title="{{this.ticketAgentGroup}} / {{this.ticketAssignee}}"> / {{this.ticketAssignee}}</span>
+					{{else}}
+						<span>{{t "fs.common.none"}}</span>
+					{{/if}}
+				</span>
+			</div>
+		{{else}}
+			{{#unless this.isApprovalTypeActivity}}
+				<f.auto-complete 
+				@ariaLabel           = {{t "fs.journeys.journey_requests.activities.assigned_to" }}
+				@searchEnabled       = {{true}}
+				@allowClear          = {{false}}
+				@renderInPlace       = {{true}}
+				@propertyName        = "assigneeId"
+				@label               = {{t "fs.journeys.journey_requests.activities.assigned_to" }}
+				@optionLabelPath     = "value"
+				@optionTargetPath    = "results"
+				@url                 = {{concat this.fetch.host this.requesterSearchUrl}}
+				@placeholder         = "-"
+				@disabled            = {{this.disableActivityEdit}}
+				@searchMessage       = {{t "fs.common.type_search" }}
+				@creatable           = {{false}}
+				@multiple            = {{false}}
+				@minSearchCharLength = {{2}} />
+			{{/unless}}
+		{{/if}}
+
+		{{#if (or this.activity.dueDate  (not this.disableActivityEdit))}}
+			<f.date-field
+			@propertyName = "dueDate"
+			@label        = {{t "fs.journeys.journey_requests.activities.due_date" }}
+			@fieldOptions = {{this.dueDateFieldOptions}}
+			@disabled     = {{this.disableActivityEdit}}
+			/>
+		{{else}}
+			<div class="field">
+				<label class="field-label" data-test-id="empty-due-date-label">{{t "fs.journeys.journey_requests.activities.due_date"}}</label>
+				<div class="field-value due-date-field-value">
+					<span data-test-id="empty-due-date-value">-</span>
+					<div class="calendar-icon-wrapper" data-test-id="calendar-icon">
+						{{svg-jar 'calendar-black' class="ember-svg size-16"}}
+					</div>
+				</div>
+			</div>
+		{{/if}}
+
+		{{! Empty div keeps grid layout: assign-to is hidden for approval, so this fills the second cell in the first row and prevents status/type from flowing into row 1 }}
+		{{#if this.isApprovalTypeActivity}}
+			<div class="field" aria-hidden="true"></div>
+		{{/if}}
+
+		<div class="field">
+			<label class="field-label" data-test-id="status-label">{{t "fs.journeys.journey_requests.activity_headers.status" }}</label>
+			<div class="field-value" data-test-id="status-value">{{this.activity.statusLabel}}</div>
+		</div>
+		<div class="field">
+			<label class="field-label" data-test-id="type-label">{{t "fs.journeys.journey_requests.activity_headers.type" }}</label>
+			<div class="field-value">
+				{{svg-jar this.activity.typeIconLabelInfo.iconName class="ember-svg size-16" data-test-id="type-icon"}}
+				<div class="activity-type-label" data-test-id="type-value">{{this.activity.typeIconLabelInfo.label}}</div>
+			</div>
+		</div>
+		<div class="field">
+			<label class="field-label mandatory-activity-label" data-test-id="mandatory-activity-label" for="mandatory-activity">
+				<input id="mandatory-activity" type="checkbox" disabled checked={{this.activity.isMandatory}} data-test-id="mandatory-activity-checkbox"/>
+				{{t "fs.journeys.journey_requests.activities.mandatory_activity" }}
+			</label>
+		</div>
+
+		{{!-- Form footer buttons --}}
+		{{#unless this.disableActivityEdit}}
+			<EmberWormhole @to={{@footerTargetId}}>
+				<f.submit class="btn btn-primary" data-test-id="activity-update-btn" disabled={{this.disableUpdateButton}}>
+					{{t "fs.form.button.update"}}
+				</f.submit>
+			</EmberWormhole>
+		{{/unless}}
+
+	</FormFor>
+
+	{{#if this.manualOverrideConfirmation}}
+		<UiComponents::UiModal::CancelConfirmation
+			@title         = {{t "fs.journeys.journey_requests.manual_override_confirmation_title"}}
+			@message       = {{t "fs.journeys.journey_requests.manual_override_confirmation_description"}}
+			@submitBtnText = {{t "fs.common.update"}}
+			@cancelAction  = {{this.closeManualOverrideConfirmation}}
+			@submitAction  = {{perform this.updateActivity this.activity true}}
+		/>
+	{{/if}}
+
+	<div class="activity-card {{if this.isActivityNotInitiated 'activity-disabled'}}" data-test-id="activity-card">
+		<div class="activity-type-icon-wrapper {{this.activity.typeIconLabelInfo.activityCardIconName}}" data-test-id="activity-type-icon-card">
+			{{svg-jar this.activity.typeIconLabelInfo.activityCardIconName class="ember-svg size-20"}}
+		</div>
+		{{#if @isUnderlyingEntityNotCreatedOrDeleted}}
+			<div class="activity-card-empty-state">
+				<div class="empty-state-msg">{{this.noEntityStateInfo.label}}</div>
+			</div>
+		{{else}}
+			<div class="activity-detailed-info">
+				{{#if this.isActivityNotInitiated }}
+					<span class="activity-title ellipsis" data-test-id="pending-activity-title">
+						{{this.activity.data.title}}
+					</span>
+				{{else}}
+					<button type="button"
+						class="btn activity-redirect-btn activity-title {{if this.disableActivityRedirection 'disable-redirect-btn'}}"
+						disabled={{this.disableActivityRedirection}} data-test-id="activity-redirect-btn" {{on 'click' @handleActivityTitleClick}}>
+						<span class="ellipsis activity-title-text" data-test-id="activity-title">
+							{{this.activity.data.title}}
+						</span>
+
+						{{#if this.showHumanDisplayId}}
+							<span class="activity-display-id" data-test-id="activity-display-id">#{{this.activity.data.humanDisplayId}}</span>
+						{{/if}}
+
+						{{#if this.showOpenEntityInNewTabIcon}}
+							{{svg-jar 'open-new-tab' class="ember-svg size-16" data-test-id="redirect-icon"}}
+						{{/if}}
+					</button>
+				{{/if}}
+
+				{{#unless (or this.isEmailTypeActivity this.isApprovalTypeActivity)}}
+					{{#if this.showAssigneeInfoInActivityCard }}
+						<div class="activity-user-info">
+							<span class="user-type-label" data-test-id="card-assigned-to-label">{{t "fs.journeys.journey_requests.activities.assigned_to" }}:</span>
+							<span class="user-name ellipsis" data-test-id="card-assigned-to-value" title={{this.activity.data.assignee.name}}>{{add-default-double-dash this.underlyingEntityAssignee}}</span>
+						</div>
+					{{else}}
+						<div class="request-users-info">
+							<div class="activity-user-info">
+								<span class="user-type-label" data-test-id="requester-label">{{t "fs.common.requester" }}:</span>
+								<span class="user-name ellipsis" data-test-id="requester-name" title={{this.activity.data.requester.name}}>{{this.activity.data.requester.name}}</span>
+							</div>
+							<span class="ellipse"></span>
+							<div class="activity-user-info">
+								<span class="user-type-label" data-test-id="requested-for-label">{{t "fs.form.requested_for" }}:</span>
+								<span class="user-name ellipsis" data-test-id="requested-for-name" title={{this.activity.data.requestedFor.name}}>{{this.activity.data.requestedFor.name}}</span>
+							</div>
+						</div>
+					{{/if}}
+				{{/unless}}
+			</div>
+		{{/if}}
+	</div>
+	{{#if (and this.disableActivityRedirection (not @isUnderlyingEntityNotCreatedOrDeleted))}}
+		<div class="sr-view-disabled-info-wrapper">
+			{{svg-jar 'alert' class="ember-svg size-16" data-test-id="alert-icon"}}
+			<span class="sr-view-disabled-msg" data-test-id="sr-view-disabled-msg">{{t (if @showFetchTicketApiError "fs.journeys.journey_requests.activities.sr_api_failure_msg" "fs.journeys.journey_requests.activities.sr_permission_denied_msg") }}</span>
+		</div>
+	{{/if}}
+</div>

@@ -1,0 +1,106 @@
+<div class="fl-items-details">
+	<% for_consumable = ((!requested_item.is_a?(Hash) && requested_item&.item&.ci_type&.is_consumable?)) %>
+	<div class="fulfil_form_headings" id="fulfil_form_assign_heading">
+		<h2><%= t('catalog.item.confirm_fulfillment') %></h2>
+		<% if for_consumable %> 
+			<%= t('catalog.item.fulfil_details_head_consumables')%>
+		<% else %>
+			<%= t('catalog.item.fulfil_details_head') %>
+		<% end %>
+	</div>
+	<% if for_consumable %>
+		<div class="fulfil_rectangle"><i class="ficon-info_icon"></i><%= I18n.t(ci_type_to_asset_type('catalog.item.fulfill_consumable_note')) %></div>
+	<% end %>
+	<div class="main-content">
+		<ul class="form-horizontal fulfill-form-fields">
+			<%= form_tag({ method: :post }, { :id => 'asset-fulfill-form' }) do %>
+				<%= hidden_field_tag "requested_item_id", (requested_item.blank? ? '' : requested_item.id) %>
+				<% unless for_consumable %>
+					<div class='fulfil_form_headings'><%= I18n.t("cmdb.items.map.asset_details")%> </div>
+					<li class="control-group  row-fluid">
+						<label class="control-label" ><%= t("cmdb.items.new.asset_state") %>    </label>
+						<div class="controls">
+							<div>
+								<%=
+								select("asset", "asset_state",options_for_select(Cmdb::CiTypeFieldValues.fetch_ci_asset_states(current_account), Cmdb::CmdbHelper::IN_USE), {:selected => Cmdb::CmdbHelper::IN_USE},{:class => "select2 field", :style => 'width:100%'})
+								%>
+							</div>
+						</div>
+					</li>
+					<li class="control-group  row-fluid" id="fl_department_<%= flow %>">
+						<label class="control-label"><%= t("cmdb.items.new.department") %></label>
+						<div class="controls">
+							<div>
+								<% if department_search_enabled? %>
+									<%= text_field_tag "asset[department_id]", nil, {id: "cmdb_config_item_department_id_#{flow}", style: 'width:100%'} %>
+									<%= render(:partial => "/itil/departments/department_scripts", :locals => { :department => (requested_item.blank? ? nil : requested_item.service_request.requested_for_user.departments.first), :id => "cmdb_config_item_department_id_#{flow}"})  %>
+								<%else %>
+									<%= select("asset", "department_id", "<option value=''>...</option>".html_safe<<options_for_select(current_account.departments.collect { |p| [p.name,p.id] }, (requested_item.blank? ? '' : requested_item.service_request.requested_for_user.department_ids.first)), {},{ :class => "select2", :id => "cmdb_config_item_department_id_#{flow}", :placeholder => t('catalog.category.item.choose')})  %>
+								<% end %>
+							</div>
+						</div>
+					</li>
+					<li class="control-group row-fluid" id="fl_used_by_<%= flow %>">
+						<label class="control-label"><%= t("cmdb.items.new.used_by") %></label>
+						<div class="controls">
+							<div>
+								<%= content_tag(:div,render(:partial => "helpdesk/shared/user_autocomplete_for_bulk", :locals => {
+								:url => search_autocomplete_requesters_path,
+								:container_name => "asset[user_id]",
+								:container_id => (requested_item.blank? ? "cmdb_config_item_user_id_update" : "cmdb_config_item_user_id"),
+								:field_class => "field",
+								:max_limit => "1",
+								:placeholder_text => I18n.t('cmdb.items.bulk_update.search_users_label'),
+								:no_match_text => I18n.t('cmdb.items.bulk_update.no_user_label'),
+								:length_exceed_text => I18n.t('cmdb.items.bulk_update.user_limit_lable'),
+								:department_selector => "#cmdb_config_item_department_id_#{flow}",
+								:selected_values => (requested_item.blank? ? {} : {id: requested_item.service_request.requested_for, value: requested_item.service_request.requested_for_user.name, info: requested_item.service_request.requested_for_user.name}).to_json
+							}))  %>
+							</div>
+						</div>
+					</li>
+					<li class="control-group  row-fluid">
+						<label class="control-label"><%= t("cmdb.items.new.assigned_on") %></label>
+						<div class="controls">
+							<div>
+								<%= content_tag :div,text_field("asset", "assigned_on_date", :id => "assigned_on_date_#{flow}", :class => "datepair date itil_default_date",:placeholder => placeholder_format, :value => account_date_format(Time.zone.now, "date")) +
+	            					text_field("asset", "assigned_on_time", :id => "assigned_on_time_#{flow}", :class => "datepair time", :placeholder => "HH:MM", :value => account_date_format(Time.zone.now, "time")), :class => "date_time_box" %>
+							</div>
+						</div>
+					</li>
+					<hr>
+				<% end %>
+				<div class="fulfil_form_headings"><%= t('catalog.item.item_stage') %></div>
+				<li class="control-group  row-fluid">
+					<label class="control-label"><%= t('catalog.item.stage') %></label>
+					<div class="controls">
+						<div class="fulfil-stage-select">
+							<%=
+							select("requested_item", "stage",options_for_select(Catalog::RequestedItem.requested_item_stage_options.reject{|stage_option| stage_option[1] == Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:cancelled]}), {:selected => Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:fulfilled]},{:class => "select2 field", 
+								:id => requested_item.blank? ? "fulfill_stage_field_update" : "fulfill_stage_field", 
+								:style => 'width:100%'})
+							%>
+						</div>
+					</div>
+				</li>
+			<% end %>
+		</ul>
+		<button type="submit" class="btn btn-primary" id="fl-assign"><%= t('cmdb.applications.list.assign') %></button>
+		<button type="reset" class="btn" id="fl-back"><%= t('cmdb.back') %></button>
+	</div>
+</div>
+<script>
+
+	// TODO: Move it to a different file while doing Consumables
+	jQuery(document).ready(function(){
+		if(jQuery("#fl_department_<%= flow %> input").val() || 
+			jQuery("#fl_department_<%= flow %> select").val()){
+    		jQuery("#fl_used_by_<%= flow %>").addClass('add_nested_used_by_fl');
+  		}
+  		jQuery("#fl_department_new, #fl_department_edit").change(function(){
+			jQuery('input[name="asset[user_id]"]').val('').trigger('change');
+			jQuery("#fl_used_by_new, #fl_used_by_edit").toggleClass('add_nested_used_by_fl',jQuery("#fl_department_<%= flow %> select").val() !== "");
+		});
+
+	});
+</script>

@@ -1,0 +1,164 @@
+<AppLayout::PageWrapper class="instance-management-page" as |section|>
+	<section.content class="configs-page-wrap config-selection-page">
+		<Admin::InstanceManagement::ConfigSets::Breadcrumbs
+			@model			= {{@model}}
+			@isMigratePage 	= {{@isMigratePage}}
+			@breadcrumbs	= {{this.breadcrumbs}}
+		/>
+
+		<StickyElement @top={{64}} @containerClassName="sticky-element relative">
+			<div class="page_layout__title-bar with-shadow">
+				<div class="flex f-align-center f-justify-space-between">
+					<div>
+						<Admin::InstanceManagement::ConfigSets::TitleBar
+							@model			= {{@model}}
+							@isMigratePage 	= {{@isMigratePage}}
+						/>
+					</div>
+					<div class="mr25 flex">
+						{{#unless @isMigratePage}}
+							<Admin::InstanceManagement::CaptureFeedback/>
+						{{/unless}}
+						{{#unless this.syncInitiated}}
+							<BasicDropdown data-test-id="more-configs-menu" @renderInPlace={{true}} @horizontalPosition="right" as |dropdown|>
+								<dropdown.trigger>
+									<UiComponents::TippyTooltip @text={{t "fs.common.aria.more_options"}}>
+										<button type="button" class="btn btn-small more-btn" aria-haspopup="true" aria-label="{{t "fs.common.aria.more_options"}}">
+											{{svg-jar "more-dots-filled" class="ember-svg size-16"}}
+										</button>
+									</UiComponents::TippyTooltip>
+								</dropdown.trigger>
+								<dropdown.content @role="menu" @class="animate-dropdown-below">
+									<div role="menu">
+										<button data-test-id="edit-config-set" type="button" role="menuitem" class="basic-dropdown-item btn-link btn-block text-left" {{on "click" this.openConfigSetModal}}>
+											{{t 'fs.common.edit'}}
+										</button>
+										<button data-test-id="delete-config-set" type="button" role="menuitem" class="basic-dropdown-item btn-link btn-block text-left" {{on "click" this.openDeleteConfigSetModal}}>
+											{{t 'fs.common.delete'}}
+										</button>
+									</div>
+								</dropdown.content>
+							</BasicDropdown>
+						{{/unless}}
+					</div>
+				</div>
+			</div>
+			<Admin::InstanceManagement::ConfigSets::SideNav
+				@configTypes 		= {{this.configTypes}}
+				@configMetaCount	= {{this.configMetaCount}}
+				@setCurrentModule 	= {{this.setCurrentModule}}
+				@selectedGroup		= {{this.selectedGroup}}
+				@selectedModule		= {{this.selectedModule}}
+				@isMigratePage		= {{@isMigratePage}}
+			/>
+		</StickyElement>
+
+		<div class="flex">
+			<Admin::InstanceManagement::ConfigSets::Configurations::List
+				@configSet            = {{@model}}
+				@selectedModule       = {{this.selectedModule}}
+				@rowSelectionCallback = {{this.onConfigSelection}}
+				@rowClickCallback     = {{this.rowClickCallback}}
+				@hasSelection         = {{this.hasSelectedRows}}
+				@onTableDataFetched   = {{this.onTableDataFetched}}
+				@selectedRowIds       = {{this.configSelection.added}}
+				@isMigratePage        = {{@isMigratePage}}
+				@selectedConfigCount  = {{get this.configMetaCount this.selectedModule.module_type}}
+			/>
+		</div>
+
+		<div class="configuration-footer">
+			<div class="pull-left mt6 {{if this.selectionExceeded 'has-error'}}">
+				{{t 'fs.instance_management.configurations.total_selected_configurations'}}:
+				<span class="ember-badge ember-badge-blue-inverse ember-badge-count">{{this.totalConfigsCount}}</span>
+				<div class="ml5 pull-right mt-1">
+					<small class="muted">({{t 'fs.instance_management.configurations.max' count=this.selectionLimit}})</small>
+				</div>
+			</div>
+			<div class="pull-right mr5">
+				{{#if @isMigratePage}}
+					<LinkTo
+						@route="admin.workspaces.migrate.config-sets.index"
+						@activeClass=""
+						class="btn">
+						{{t 'fs.common.cancel'}}
+					</LinkTo>
+				{{else}}
+					<LinkTo
+						@route="admin.instance-management.config-sets"
+						@activeClass=""
+						class="btn">
+						{{t 'fs.common.cancel'}}
+					</LinkTo>
+				{{/if}}
+				<button id="save-configs" class="btn btn-primary pull-right ml5" type="button" 
+						disabled={{this.disableSaveBtn}}
+						{{on 'click' this.addConfigs}}>
+					{{t 'fs.form.button.save_continue'}}
+				</button>
+			</div>
+		</div>
+
+		{{#if this.showConfigSetModal}}
+			<Admin::InstanceManagement::ConfigSets::Form
+				@type = 'edit'
+				@toggleModal = {{this.showConfigSetModal}}
+				@formData = {{@model}}
+				@modalTitle = {{t 'fs.instance_management.config_set.edit'}}
+				@closeModal = {{this.closeConfigSetModal}}
+				@isMigratePage = {{@isMigratePage}}
+			/>
+		{{else if this.showDeleteConfigSetModal}}
+			<UiComponents::UiModal
+				@closeOnOutsideClick = {{false}}
+				@closeOnEscape	     = {{true}}
+				@toggleModal         = {{this.showDeleteConfigSetModal}}
+				@modalTitle          = "{{t "fs.common.delete"}} {{t 'fs.instance_management.config_set.title'}}"
+				@cancelText          = {{t "fs.common.cancel"}}
+				@submitText          = {{t "fs.common.yes_delete"}}
+				@submitAction        = {{this.deleteConfigSet}}
+				@submitButtonClassBindings = {{'btn-danger'}}
+				@confirmModal        = {{true}}
+				@defaultModal        = {{false}} as |modal| >
+				<modal.header/>
+				<modal.body>
+					{{html-safe (t 'fs.instance_management.config_set.delete.confirm_msg' name = @model.name)}}
+					<br><br>
+					{{html-safe (t 'fs.instance_management.config_set.delete.note')}}
+				</modal.body>
+				<modal.footer/>
+			</UiComponents::UiModal>
+		{{else if this.showDependencyLoader}}
+			<UiComponents::UiModal
+				@closeOnOutsideClick = {{false}}
+				@closeOnEscape	     = {{false}}
+				@toggleModal         = {{this.showDependencyLoader}}
+				@modalClassBindings	 = "dependency-loader-modal"
+				@modalTitle          = ""
+				@confirmModal        = {{true}}
+				@defaultModal        = {{false}} as |modal| >
+				<modal.header/>
+				<modal.body>
+					<div class="text-center mt-20">
+						{{svg-jar "loading" class="ember-loader ember-svg size-40" role="presentation"}}
+						<h4 class="semi-bold mb10">{{t 'fs.instance_management.dependencies.computing'}}</h4>
+						<p>{{t 'fs.instance_management.dependencies.computing_desc'}}</p>
+					</div>
+				</modal.body>
+			</UiComponents::UiModal>
+		{{else if this.showDependencyModal}}
+			<Admin::InstanceManagement::ConfigSets::Dependencies
+				@configTypes 		= {{this.configTypesRawData}}
+				@addDependencies	= {{this.addDependencies}}
+				@toggleModal		= {{this.showDependencyModal}}
+				@refreshConfigTable = {{this.refreshConfigTable}}
+				@dependencyItems	= {{this.dependencyItems}}
+				@dependencyMeta		= {{this.dependencyMeta}}
+				@isMigratePage		= {{@isMigratePage}}
+				@configSetId		= {{@model.id}}
+			/>
+		{{/if}}
+	</section.content>
+
+	<InteractivityBeacon />
+</AppLayout::PageWrapper>

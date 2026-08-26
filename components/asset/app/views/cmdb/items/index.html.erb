@@ -1,0 +1,324 @@
+<% content_for :layoutType do -%>cmdb-list<%- end %>
+
+<%= stylesheet_link_tag_with_rtl :'cdn/jstree' %>
+
+<% content_for :header_title do-%>
+ <%= render :partial => "asset_filter_options", :locals => {:selected => @current_view} %>
+<%- end %>
+
+<% is_ams_and_sa_enabled = Account.current.has_features?(%i[alert_management service_awareness]) %>
+
+<% if current_user.privilege?(:admin_tasks) %>
+	<%= render :partial => "pricing_stat" %>
+<% end %>
+
+<% if show_empty_state? %>
+ <%= render :partial => "itil/shared/empty-state/empty_state", :locals => { :data => empty_state_config }%>
+<% else %>
+	<div id="sticky_header" rel="sticky" data-scroll-top = "true" class="tkt-details-sticky clearfix" data-collapsed="true" data-sticky-bottom="true">
+		<div class="title view_name floatl">		
+		</div>
+
+		<div class="buttons_container pull-right<%= show_recommended_for_you? ? ' show-recommended' : '' %>">
+					<% if (show_recommended_for_you? && !can_show_empty_state?) %>
+							<div class="hide" id="recommended-discover-assets">
+									<button type="button" class="btn ellipsis recommended-cta" id="discover-assets">
+											<%= inline_svg_tag("nav-icons/context-magic-wand.svg") %>
+											<span><%= t('cmdb.items.discover_recommended_assets') %></span>
+									</button>
+							</div>
+					<% end %>
+			<!-- View CI privilege can export -->
+			<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+			<a 	href="<%= ci_export_configure_export_path(id: "ci") %>"
+					data-target="#export_cis_modal"
+					rel="freshdialog"
+					title='<%= t(ci_type_to_asset_type("cmdb.items.ci_export")) %>'
+					data-close-label="<%= t('cancel') %>"
+					data-submit-label="<%= t('export') %>"
+					data-submit-loading="<%= t('ticket.exporting')%>..."
+					data-width="650"
+					data-classes="modal-large"
+					data-destroy-on-close="true"
+					id='export_cis'><%= t('cmdb.items.export')%></a>
+
+			<% if current_user.has_items_import_privilege? %>
+				<a href='javascript:void(0)' class='padding6 import' id='ci_import_btn'>
+					<%= t('cmdb.items.import') %>
+				</a>
+			<% end %>
+			<% if privilege?(:delete_ci) %>
+				<%= link_to t('cmdb.items.clear_trash'), "", :id => "clear_trash", :class => "padding6 margin-right hide" %>
+			<% end %>
+			<%if privilege?(:manage_ci)%>
+					<% ci_type_id = @cookie_data["ci_type_id"] || nil %>
+				<%= link_to t('cmdb.items.new.add_new_link'), new_cmdb_item_path(ci_type_id: ci_type_id), :class => "btn btn-primary add_new", :id => "ci_new_btn" %>
+			<%end%>
+		</div>
+		<div class="page-filter">
+										<div>
+										<a class="slider_btn btn ficon-filter_with_views active" href="#leftcol" data-parent="#rightCol" id="sliding"></a>
+									</div>
+					</div>
+					<div id="page-slider">
+									<div>
+												<a class="slider_btn btn-primary btn ficon-filter_with_views" data-dismiss="slider"></a>
+									</div>
+				</div>
+		<div class="clear"></div>
+	</div>
+	<div class="containerFull cmdb_container">
+		<div id="leftcol" class="ticket-leftcol cmdb-sidebar tkt-details-sticky collapsed page-sidebar-neutral"
+				data-collapsed="true" data-scroll-top="true" data-sticky-bottom="true" rel="sticky">
+			<%if current_user.agent?%>
+				<div id="asset_filter" class="text-center active">
+					<div class="content text-left">
+						<%= render :partial => "filter_options" %>
+					</div>
+				</div>
+			<%end%>
+		</div>
+
+		<div id="rightCol" class="contentCol hasRightCol cmdb-right-col-table">
+			<div class="cmdb-items-list-body">
+			<div>
+				<div id='table_load_cont'><div class='fs-animation'></div></div>
+				<div id="column_customization">
+								<a class="btn customize_btn tooltip" data-toggle="dropdown" data-original-title="<%= t('cmdb.items.customize_column.tooltip') %>"><i class="<%= classic_ui_enabled? ? 'ficon-settings' : 'ficon-edit' %>"></i></a>
+								<div class="dropdown-menu" id="column_customization_options">
+									<span class="limit_msg"><%=t("cmdb.items.column_limit")%></span>
+																					<div class="select2-search" id="search_column">
+																								<input type="text" autocomplete="off" class="select2-input" tabindex="0">
+																								<i class="ficon-search"></i>
+																								<button type="button" class="btn btn-icon btn-no-bg close-icon" id="clear_column_search">
+																									<i class="ficon-cross"></i>
+																								</button>
+																					</div>
+												<div class='list_wrapper'>
+												</div>
+												<div class='list_submit'>
+																<button class='btn btn-primary pull-right' id='apply_reorder'><%= t('cmdb.items.customize_column.apply_button') %></button>
+												</div>
+								</div>
+				</div>
+							<table id="cmdb_data_table" class="content cmdb-item-list hide">
+								<thead><tr></tr></thead>
+							</table>
+			</div>
+			</div>
+		</div>
+
+			<div id="barcodes_bulk_body" class="hide">
+					<%= stylesheet_link_tag_with_rtl :'cdn/barcode_style' ,media: 'all' %>
+					<div id="bulk_barcodes_section" class="hide">
+					</div>
+			</div>
+			<div id='bulk_error_container'>
+		<div class="hide" id="bulk_error_list"></div>
+			</div>
+	</div>
+
+
+
+	<% if Account.current.multi_workspace_mode? %>
+		<%= render partial: 'move_assets_modal', locals: { bulk_page: true } %>
+		<script type="text/javascript">
+			jQuery('document').ready(function() {
+							jQuery('#asset-move-btn').on('click', function(){
+						jQuery('#asset-convert-btns').removeClass('open');
+						var moveAssetModal = new sideModal();
+						moveAssetModal.initialize('asset-move-to-side-modal');
+				});
+			});
+		</script>
+	<% end %>
+
+	<% if show_recommended_for_you? %>
+			<%= render :partial => "recommended_features/contextual_nudge", :locals => { module_type: "assets", property: "manage_assets", redirect_link: "/admin/home?topic=helpdesk_performance" }%>
+	<% end %>
+
+	<%= javascript_tag do %>
+		if(<%= current_account.advanced_cloud_hierarchy_migration? && !current_account.itam_cloud_compute_old? && params[:filter_name].present? %>){
+			if( <%= params[:filter_name].present? && params[:filter_name] == 'cloud_discovery' %>){
+				var cookieData = {
+					"filter_name": "<%= params[:filter_name] %>",
+					"unsaved_view": "false",
+					"is_custom_column": "false"
+				}
+				cookieData["ci_type_id"] = "<%= Cmdb::CiType.computer.id %>"
+				setCookie('asset_data', JSON.stringify(cookieData), 365)
+				// clearing filter_name query param, here as we do not support for custom and default views
+				var url = new URL(window.location);
+				url.searchParams.delete('filter_name');
+				window.history.replaceState(null, '', url);
+			} 
+		}else{
+			// for the case if advanced_cloud_hierarchy_migration is disabled then from cookie we need to clear filter_name cloud_discovery
+			var cookie_data = JSON.parse(getCookie('asset_data'));
+			if(cookie_data && cookie_data.filter_name && cookie_data.filter_name == 'cloud_discovery'){
+				var cookieData = {
+					"filter_name": "all_assets",
+					"unsaved_view": "false",
+					"is_custom_column": "false"
+				}
+				setCookie('asset_data', JSON.stringify(cookieData), 365)
+			}
+		}
+	var asset_view;
+		jQuery(document).ready(function(){
+							jQuery("body").on("click","#bulk_error_list .modal-header button",function(e){
+										e.preventDefault();
+										jQuery('#bulk_error_list').remove();jQuery('.modal-backdrop').remove();jQuery("body").removeClass('modal-open');
+										jQuery('#bulk_error_container').html("<div id='bulk_error_list' class='hide'></div>");
+							});
+							jQuery("body").on("click",'#bulk_error_link_container a',function(e){
+								jQuery('#bulk_error_link_container').parent().siblings('.toast-close-button').trigger('click');
+						});
+					});
+
+	$LAB.script(LAB_URL_LIST.data_table).wait()
+		.script(LAB_URL_LIST.data_table_plugins).wait()
+		.script(LAB_URL_LIST.js_tree).wait()
+		.script(LAB_URL_LIST.itil_asset).wait(function(){
+		asset_view = new AssetView({
+									ci_types : <%= @ci_types.html_safe %>,
+			data_lang : {
+				trash_label : "<%= t('cmdb.items.trash') %>",
+				delete_ci : "<%= I18n.t('delete') %>",
+				cmdb_restore : "<%= I18n.t('cmdb.items.restore') %>",
+				perm_delete_ci : "<%= I18n.t('cmdb.items.delete_forever') %>",
+				delete_confirm_msg : "<%= I18n.t(ci_type_to_asset_type('cmdb.items.delete_confirm_msg'))%><%= is_ams_and_sa_enabled ? '\n'+I18n.t('cmdb.items.delete_assets_integration_unlink_msg') : '' %>",
+				delete_confirm_msg_with_status_page_service : "<%= I18n.t(ci_type_to_asset_type('cmdb.items.delete_confirm_msg'))%><%= is_ams_and_sa_enabled ? '\n'+I18n.t('cmdb.items.delete_assets_integration_unlink_msg') : '' %><%='\n''\n'+I18n.t('cmdb.items.delete_status_page_asset')%>",
+				trash_label_cmdb : "<%= I18n.t(ci_type_to_asset_type('cmdb.items.trash_items')) %>",
+				restore_label_cmdb : "<%= I18n.t(ci_type_to_asset_type('cmdb.items.restore_items')) %>",
+				perm_delete_confirm : "<%= I18n.t(ci_type_to_asset_type('cmdb.items.destroy_confirm_msg'))%>",
+				cleared_trash_msg : "<%= I18n.t('cmdb.items.cleared_trash_msg')%>",
+				clear_trash_confirm_msg : "<%= I18n.t(ci_type_to_asset_type('cmdb.items.clear_trash_confirm_msg'))%>",
+				delete_forever_success_msg : "<%= I18n.t(ci_type_to_asset_type('cmdb.items.delete_items')) %>",
+				search_placeholder: "<%= I18n.t('itil.search') %>",
+				delete_view_msg : "<%= I18n.t('cmdb.items.filters.delete_view_msg') %>",
+				delete_confirm_msg_for_disabledCI_with_permissions : "<%= I18n.t(ci_type_to_asset_type('cmdb.ci_type.disabled_msg')) + I18n.t('cmdb.ci_type.delete_confirm_msg') %>",
+				delete_alert_msg_for_disabledCI_WO_permissions : "<%= I18n.t(ci_type_to_asset_type('cmdb.ci_type.disabled_msg'))%>",
+				view_copy_prefix : "<%= I18n.t('cmdb.items.filters.view_copy_prefix') %>",
+				bulk_update : "<%= I18n.t('cmdb.items.bulk_update.title') %>",
+				bulk_update_hardware_warranty : "<%= I18n.t('cmdb.items.bulk_update.warranty_note_hardware') %>",
+				bulk_update_software_warranty : "<%= I18n.t('cmdb.items.bulk_update.warranty_note_software') %>",
+				bulk_update_product_select_messsage : "<%= I18n.t('cmdb.items.bulk_update.product_select_info') %>",
+				bulk_update_type_change_warning : "<%= I18n.t('cmdb.items.bulk_update.type_change_warning') %><%= is_ams_and_sa_enabled ? '\n'+I18n.t('cmdb.items.bulk_update.type_change_services_warning') : '' %>",
+				total_number_records : "<%= I18n.t('cmdb.items.bulk_update.items_selected_label') %>",
+				bulk_update_button : "<%= I18n.t('cmdb.items.bulk_update.update_button') %>",
+				bulk_updating : "<%= I18n.t('cmdb.items.bulk_update.updating_label') %>",
+				bulk_cancel_button : "<%= I18n.t('cmdb.items.bulk_update.cancel_button') %>",
+				no_match_found_msg : "<%= I18n.t('cmdb.items.customize_column.no_match_found') %>",
+				showing_label : "<%= I18n.t('cmdb.items.showing_label') %>",
+				showing_to_label : "<%= I18n.t('cmdb.items.showing_to_label') %>",
+				showing_of_label : "<%= I18n.t('cmdb.items.showing_of_label') %>",
+				save_as_label : "<%= I18n.t('cmdb.items.filters.filter_save_as_label') %>",
+							bulk_barcodes : "<%= I18n.t('cmdb.items.barcode.bulk_barcode') %>",
+							bulk_print_barcodes : "<%= I18n.t('cmbd.items.barcode.print_bulk') %>",
+				allow_popups : "<%= I18n.t('cmdb.items.barcode.allow_popups') %>",
+				barcode_unexpected_error : "<%= I18n.t('cmdb.items.barcode.barcode_unexpected_error') %>",
+				barcode_no_asset_tag_error : "<%= I18n.t('cmdb.items.barcode.barcode_no_asset_tag_error') %>",
+				moveButtonLabel: '<%= I18n.t('cmdb.items.new.move') %>',
+				assetState: {
+					in_use:             '<%= t('ci_type_fields.asset_state.in_use') %>',
+					missing:            '<%= t('ci_type_fields.asset_state.missing') %>',
+					in_transit:         '<%= t('ci_type_fields.asset_state.in_transit') %>',
+					in_stock:           '<%= t('ci_type_fields.asset_state.in_stock') %>',
+					retired:            '<%= t('ci_type_fields.asset_state.retired') %>',
+					reserved:           '<%= t('ci_type_fields.asset_state.reserved') %>'
+				}
+			},
+			is_unsaved : <%= (cookies[:asset_data] && JSON.parse(cookies[:asset_data])["unsaved_view"]) ? true : false %>,
+			cmdb_new_path : "<%= new_cmdb_item_path%>",
+			delete_ci_privilage : <%= privilege?(:delete_ci) %>,
+			default_asset_view: "all_assets",
+			is_agent : <%= current_user.agent?%>,
+			asset_filter_namespace: "cmdb",
+			update_fields_form_path : "<%= load_bulk_update_form_cmdb_items_path %>",
+			view_contact_privilege : <%= privilege?(:view_contacts) %>,
+			hardware_ci_type_id: <%= Cmdb::CiType.hardware.id %>,
+			consumable_ci_type_id: <%= Cmdb::CiType.consumable.id %>,
+			manage_ci_privilage : <%= privilege?(:manage_ci) %>,
+			export_ci_privilage : <%= privilege?(:export_ci) %>,
+			isStatuePageFeatureEnabled : <%= current_account.features_included?(:status_page) %>,
+			newVendorComponentEnabled: <%= current_account.itam_vendor_component? %>,
+			exportPrivilegedWorkSpaces: <%= current_user.privileged_workspace_from_cache[:export_ci] || [] %>,
+					view_ci_privilege : <%= privilege?(:view_ci) %>,
+			isMultiWsMode: <%= Account.current.multi_workspace_mode? %>
+					});
+					asset_view.init();
+	})
+	.script(LAB_URL_LIST.d3tree);
+
+	<% end %>
+
+<% end %>
+
+<% if current_user.has_items_import_privilege? %>
+	<div class="sideModal-wrapper hide import-items-form" id="sideModal-wrapper">
+		<a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+		<div class="sideModal">
+			<div class="import-items">
+			  	<div class="header-sideModal">
+			    	<h2 class="import-heading"><%= t(ci_type_to_asset_type('cmdb.import.import_items'))%></h2>
+			  	</div>
+			  	<div class="sideModal-content">
+			  	</div>
+				<div class="footer-sideModal">
+					<div id="import-load" class="hide">
+						<div class="sloading loading-small hide"></div>
+					</div>
+		  			<button type="reset" class="btn close-sideModal-btn"><%= t('cmdb.ci_type.cancel') %></button>
+		  			<button type="submit" class="btn btn-primary" id="cmdb_config_item_submit_csv"><%= t('cmdb.ci_type.next') %></button>
+	    			<button type="submit" class="btn btn-primary hide" id="cmdb_config_item_submit_map_fields"><%= t('cmdb.items.import') %></button>
+				</div>
+				<div id="ajax-error-list" class="hide">
+				    <div class="server-error"></div>
+				    <div id="something-went-wrong"><%=t('cmdb.applications.list.SAM_list_ajax_error')%></div>
+				    <div class="please-try-later"><%=t('cmdb.applications.list.please_try_later')%></div>
+				</div>
+			</div>
+		</div>
+	</div>
+	<script type="text/javascript">
+		jQuery('document').ready(function() {
+			var selected_ci_type_id,sidepanel = new sideModal();
+		    jQuery('#ci_import_btn').off('click').on('click',function(){
+		    	jQuery(this).addClass('disabled');
+		    	var _that = this;
+		      	jQuery.ajax({
+		        	url: '/cmdb/items_import/show_import',
+		        	type: 'GET',
+		        	dataType: 'json',
+		        	success: function(data) {
+		        		if(data.success){
+		        			sidepanel.initialize('import-items-form');
+		        			jQuery('.import-items-form .sideModal .sideModal-content').html(data.content);
+		        			jQuery('#ajax-error-list').hide();
+		        			jQuery('.import-items-form .sideModal-content,.import-items-form .footer-sideModal').show();
+		        			selected_ci_type_id = jQuery('#ci_import_btn').attr('data-ci_Type_id_import');
+					    	if(selected_ci_type_id){
+					      		jQuery('#cmdb_config_item_ci_type_id').val(selected_ci_type_id).trigger("change");
+					      	}
+		        		}
+		        		else{
+		        			window.location.href = "/cmdb/items";
+		        		}
+		        	},
+		        	error: function(err){
+		        		sidepanel.initialize('import-items-form');
+		        		jQuery('.import-items-form .sideModal-content,.import-items-form .footer-sideModal').hide();
+		        		jQuery('#ajax-error-list').show();
+		        	},
+		        	complete: function(){
+		        		jQuery(_that).removeClass('disabled');
+		        	}
+		      	});
+		    });
+		    Fjax.afterNextPage = function() {
+				sidepanel.destroy('import-items-form');
+			}
+		});
+	</script>
+<% end %>

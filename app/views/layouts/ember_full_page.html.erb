@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<%
+  ui_mode = classic_ui_enabled? ? 'classic-ui' : 'modern-ui'
+  ui_color_mode = apply_accessible_contrast? ? '' : 'override-accessible-color'
+%>
+<html class="<%= root_theme_class unless force_light_theme %>">
+  <head>
+    <title><%= h(page_title) %></title>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <%= render :partial => "layouts/shared/analytics_collector" %>
+    <!-- Bootstrap Data setup for Ember, React and Vue full page app and render component -->
+    <!-- Only render the bootstrap data setup for agents and requesters with PM access -->
+    <%= render(:partial => 'layouts/shared/bootstrap_data_setup') if current_user&.agent_or_pm_requester? %>
+
+    <%= javascript_include_tag :'cdn/ember_full_page' %>
+
+    <%# Load Modern UI Style Sheet based on the flag %>
+    <%# TODO [CLEANUP_CLASSIC_UI]: Remove the condition and keep only the modern-ui css imports once Classic UI is sunset %>
+    <% if classic_ui_enabled? == false %>
+
+      <%# ---- Contains common reset.css ---- %>
+      <link rel="stylesheet" href="<%= "#{dew_assets_path('fs-ui-common')}/assets/styles/fs-reset.css" %>" id="fs-reset-css" media="all">
+
+      <%# ---- Contains Dew 2.0 color tokens from central repo ---- %>
+      <link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/colors.css" %>"  id="dew-colors-css" media="all">
+
+      <%# ---- Contains FS specific styles in Dew 2.0 styles ---- %>
+      <link rel="stylesheet" href="<%= "#{dew_assets_path('fs-ui-common')}/assets/styles/dew/fs-dew-components.css" %>"  id="fs-dew-components-css" media="all">
+
+      <%# ---- Contains Dew 2.0 fonts & number tokens from central repo  ---- %>
+      <link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/fonts.css" %>"  id="dew-fonts-css" media="all">
+      <link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/numbers.css" %>"  id="dew-numbers-css" media="all">
+
+      <%= stylesheet_link_tag_with_rtl :'cdn/ember_full_page_layout', media: "all" %>
+    <% else %>
+      <%= stylesheet_link_tag_with_rtl :'cdn/ember_full_page_layout_old', media: "all" %>
+    <% end %>
+
+    <link rel="shortcut icon" href="<%= fav_icon_url %>" />
+    <!-- Placeholder div to avoid duplicate freshservice.js file !-->
+    <div id="freshservice-js"></div>
+    <%= javascript_include_tag :'cdn/app/support-utils' %>
+
+    <% if asset_manifest(:ember_js).key?(:vendor) %>
+      <script type="text/javascript" src="<%= asset_manifest(:ember_js)[:vendor] %>" id="vendor-js"></script>
+    <% end %>
+  </head>
+  <body class="<%= ui_mode %> <%= ui_color_mode %>">
+    <%= render :partial => "layouts/shared/user_pilot_analytics" if current_user.present? && Account.current.is_analytics_enabled? %>
+    <div id="wrap" role="main">
+      <% if itam_powered_from_d42? %>
+        <div class="d42-vue-app" id="vue-rc-overlay-container"></div>
+      <% end %>
+      <div class="content full-screen-div" id="ember-body-content"></div>
+      <%= yield %>
+    </div>
+    <% if asset_manifest(:ember_js).key?(:freshservice) %>
+      <script type="text/javascript" src="<%= asset_manifest(:ember_js)[:freshservice] %>" ></script>
+    <% end %>
+    <script type="text/javascript">
+      if(window.FW_RUM && window.FW_RUM_SSR_ADAPTER) {
+        window.FW_RUM.setContext({type : 'ember'});
+        var meta = window.FW_RUM_SSR_ADAPTER.keyMetaData;
+        window.FW_RUM.trackEventOnce('EmberLoadTime', {
+          logName: 'EmberBootTime',
+          scheduleType: 'RouteEnd',
+          meta: meta
+        }).markStart();
+      }
+      window.account_attributes = <%= get_account_attributes.html_safe %>;
+    </script>
+  </body>
+</html>

@@ -1,0 +1,1 @@
+Seeds::FixtureHandler.seed(:account, ['department_forms'])

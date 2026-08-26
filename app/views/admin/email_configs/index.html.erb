@@ -1,0 +1,223 @@
+<% admin_priv = Account.current.msp? ? current_user.privilege?(:manage_email_settings) : (current_user.is_account_admin? || current_user.privilege?(:admin_tasks)) %>
+<% is_msp = Account.current.msp? || (msp_enabled? || multi_account_msp_enabled?) %>
+<% content_for :layoutType do %>admin-page email-settings-page<% end %>
+<% content_for :helpcard do %> 
+	<%= render :partial => "helpnote" %>	
+<% end %>
+<% @migrate_list = oauth_migrate_list %>
+<% content_for :header_title do %>
+    <%# Admin > Email Settings and Mailboxes %>
+    <%= generate_breadcrumbs(params, nil, :redirect_to_admin => true, :force_admin => true, :show_button => false, :no_sticky_header => true, :page_title => t('admin.home.index.email_settings_and_mailboxes')) %>
+<% end %>
+  <%# Email Settings and Mailboxes %>
+  <%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t('admin.home.index.email_settings_and_mailboxes'), :show_button => false, :extra_buttons_html => generate_feature_buttons("multiple_emails")) %>
+  <%if Account.current.msp? && @global_email_configs.blank? %>
+    <div id="no-mailbox-template" /> 
+  <% else %>
+    <div id="emailconfig-list" class="email-settings-header">  
+      <div class="<%= 'mailbox-lead-wrapper' if !(msp_enabled? || multi_account_msp_enabled?) %>">
+        <h3 class="lead info">
+          <% if @migrate_list.presence %>
+            <div class="banner-content">
+              <span class="ficon-alert"></span>
+              <span class="banner-text"><%= sanitize t('email_configs.oauth_migration_banner'), attributes: %w(href target) %></span>
+            </div>
+          <% end %>
+          <% if Workspace.current.global_workspace? || msp_enabled? || multi_account_msp_enabled? %>
+            <%=t('email_configs.all_mailboxes')%>
+          <% else %>
+            <%=t('email_configs.all_mailboxes_for_workspace', workspace_name: Workspace.current.name )%>
+          <% end %>  
+        </h3>
+        <div class="pull-right email-settings-bcc">
+          <%= content_tag :label, "#{I18n.t('email_configs.bcc_text')}: #{truncate(Workspace.current.bcc_email, :length => 20, :omission => '...')}", :class=> 'floatl', :title => Workspace.current.bcc_email unless Workspace.current.bcc_email.blank?%>
+          <%= link_to( (Workspace.current.bcc_email.blank? ? t('email_configs.add_bcc_text') : t('email_configs.edit')), 
+                      { :controller => 'admin/account_additional_settings', 
+                        :action => "assign_bcc_email" }, 
+                      :class => "", 
+                      :"data-classes" => "modal-medium", 
+                      :rel => "freshdialog", 
+                      :title => t('email_configs.set_bcc_email_text'), 
+                      :"data-close-label" => t('cancel'),
+                      :"data-submit-label" => t('save'),
+                      :"data-target" => "#assign-bcc", 
+                      :"data-width" => "512",
+                      :id =>"bcc_add_or_edit" ) %>
+          <%= content_tag :i, "", :class => "tooltip #{font_class(:help)} email-help", :title => t('email_configs.info17')%>
+        </div>
+      </div>
+      <%if !Workspace.current.global_workspace? || (Account.current.msp? && Workspace.current.global_workspace?)%>
+      <div class="list-page">
+        <% if (msp_enabled? || multi_account_msp_enabled?) %>
+          <h4 class="sub-lead"><%= t('email_configs.support_emails') %></h4>
+        <% end %>
+        <div class="list-page-body">
+          <table class="table table-striped email-config-styled-table">
+              <% @global_email_configs.each do |email_config| %>
+                <%= render(:partial => "email_config", :locals => { :email_config =>  email_config, :migrate => @migrate_list.include?(email_config.id.to_s), can_modify_settings: admin_priv } ) %>
+              <% end %>
+          </table>
+          <%if feature?(:msp_plugin) || feature?(:multi_account_msp)%>
+            <% @departments.each do |department| %>
+              <%next if department.email_configs.blank?%>
+              </div>
+              <br/>
+              <h4 class="sub-lead"><%= department.name %></h4> 
+              <div class="list-page-body"> 
+              <table class="table table-striped email-config-styled-table">
+                  <% department.email_configs.each do |email_config| %>
+                    <%= render(:partial => "email_config", :locals => { :email_config =>  email_config, :migrate => @migrate_list.include?(email_config.id.to_s), can_modify_settings: admin_priv } ) %>
+                  <% end %>
+              </table>
+          <% end %>
+          <% end %>
+        </div>
+      </div>
+      <%end%>
+      <br/>
+      <%if Workspace.single_workspace_mode || (Account.current.msp? && Workspace.current.global_workspace?) %>
+        <%= render(:partial => "dkim_settings") %>
+      <%elsif Workspace.current.primary? && Account.current.itsm? %>
+        <div class='row-fluid ml20'>
+          <div class="span10 security-banner">
+          </div>
+        </div>
+      <%end%>
+      <div class="row-fluid">
+        <div class="span10">
+          <h5 class="lead"><%= t('email_configs.Personalized_email_replies_v2') %></h5>
+          <p class="muted lead-desc"> 
+            <%= t('email_configs.Personalized_email_replies_info_v2', :current_user_name => current_user.name, :current_account_domain => "help@#{current_account.host}" ).html_safe%>
+          </p> 
+        </div>
+        <div class="span2 align-right" id="survey_link_con">
+          <input rel="toggle" type="checkbox" id="Personalize_email" name="stop_sla_timer" data-checked-label="<%= t('email_configs.Personalized_email_replies_yes') %>" data-unchecked-label="<%= t('email_configs.Personalized_email_replies_no') %>" 
+          <%if Workspace.current.personalized_email_replies_enabled?%>
+          checked="true"
+          <%end%>/>
+        </div>
+      </div>
+      <div class="row-fluid">
+        <div class="span10">
+          <h5 class="lead"><%= t(is_msp ? 'email_configs.reply_to_tickets_v2' : 'email_configs.reply_to_tickets') %></h5>   
+          <p class="muted lead-desc"> 
+            <%= t(is_msp ? 'email_configs.reply_to_tickets_info_v2' : 'email_configs.reply_to_tickets_info', :current_user_name => current_user.name, :current_account_domain => current_account.default_email ).html_safe%>
+          </p> 
+        </div>
+        <div class="span2 align-right" id="survey_link_con">
+          <input rel="toggle" type="checkbox" id="reply_to_based_tickets" name="reply_to_based_tickets" data-checked-label="<%= t('plain_yes') %>" data-unchecked-label="<%= t('plain_no') %>" 
+          <%if Workspace.current.reply_to_based_tickets_enabled?%>
+          checked="true"
+          <%end%> />
+        </div>
+      </div>
+      <div class="row-fluid">
+        <div class="span10">
+          <h5 class="lead"><%= t(is_msp ? 'email_configs.disable_agent_forward_v2' : 'email_configs.disable_agent_forward') %></h5>   
+          <p class="muted lead-desc"> 
+            <%= t(is_msp ? 'email_configs.disable_agent_forward_info_v2' : 'email_configs.disable_agent_forward_info') %>
+          </p> 
+        </div>
+        <div class="span2 align-right" id="survey_link_con">
+          <input rel="toggle" type="checkbox" id="disable_agent_forward" name="disable_agent_forward" data-checked-label="<%= t('plain_yes') %>" data-unchecked-label="<%= t('plain_no') %>" 
+          <%if !Workspace.current.disable_agent_forward_enabled?%>
+            checked="true"
+          <%end%> />
+        </div>
+      </div>
+      <div class="row-fluid">
+        <div class="span10">
+          <h5 class="lead"><%= t('email_configs.email_spam_enabled') %></h5>   
+          <p class="muted lead-desc"> 
+            <%= t('email_configs.email_spam_enabled_info') %>
+          </p> 
+        </div>
+        <div class="span2 align-right" id="survey_link_con">
+          <input rel="toggle" type="checkbox" id="email_spam_enabled" name="email_spam_enabled" data-checked-label="<%= t('plain_yes') %>" data-unchecked-label="<%= t('plain_no') %>" 
+          <%if Workspace.current.email_spam_enabled_enabled?%>
+            checked="true"
+          <%end%> />
+        </div>
+      </div>
+    </div>
+  <% end %>
+<% if current_account.custom_mailbox_enhancements? %>
+  <div id="outgoing-error-info" class="hide"></div>
+  <div id="incoming-error-info" class="hide"></div>
+<% end %>
+
+
+<%= javascript_tag do %>
+    function update_status(status_url){
+      jQuery.ajax({
+        url: status_url,
+        type: "PUT"
+      })
+    }
+
+    jQuery(".security-banner").fsBanner({
+			content: "<%=I18n.t('email_configs.email_security_info')%>",
+			canClose: true,
+			type: 'info',
+      timeout: false
+		});
+    
+    jQuery("#Personalize_email").on('change.email_config_feature', function(){
+      if(this.checked){
+        update_status("<%= resource_locator('admin_email_configs', :personalized_email_enable) %>");
+      }
+      else{
+        update_status("<%= resource_locator('admin_email_configs', :personalized_email_disable) %>");
+      }
+    });
+
+    jQuery("#reply_to_based_tickets").on('change.email_config_feature', function(){
+      if(this.checked){
+        update_status("<%= resource_locator('admin_email_configs', :reply_to_email_enable) %>");
+      }
+      else{
+        update_status("<%= resource_locator('admin_email_configs', :reply_to_email_disable) %>");
+      }
+    });
+
+    jQuery("#disable_agent_forward").on('change.email_config_feature', function(){
+      update_status("<%= resource_locator('admin_email_configs', :toggle_disable_agent_forward) %>");
+    });
+
+    jQuery("#email_spam_enabled").on('change.email_config_feature', function(){
+      update_status("<%= resource_locator('admin_email_configs', :toggle_email_spam_enabled) %>");
+    });
+<%end%>
+
+<script type="application/javascript">
+  jQuery(document).ready(function($){	
+    var noMailboxTemplate = HBSUtils.getTemplate('email_configs/no_mailbox_template')();
+    jQuery("#no-mailbox-template").html(noMailboxTemplate);
+
+    $("#bcc_add_or_edit").click(function(){
+      var bcc_element = jQuery('#bcc_email');
+      if(bcc_element.length > 0){
+        $('#s2id_bcc_email').select2('val', bcc_element.attr('value').split(","));
+      }
+    });
+
+    // Hiding dynamic banner if oauth is enabled
+    if(!<%= @migrate_list.presence.nil? %>){
+      jQuery(".email-settings-page .dynamic-banner-container").addClass("disable-oauth-banner");
+    }
+
+    // Handling this for scroll event
+    $(window).bind("mousewheel",function(event){
+      var ele = jQuery("div#sticky_header.tkt-details-sticky.collapsed + div:empty");
+      if(ele.length){
+        ele.css("height", "0px");
+      }
+      if (event.originalEvent.wheelDelta <= 0){
+        jQuery("#Sidebar .lead.about").css("padding-top", "40px")
+      }else{
+        jQuery("#Sidebar .lead.about").css("padding-top", "48px")
+      }
+    });
+
+  });
+</script>

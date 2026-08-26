@@ -1,0 +1,328 @@
+	
+<%# @Amit-Kumar-T18418: TODO: Revamp of this page as per mocks %>
+
+<% content_for :helpcard do %>
+<%= render :partial => "helpnote" %>
+<% end %>
+<% 
+  is_service_settings_page = current_account.mee_multiple_portals_erm? 
+%>
+<% content_for :header_title do-%>
+	<% if current_account.try_portal_designer_erm? %>
+		<%= generate_breadcrumbs(params, nil, :back_url => admin_helpdesk_rebranding_index_path, :back_text => t("admin.home.index.rebranding"), :force_admin => "Admin", :show_button => false, :no_sticky_header => true, :page_title => t('admin.helpdesk_rebranding.helpdesk_settings.title')) %>
+	<% else %>
+		<%= generate_breadcrumbs(params, nil, :redirect_to_admin => true, :force_admin => "Admin", :show_button => false, :no_sticky_header => true, :page_title => t('admin.home.index.rebranding')) %>
+	<% end %>
+<%- end %>
+<%= javascript_tag do %>
+	jQuery(document).ready(function(){
+		jQuery('select').select2();
+		jQuery("#account_main_portal_attributes_portal_url").blur(function(){
+			input_url = jQuery('#account_main_portal_attributes_portal_url').val();
+			protocol_exists = !(input_url.indexOf('http://') && input_url.indexOf('https://'));
+			if(protocol_exists)
+			{
+			    get_index = input_url.indexOf("://");
+			    result_url = input_url.substring(get_index+3);
+			    jQuery('#account_main_portal_attributes_portal_url').val(result_url);
+			}
+		});
+    //disable "blank" option in time_zone select
+    jQuery("#account_time_zone option:last").addClass("select2-disabled");
+	}); 
+<% end %>
+<div id="admin-account-rebraning-page" class="rebrand-page new-rebrand-page">
+	<%= form_for @account, :url => { :action => 'update' },
+									:html => { :multipart => true ,
+											   :method => :put,
+											   "data-rebrand-form" => true,
+											   :id => "edit_form", :class => "form-inline portal-rebrand-form", :rel=> "validate"  } do |f| %>
+	<% if current_account.try_portal_designer_erm? %>
+		<%= generate_breadcrumbs(params, f, :submit_text => "account.save", :ignore_path => true, :cancel_url => admin_helpdesk_rebranding_index_path, :cancel_text => "account.cancel", :page_title => t('admin.helpdesk_rebranding.helpdesk_settings.title')) %>
+	<% else %>
+		<%= generate_breadcrumbs(params, f, :submit_text => "account.save", :ignore_path => true, :redirect_to_admin => true, :cancel_text => "account.cancel",:force_admin => "Admin", :page_title => t('admin.home.index.rebranding')) %>
+	<% end %>
+
+	<%= error_messages_for :account, id: 'errorExplanation', class: 'errorExplanation' %>
+	
+	<div class="row-fluid">
+		<%= f.fields_for :main_portal do |portal| %>
+			<h3 class="rebrand-head-text top-space-none dark"><%= I18n.t("account.settings") %></h3>
+			<div>
+					<div class="fields">
+						<div class="control-group">
+							<%= portal.label :name, I18n.t('account.helpdesk_name'), :class => "control-label" %>
+							<div class="controls">
+								<%= portal.text_field :name, :class => "text required auto portal_input", :size => "50" %>
+								<span class="help-block">
+									<%= I18n.t(:'helpdesk.rebranding.name.info') %>
+								</span>
+							</div>
+						</div>
+						
+						<% if Rails.env.staging? && Account.current.skip_portal_cname_chk? %>
+							<div class="control-group">
+								<%= portal.label :portal_url, I18n.t('account.helpdesk_url'), :class => "control-label" %>
+								<div class="controls">
+									<label class="overlabel url_rebrading" for="account_main_portal_attributes_portal_url">
+										<%= I18n.t('account.service_desk_url_placeholder') %>
+									</label>
+
+									<div class="input-prepend">
+										<span class="add-on">https://</span>
+										<%= portal.text_field :portal_url, :class => "text auto url_without_protocol",
+										"data-domain" => Helpdesk::HOST[Rails.env.to_sym], :size => "50" %>
+									</div>
+
+									<div class="help-block">
+										<%= sanitize(I18n.t('account.info2_with_cname_verification', full_domain: @account.full_domain, domain_ownership_txt: @account.domain_ownership_txt))%>
+									</div>
+								</div>
+							</div>
+						<% else %>
+							<%= render :partial => "/admin/shared/fcm", locals: { portal: portal, item: @account.main_portal_from_cache, required: false } %>
+						<% end %>
+
+						<%# --- Module name/label customization (Pirate language support only for en) --- %>
+						<% if feature?(:multi_language) && @account.pirate_language? && @account.language.eql?(I18n.default_locale.to_s) %>
+							<div class="control-group module-customization-field">
+								<div class="control-label">
+									<%= I18n.t(:'account.label_customization') %>
+								</div>
+								<div class="controls">
+
+									<div class="module-customization">
+										<div class="module-information">
+											<%= I18n.t(:'account.manage_custom') %>
+										</div>
+										<div class="customize_button">
+											<%= link_to I18n.t("accounts.multilingual_support.manage_custom"), module_name_customization_path, class: "btn btn-bold" %>
+										</div>
+									</div>
+								</div>
+							</div>
+						<% end %>
+
+						<% supported_languages_size = @account.account_additional_settings_from_cache.supported_languages.size %>
+						<div class="control-group">
+							<%= portal.label :language, 
+										"#{feature?(:multi_language) && supported_languages_size > 0 ? I18n.t('account.languages') : I18n.t('account.primary_language')}",
+										:class => "control-label"  
+							%>
+							<div class="controls">
+								<div class="language-selection-wrapper clearfix">
+										<% if feature?(:multi_language) && supported_languages_size > 0 %>
+											<div class="language-display">
+												<div class="lang-wrapper">
+													<div class="control-label primary-lang fsize-12">
+														<% if is_service_settings_page %>
+															<%= "#{I18n.t('account.primary_language_v2')} "%>
+														<% else %>
+															<%= "#{I18n.t('account.primary_language')} "%>
+														<% end %>
+													</div>
+													<div class="mt5 clear"><%= Language.by_code(@account.language).name %></div>
+												</div>
+												<div class="lang-wrapper sub-lang">
+													<% if is_service_settings_page %>
+														<div class="control-label fsize-12"> <%= "#{I18n.t('account.supported_languages_v2', :count => supported_languages_size)} "%></div>
+													<% else %>
+														<div class="control-label fsize-12"> <%= "#{I18n.t('account.supported_languages', :count => supported_languages_size)} "%></div>
+													<% end %>
+													<div class="secondary-languages"  > <%= languages_listing(portal_languages_objects) %></div>
+												</div>
+											</div>
+										<% else %>
+											<div class="language-display">
+												<%= portal.select :language, I18n.available_locales_with_name , 
+															{ :selected =>  @account.main_portal.language.to_sym() },
+															{ :class => "select2 input-medium" } 
+												%>
+											</div>
+										<% end %>
+										<% if @account.features_included?(:multi_language) %>
+											<div class="manage-link">
+												<% if is_service_settings_page %>
+													<%= link_to I18n.t("accounts.multilingual_support.manage_languages_v2"), manage_languages_path, class: "btn btn-bold" %>
+												<% else %>
+													<%= link_to I18n.t("accounts.multilingual_support.manage_languages"), manage_languages_path, class: "btn btn-bold" %>
+												<% end %>
+											</div>
+										<% end %>
+											<%# if feature?(:multi_language) && @account.account_additional_settings_from_cache.supported_languages.size > 0 %>
+												<!-- <div class="control-label mt5"> <%#= "#{t('account.supported_languages', :count => @account.supported_languages.size)}: "%></div> -->
+											<%#end%>			
+								</div>
+							</div>
+						</div>
+						
+						<%= f.fields_for :account_additional_settings do |settings| %>
+							<div class="control-group">
+								<% if is_service_settings_page %>
+									<%= settings.label :date_format, I18n.t('account.date_format_v2'), :class => "control-label"  %>
+								<% else %>
+									<%= settings.label :date_format, I18n.t('account.date_format'), :class => "control-label"  %>
+								<% end %>
+								<div class="controls">
+
+									<% options_for_dateformat = []%>
+									<% 	AccountConstants::DATEFORMATS.invert.each do |format, val| 
+											options_for_dateformat.push([I18n.t("account.#{format}"),val])
+										end
+									%>
+									<%= settings.select :date_format, options_for_dateformat, {}, {}%>
+									<span id="sample_date"></span>
+				 				</div>
+							</div>
+
+							<!-- Not using settings for TIME FORMAT here as we are pushing this as account param -->
+							<!-- But adding it here to ensure it comes after DATE FORMAT -->
+							<div class="control-group">
+								<% if is_service_settings_page %>
+									<%= f.label :time_format, I18n.t('account.time_format.label_v2'), :class => "control-label"  %>
+								<% else %>
+									<%= f.label :time_format, I18n.t('account.time_format.label'), :class => "control-label" %>
+								<% end %>
+								<div class="controls">
+									<% options_for_timeformat = []%>
+									<% FsTimeFormat::TIME_FORMATS.values.each do |format|
+											options_for_timeformat.push([I18n.t("account.time_format.#{format}"),format])
+										end
+									%>
+									<%= select(:account, :time_format, options_for_timeformat, { selected: @account.time_format }) %>
+									<span id="sample_time"></span>
+				 				</div>
+							</div>
+
+							<div class="control-group">
+								<%= settings.label :currency_symbol, I18n.t('account.currency'), :class => "control-label"  %>
+								<div class="controls">
+									<%= settings.select :currency_symbol, AccountConstants.supported_currencies %>
+				 				</div>
+							</div>
+
+						<%end%>	
+
+						<div class="control-group">
+							<% if is_service_settings_page %>
+								<%= f.label :time_zone, I18n.t('account.time_zone_v2'), :class => "control-label"  %>
+							<% else %>
+								<%= f.label :time_zone, I18n.t('account.time_zone'), :class => "control-label" %>
+							<% end %>
+							<div class="controls">
+								<%= f.time_zone_select :time_zone, ActiveSupport::TimeZone.all %>
+					 		</div>
+						</div>
+						<div class="control-group">
+							<% if is_service_settings_page %>
+								<%= f.label :ticket_display_id, I18n.t('account.next_ticket_id_v2'), :class => "control-label" %>
+							<% else %>
+								<%= f.label :ticket_display_id, I18n.t('account.next_ticket_id'), :class => "control-label" %>
+							<% end %>
+							<div class="controls">		    	
+								<%= f.text_field :ticket_display_id, :value => @account.get_ticket_display_id, :class => "text number auto required", :size => "15" %>
+								<div class="help-block"><%=I18n.t('account.info4')%></div>
+					  		</div>
+						</div>
+						<% if @account.er_show_all_tickets? %>
+							<%= f.fields_for :account_additional_settings do |settings| %>
+								<div class="control-group">
+									<div class="controls merged-ticket-wrapper">
+										<label class="checkbox merge-ticket-label">
+											<%= settings.check_box :show_all_tickets, aria: { describedby: "merge-ticket-help" } %>
+											<span class="merge-ticket-title"><%= I18n.t('account.tickets_reports_label') %></span>
+										</label>
+										<div class="merge-ticket-helpnote" id="merge-ticket-help">
+											<%= I18n.t('account.tickets_reports_note') %>
+										</div>
+									</div>
+								</div>
+							<% end %>
+						<% end %>
+					</div>
+			</div>
+	  		<div class="fields row-fluid">
+          <div class="control-group">
+            <label class="control-label dark"><%= I18n.t('account.portal_rebrand.rebrand') %></label>
+			<%# TODO [CLEANUP_CLASSIC_UI]: Remove the conditional span below once Classic UI is deprecated and DEW is globally enforced %>
+			<% if current_account.emb_modern_ui_switcher? && classic_ui_enabled? %>
+				<span class="new-tag"><%=t('common_js_translations.new')%></span>
+			<% end %>
+            <div class="controls">
+              <%= link_to t('admin.products.portal.customize_branding'), portal_preference_path,
+                          :class => "btn btn-bold", :rel => "customize-portal" %>
+            </div>
+          </div>
+					<% if !current_account.try_portal_designer_erm? %>
+						<div class="control-group">
+							<label class="control-label dark"><%= I18n.t("admin.products.portal.requester_portal") %></label>
+							<div class="controls">
+								<%= link_to t("admin.products.portal.customize_portal"), customize_portal_path(@account.main_portal_from_cache),
+									:class => "btn btn-bold", :rel => "customize-portal" %>
+
+								<span class="inline help-block">
+									<%= I18n.t("account.last_published", last_published: distance_of_time_in_words_to_now(portal_published_date(@account.main_portal_from_cache))) %>
+								</span>
+							</div>
+						</div>
+					<% end %>
+          <div class="control-group">
+            <label class="control-label"><%= I18n.t("admin.products.portal.helpdesk_phone") %></label>
+            <div class="controls">
+              <label class="overlabel contact_info_overlay" for="contact_info_text">eg: +1 (877) 485-0317</label>
+              <input name="account[main_portal_attributes][preferences][contact_info]" id="contact_info_text" value="<%=%Q(#{portal_pref(@account.main_portal_from_cache, :contact_info)}) %>" class="text auto portal_input" size="50" />
+              <% if @account.main_portal_from_cache[:preferences][:contact_info].blank? && !@account.freshcaller_linked? %>
+                <div class="mt5 help-block">
+                  <span class="mr10"><%=I18n.t('admin.freshcaller.no_number')%></span><a target="_blank" href="/admin/phone"><%=I18n.t('admin.freshcaller.try')%></a>
+                </div>
+              <% end %>
+            </div>
+          </div>
+			</div>
+		<% end %>
+	</div>
+
+	<hr>
+	<div class="row-fluid itil-hide">
+  		<input type="hidden" name="redirect_option" id="redirect_option" value="" />
+		<%= link_to "#{I18n.t('account.cancel')}".html_safe, "/admin/home", :class => "btn floatl" %>
+		<%= submit_tag I18n.t('account.save'), :class => 'btn btn-primary pull-right', :id => 'account_submit' %>
+	</div>
+	
+<% end %>
+</div>
+<% content_for :onload_script do %>
+
+	DATE_FORMATS_BINDING = <%= AccountConstants::DATEFORMATS.to_json.html_safe%>
+
+	var set_default_date = function(element){
+		var date_format = DATE_FORMATS[DATE_FORMATS_BINDING[element.val()]]['filter_format']
+		jQuery("#sample_date").html("<span class='muted'>"+moment(new Date()).format(date_format)+"</span>");
+	}
+
+	jQuery("#account_account_additional_settings_attributes_date_format").on("change",function(){
+		set_default_date(jQuery(this));
+	}).trigger('change');
+
+	jQuery("[data-rebrand-form]").on("change", function(ev){
+		var target = jQuery(ev.target);
+		if(target.attr('data-loadedScript'))
+		{
+			target.removeAttr('data-loadedScript');
+		}
+		else
+		{
+			jQuery(this).data('formChanged', true)
+		}
+	})
+	jQuery(document).on("click", "[rel=customize-portal]", function(ev){
+		var form = jQuery(this).parents('form:first')
+		if(form.data('formChanged')){
+			ev.preventDefault()
+			if(confirm("You have unsaved changes in your form. Do you want to save and continue?")){
+				jQuery("#redirect_option").val("admin_portal_template")
+				form.submit()
+			}
+		}
+	})
+<% end %>

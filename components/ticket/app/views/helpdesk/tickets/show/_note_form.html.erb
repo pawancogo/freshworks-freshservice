@@ -1,0 +1,137 @@
+<!-- autocompleter class is used when domain based filter the search results feature is enabled -->
+<%= javascript_tag do %> 
+  function lookup(searchString, callback) { 
+    new Ajax.Request('<%=search_autocomplete_agents_path%>?q='+encodeURIComponent(searchString),
+      { 
+        method : "GET",
+        onSuccess: function(response) {
+          var choices = [];
+          response.responseJSON.results.each(function(item){
+            choices.push([item.value +" <"+item.id+">", item.value +" <"+item.id+">" ]);
+          });                                             
+          callback(choices);
+        } });
+    }
+  var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 30}), cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+<% end %>
+
+<div class="request_panel" id="<%=cntid%>" style="display:none;" rel="emitter" data-node-name="agent_replying">
+  <%= form_for note, :url => note_helpdesk_ticket_conversations_path(@ticket), :html => {
+                      :multipart => true,  
+                      :id => "HelpdeskNotes",
+                      :rel => 'note_form', 
+                      "data-panel" => cntid,
+                      "data-domhelper-name" => "submitNote",
+                      "data-show-pseudo-reply" => 'true',
+                      "data-destroy-editor" => 'true',
+                      "data-fetch-latest" => 'true',
+                      "data-cnt-id" => cntid,
+                      "data-domain-based-filter" => true
+                    } do |f| %>
+    <%= content_tag( :div, t("ticket.note_form.form_title"), :class => "form_title" ) %>
+    <div class="list_agents_replying" class="hide"></div>
+    <%= f.error_messages %>
+    <ul class="ui-form dont-validate botm-space">
+
+      <li class="inline-field field notify_agent" data-domhelper-name="to_emails">
+        <label class="notify mailaddr-label from" for="helpdesk_note_to_emails">
+          <%= t("ticket.note_form.notify_agents") %>:
+        </label>
+        <div class="email_container add_select2_custom">
+            <input type='text' id="helpdesk_note_to_emails" name="helpdesk_note[to_emails]" />
+          <script type="text/javascript">
+            <% responder_email = (@ticket.responder && @ticket.responder_id != current_user.id) ? ["#{@ticket.responder.name} <#{@ticket.responder.email}>"] : nil %>
+            new Autocompleter.DomainBasedSearch("helpdesk_note_to_emails", cachedLookup, $A(<%= responder_email&.map{|item|[item, item]}.to_json.html_safe %>), {frequency: 0.1, acceptNewValues: true,allowSpaces: true,separatorRegEx:/;|,/});
+          </script>
+        </div>
+      </li>
+
+      <li class="inline-field field clearField message">
+        <%= render :partial => 'helpdesk/tickets/show/editor_insert_buttons', :locals => { :cntid => cntid } %>
+        <%= f.fields_for(:note_body, Helpdesk::NoteBody.new) do |ff| %>
+          <%= ff.text_area :body_html, :class => "body_html required required_redactor", :id => "#{cntid}-body", :"data-wrap-font-family" => true, :"data-domhelper-name" => "#{cntid}-body" %>
+        <% end %>
+      </li>
+      <li class="inline-field field continous file_size_alert hide" id="file_size_alert_<%= cntid %>">
+        <span class="alert-text"><%= t('helpdesk.tickets.note.not_added') %></span>
+        <%= t('helpdesk.tickets.note.attachment_size.exceed', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+      </li>
+      <li class="inline-field field attachment-options continous" id="attachment-options-note">
+          <% unless local_assigns[:no_attachments] %>
+          <%= render :partial => "/helpdesk/tickets/show/attachment_form", :locals => { :attach_id => id , :nsc_param => "helpdesk_note" } %>
+          <% end %>
+      </li>
+    </ul> 
+    <%= f.hidden_field :source , :value => Helpdesk::Note::SOURCE_KEYS_BY_TOKEN["note"]%>
+    <%= hidden_field_tag(:page , params[:page], :id=>:page  ) unless params[:page].nil? %>
+
+    <%if current_user.privilege?(:reply_ticket, @ticket)%>
+      <div id="toggle-note-visibility" class="dropdown toggle-dropdown">
+        <input type="hidden" name="helpdesk_note[private]" id="toggle_note_value_hidden" value="1"/>
+        <input type="checkbox" id="toggle_note_value" value="1" class="hide" data-domhelper-name="noteType" checked="checked"/>
+        <a href="#" id="note_vis_dropdown" class="dropdown-toggle drop-right" role="button" data-toggle="dropdown">
+          <i class="ficon-private note_icon"></i>
+          <span><%= t("helpdesk.tickets.note.private_note") %></span>
+        </a>
+        <ul aria-labelledby="note_vis_dropdown" class="dropdown-menu" id="toggle_note_dropdown_list" role="menu">
+          <li data-filter='private' id="toggle_note_private" class="active toggle_note_option">
+            <a href="javascript:void(0);" class="active">
+              <i class="pull-left ficon-private note_icon"></i>
+              <div class="pull-left note_details">
+                <span class="note_type"><%= t("helpdesk.tickets.note.private_note") %></span>
+                <span class="note_desc"><%= t("helpdesk.tickets.note.private_note_tip") %></span>
+              </div>
+            </a>
+          </li>
+          <li data-filter='public' id="toggle_note_public" class="toggle_note_option toggle-button">
+            <a href="javascript:void(0);">
+              <i class="pull-left ficon-public note_icon"></i>
+              <div class="pull-left note_details">
+                <span class="note_type"><%= t("helpdesk.tickets.note.public_note") %></span>
+                <span class="note_desc"><%= t("helpdesk.tickets.note.public_note_tip") %></span>
+              </div>
+            </a>
+            </li>
+        </ul>
+      </div>
+    <%end%>
+
+    <div class="ticket-convo-editor note"></div>
+
+    <div class="btn-toolbar">
+      
+      <span class="btn-group">
+        <button class="btn cancel_btn reply_agent_collision" data-show-pseudo-reply='true' data-cnt-id='<%= cntid %>'>
+          <%= t('cancel') %>
+        </button>
+      </span>
+      <span class="btn-group <% if privilege?(:edit_ticket_properties,@ticket) %>dropup<%end%>">
+        <button class="btn btn-primary submit_btn reply_agent_collision has_attachment_form"
+            data-public-text="<%= t('ticket.note_form.add_public_note') %>" 
+            data-default-text="<%= t('ticket.note_form.add_private_note') %>" >
+          <span rel="text"><%= t('ticket.note_form.add_private_note') %></span>
+          <% if privilege?(:edit_ticket_properties,@ticket) %>
+            <button type="button" class="btn btn-primary dropdown-toggle dialog-btn" data-toggle="dropdown" href="#">
+              <span class="caret"></span>
+            </button>
+          <% end %>
+        </button>
+        <% if privilege?(:edit_ticket_properties,@ticket) %>
+        <ul data-menu-hover-in='li' data-menu-trigger="a" data-domhelper-name="conversation-send-status" id="conversation_note" class="menuselector dropdown-menu custom_statuses pull-right">
+          <%
+          ticket_statuses = current_account.ticket_status_values_from_cache.reject{|status| status.status_id == 2 }
+          %>
+          <% ticket_statuses.each do |status| %>
+          <li>
+            <a href="#" rel="custom-reply-status" data-status-name='<%= status.name %>' data-cnt-id='<%=cntid%>' data-status-val='<%= status.status_id %>' data-domhelper-name="<%= status.status_id %>" class="reply_agent_collision has_attachment_form" >
+              <%= sanitize(t('ticket.note_form.add_and_set_as', :status => (Helpdesk::TicketStatus.translate_status_name(status)))) %>
+              </a>
+            </li>
+            <% end %>
+          </ul>
+        <% end %>
+      </span>
+    </div>
+  <% end %>
+  <div class="clear"></div>
+</div>

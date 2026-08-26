@@ -1,0 +1,108 @@
+<% content_for :layoutType do -%>department-details<%- end %>
+<% content_for :sidebar do %>
+  <%= render :partial => "helpnote" %>
+<% end %>
+<% content_for :header_title do %>
+    <%= generate_breadcrumbs(params, nil, :page_title => CGI.unescapeHTML(@item.name), :no_sticky_header => true, :show_button => false, :title => msp_content_change('itil.department.index'), :back_text => msp_content_change('itil.departments.title')) %>
+<% end %>
+
+<div class="department_home">
+    <% extra = "#{link_to(t('delete'), @item , :method => 'delete', :"freshdialog-confirm" => msp_content_change('itil.departments.info1'), :"data-title" => msp_content_change('itil.departments.delete_department'), :"data-targetid" => "delete-warning", :class => 'btn left_margin')}".html_safe if privilege?(:delete_department) %>
+    <%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => CGI.unescapeHTML(@item.name), :show_delete_button => false, :extra_buttons_html => extra, :title => msp_content_change('itil.department.index')) %>
+    <% arr = get_department_field_values %>
+    <div class="department-container">
+        <% arr.each_with_index do |obj, index|
+           unless obj[:value].blank? %>
+            <%if(index % 2 == 0)%>
+                <div class="clearfix">
+            <% end  %>
+              <div class="pull-left">
+                <div><b><%=obj[:label] %></b></div>
+                <pre><%=obj[:value] %></pre> 
+                  <% unless obj[:email].blank? %>
+                      <div><%=obj[:email] %></div> 
+                  <% end%>
+              </div>
+              <%if index % 2 != 0 || index == arr.size-1  %>
+                </div>
+              <%end%>
+          <% 
+          end 
+        end %>
+    </div>
+
+    <div class="mt20">
+        <h4><%= t('itil.departments.members')%></h4>
+        <%= render :partial => "add_member", :locals => {:item => @item, :department_users => @department_users}%>
+    </div>
+</div>
+
+<%= javascript_tag do %>
+jQuery(document).ready(function(){
+var isManagePermAvail=<%= privilege?(:manage_department) %>;
+if(!isManagePermAvail){
+  jQuery(".btn.btn-primary").hide()
+  }
+});
+<%end%>
+
+<% content_for :onload_script do %>
+jQuery("#department_users").autocomplete({
+    source: function (request, response) {
+        jQuery.ajax({
+            url: "/search/autocomplete/requesters",
+            data: {
+                q: request.term
+            },
+            success: function (data) {
+
+                response(jQuery.map(data.results,
+                    function (item) {
+                        return {
+                            name: item.value,
+                            id: item.id,
+                            email: item.details
+                        }
+                    }));
+            }
+        });
+    },
+    select: function (event, ui) {
+        var user_id = "user_" + ui.item.id;
+        if (jQuery("#" + user_id).length == 0) {
+            jQuery(".depart-user-list tbody").prepend("<tr class='user_record new-record' id=" + user_id + "></tr>");
+            var str = "";
+            var userLink = '/users/'+ ui.item.id;
+            str += "<td><a class='user_name ellipsis' target='_blank' href='"+ userLink +"'>"+ escape_tags(ui.item.name) +"</a></td>" 
+            str += "<td>" + escape_tags(ui.item.email) + "</td>"
+            str += "<td>" + "<%= t('itil.departments.unsaved')%>" + "</td>"
+            str += "<td class='over_lay'><a href='#' onclick='remove_element(" + ui.item.id + ")' class='icon-minus'>&nbsp;</a></td>";
+            jQuery("#" + user_id).html(str);
+            jQuery("#member_form_submit").attr("disabled", false);
+            var user_arr = jQuery("#member_id").val().split(',');
+            user_arr.push(ui.item.id);
+            jQuery("#member_id").val(user_arr.join(','));
+        } else {
+            alert("Member already exist");
+        }
+    },
+    open: function () {
+        jQuery(this).removeClass('ui-corner-all');
+    }
+}).data("ui-autocomplete")
+    ._renderItem = function (ul, item) {
+        return jQuery("<li></li>")
+            .data("ui-autocomplete-item", item)
+            .append("<a>" + escape_tags(item.email) + "</a>")
+            .appendTo(ul);
+}
+
+
+jQuery("#department_users").bind("keydown", function (ev) {}).trigger("keydown");
+
+jQuery("#add_member_btn").bind("click", function(e){
+  jQuery(".add-member-link a").trigger("click");
+  jQuery(this).fadeOut();
+});
+
+<%end%>

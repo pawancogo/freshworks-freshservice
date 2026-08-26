@@ -1,0 +1,92 @@
+<div class="widget hide inactive mkp_placeholder <%= placeholder %> errMsg">
+  <div class="alert alert-error">
+    <%= t('marketplace.apps_unavailable') %>
+  </div>
+</div>
+<div class="widget hide mkp_placeholder <%= placeholder %> apps">
+  <h3 class="widget_title"><%= t("marketplace.apps") %></h3>
+  <div class="content">
+  </div>
+</div>
+<%= javascript_tag do %>
+!(function($) {
+  jQuery(document).ready(function(){
+  var hasConnectorAppsFeature = <%= current_account.features_included?(:connector_apps) %>;
+
+  if(window.mkpAdapter !== undefined) {
+    window.mkpAdapter.eventAPI = new EventAPI();//fix for pjax issue
+    InterfaceAPI.prototype.initialize = window.mkpAdapter.interfaceAPI.originalInitialize;
+    window.mkpAdapter.interfaceAPI = new InterfaceAPI();
+  }
+  var appLocation = '<%= placeholder %>';
+  window.marketplace_attributes = window.marketplace_attributes || <%=fetch_marketplace_attributes.html_safe%>;
+  window.mkpAdapter = window.mkpAdapter || new MarketplaceAdapter();
+  window.mkpManager = window.mkpManager || new MarketplaceManager(mkpAdapter.getAdapter(page_type));
+  window.mkpAppManager = window.mkpAppManager || new MarketplaceApp({placeholder : appLocation});
+  
+  window.mkpManager.getApps({ location: appLocation })
+  .then(function(_apps) {
+    if (window.marketplace_attributes.workspace_level_app_installation_enabled) {
+      var workspaceId = <%= defined?(workspace_id) ? workspace_id : 'null' %>
+      var isAccountAndWorkspaceLevelAppPlaceholder = MarketplaceConstants.APP_PLACEHOLDER_CATEGORIES.accountAndWorkspaceLevelAppPlaceholder.includes(appLocation);
+
+      _apps = _apps.filter(function(app) {
+        return !app.appInstance.workspaceId || (isAccountAndWorkspaceLevelAppPlaceholder && app.appInstance.workspaceId === workspaceId)
+      });
+    }
+
+    var hasConnectorApp = _apps.some(function(app) { return window.CONNECTOR_APPS_IDS.includes(app.id); });
+    if(hasConnectorApp && !hasConnectorAppsFeature) {
+      _apps = _apps.filter(function(app) { return !window.CONNECTOR_APPS_IDS.includes(app.id); });
+    }
+    processAppsData(_apps);
+  }).catch(function(error) {
+      $('.mkp_placeholder.'+ appLocation +'.errMsg').removeClass("hide");
+    }
+  );
+
+  function processAppsData(_apps){
+    if(_apps.length) {
+      $('.mkp_placeholder.'+ appLocation +' > .content').html(window.mkpAppManager.renderApps(_apps, appLocation));
+      if(!!window.MSInputMethodContext && !!document.documentMode){
+        $('.mkp_placeholder.'+ appLocation +'.apps').removeClass("hide");
+        setTimeout(function(){
+          if(!$(".mkp_placeholder."+ appLocation +" > .content .widget:not('.default_app')").length)
+            $('.mkp_placeholder.'+ appLocation +'.apps').addClass("hide");
+        },3000);
+      }
+      if(appLocation.includes('top_navigation')) {
+        if(_apps.length <= MarketplaceConstants.MAX_TOP_NAV_APPS) {
+          $('.mkp_placeholder.'+ appLocation +' > .content li').insertBefore($(".widget.mkp_placeholder."+ appLocation +".errMsg"));
+        }
+        else {
+          if(appLocation == 'asset_top_navigation') {
+              $(document).ready(function(){
+                $('li.top-nav-apps-placeholder').show();
+                $('.mkp_placeholder.'+ appLocation +' > .content li').removeClass('tooltip')
+                $('.top-nav-apps-placeholder ul').append($('.mkp_placeholder.'+ appLocation +' > .content li'));
+              });
+            } else {
+              $(document).ready(function(){
+                $(".top-nav-more-placeholder ul").append($('.mkp_placeholder.'+ appLocation +' > .content li'));
+              });
+            }
+          }
+      }
+      else if (appLocation == 'ticket_conversation_editor') {
+        $(document).ready(function(){
+          $(".ticket-convo-editor").append($('.mkp_placeholder.'+ appLocation +' > .content li'));
+        });
+      }
+      else if (appLocation == 'new_ticket_description_editor') {
+        $(document).ready(function(){
+          $("#ticket-description-editor").append($('.mkp_placeholder.'+ appLocation +' > .content li'));
+        });
+      }
+      else if($(".mkp_placeholder."+ appLocation +" > .content .widget:not('.default_app')").length)
+        $('.mkp_placeholder.'+ appLocation +'.apps').removeClass("hide");
+    }
+  }
+  })
+})(window.jQuery);
+<% end %>

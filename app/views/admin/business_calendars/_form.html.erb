@@ -1,0 +1,221 @@
+<% is24HourFormatNotEnabled = FsTimeFormat.time_format_mappings[:default]%>
+<div class="row-fluid business_hours business_hours_form">
+	<ul class="unstyled">
+		<li class="row-fluid bh-label">
+			<div class= "label-wrap">
+				<label><%= t('business_hours.name') %><span class="required_star">*</span></label>
+			</div>
+			<div class = "input-wrap">
+				<%= f.text_field :name, :class => 'required', :placeholder => t('business_hours.name_eg'), :maxlength => 250 %>
+			</div>
+		</li>
+		<a id="add-desc-btn" class="hide"><%= t('js_translations.business_rules.add_description') %></a>
+		<li class="row-fluid bh-label hide" id = "bh-desc" >
+			<div class= "label-wrap">
+				<label><%= t('business_hours.description') %></label>
+			</div>
+			<div class = "input-wrap">
+				<%= f.text_area :description, :class => 'text smallpara span9', :placeholder => t('business_hours.description_eg'), :maxlength => 250 %>
+			</div>
+		</li>
+		<%  if feature?(:multiple_business_hours) %>
+		<li class="row-fluid bh-label" id = "bh-time-zone">
+			<div class="label-wrap">
+				<label><%= t('business_hours.time_zone') %></label>
+			</div>
+			<div class="input-wrap">
+				<%= f.time_zone_select :time_zone, ActiveSupport::TimeZone.all ,{:default => @business_calendar.time_zone || current_account.time_zone , :include_blank => false }, {:class => feature?(:multiple_business_hours) && @business_calendar.is_default? ? "select2 hide" : "select2"}  %>
+			</div>
+		</li>
+		<% end %>
+		<li class="row-fluid" id="bh-work-hours">
+			<ul>
+				<li class = "bh-label-big label-wrap"><%= t('business_hours.helpdesk_hours') %></li>
+				<li id ='fullweek_toggle'>
+					<div>
+						<label class="radio">
+							<%= f.radio_button :fullweek, true %>
+					  		<%=t('business_hours.info6')%>
+						</label>
+					</div>
+					<div>
+						<label class="radio">
+						  	<%= f.radio_button :fullweek, false %> 
+						  	<%=t('business_hours.info3')%>
+						</label>
+					</div>
+				</li>
+				<li>
+					<div>
+						<% display_week = (@business_calendar.business_hour_data[:fullweek] == false) ? '':'hide' %>
+						<ul class="working-days row-fluid <%= display_week %>" id="DAYS_LIST">
+							<% weekdays = @business_calendar.business_hour_data[:weekdays] %>
+							<% isNewForm = @action %>
+              <% weekday_human_list = [] %>
+              <% (1..6).each { |i| weekday_human_list << I18n.t('date.day_names')[i] } %>
+              <% weekday_human_list << I18n.t('date.day_names')[0] %>
+							<% weekday_human_list.each_with_index do |days, days_index| %>
+							<% cal_index = ( days_index+1 != 7 ) ? (days_index+1) : 0 %>
+							<li class="timerange row-fluid" data-day-number = "<%= cal_index.to_s %>">
+								<div>
+									<label class="business_days">
+										<% checked = weekdays.include?(cal_index) %>
+										<% if checked %>
+											<% beginning_of_workday = @business_calendar.business_hour_data[:working_hours][cal_index][:beginning_of_workday].split(" ")[0] %>
+											<% end_of_workday = @business_calendar.business_hour_data[:working_hours][cal_index][:end_of_workday].split(" ")[0] %>
+											<% workday_start = @business_calendar.business_hour_data[:working_hours][cal_index][:beginning_of_workday] %>
+											<% beginning_of_workday_range = @business_calendar.business_hour_data[:working_hours][cal_index][:beginning_of_workday].split(" ")[1] %>
+											<% end_of_workday_range = @business_calendar.business_hour_data[:working_hours][cal_index][:end_of_workday].split(" ")[1] %>
+											<% if !is24HourFormatNotEnabled %>
+												<% if isNewForm === :new %>
+													<% beginning_of_workday="8:00" %>
+													<% end_of_workday ="17:00" %>
+												<% end %>
+												<% if beginning_of_workday.eql?("12:00") && beginning_of_workday_range.eql?('am')%>
+													<% beginning_of_workday="0:00" %>
+												<% end %>
+												<% if beginning_of_workday.eql?("12:30") && beginning_of_workday_range.eql?('am')%>
+													<% beginning_of_workday="0:30" %>
+												<% end %>
+												<% if end_of_workday.eql?("12:00") && end_of_workday_range.eql?('am')%>
+													<% end_of_workday="0:00" %>
+												<% end %>
+												<% if end_of_workday.eql?("12:30") && end_of_workday_range.eql?('am')%>
+													<% end_of_workday="0:30" %>
+												<% end %>
+											<% end %>
+											<% if end_of_workday.eql?("11:59:59") %>
+												<% end_of_workday  = is24HourFormatNotEnabled ? "12:00" : "0:00" %>
+												<% end_of_workday_range  = "am" %>	
+											<% end %>
+										<%else%>
+												<% beginning_of_workday="8:00" %>
+												<% beginning_of_workday_range = "am" %>
+												<% end_of_workday_range = "pm" %>
+											<% if !is24HourFormatNotEnabled && isNewForm === :new %>
+												<% end_of_workday ="17:00" %>
+											<% else %>
+												<% end_of_workday ="5:00" %>
+											<%end%>
+										<%end%>
+										<%= check_box_tag( weekday_human_list[days_index], cal_index, checked, :class => "checked")  %>
+										<%= label_tag(days) %>
+									</label>
+								</div>
+								<div>
+									<% if is24HourFormatNotEnabled %>
+									
+										<%= select "time", "morning_#{cal_index.to_s}", BusinessCalendar::TIME_LIST, 
+												{ :selected=> beginning_of_workday }, { :class => "morning_time time_field", :id => "time_morning_#{cal_index.to_s}" } %>
+										<%= select "morning", "range_#{cal_index.to_s}", [[t('business_hours.am'), 'am'], [t('business_hours.pm'), 'pm']],
+												{ :selected => beginning_of_workday_range }, { :class => "morning_time", :id => "morning_range_#{cal_index.to_s}" } %>
+										<span class="to-text"><%= t('business_hours.to') %></span>
+										<%= select "time","evening_#{cal_index.to_s}", BusinessCalendar::TIME_LIST, 
+												{ :selected => end_of_workday}, { :class => "evening_time time_field", :id => "time_evening_#{cal_index.to_s}" } %> 
+										<%= select "evening", "range_#{cal_index.to_s}", [[t('business_hours.am'), 'am'], [t('business_hours.pm'), 'pm']],
+												{ :selected => end_of_workday_range }, { :class => "evening_time time_validate", :id => "evening_range_#{cal_index.to_s}"  } %>
+
+									<% else %>
+
+										<%= select "time", "morning_#{cal_index.to_s}", BusinessCalendar::HR_24_TIME_LIST,
+												{ selected: beginning_of_workday }, { :class => "morning_time", :id => "time_morning_#{cal_index.to_s}" } %>
+										<%= hidden_field_tag "morning[range_#{cal_index.to_s}]", beginning_of_workday_range, id: "morning_range_#{cal_index.to_s}" %>
+										<span class="to-text"><%= t('business_hours.to') %></span>
+										<%= select "time","evening_#{cal_index.to_s}", BusinessCalendar::HR_24_TIME_LIST,
+												{ selected: end_of_workday }, { :class => "evening_time", :id => "time_evening_#{cal_index.to_s}" } %> 
+										<%= hidden_field_tag "evening[range_#{cal_index.to_s}]", end_of_workday_range, id: "evening_range_#{cal_index.to_s}" %>
+
+									<% end %>
+									
+									<label id="duration"></label>	
+									<%= hidden_field_tag "business_time_data[working_hours][#{cal_index.to_s}][beginning_of_workday]", "",
+										:class => "db_start_time_data" %>
+									<%= hidden_field_tag "business_time_data[working_hours][#{cal_index.to_s}][end_of_workday]", "",
+										:class => "db_end_time_data" %>
+								</div>
+							</li>
+							<%end%>
+							<%= f.hidden_field :weekdays, :id => "weekdays" %>	
+						</ul>
+					</div>
+				</li>
+			</ul>
+		</li>
+		<hr/>
+		<li class="row-fluid" id="bh-holidays-head">
+			<label class = "bh-label-big"><%=  t('business_hours.holiday_list') %> </label>
+			<div class="muted"><%=t('business_hours.info5')%></div>
+		</li>
+		<li class="row-fluid">
+			<div class="row-fluid" id="holiday-wrapper">
+				<div class="holidaylist-head span12">
+					<span class="span3 date-selection">
+						<%= date_select("holiday", "date", { :order => [:month, :day], :use_short_month => true, :use_month_names => Date::ABBR_MONTHNAMES.compact}, {:class => 'select2'} ) %>
+					</span>
+					<span class="span5">
+						<label class="overlabel" for="holiday_name"><%=t('business_hours.holiday_name')%></label>
+						<%= text_field("holiday", "name", :onkeypress => "return holidayEntered(event)") %>
+						<b class="text_red" id="HolidayValidation" style="display:none;"> <%=t('business_hours.holiday_added')%> </b>
+						<b class="text_red" id="InvalidHoliday" style="display:none;"> <%=t('business_hours.invalid_holiday')%> </b>
+					</span>
+					<span class="span2">
+						<%= link_to_function( t('add'), "addHoliday()", class: "btn btn-primary ellipsis", title: t('add') )
+						%>
+					</span>
+					<span class="span2 import-link">
+						<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+						<a class="ellipsis modal-small" href="#importholiday" title="<%= t('business_hours.import_holiday') %>" data-submit-label="Import" rel="freshdialog" data-width="400" data-classes="modal-small"><%= t('business_hours.import_holiday') %></a>
+					</span>
+				</div>
+			</div>
+			<%= render :partial => "admin/business_calendars/import_holiday"%>
+			<div class="holidaylist row-fluid">
+				<%= f.hidden_field :holiday_data, :id=>"holiday_data" %>
+				<ul class="unstyled hide" id="HolidayList"></ul>
+				<div class="holiday_import_error hide">
+					<span><i class="ficon-alert"></i></span>
+    				<span class="import_error_msg"> <%= t('business_hours.import_holiday_error') %></span>
+				</div>
+				<%# content_for :pagefixed do %>
+					<%= javascript_tag do %>
+						<% (@business_calendar.holiday_data || []).each do |holiday| %>
+							addHolidaytoList("<%=holiday[0]%>", "<%=h(holiday[1])%>");
+						<% end %>	
+					<% end %>
+				<%# end %>
+			</div>
+		</li>
+	</ul>
+</div>
+	<div class="button-container itil-hide">
+		<%= link_to "#{t('account.cancel')}".html_safe, "/admin/business_calendars", :class => "btn floatl" %>
+		<%= f.submit t('save'), :class => "btn btn-primary" %>
+	</div>
+<script type="text/javascript">
+jQuery(document).ready(function() {
+	jQuery('#BusinessHours').addClass('bh-new-ui-form');
+	jQuery('[id^=time_morning_],[id^=time_evening_],#holiday_date_3i').select2({
+		dropdownCssClass: 'select2-no-icon'
+	})
+	
+	jQuery('select[id^=morning_range_], select[id^=evening_range_], #holiday_date_2i').select2({
+		minimumResultsForSearch: -1
+	})
+
+	<% if feature?(:multiple_business_hours) && @business_calendar.is_default? %>
+		var time_zone_select2 = jQuery("#business_calenders_time_zone").data("select2");
+		if(time_zone_select2) time_zone_select2.container.hide();
+		var time_zone_element = "<p><b>" + "<%=@business_calendar.time_zone %>" + "</b></p>";
+		<% is_sandbox = Account.current.is_sandbox? ? 'sandbox' : 'change' %>
+		time_zone_element += "<p class='muted'> <%= t('business_hours.' + "#{is_sandbox}" + '_time_zone').html_safe %></p>";
+		jQuery("#business_calenders_time_zone").parent().append(time_zone_element);
+	<% end %>
+});
+jQuery(document).on('click','#add-desc-btn', function(e) {
+     jQuery('#bh-desc').show();
+     jQuery('#add-desc-btn').hide();
+  });
+  
+  
+
+</script>

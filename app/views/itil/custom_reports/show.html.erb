@@ -1,0 +1,198 @@
+<%= stylesheet_link_tag_with_rtl :'cdn/reports' %>
+<%= stylesheet_link_tag_with_rtl :'cdn/itil_reports' %>
+<%= javascript_include_tag :'cdn/itil_reports'  %>
+<%= javascript_include_tag :'cdn/report_data_table' %>
+<%= javascript_include_tag :'cdn/itil_custom_reports_details' %>
+<% content_for :layoutType do %>generate-custom-report<% end %>  
+<%= render partial: "itil/custom_reports/gen_report_sticky_header"%> 
+
+<% 
+  schedule_cls = nil
+  disabled = nil
+  if @current_schedule 
+      schedule_cls = "report_status"
+      @schedule_limit_exceeded = false
+      @schedule_tooltip = t('custom_reports.scheduled_reports.schedule_dialog.tooltips.scheduled_frequency.title') % {frequency: @current_schedule_params[:frequency_name]}
+  else
+      @schedule_tooltip = t('custom_reports.scheduled_reports.schedule_dialog.tooltips.schedule')
+  end
+
+  if @schedule_limit_exceeded
+    disabled = "disabled"
+  end
+%>
+
+<div id="itil-reports-schedule-dialog" class="hide">
+  <%= render :partial => "itil/custom_reports/schedule_form" %>  
+</div>
+
+<div class="row-fluid report-header">
+  <div class="clearfix">
+    <div class="pull-left">
+      <% if @c_report.module_name == "change" %>
+          <i class="ficon-shield"></i>
+      <% elsif @c_report.module_name == "ticket" %>
+          <i class="ficon-ticket"></i>
+      <% else %>   
+          <i class="ficon-cube"></i>
+      <% end %>
+    </div>
+    <div class="vertical-alignment report-inner-heading pull-left">
+          <div>
+            <h1 class="lead" id="report_header_title"  data-ellipsis="true"><%= @c_report.name.html_safe %></h1>
+            <div id="report_action_icons_container">
+            <% if current_user.privilege?(privilege_key("manage")) %>
+             <span>
+             <%=link_to "", generate_report_path("edit", @c_report), :class => "ficon-edit tooltip", :id => "schedule_report_edit_trigger", :title => t('custom_reports.show_page.labels.edit') %>
+             </span>
+            <% end %>
+            <% if @enable_schedule_report && @current_schedule.present? %>
+            <span id="report-tooltip">
+            <%= link_to '',
+                  "#itil-reports-schedule-dialog",
+                  :title => t('custom_reports.scheduled_reports.schedule_dialog.labels.dialog_title'),
+                  "data-submit-label" => t('custom_reports.scheduled_reports.schedule_dialog.buttons.save'),
+                  "data-close-label" => t('general.close'),
+                  "data-submit-loading" => t('custom_reports.scheduled_reports.schedule_dialog.buttons.please_wait'),
+                  :class => "detach_module icon-calendar #{schedule_cls} #{disabled}",
+                  :rel => "freshdialog",
+                  :id => "schedule_report_dialog_trigger"
+                %> 
+            </span>
+            <% end %>
+
+            <% if !@c_report.is_default && current_user_allowed?("delete")%>
+            <span>
+             <%= link_to "", generate_report_path(nil,@c_report),:method => :delete, 
+                  :"freshdialog-confirm" => (@current_schedule ? t('custom_reports.show_page.labels.delete_confirmation_with_schedule') : t('custom_reports.show_page.labels.delete_confirmation')).html_safe, 
+                  :class => "ficon-trash-o tooltip", :"data-targetid" => "del-warning", 
+                  :"data-title" => t('custom_reports.show_page.labels.delete_confirmation_title'), 
+                  :id => "schedule_report_delete_icon", :title => t('custom_reports.show_page.labels.delete') %>
+            </span>
+            <% end %>
+            </div>
+            <p id="report_header_date"><%= @c_report.description.html_safe %></p>
+          </div>
+    </div> 
+    <div class="pull-right">
+      <a class="report-help-icon tooltip" title='<%=t("adv_reports.helptext.glance.how_to_read")%>' href="https://support.freshservice.com/support/solutions/articles/212804-reading-custom-reports" target="_blank">?</a>
+      <div class="ticket-actions">
+        <ul>
+          <li class="ticket-btns">
+            <%= link_to t('custom_reports.show_page.labels.email'),
+              generate_report_path("get_send_export_email_form", @c_report),
+              :title => t('custom_reports.show_page.email_report_dialog.title'),
+              "data-target" => "#itil-reports-send-email-dialog",
+              "data-submit-label" => t('custom_reports.show_page.email_report_dialog.labels.send'),
+              "data-close-label" => t('general.close'),
+              "data-submit-loading" => t('custom_reports.show_page.email_report_dialog.labels.please_wait'),
+              "data-destroy-on-close" => true,
+              "data-reset-on-close" => true,
+              :class => "detach_module",
+              :rel => "freshdialog",
+              :id => "email_report_dialog_trigger" %>
+          </li>
+          <li class="ticket-btns btn-group" id="report-export-actions">
+            <a id="report-export-btn" class="btn dropdown-toggle" data-toggle="dropdown" href="#">
+              <%= t('custom_reports.show_page.labels.export') %>
+              <span class="caret"></span>
+            </a>
+            <ul class="dropdown-menu">
+              <% @export_formats.each do |format| %>
+              <li>
+                <%= form_tag({action: "export_#{format}", method: :post},{class: "export_action"}) do %>
+                  <input type="hidden" id="<%= format %>_data_hash" name="data_hash" value="<%={}.to_json%>"/>
+                  <%= submit_tag '', :id => "ExportTo#{format.upcase}", :class => "hide" %>
+                  <a><%= t("custom_reports.show_page.email_report_dialog.values.#{format}") %></a>
+                <% end %>
+              </li>
+              <% end %>
+            </ul>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="filter-container">
+      <ul class="inline" id="filter_container">
+          <li class="filter-by"><%= t('custom_reports.show_page.labels.filtered_by')%> :</li>
+              <%@transformed_filter.each do |obj|%>
+                    <%if obj[:is_date] %>
+                          <li> <span><%= obj[:name] %> </span> : <b> <%= transform_date obj[:operator], obj[:value] %></b>
+                          </li>
+                    <%else%>
+                          <li><span><%= obj[:name]  %></span> : <b><%=obj[:value]%></b></li>
+                          <%if obj[:nested_fields].present?%>
+                              <% obj[:nested_fields].each do |nf| %>
+                                 <li><span><%= nf[:name] %></span> : <b><%=nf[:value]%></b></li>
+                              <%end%>
+                          <%end%>
+                    <%end%>
+              <%end%>
+      </ul>
+  </div>
+</div>
+
+<div class="chart_box" id="chart_box">
+    <%#=  render :partial => "generate_chart" %>
+</div>
+
+<div id ="report_table">
+    <%#= render :partial => "report_data_table" %>
+</div>
+<script type="text/javascript">
+  jQuery(document).ready(function(){
+    if(window.location.href.indexOf("/itil/custom_reports/contract/") != -1){
+      jQuery('#sticky_header').after('<div class="alert notice SAM-notice-alert" id="notice">'+I18n.t('cmdb.applications.slm_report_deprecation')+'<a class="close" href="#"></a></div>')
+    }
+    jQuery('.SAM-notice-alert .close').on('click',function(){
+      jQuery('.SAM-notice-alert').hide();
+    });
+
+    jQuery("#schedule_report_dialog_trigger").removeAttr('title');
+    jQuery('#report-tooltip').qtip({
+      content: {
+          text: "<%= @schedule_limit_exceeded ? t('custom_reports.scheduled_reports.schedule_dialog.tooltips.acc_max_limit') % {count: 200} : @schedule_tooltip %>"
+      },
+      position: {
+        my: 'bottom center',
+        at: 'top center',
+        viewport: jQuery(window)
+      },
+      style : {
+        classes: 'ui-tooltip-rounded <%= @schedule_limit_exceeded ? 'customTooltip' : 'normalTooltip' %>',
+        tip: {
+          mimic: 'center'
+        }
+      }
+    });
+
+    function fetchTable(){
+      loading_box("#report_table");
+      jQuery.ajax({
+        url: "<%= generate_report_path('fetch_report_component') %>",
+        data: {
+          component: "table",
+          id: "<%= @c_report.id %>"
+        },
+        success: function(response){
+          jQuery("#report_table").removeClass("sloading loading-small loading-block loading-align");
+        }
+      });
+    }
+    function fetchChart(){
+      loading_box("#chart_box");
+      jQuery.ajax({
+        url: "<%= generate_report_path('fetch_report_component') %>",
+        data: {
+          component: "chart",
+          id: "<%= @c_report.id %>"
+        },
+        success: function(response){
+          fetchTable();
+        }
+      });
+    }
+    fetchChart();
+  })
+</script>

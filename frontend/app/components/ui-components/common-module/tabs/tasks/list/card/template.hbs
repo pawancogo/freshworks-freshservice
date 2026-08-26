@@ -1,0 +1,288 @@
+{{!-- TASK LIST - CARD --}}
+<li id="{{@customSelectorPrefix}}task-{{@task.id}}" class="task-item content-row-item-card {{if this.allowDragDrop 'draggable-task-item'}}" data-test-task-item>
+	{{#if this.allowDragDrop }}
+		<UiComponents::TippyTooltip @text={{t "fs.common.reorder" }}>
+			<span class="handle" aria-label={{t "fs.common.reorder" }} draggable={{this.allowDragDrop}}>
+				{{svg-jar "drag"}}
+			</span>
+		</UiComponents::TippyTooltip>
+	{{/if}}
+	{{#if (and @isParentModelClosed @permissions.tasks.edit @task.canAllowModify) }}
+		{{#if (eq @currentFilterStatus this.FILTER_OPTIONS.DEFAULT_FILTER_STATUS)}}
+			<UiComponents::TippyTooltip
+				@text={{t "fs.common.modules.tasks.task_complete_msg"}}
+				@delay={{500}}>
+				<button
+					class="btn-link task-icon open-task"
+					type="button"
+					data-test-id="complete-task"
+					aria-label={{t "fs.common.modules.tasks.task_complete_msg_label" task=@task.title}}
+					disabled={{@isDisabledFromMKP}}
+					{{on "click" (fn @onStatusChange @task this.TASK_STATUS.CLOSED)}}
+					{{on "keyup" (fn @onKeyDownHandler @task this.TASK_STATUS.CLOSED)}}>
+					{{svg-jar "checkmark-circle" class="ember-svg size-18 open-task-icon fill-col-primary"}}
+					{{svg-jar "checkmark-green" class="ember-svg size-18 completed-task-icon"}}
+				</button>
+			</UiComponents::TippyTooltip>
+		{{else}}
+			<UiComponents::TippyTooltip
+				@text={{t "fs.common.modules.tasks.task_reopen_msg"}}
+				@delay={{500}}>
+				<button
+					class="btn-link task-icon reopen-task"
+					type="button"
+					data-test-id="reopen-task"
+					aria-label={{t "fs.common.modules.tasks.task_reopen_msg_label" task=@task.title}}
+					disabled={{@isDisabledFromMKP}}
+					{{on "click" (fn @onStatusChange @task this.TASK_STATUS.OPEN)}}
+					{{on "keyup" (fn @onKeyDownHandler @task this.TASK_STATUS.OPEN)}}>
+					{{svg-jar "checkmark-green" class="ember-svg size-18 open-task-icon"}}
+				</button>
+			</UiComponents::TippyTooltip>
+		{{/if}}
+	{{/if}}
+	{{#let (is-after @task.dueDate) as |isOverdue|}}
+		<div class="task-content">
+			<div class="main-content">
+				{{#if (is-multi-workspace-mode)}}
+					<UiComponents::Workspace::Logo @workspace={{@task.workspace}} @class="mini-logo mr5" @showTooltip="true"/>
+				{{/if}}
+				<span class="task-id" data-test-task-item-displayid>
+					{{'#'}}{{@task.humanDisplayId}}
+				</span>
+				<button id="task-card-{{@task.id}}" class="{{if this.isModernPage 'btn-as-hyperlink' 'btn-link'}} subject" data-test-task-show-btn type="button"
+					{{on "click" (fn @openTaskModal this.TASK_ACTIONS.SHOW @task @index @isRecent)}}>
+					<span data-test-task-item-title>{{@task.title}}</span>
+				</button>
+
+				{{#if (not-eq @task.status this.TASK_STATUS.CLOSED)}}
+					{{#if @task.olaPaused}}
+						<span class="ember-badge ember-badge-blue">{{t "fs.common.modules.tasks.ola_status.ola_paused"}}</span>
+						<UiComponents::TippyTooltip
+							@text={{t "fs.common.modules.tasks.ola_status.ola_paused_at" time_words=(get-date-time @task.olaStoppedAt "dateFromNow")}}
+							@delay={{500}}>
+							<span class="task-warning-container">
+								{{svg-jar "info-circle" class="ola-info-icon ember-svg size-16"}}
+							</span>
+						</UiComponents::TippyTooltip>
+					{{else if isOverdue}}
+						<span class="overdue">{{t "fs.common.date.overdue"}}</span>
+					{{/if}}
+				{{/if}}
+			</div>
+			<div class="task-details">
+				<div class="group-agent-name user">
+					<UiComponents::TippyTooltip @tooltipContentDep={{@task.group.name}}>
+						<:target>
+							<span class="group-name">
+								{{if @task.group.name @task.group.name (t 'fs.common.none')}}
+							</span>
+							<span class="separator"> / </span>
+							<span class="agent-name">
+								{{if @task.agent.name @task.agent.name (t 'fs.common.none')}}
+							</span>
+						</:target>
+						<:tooltip>
+							{{if @task.group.name @task.group.name (t 'fs.common.none')}}
+							<span class="separator"> / </span>
+							{{if @task.agent.name @task.agent.name (t 'fs.common.none')}}
+						</:tooltip>
+					</UiComponents::TippyTooltip>
+				</div>
+				<div class="time-info">
+					{{#if (eq @task.status this.TASK_STATUS.CLOSED) }}
+						<span class="closed-at">
+							{{t "fs.tickets.sla_status.completed" time_words=(get-date-time @task.closedAt "dateFromNow")}}
+						</span>
+					{{else if @task.olaPaused }}
+						<span class="created"> {{get-date-time @task.createdAt "dateFromNow"}} </span>
+					{{else }}
+						<span class="created"> {{get-date-time @task.createdAt "dateFromNow"}}, </span>
+						<span class="due">
+							{{#if isOverdue}}
+								{{t "fs.tickets.sla_status.already_overdue" time_words=(get-date-time @task.dueDate "dateFromNow" "noSuffix")}}
+							{{else}}
+								{{t "fs.tickets.sla_status.due_in" time_words=(get-date-time @task.dueDate "dateFromNow" "noSuffix")}}
+							{{/if}}
+						</span>
+					{{/if}}
+
+					{{#if this.parentDueType}}
+						{{#if (and (or (not @task.olaPaused) (eq @task.status this.TASK_STATUS.CLOSED)) (is-date-after @task.dueDate this.parentDueType))}}
+							<UiComponents::TippyTooltip
+								@text={{t (concat-multiple "fs.common.modules.tasks." @moduleName "_task_due")}}
+								@delay={{500}}
+								@wrapperClass="task-waning-icon">
+								{{svg-jar "circle-warning"}}
+							</UiComponents::TippyTooltip>
+						{{/if}}
+					{{/if}}
+				</div>
+			</div>
+		</div>
+	{{/let}}
+	{{#if this.isTaskSequencingEnabled}}
+		<div class="stack-rank" id="stack-rank-{{@task.id}}">
+			<span class="task-stack-rank">
+				<Input @type="number" class="no-spin" min={{this.STACK_RANK_LIMITS.MINIMUM}} max={{this.STACK_RANK_LIMITS.MAXIMUM}} @value={{this.stackRank}} disabled={{this.isStackRankDisabled}} aria-label={{t "fs.common.modules.tasks.stack_rank"}} {{on "change" (fn @onStackRankInputChange @task.id)}}/>
+			</span>
+			{{#if this.isStackRankDisabled}}
+				<EmberTooltip @targetId= "stack-rank-{{@task.id}}" @delay={{500}} @tooltipClass="task-btn-disabled-tooltip" @side= "top">
+					{{this.actionDisabledTooltipMsg}}
+				</EmberTooltip>
+			{{/if}}
+		</div>
+	{{/if}}
+	{{#if this.showStatusDropdown}}
+		<div id="status-dropdown-wrapper-{{@task.id}}">
+			<div class="status-dropdown {{if this.isStatusChoiceOptionDeleted 'deleted-status'}} {{if @isEditTaskDisabled "disabled"}}" data-test-field-name="status">
+				<FormFields::PowerSelectField
+					@propertyName="status"
+					@object={{this.taskModel}}
+					@labelClasses = "hide"
+					@optionLabelPath="translated_value"
+					@optionValuePath="id"
+					@options={{this.statusChoices}}
+					@optionsComponent={{component 'ui-components/dropdown/options-component/choice-options-info'}}
+					@selectedItemComponent={{component "ui-components/dropdown/options-component/choice-deletion-info"}}
+					@onFieldChange={{fn this.onStatusFieldChange @task}}
+					@disabled={{this.statusDropdownDisabled}}
+					@renderInPlace={{true}}
+					@allowClear={{false}} 
+				/>
+			</div>
+			{{#if this.statusDropdownDisabled}}
+				<EmberTooltip @targetId= "status-dropdown-wrapper-{{@task.id}}" @delay={{500}} @tooltipClass="task-btn-disabled-tooltip" @side= "top">
+					{{this.actionDisabledTooltipMsg}}
+				</EmberTooltip>
+			{{/if}}
+		</div>
+	{{else}}
+		<UiComponents::TippyTooltip @tooltipContentDep={{@task.statusName}}>
+			<:target>
+				<div class="status {{if this.isTaskSequencingEnabled 'status-stack-rank'}} {{if this.isStatusChoiceOptionDeleted 'deleted-status'}}">
+					<span id="task-status-name-{{@task.id}}" class="data-test-task-item-status {{if this.isStatusChoiceOptionDeleted 'deleted-status-name' 'status-name'}}">{{ @task.statusName }}</span>
+					{{#if this.isStatusChoiceOptionDeleted}}
+						<span class="soft-deleted"> ({{t 'fs.common.deleted'}}) </span>
+					{{/if}}
+				</div>
+			</:target>
+			<:tooltip>
+				{{@task.statusName}}
+				{{#if this.isStatusChoiceOptionDeleted}}
+					<span class="soft-deleted"> ({{t 'fs.common.deleted'}}) </span>
+				{{/if}}
+			</:tooltip>
+		</UiComponents::TippyTooltip>
+	{{/if}}
+	{{#if (and @isParentModelClosed (or @permissions.tasks.edit @task.canAllowModify))}}
+		<div class="task-option-menu {{if this.showStatusDropdown 'hide-border'}}">
+			<BasicDropdown
+				data-test-task-item-more
+				@class = ""
+				@renderInPlace = {{true}}
+				@horizontalPosition = "right"
+				@verticalPosition	= "below"
+				@disabled = {{@isDisabledFromMKP}} as |dropdown|>
+				<dropdown.trigger aria-label={{t "fs.common.more"}} data-test-task-item-more-trigger>
+					<span class="btn task-more-btn">
+						{{svg-jar "more-dots-filled"  class="ember-svg size-16"}}
+					</span>
+				</dropdown.trigger>
+				<dropdown.content @class="task-dropdown-menu">
+					<div role="menu">
+						{{#if this.allowDragDrop}}
+							{{!-- 'Move to top' is not shown for tasks with stack rank 1 (stack rank of first task) --}}
+							{{#if (not-eq this.stackRank 1)}}
+								<button type="button" class="task-option-item" aria-haspopup="dialog" role="menuitem" id="move-top-task" data-test-task-move-top {{on "click"
+									(fn @moveTaskToTop @task @index)}}>
+									{{t "fs.common.modules.tasks.move_top"}}
+								</button>
+							{{/if}}
+							{{!-- 'Move to bottom' is not shown for tasks with highest stack rank (stack rank of last task) --}}
+							{{#if (not-eq this.stackRank @highestStackRank)}}
+								<button type="button" class="task-option-item" aria-haspopup="dialog" role="menuitem" id="move-bottom-task" data-test-task-move-bottom {{on "click"
+									(fn @moveTaskToBottom @task @index)}}>
+									{{t "fs.common.modules.tasks.move_bottom"}}
+								</button>
+							{{/if}}
+						{{/if}}
+						<div role="menu" id="edit-task-wrapper-{{@task.id}}">
+							<button
+								type="button"
+								class="task-option-item {{if @isEditTaskDisabled "disabled"}}"
+								aria-haspopup="dialog"
+								role="menuitem"
+								id="edit-task"
+								aria-disabled={{@isEditTaskDisabled}}
+								disabled={{@isEditTaskDisabled}}
+								aria-label={{t "fs.common.modules.tasks.edit_task_label" task=@task.title}}
+								data-test-task-item-more-edit
+								{{on "click" (fn @openTaskModal this.TASK_ACTIONS.EDIT @task @index @isRecent)}}>
+								{{t "fs.common.edit"}}
+							</button>
+						</div>
+						{{#if @isEditTaskDisabled}}
+							<EmberTooltip 
+								@targetId="edit-task-wrapper-{{@task.id}}" 
+								@delay={{500}} 
+								@tooltipClass="task-btn-disabled-tooltip" 
+								@side="left"
+								@popperContainer=".page-layout-content">
+								{{this.actionDisabledTooltipMsg}}
+							</EmberTooltip>
+						{{/if}}
+						{{#if @permissions.tasks.edit}}
+							<div role="menu" id="delete-task-wrapper-{{@task.id}}">
+								<button
+									type="button"
+									class="task-option-item {{if @isDeleteTaskDisabled "disabled"}}"
+									aria-haspopup="dialog"
+									role="menuitem"
+									id="delete-task"
+									aria-disabled={{@isDeleteTaskDisabled}}
+									disabled={{@isDeleteTaskDisabled}}
+									aria-label={{t "fs.common.modules.tasks.delete_task_label" task=@task.title}}
+									data-test-task-item-more-delete
+									{{on "click" (fn @openTaskModal this.TASK_ACTIONS.DELETE @task @index @isRecent)}}>
+									{{t "fs.common.delete"}}
+								</button>
+							</div>
+							{{#if @isDeleteTaskDisabled}}
+								<EmberTooltip 
+									@targetId="delete-task-wrapper-{{@task.id}}" 
+									@delay={{500}} 
+									@tooltipClass="task-btn-disabled-tooltip" 
+									@side="left"
+									@popperContainer=".page-layout-content">
+									{{this.actionDisabledTooltipMsg}}
+								</EmberTooltip>
+							{{/if}}
+						{{/if}}
+					</div>
+				</dropdown.content>
+			</BasicDropdown>
+		</div>
+	{{/if}}
+	<div class="add-task-below" id="add-task-below-{{@task.id}}">
+		<UiComponents::TippyTooltip @text={{t "fs.common.modules.tasks.add_task_below"}}>
+			<button id="add-task-below-button-{{@task.id}}" 
+				class="{{if this.isModernPage 'btn-as-hyperlink' 'btn-link'}} add-task-btn"
+				aria-disabled={{this.isAddTaskBelowDisabled}}
+				disabled={{this.isAddTaskBelowDisabled}}
+				type="button" 
+				{{on "click" (fn this.handleAddTaskBelow @index)}}>
+				{{svg-jar "plus-green" class='add-task-icon add-tab-content-icon'}}
+			</button>
+		</UiComponents::TippyTooltip>
+		{{#if this.isAddTaskBelowDisabled}}
+			<EmberTooltip 
+				@targetId="add-task-below-{{@task.id}}" 
+				@delay={{500}} 
+				@tooltipClass="task-btn-disabled-tooltip"
+				@side="top">
+				{{this.actionDisabledTooltipMsg}}
+			</EmberTooltip>
+		{{/if}}
+	</div>
+</li>

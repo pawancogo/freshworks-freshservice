@@ -1,0 +1,116 @@
+<EmberWormhole @to="header-page-title-container">
+	<UiComponents::BurgerMenu
+		@customClass		=	"kanban-board-list"
+		@triggerTextId	=	"board-list-menu-trigger" as |menu|> 
+		<div class="module-view-list">
+			{{#if @config.boardAction.permissions.canCreateAndUpdateBoard}}
+				<div class="view-item menuitem new-board-item">
+					{{#if @isModuleFieldFirstTaskRunning}}
+						<UiComponents::Shimmer @type="single-line"/>
+					{{else}}
+						<a 
+							class					=	"new-board-btn flex f-align-center btn-link" 
+							href					=	"#" 
+							rel						=	"noopener noreferrer" 
+							role					=	"button"
+							data-test-id	=	"new-board-btn"
+							{{on "click" (fn (mut this.createBoardModal) true)}} >
+							{{svg-jar "plus-green" class="ember-svg size-16"}}
+							<span>{{t "fs.kanban_board.new_board"}}</span>
+						</a>
+					{{/if}}
+				</div>
+			{{/if}}
+
+			{{#if this.fetchBoardsList.isRunning}}
+				<div class="kanban-board-list-loading flex f-justify-center">
+					{{svg-jar "loading" class="ember-loader"}}
+				</div>
+			{{else}}
+				{{#if this.boardsList.length}}
+					<ul class="boards-list" role="group" aria-labelledby="boards-list">
+						{{#each this.boardsList as |board|}}
+							{{#unless board.isNew}}
+								{{#let (if (eq board.id @selectedBoard.id) "active" "") as |isActive|}}
+									<li class="view-item menuitem {{isActive}}" data-test-id="board-item">
+										<UiComponents::LinkToPjax
+											{{on "click" (fn this.reloadBoard menu.closeMenu)}}
+											selected			=	{{if isActive "true" "false"}}
+											@ellipsis			=	{{false}}
+											@transitionTo	=	{{hash name=this.boardRoute models=board.id}}>
+											{{board.name}}
+										</UiComponents::LinkToPjax>
+
+										{{#if isActive}}
+											{{svg-jar "checkmark" class="view-active ember-svg size-14" role="presentation"}}
+										{{/if}}
+
+									</li>
+								{{/let}}
+							{{/unless}}
+						{{/each}}
+					</ul>
+				{{/if}}
+
+				{{#if (eq this.boardsList.length 0)}}
+					<div class="no-views">{{t "fs.kanban_board.no_boards"}}</div>
+				{{/if}}
+			{{/if}}
+
+		</div>
+	</UiComponents::BurgerMenu>
+
+	<EmberWormhole @to="board-list-menu-trigger">
+		<div class="view-wrapper">
+			<span class="view-module">{{this.moduleName}}</span>
+			<UiComponents::TippyTooltip @text={{get @selectedBoard "name"}} @disabled={{(lte (get @selectedBoard "name") 30)}}>
+				<span 
+					class					=	"{{if this.isBoardModified "view-new view-modified" "view-selected"}}"
+					data-test-id	= "board-name">
+					{{get @selectedBoard "name"}}
+				</span>
+			</UiComponents::TippyTooltip>
+		</div>
+	</EmberWormhole>
+</EmberWormhole>
+
+{{#if (and @config.boardAction.permissions.canCreateAndUpdateBoard this.createBoardModal)}}
+	<UiComponents::UiModal
+		@closeOnEscape			=	{{true}}
+		@toggleModal				=	{{this.createBoardModal}}
+		@modalTitle					=	{{t "fs.kanban_board.new_board"}}
+		@showSubmit					=	{{false}}
+		@defaultModal				=	{{false}} 
+		@modalClassBindings	=	"kanban-board-modal view-create-modal new-board-modal" 
+		@closeAction				=	{{this.createBoardModalHidden}} 
+		as |modal|>
+		<modal.header/>
+		<modal.body>
+			<DynamicFormFor
+				class							=	"ember-form"
+				@model						=	{{this.newBoard}}
+				@schema						=	{{this.formSchema}}
+				@submitButtonName	=	{{t "fs.common.create"}}
+				@save							=	{{perform this.createBoard}} as |f|>
+				<f.drawForm />
+				<EmberWormhole @to="create-board-form-footer">
+					<f.submit class="btn btn-primary new-board-submit"/>
+				</EmberWormhole>
+
+			</DynamicFormFor>
+		</modal.body>
+		<modal.footer>
+			<div id="create-board-form-footer"></div>
+		</modal.footer>
+	</UiComponents::UiModal>
+{{/if}}
+
+<div {{did-update (fn this.onBoardChange @selectedBoard.id) @selectedBoard.id}}>
+	{{#if this.fetchBoardsList.lastPerformed.isFinished}}
+		<div class="view-content">
+			{{yield (hash
+				boardsList				=	this.boardsList
+				updateBoardsList	=	this.updateBoardsList)}}
+		</div>
+	{{/if}}
+</div>

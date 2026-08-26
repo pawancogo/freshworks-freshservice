@@ -1,0 +1,766 @@
+<%
+    is_holiday_theme_active_for_agent = current_account_theme_id && current_user&.agent&.holiday_theme_enabled?
+    is_msp_onboarding_banner_enabled = current_account.msp? && admin_trial_user?
+    show_personalized_onboarding_header = personalized_onboarding_enabled? || is_msp_onboarding_banner_enabled
+    hide_product_updates = current_account.msp? || current_account.esm_cloud_type?
+%>
+
+<!-- TODO [CLEANUP_CLASSIC_UI]: The DEW migration banner will be displayed prior to enforcing DEW globally for ITSM Mode. 
+For MSP mode, admins will see a popup prompting to explore the pallette options in support portals configuration settings.
+This block can be removed once DEW is rolled out to all users. -->
+<% if (dew_migration_banner_enabled? || dew_migration_modal_enabled_msp?) && (current_user&.agent? && !dew_migration_info_dismissed?)  %>
+    <%= render :partial => "layouts/dew_migration_onboarding" %>
+<% end %>
+
+<% if current_account.freshid_integration_enabled? %>
+    <!-- Freshworks Omnibar Placeholders -->
+    <div id="freshworks-overlay-background"></div>
+    <div id="freshworks-product-promote-container"></div>
+    <div id="freshworks-products-sidebar-container"></div>
+    <!--  End Freshworks Omnibar Placeholders -->
+<% end %>
+
+    <% if itam_powered_from_d42? %>
+        <div class="d42-vue-app" id="vue-rc-overlay-container"></div>
+    <% end %>
+    
+    <%= stylesheet_link_tag_with_rtl :'cdn/dynamic_banner', :media => "screen" unless ember_page? %>
+    <div class="dynamic-banner-container <%= 'onboarding-header-visible' if show_personalized_onboarding_header %>">
+    </div>
+
+    <%# Copilot License Recommend Modal - triggered by .copilot-license-cta button in dynamic banner %>
+    <%= render(:partial => 'layouts/shared/copilot_recommend_modal') if current_account.freddy_copilot_addon? %>
+
+    <%= render(:partial => '/layouts/shared/fid_migration_popup') if current_user %>
+    
+    <!-- Freshplug deprecation warning popup -->
+    <%= render(:partial => '/layouts/shared/freshplug_deprecation_popup') if current_user %>
+
+    <!-- AWS Native App deprecation warning popup -->
+    <%= render(:partial => '/layouts/shared/aws_native_app_deprecation_popup') if current_user %>
+
+<script type="text/javascript">
+    window.CONNECTOR_APPS_IDS = [];
+    var page_type = "full_page_app",
+    context = "0";   
+    // current_user or agent may be nil on public pages; fallback to 1 (default availability mode) when unavailable
+    var agentAvailabilityMode = <%= (current_account&.itsm_agent_availability? && current_user&.agent&.availability_mode) || 1 %>;
+</script>
+
+<div class="fs-react-view" id="react-flash-message-root"></div>
+<div class="fs-react-view" id="react-tooltip-root"></div>
+<div class="fs-react-view" id="react-modal-root"></div>
+<%= render partial: 'layouts/shared/fs_shared_delete_confirmation_modal_host' if current_user %>
+<div class="header <%= "fs-theme-header theme-#{current_account_theme_id}" if is_holiday_theme_active_for_agent %>">
+	<div class="top_nav_bg">
+		<div class="wrapper">
+			<div class="wrapper-shadow">
+				 <div class="top_nav">
+                 <% if current_account.emb_lnb_customisation? %>
+                   <%= render partial: 'layouts/shared/new_fresh_lnb' %>
+                 <%# LNB_MIGRATION:LEGACY — remove when React LNB is the only path: classic header (layout-left, logo, fs-side-nav, header omnibar row) %>
+                 <% else %>
+                 <% unless classic_ui_enabled? %>
+                 <div id="layout-left" class="layout-left"></div>
+                 <% end %>
+                        <div class="nav-logo-wrapper">
+                            <% url = if personalized_onboarding_enabled?
+                                "/a/onboarding"
+                            else
+                                logo_link = portal_pref(current_portal, :logo_link)
+                                logo_link.empty? ? "/home" : logo_link
+                            end %>
+                            <%= link_to url, :"aria-label" => "logo" , :"tabindex" => "0" ,:class => "logo nav-logo-link", :id => "freshservice-logo"  do %>                                
+                                <%= image_tag logo_url, :alt => t('logo'), :onerror => "default_image_error(this)", :"data-type" => "logo" ,:"class" => "nav-logo-img" %>                                
+                            <% end %>
+                                <%= content_tag(:a,h(current_portal.name),"href"=>"/home","data-dynamic-trim-lines" =>"2","data-dynamic-ellipsis" =>"true"  ,"class"=>"ellipse-wrap logo_text large_title","title"=>h(current_portal.name), "tabindex" => "0", "id" => "account-name-text") %>
+                        </div>                       
+                        <button id="side-nav-trigger" title="expand" class="tooltip menu-trigger ficon-chevron-down collapse-icon" menu-target="fs-side-nav" type="button" aria-haspopup="menu" area-label="menu" aria-expanded="false"></button> 
+                        <nav aria-label="side navigation" class="side-nav-menu-wrap">
+                            <ul id="fs-side-nav" class="header-tabs" role="menubar" aria-label="side navigation">
+                                 <%= navigation_tabs %>
+                                 <li id="moreBtn" class="new_nav_li new_more_li hide" role="presentation">
+                                    <a role="menuitem" title="<%= t("more") %>" aria-label="<%= t("more") %>" class="ficon-more" tabindex="0"></a>
+                                    <ul role="menu" class="dropdown-menu" id="moreMenu"></ul>
+                                </li>
+                            </ul>
+                        </nav>
+                        <% unless current_user&.requester_with_pm_access? %>
+                            <div id="bottom-icons-wrapper">
+                                <div id="bottom-icons">
+                                    <%# Rendered via 'app/views/layouts/shared/_legacy_assets_scripts.html.erb' %>
+                                    <%#= render :partial => 'layouts/shared/freshchat/agent_widget'%>
+                                </div>
+
+                                <% if current_account.freshid_enabled? && current_user %>
+                                    <!-- FreshID V1 Omnibar -->
+                                    <div class="omnibar-btn" role="menuitem">
+                                        <freshworks-omnibar data-omnibar-environment="<%= OmnibarConfig['omnibarEnvironment'] %>" data-omnibar-product="freshservice" data-omnibar-user-role="<%= current_user.roles.map(&:name) %>"  data-omnibar-region="<%= current_region_for_omnibar %>" >
+                                        </freshworks-omnibar>
+                                        <span class="omnibar-placeholder" id="omnibar-placeholder">
+                                            <%= t('portal.freshworks_apps')%>
+                                        </span>
+                                    </div>
+                                <% end %>
+
+                                <% if current_account.freshid_org_v2_enabled? && current_user %>
+                                    <!-- FreshID V2 Omnibar -->
+                                    <div id="v2-omnibar-btn" class="omnibar-btn">
+                                        <%# Rendered via 'app/views/layouts/shared/_legacy_assets_scripts.html.erb' %>
+                                        <%#= render :partial => 'shared/freshid_v2_omnibar' %>
+                                    </div>
+                                <% end %>
+                            </div>
+                        <% end %>
+                 <% end %>
+				</div>
+			</div>
+		</div>
+	</div>
+    <% if show_personalized_onboarding_header %>
+        <%= render :partial => "layouts/personalisation_onboarding_header" %> 
+    <% end %>
+    <div id="header-top-bar" class="wrapper <%= current_user && current_user.requester_with_pm_access? ? 'customer-pm-wrapper': '' %>">
+    <% unless classic_ui_enabled? %>
+    <div id="layout-right" class="layout-right"></div>
+    <% end %>
+        <div class="wrapper-shadow">
+            <% if can_load_workspace_switcher %>
+                <div id="workspace-switcher-container" class="<%= 'hide' unless @selected_tab.eql?(:admin) %>">
+                    <button class="btn btn-link nav-trigger">
+                        <i class="ficon ficon-menu"></i>
+                    </button>
+                </div>
+            <% end %>
+            <div id="header-page-title-container" role="banner">
+                <% if content_for?(:header_title) %>
+                <div class="header_title" >
+                    <%= yield :header_title %>
+                </div>
+                <% end %>
+            </div>
+            <div class="fs-theme-header-items">
+                <img class="header-asset" />
+            </div>
+            <%if current_user && current_user.requester_with_pm_access? %>
+                <%= render :partial => 'layouts/shared/requester_with_pm_header' %>
+            <% else %>
+                <div class="brand">
+                </div>
+                <div id="custom-header-wrapper" class="header-wrapper empty-header-wrapper" role="region" aria-label="header">
+
+                </div>
+                <div id="default-header-wrapper" class="header-wrapper onboarding-v4" role="region" aria-label="header">
+                    <% if current_user&.agent? then %>
+                        <div class="header-buttons">
+                          <%if privilege?(:manage_account) && current_account.try_higher_plan_enabled? %>
+                            <% explore_plan_name = current_account.fetch_active_explore_plan_name%>
+                            <% if explore_plan_name.present? %>
+                                <a class="btn ellipsis" href='/a/admin/explore-plan/plan-comparison' rel="noopener noreferrer">
+                                    <%= t('js_translations.recommended_features.active_explore_plan', plan_name: explore_plan_name) %>
+                                </a>
+                            <% else %>
+                                <a class="btn ellipsis" href='/a/admin/explore-plan/goal-selection' rel="noopener noreferrer">
+                                    <%= t('js_translations.recommended_features.explore_plan') %>
+                                </a>
+                            <%end%>
+                            <% end %>
+                       
+                            <%if current_account.explore_plan_enabled? && privilege?(:admin_tasks) && current_account.feature_recommendations.all.present? %>
+                                <a class="btn ellipsis" href='/a/admin/recommended-features' rel="noopener noreferrer">
+                                
+                                <%= t('js_translations.recommended_features.explore_your_plan') %>
+                                </a>
+                            <% end %>
+                            <% if current_account.cx_feedback_bot? %>
+                                <%= render :partial => 'shared/cx_feedback_bot'%>
+                            <% else %>
+                                <%= render :partial => 'shared/beta_feedback'%>
+                            <%# Request Demo -> Non-NA region %>
+                            <% if !personalized_onboarding_enabled? && !is_msp_onboarding_banner_enabled %>
+                                <div class="calendar-icon-div get_started">
+                                    <% if trigger_demo_chat? %>
+                                        <button class="btn ellipsis" type="button" id="request-demo-button">
+                                            <%= inline_svg_tag("nav-icons/demo-oncall.svg") %>
+                                            <%= t('js_translations.user_onboarding.req_demo') %>
+                                        </button>
+                                    <% elsif current_account.primary_trial_account? && can_request_demo? %>
+                                        <button class="btn get-demo ellipsis <%= 'disabled' if current_account.demo_request? %>" type="button" id="get-demo-btn">
+                                            <%= inline_svg_tag("nav-icons/demo-oncall.svg") %>
+                                            <%= current_account.demo_request? ? t('user_onboarding.product_guide.demo_req') : t('js_translations.user_onboarding.req_demo') %>
+                                        </button>
+                                    <% end %>
+                                </div>
+                            <% end %>
+
+                            <%# Chat with us header CTA %>
+                            <% if (current_account.personalized_onboarding? || is_msp_onboarding_banner_enabled) && current_account.primary_trial_account? && show_freshchat_support? %>
+                                <%# SMB Account %>
+                                <div class="calendar-icon-div get_started">
+                                    <button class="btn chat-with-us ellipsis" type="button" id="freshchat-header-icon">
+                                        <%= inline_svg_tag("nav-icons/fresh_chat.svg") %>
+                                        <%= t('header.chat_with_us') %>
+                                    </button>
+                                </div>
+                            <% end %>
+
+                            <%if show_ws_get_started? %>
+                              <div class="calendar-icon-div get_started">
+                                <button id="triggerOnboarding" class="btn ellipsis hide" data-url="<%= load_ws_onboarding_modal_admin_getting_started_index_path %>" title="<%= t('user_onboarding.get_started') %>"></button>
+                                <a data-target="#userOnboardingModal" rel="freshdialog" class="hide" id="openOnboardingModal" data-width="850px" data-destroy-on-close="false" data-classes="side-modal persistent_modal onboarding_v2 ws-onboarding-modal"
+                                   data-keyboard="false"
+                                   data-backdrop="static"
+                                ></a>
+                              </div>
+                            <% end %>
+                            <% end %>
+                        </div>
+                        <%form_action =  "/search/all"%>
+                        <%= form_tag(form_action, :method => :get, :class => "nav_search", :role => "search") do %>
+                            <% if !classic_ui_enabled? %>
+                            <div class="modern-search-container">
+                                <div class="modern-ui-search-bar" id="SearchBar">
+                                    <i class="ficon ficon-search search_icon" aria-hidden="true"></i>
+                                    <input type="text" class="modern-ui-search-input" value="" id="header_search" autocomplete="off" name="term"
+                                        placeholder="<%= t('js_translations.search') %>" data-url="<%='/search/home/suggest'%>"
+                                        data-keybinding="<%= shortcut('global.search') %>" aria-label="<%= t("search.info_aria_label") %>">
+                                    <div class="modern-search-loader"></div> 
+                                    <div class="keyboard-shortcut">/</div>
+                                    <%= render(:partial => '/search/navsearch') %>
+                                </div>
+                            </div>
+                            <%#  TODO [CLEANUP_CLASSIC_UI]: Will be removed when classic UI is deprecated %>
+                            <% else %>
+                                <div class="nav_search_bar" id="SearchBar">
+                                    <i class="ficon ficon-search search_icon" aria-hidden="true"></i>
+                                    <input value="" type="text" id="header_search" autocomplete="off" name="term"
+                                        placeholder="<%= t('js_translations.search') %>" data-url="<%='/search/home/suggest'%>"
+                                        data-keybinding="<%= shortcut('global.search') %>" aria-label="<%= t("search.info_aria_label") %>"/>
+                                    <%= render(:partial => '/search/navsearch') %>
+                                </div>
+                            <% end %>
+                            <%= javascript_tag do %>
+                                jQuery('.nav_search').on('submit', function(event) {
+                                    if (!(jQuery('#header_search').val().trim())) {
+                                        return false;
+                                    }
+                                });
+                            <% end %>
+                        <% end %>
+                    <% end %>
+                    <%# New %>
+                    <%= raw new_ticket_button.html_safe %>
+                    <% if current_user %>
+                        <% if current_user.agent? %>
+                            <%= render :partial => '/layouts/shared/my_work', locals: { from_requester_page: false} %>
+                            <div id="quick_help_container" class="quick_help_container">
+                                <a href="javascript:void(0)" role="button" id="quick_help_icon" class="tooltip icon_container beamer_notification <%= show_recommended_for_you? && percent_completed == 100 ? '' : "show-recommended-for-you" %>" title="<%= t('header.quick_help') %>" aria-haspopup="true" aria-expanded="false" data-toggle="dropdown" data-beamer-click=”false”>
+                                    <span aria-label="<%= t('header.quick_help') %>"><%= inline_svg_tag("nav-icons/help.svg") %></span>
+                                </a>
+                                <nav class="dropdown-menu">
+                                    <ul class="quick_help_options" role="menubar">
+                                      <% if show_recommended_for_you? && !current_account.personalized_onboarding? %>
+                                        <li role="presentation">
+                                          <a role="menuitem" title="<%= t('user_onboarding.recommended') %>" href="<%= Ember::Constants::MODULE_URL_MAP[:recommended] %>" data-pjax="#ember-body-content" data-ember-transition="<%= Ember::Constants::ROUTES[:recommended].to_json %>" id="show-recommended-for-you" class="quick_help_item">
+                                            <%= inline_svg_tag("nav-icons/magic-wand.svg", class: "recommended-icon") %>
+                                            <span><%= t('user_onboarding.recommended') %></span>
+                                          </a>
+                                        </li>
+                                      <% end %>
+                                        <li role="presentation">
+                                            <div id="product_notify_header" class="header-notification-wrapper">
+                                                <a role="menuitem" title="<%= t('header.help_and_support') %>" href="<%= Freshservice::Support.url %>" target="_blank" id="notification-icon" class="quick_help_item">
+                                                    <%= inline_svg_tag("nav-icons/helpdesk.svg") %>
+                                                    <span><%= t('header.help_and_support') %></span>
+                                                </a>
+                                            </div>
+                                        </li>
+                                        <% if show_freshchat_support? %>
+                                            <li role="presentation">
+                                                <a role="menuitem" title="<%= t('header.chat_with_us') %>" href="javascript:void(0)" id="freshchat-header-icon" class="quick_help_item">
+                                                    <%= inline_svg_tag("nav-icons/fresh_chat.svg") %>
+                                                    <span><%= t('header.chat_with_us') %></span>
+                                                </a>
+                                            </li>
+                                        <% end %>
+                                        <%# hide class will be removed once the product updates are available for MSP accounts %>
+                                        <%# #product_updates is referenced in responsiveNavbar.attachKeyBoaredEvents, adding impacts if we don't render the element %>
+                                        <li role="presentation" class="<%= 'hide' if hide_product_updates %>">
+                                            <a role="menuitem" title="<%= t('header.product_updates_tooltip') %>" href="javascript:void(0)" id="product_updates" class="quick_help_item beamer_notification beamer_actual">
+                                                <%= inline_svg_tag("nav-icons/updates.svg") %>
+                                                <span><%= t('header.product_updates_tooltip') %></span>
+                                            </a>
+                                        </li>
+                                        <li role="presentation">
+                                            <a role="menuitem" title="<%= t('notification.contact_us') %>" href="javascript:void(0)" id="contact_us" class="quick_help_item" aria-haspopup="true">
+                                                <%= inline_svg_tag("nav-icons/phone.svg") %>
+                                                <span><%= t('notification.contact_us') %></span>
+                                                <i class="ficon ficon-arrow-right right_open_icon"></i>
+                                            </a>
+                                        </li>
+                                        <li role="presentation">
+                                            <a role="menuitem" title="<%= t('notification.freshservice_status') %>" href="https://updates.freshservice.com/" target="_blank" rel="noopener noreferrer" id="freshservice_status" class="quick_help_item">
+                                                <%= inline_svg_tag("nav-icons/service_status.svg") %>
+                                                <span><%= t('notification.freshservice_status') %></span>
+                                            </a>
+                                        </li>
+                                    </ul>
+                                    <section class="contact_us_details hide">
+                                        <div class="title-wrap">
+                                            <a role="button" href="javascript:void(0)" class="back_to_quick_menu" aria-label="<%= t('header.back_to_quick_help') %>">
+                                                <i class="ficon ficon-arrow-left-2"></i>
+                                            </a>
+                                            <h4><%= t('notification.contact_us') %></h4>
+                                        </div>
+                                        <ul class="contact_us_list">
+                                            <li>
+                                                <div class="location">USA & Canada</div>
+                                                <div class="phone">+1 866 832-3090</div>
+                                            </li>
+                                            <li>
+                                                <div class="location">UK</div>
+                                                <div class="phone">+44 800 808-5790</div>
+                                            </li>
+                                            <li>
+                                                <div class="location">Australia</div>
+                                                <div class="phone">+61 894 687-228</div>
+                                            </li>
+                                        </ul>
+                                    </section>
+                                </nav>
+                            </div>
+                            <%#               FreshworksWidget loading code moved into 'app/views/layouts/shared/_legacy_scripts.html.erb' 
+                                and 'public/hbs-templates/head/legacy-index-scripts.hbs' for delayed loading based on flows
+                            %>
+                        <% end %>
+                        <div id="user_notify_header" class="header-notification-wrapper">
+                            <%= render :partial => 'notification/user_notification', :locals => { :user => current_user } %>
+                        </div>
+                        <%# EnvHelper.marketplace_app_disabled? - To disable marketplace app in DEV env. Will be cleaned once supported with podman-based setup %>
+                        <% if current_account.freshid_org_v2_enabled? && privilege?(:admin_tasks) && !EnvHelper.marketplace_app_disabled? %>
+                          <%= render :partial => 'shared/marketplace_viewer' %>
+                        <% end %>
+                        <script>
+                            jQuery(document).ready(function() {
+                                window.marketplace_attributes = window.marketplace_attributes || <%= fetch_marketplace_attributes.html_safe %>;
+                                window.loadConnectorAppsPromise = (async function loadConnectorApps() {
+                                    try {
+                                        let marketplaceUniqueManager = window.marketplaceUniqueManager || 
+                                            new MarketplaceManager(new MarketplaceAdapter().getGalleryAdapter());
+
+                                        const connectorApps = await marketplaceUniqueManager.getCollections({ 
+                                            name: 'connector_apps', 
+                                            include: 'installed' 
+                                        });
+
+                                        window.CONNECTOR_APPS_IDS = connectorApps?.apps?.map(app => app.id) || [];
+                                    } catch (error) {
+                                        console.error("Error loading connector apps", error);
+                                    }
+                                })(); //immediate func invoke
+                            })                      
+                        </script>
+                    <% end %>
+                    <div class="menu-3">
+                        <% if current_user %>
+                            <div class="header-link-wrapper" id="profile-avatar-container">
+                                <a href="#" class="nav-trigger icon_container" menuid="#LoggedOptions" id="header-profile-avatar" role="button" aria-expanded="false" aria-label="<%= t('profile_settings') %>">
+                                    <%= user_avatar(current_user, :thumb, "preview_pic", {:width => "30px", :height => "30px" }) %>
+                                    <% signup_user_not_verified = current_user.active? && !current_user.primary_email.verified? %>
+                                    <% if signup_user_not_verified %>
+                                        <div class="ficon-toast-warning incomplete-profile-icon"></div>
+                                    <% end %>
+                                    <% if AgentAvailabilityHelper.show_availability_toggle?(current_user) %>
+                                        <span role="status" class="availability <%= "available" if current_user.available? %>" aria-label="<%= t('js_translations.agent_dashboard.cards.agent_availability.available') %>"></span>
+                                  <% end %>
+                                </a>
+                            </div>
+                        <% else %>
+                            <div class="header_links">
+                                <%= link_to( t('header.login').html_safe , login_path) %>
+                                <%= link_to( t('signup').html_safe , support_signup_path ) if current_account.portal_config?(:signup_link) %>
+                            </div>
+                        <% end %>
+                    </div>
+                    <div class="menu-2">
+                        <% if current_user then %>
+                            <div class="profile_info profile_info_with_sub_menu" id="LoggedOptions">
+                                <div id="profile-menu-options">
+                                    <div class="user custom-user-height clearfix">
+                                        <img class="header-profile-asset" />
+                                        <div class="info-container">
+                                            <div class="profile-avatar"><%= user_avatar(current_user, :thumb, "preview_pic", {:width => "56px", :height => "56px" }) %></div>
+                                            <div class="profile-details">
+                                                <h3 class="user-name"><%= truncate_content(h(current_user.name), 30) %></h3>
+                                                <% email = current_user.email %>
+                                                <% if email.length > 25 %>
+                                                    <span class="user-email ellipsis tooltip" title="<%= email %>"><%= email %></span>
+                                                <% else %>
+                                                    <span class="user-email ellipsis"><%= email %></span>
+                                                <% end %>
+                                                <% if signup_user_not_verified %>
+                                                    <div class='profile-email-verification' id="profile-email-verification" data-email-id="<%= email %>" data-activation-url='<%= send_invite_activation_path(current_user) %>'></div>
+                                                <% end %>
+                                                <% unless current_user.requester_with_pm_access? %>
+                                                    <% if current_user&.agent? %>
+                                                        <%= link_to t('profile_settings').html_safe, edit_profile_path(current_user), "data-pjax" => "#body-container", :class => "link", "aria-label" => "Profile Settings for " + current_user.name %>
+                                                    <% else %>
+                                                        <a href="<%= support_profile_edit_path %>"><%= t('profile_settings').html_safe %></a>
+                                                    <% end %>
+                                                <% end %>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <span class="seperator"></span>
+                                    <div class="profile-features">
+                                        <% if AgentAvailabilityHelper.show_availability_toggle?(current_user) %>
+                                            <div class="link custom">
+                                                <span id="label-availability-toggle"><%= current_account.itsm_agent_availability? ? t('header.available_to_receive_tickets') : t('header.auto_assign_tickets') %></span>
+                                                <span class="pull-right">
+                                                    <%= check_box_tag(:availabilty_toggle, 0, current_user.available?, {:role => "checkbox", :rel => "toggle", :onchange => "toggleAgent()", "aria-labelledby" => "label-availability-toggle"}) %>
+                                                </span>
+                                                <% if current_account.itsm_agent_availability? %>
+                                                    <span class="auto-assign-info description">
+                                                        <span class='auto-assign-info-text'></span>
+                                                        <a data-module="tasks" 
+                                                            id="manage-availability"
+                                                            data-target="#manage-availability-modal"
+                                                            data-reset-on-close="false"
+                                                            data-submit-label="<%= t("admin.workflow.save") %>"
+                                                            data-close-label="<%= t('admin.workflow.cancel') %>"
+                                                            data-classes="itil_new_dialog custom_modal"
+                                                            rel="freshdialog"
+                                                            data-width="480px"
+                                                            data-title="<%= t("header.manage_availability") %>" ><%= t('profile.change_pwd_btn') %>
+                                                        </a>
+                                                    </span>
+                                                <div id="manage-availability-modal" class="hide">
+                                                    <div class="row-fluid">
+                                                        <input type="radio" id="auto-sync-ws-ooo-option" name="availability_mode" value="2" />
+                                                        <label for="auto-sync-ws-ooo-option"><%=  t('header.auto_sync_work_schedule_ooo') %></label>
+                                                    </div>
+                                                    <div class="row-fluid">
+                                                        <input type="radio" id="set-manually-option" name="availability_mode" value="1" />
+                                                        <label for="set-manually-option"><%=  t('header.set_availability_manually') %></label>
+                                                    </div>
+                                                </div>
+                                                <% end %> 
+                                            </div>
+                                        <% end %>
+                                        <div class="link custom">
+                                            <span id="label-toggle-shortcut"><%= t('header.toggle_shortcuts').html_safe %></span>
+                                            <span class="pull-right">
+                                                <%= check_box_tag(:toggle_shortcut, 0, shortcuts_enabled?, {:role => "checkbox", :rel => "toggle", "aria-labelledby" => "label-toggle-shortcut"}) %>
+                                            </span>
+                                            <span class="shorcuts-info description">
+                                                <%= t('header.shortcuts_info').html_safe %>
+                                            </span>
+                                        </div>
+
+                                        <% if current_account.holiday_theme? && !current_account.subscription_from_cache.trial? && current_user&.agent? %>
+                                            <div class="link custom holiday-theme-toggle">
+                                                <span><%= t('holiday_theme.title').html_safe %></span>
+                                                <span class="pull-right">
+                                                    <%= check_box_tag(:toggle_holiday_theme, 0, current_user&.agent&.holiday_theme_enabled?, {:role => "checkbox", :rel => "toggle"}) %>
+                                                </span>
+                                            </div>
+                                        <% end %>
+                                    </div>
+                                    <% if current_user.agent? %>
+                                    <span class="seperator"></span>
+                                    <% if can_invite_agents? %>
+                                        <button type="button"
+                                            class="btn trigger-invite-users"
+                                            id="profile-info-invite-users-trigger">
+                                            <%= image_tag "user_onboarding/users-icon.svg", loading: "lazy" %>
+                                            <div>
+                                                <%= t('user_onboarding.invite_agents') %>
+                                                <div>
+                                                    <small><%= t('user_onboarding.explore_with_team') %></small>
+                                                </div>
+                                            </div>
+                                        </button>
+                                    <% end %>
+                                    <div class="profile-mobile-app-install-section mobile-app-install">
+                                        <div class="profile-mobile-app-image"><%= image_tag "mobile.svg", loading: "lazy" %></div>
+                                        <div class="profile-mobile-app-content">
+                                        <button type="button" class="profile-mobile-app-install-title-line">
+                                            <%= t('mobile_qr_tab.profile_tab.bold_title') %>
+                                        </button>
+                                        <div class="profile-mobile-app-install-sub-line">
+                                            <%= t('mobile_qr_tab.profile_tab.sub_title') %>
+                                        </div>
+                                        </div>
+                                    </div>
+                                    <% end %>
+
+                                    <span class="seperator"></span>
+                                    <div class="profile-actions">
+                                        <% if current_account.itsm_agent_availability? %>
+                                            <div class="request-time-off action-container">
+                                                <%= inline_svg_tag("nav-icons/time-off.svg") %>
+                                                <a role="button" href="javascript:void(0)" class="link request-time-off-btn action_disabled">
+                                                    <%= t("header.out_of_office") %>
+                                                </a>
+                                            </div>
+                                        <% end %>
+                                        <% if current_user.agent? %>
+                                            <% if current_account.emb_lnb_customisation? %>
+                                                <div id="preference-trigger" class="action-container preference-trigger">
+                                                    <%= inline_svg_tag("nav-icons/preference.svg") %>
+                                                    <a role="button" href="javascript:void(0)" class="link">
+                                                        <%= t("preference.title") %>
+                                                    </a>
+                                                    <span class="preference-new-badge"><%= t('preference.new_badge') %></span>
+                                                    <i class="ficon ficon-arrow-right right-icon"></i>
+                                                </div>
+                                            <%# LNB_MIGRATION:LEGACY — remove with flag: profile menu uses theme-selection instead of preference %>
+                                            <% else %>
+                                                <div id="theme-selection-trigger" class="action-container theme-selection-trigger">
+                                                    <%= inline_svg_tag("nav-icons/theme-selection.svg") %>
+                                                    <a role="button" href="javascript:void(0)" class="link">
+                                                        <%= t("theme_selection.title") %>
+                                                    </a>
+                                                    <% if classic_ui_enabled? %>
+                                                        <span class="badge badge-warning"><%= t("beta") %></span>
+                                                    <% end %>
+                                                    <i class="ficon ficon-arrow-right right-icon"></i>
+                                                </div>
+                                            <% end %>
+                                        <% end %>
+                                        <% if current_user.agent?%>
+                                            <div class="link-support-portal action-container">
+                                                <%= inline_svg_tag("nav-icons/support-portal.svg") %>
+                                                <%= link_to t('view_support_portal').html_safe, support_home_path, :class => "link", :id => "view_support_portal" %>
+                                            </div>
+                                        <% end %>
+                                        <% if is_assumed_user? %>
+                                            <div id="switch-agent-container" class="action-container">
+                                                <%= inline_svg_tag("nav-icons/requester.svg") %>
+                                                <%= link_to t('revert_identity_link_msg').html_safe, revert_identity_users_path, :class => "link" %>
+                                            </div>
+                                        <% elsif privilege?(:assume_agent_identity, nil, options: { check_for_any_workspace: true }) %>
+                                            <div id="switch-agent-container" class="action-container">
+                                                <%= inline_svg_tag("nav-icons/requester.svg") %>
+                                                <div class="info">
+                                                    <div id="agent-loading"><%= t("agent_loading_msg") %></div>
+                                                    <input type="hidden" id="assumed_select_id" class="header-agent-select hide" data-placeholder = "<%= t("assume_identity_button") %>" />
+                                                </div>
+                                            </div>
+                                            <%= javascript_tag do %>
+                                                window.currentUserId = <%= @current_user.id %>;
+                                                window.strings = {
+                                                    assumeIdentityBtnText : "<%= t("assume_identity_button") %>",
+                                                    switchAgentPlaceholderText: "<%= t("switch_agent_placeholder") %>"
+                                                };
+                                                <%# Assume identity handler code moved into header_scripts file %>
+                                            <% end %>
+                                        <% end %>
+                                            <div class="signout action-container">
+                                                <%= inline_svg_tag("nav-icons/signout.svg") %>
+                                                <%= link_to t('header.signout').html_safe, logout_path, :class => "link", :id=>"signout-link"%>
+                                            </div>
+                                    </div>
+                                    <div id="footer">
+                                        <div class="footer-content">
+                                        <% if current_account.show_footer? %>
+                                            <div>
+                                                <%= link_to("#{t('footer.servicedesk_software')} <span class='organization-logo' aria-label='Freshworks'></span>".html_safe, AppConfig['app_website'], :target => "_blank", :rel => "noopener noreferrer") %>
+                                            </div>
+                                        <% end %>
+                                        <div>
+                                            <%= link_to(t('footer.browse_community'), "#{Freshservice::Support.url}/support/discussions", :target => "_blank", :rel => "noopener noreferrer") %>
+                                            <span class="seperator"></span>
+                                            <%= link_to(t('cookie.privacy_policy'), "https://www.freshworks.com/freshdesk/privacy", :target => "_blank", :rel => "noopener noreferrer", :id => "privacy-policy") %>
+                                        </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <%# LNB_MIGRATION:LEGACY — remove with flag: theme submenu when React LNB is off (preference-menu replaces this) %>
+                                <% unless current_account.emb_lnb_customisation? %>
+                                <section class="theme-selection-menu dropdown-sub-menu hide" id="theme-selection-menu">
+                                    <div class="back-to-main-menu-wrapper">
+                                        <a role="button" href="javascript:void(0)" class="back-to-main-menu" id="back-to-profile-menu" aria-label="<%= t('theme_selection.title') %>">
+                                            <i class="ficon ficon-arrow-left-2"></i>
+                                        </a>
+                                        <h4><%= t('theme_selection.title') %></h4>
+                                    </div>
+                                    <ul class="theme-selection-options">
+                                        <li>
+                                            <a href="javascript:void(0)" role="button" class="theme-selection-option" data-theme-value="system">
+                                                <div class="img-wrapper"><img src="<%= image_path('theme-selection/system.svg') %>" alt="<%= t('theme_selection.options.system') %>" /></div>
+                                                <div><%= t('theme_selection.options.system') %></div>
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a href="javascript:void(0)" role="button" class="theme-selection-option" data-theme-value="light">
+                                                <div class="img-wrapper"><img src="<%= image_path('theme-selection/light.svg') %>" alt="<%= t('theme_selection.options.light') %>" /></div>
+                                                <div><%= t('theme_selection.options.light') %></div>
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a href="javascript:void(0)" role="button" class="theme-selection-option" data-theme-value="dark">
+                                                <div class="img-wrapper"><img src="<%= image_path('theme-selection/dark.svg') %>" alt="<%= t('theme_selection.options.dark') %>" /></div>
+                                                <div><%= t('theme_selection.options.dark') %></div>
+                                            </a>
+                                        </li>
+                                    </ul>
+                                </section>
+                                <% end %>
+                                <% if current_account.emb_lnb_customisation? %>
+                                <section class="theme-selection-menu preference-menu dropdown-sub-menu hide" id="preference-menu">
+                                    <div class="back-to-main-menu-wrapper">
+                                        <a role="button" href="javascript:void(0)" class="back-to-main-menu" id="back-to-profile-menu-from-preference" aria-label="<%= t('preference.title') %>">
+                                            <i class="ficon ficon-arrow-left-2"></i>
+                                        </a>
+                                        <h4><%= t('preference.title') %></h4>
+                                    </div>
+                                    <div class="preference-menu-content">
+                                        <a href="javascript:void(0)" role="button" id="customize-sidebar-trigger" class="preference-row preference-customize-sidebar">
+                                            <%= inline_svg_tag("nav-icons/customize-menu.svg") %>
+                                            <span class="preference-label-with-badge">
+                                                <span class="preference-label"><%= t('preference.customize_sidebar') %></span>
+                                                <span class="preference-new-badge"><%= t('preference.new_badge') %></span>
+                                            </span>
+                                        </a>
+                                        <h5 class="preference-section-title"><%= t('preference.appearance') %></h5>
+                                        <ul class="theme-selection-options">
+                                            <li>
+                                                <a href="javascript:void(0)" role="button" class="theme-selection-option" data-theme-value="system">
+                                                    <div class="img-wrapper"><img src="<%= image_path('theme-selection/system.svg') %>" alt="<%= t('preference.theme_auto') %>" /></div>
+                                                    <div><%= t('preference.theme_auto') %></div>
+                                                </a>
+                                            </li>
+                                            <li>
+                                                <a href="javascript:void(0)" role="button" class="theme-selection-option" data-theme-value="light">
+                                                    <div class="img-wrapper"><img src="<%= image_path('theme-selection/light.svg') %>" alt="<%= t('theme_selection.options.light') %>" /></div>
+                                                    <div><%= t('theme_selection.options.light') %></div>
+                                                </a>
+                                            </li>
+                                            <li>
+                                                <a href="javascript:void(0)" role="button" class="theme-selection-option" data-theme-value="dark">
+                                                    <div class="img-wrapper"><img src="<%= image_path('theme-selection/dark.svg') %>" alt="<%= t('theme_selection.options.dark') %>" /></div>
+                                                    <div><%= t('theme_selection.options.dark') %></div>
+                                                </a>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </section>
+                                <% end %>
+                            </div>
+                        <% end %>
+                    </div>
+                </div>
+            <% end %>
+	    </div>
+    </div>
+</div>
+
+<% if current_user&.agent? %>
+  <%= render(:partial => '/layouts/shared/qr_code_modal') %>
+  <%= render(:partial => '/itil/getting_started/invite_user_modals') if can_invite_agents? %>
+<% end %>
+
+<div class="hide" id="userOnboardingModal"></div>
+
+<div class="content" id="fc-side-pane">
+<% if current_account.freshcaller_linked? %>
+    <%= render(:partial => '/layouts/shared/fc_sidepanel') %>
+<% end %>
+</div>
+
+<script type="text/javascript"> 
+    window.isLoggedInAgent = <%= !!(logged_in? and current_user&.agent?) %>;
+    window.strings = jQuery.extend(window.strings, {
+        userNotAvailableText: "<%= t('header.user_not_available').html_safe %>",
+        userAvailableText: "<%= t('header.user_available').html_safe %>"
+    });
+
+    window.emailOnlySignUp = <%= current_account.account_additional_settings_from_cache.additional_settings[:email_only_signup] || false %>;
+    window.appBaseDomain = "<%= AppConfig[:base_domain][Rails.env] %>";
+    window.helpDeskAppBaseDomain = "<%= Helpdesk::HOST[Rails.env.to_sym] %>";
+        
+    // Header section : 'New', 'Whats new' & 'Notifications' dropdowns - close others when opening one
+    //  -- handler code moved into header_scripts.js file
+
+    // emailOnlySignUp based user onboarding modal handling code moved into header_scripts.js file
+
+    window.canShowFreshIdBannerInNonPjaxFlow = <%= !!(current_user.try(:show_freshid_banner?) && !pjax_request?) %>;
+    window.canShowAccountRestrictedModal = <%= !!@can_show_account_restricted_modal %>;
+</script>
+
+<% if logged_in? and current_user.agent? %>
+    <script type="text/javascript">
+        window.current_account_full_domain = { 
+            domainName: "<%= current_account.full_domain %>", 
+            hostName: "<%=current_account.host %>", 
+            cname: "<%=current_account.main_portal_from_cache.portal_url %>" 
+        };
+        window.account_attributes = <%= get_account_attributes.html_safe %>;  
+        window.userLocale = "<%= current_user.language %>"; 
+        window.bottomApps = JSON.parse('<%= bottom_apps.to_json.html_safe %>');
+        window.canRenderMkp = <%= can_render_mkp_apps_on_dev? %>;
+        window.toggleShortcutsAgentPath = "<%= toggle_shortcuts_agent_path(current_user.agent) %>";
+        window.themePreference = "<%= current_user.theme_preference %>" || "light";
+        window.bottomAppsIcons = {
+            freshCallerIcon: "<%= escape_javascript(inline_svg_tag('nav-icons/fresh-caller.svg')) %>",
+            freshChatIcon: "<%= escape_javascript(inline_svg_tag('nav-icons/fresh-chat.svg')) %>",
+            CTIIcon: "<%= escape_javascript(inline_svg_tag('nav-icons/cti-call.svg')) %>",
+            appIcon: "<%= escape_javascript(inline_svg_tag('nav-icons/apps.svg')) %>",
+            supportPortalIcon: "<%= escape_javascript(inline_svg_tag('nav-icons/support-portal-list.svg')) %>"
+        };
+        window.canShowRecommendedForYou = <%= show_recommended_for_you? %>;
+
+        //Adding class ie if browser is ie, to have fallback animation for unsupported nav icon animations 
+        if(document.documentMode) {
+            jQuery('#wrap .header').addClass('ie');
+        }
+        
+        if((window.navigator.userAgent.indexOf('Edg/') < 0) && (window.navigator.userAgent.indexOf('Chrome') < 0)) {
+            jQuery('#fs-side-nav li a.solutions').addClass('solution-unsupported');
+        }
+        
+        // Bottom apps handler an few other code moved into header_scripts file
+
+        // toggleAgent, toggleAccessibility code moved into header_scripts file
+
+        window.toggleAvailabilityAgentPath = "<%= toggle_availability_agent_path(current_user.id) %>";
+        window.toggleAccessibilityAgentPath = "<%= toggle_accessibility_agent_path(current_user.agent) %>";
+
+        Helpdesk.settings = <%= email_template_settings.html_safe %>
+        <% current_workspace = Workspace.single_workspace_mode ? Workspace.primary_workspace : Workspace.current %>
+        <% if can_load_workspace_switcher %>
+            // workspace switcher loader variables
+            <%= render :partial => "/shared/workspace_data", locals: { current_workspace: current_workspace } %>
+            <% if @selected_tab.eql?(:admin) %>
+                window.canLoadWorkspaceSwitcher = true;
+            <% end %>
+        <% end %>
+        <% if current_workspace.present? && current_workspace.is_a?(Workspace) %>
+          window.currentWorkspace = <%= raw WorkspaceBlueprint.render_as_hash(current_workspace, { view: :private_api}).to_json %>;
+          window.global_workspace = <%= Workspace.current.try(:global_workspace?) || false %>;
+        <% end %>
+        window.srTypes = <%= TicketConstants.business_sr_type_names.keys.sort().to_json.html_safe %>;
+        window.isRequestType = function (typeName) {
+            var serviceRequestType = "<%= TicketConstants::SERVICE_REQUEST %>";
+            return window.srTypes.includes(typeName);
+        }
+
+        window.multiWorkspaceMode = <%= Workspace.multi_workspace_mode? %>;
+        window.singleWorkspaceMode = <%= Workspace.single_workspace_mode %>;
+        window.ticketTypesPrefixMap = <%= TicketConstants::TICKET_TYPES_PREFIX_MAPPING.to_json.html_safe %>;
+        window.wsTemplateTicketTypesMap = <%= Workspace::TEMPLATE_DEFAULT_REQUEST_TYPES.to_json.html_safe %>;
+        window.business_workspace = <%= Workspace.current&.business_workspace? || false %>;
+        window.itWorkspaceIncTypes = <%= sanitize(TicketConstants::INC_SR_TYPES.to_json) %>;
+        
+
+        window.TICKET_STATUS = { CLOSED: <%= ::Ticket::TicketField::TicketStatus::CLOSED %> };
+        window.APP_ENV = "<%= Rails.env %>";
+	</script>
+    <%= render 'shared/workspace_icons' %>
+<% end %>
+
+<%= javascript_include_tag :'cdn/header_scripts.js' %>
+<% if current_account.itsm_agent_availability? %>
+    <%= javascript_include_tag :'cdn/request_time_off.js' %>
+<% end %>

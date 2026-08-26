@@ -1,0 +1,126 @@
+<%= f.hidden_field :user_id, :value => current_user.id %>
+<% module_name = "it_task" %>
+<% status_field_choices = task_form_fields.find{|field| field[:name] == "status"}[:choices] %>
+
+<% task_form_fields.each do |field| %>
+	<% next if PlanningConcern::WLM_FIELDS.include?(field[:name]) && !current_account.workload_management_enabled? %>
+	<% next if field[:name].eql?("due_date") && status_field_choices.find{|choice| !choice.id.eql?(Task::Status::COMPLETED) && choice.id.eql?(item.status.to_s)}&.choice_options&.dig(:ola_timer).eql?("false") %>
+	<%
+		field_name  = (field[:dom_type].to_sym == :date) ? get_date_time_field_name(field, module_name) : get_field_name(field, module_name)
+		dropdown_choices = get_dropdown_choices(field, item, @item) if dropdown_field?(field[:type])
+		field_id    = get_field_id(field, module_name)
+		field_placeholder = CGI.unescape_html(field[:placeholder])
+		dom_type = field[:dom_type]
+		is_field_required = field[:field_options][:required_for_create] == 'true'
+		is_required_closure = field[:field_options][:required_for_closure] == 'true'
+		required_field_class = field[:name] == "description" ? "required " : "required ignore_on_hidden "
+
+		required_field_class = is_field_required ? required_field_class : is_required_closure ? "required_closure " : ""
+		input_class = "#{required_field_class}#{dom_type}#{dom_type.eql?('big_number') ? ' number' : ''}"
+		input_class += ' effort_format side-pane-planned-effort' if field[:name] === 'planned_effort'
+		field_class = "#{dom_type} field#{dom_type.eql?('checkbox') ? ' custom_checkbox' : ''}"
+		field_value = task_field_values(field, item)
+		clear_class = field_value != nil ? " active" : ""
+		translated_label = CGI.unescape_html(CustomTranslate.label(field[:label]))
+		field_label = label_tag(field_name, is_field_required ? required_star(translated_label) : translated_label)
+		
+		next if !is_edit && field[:name] == "due_date" && Account.current.ola_policy_enabled?(type.singularize)
+		next if !Workspace.multi_workspace_mode? && field[:name] == "workspace_id"
+	%>
+
+	<li class="<%= field_class %>">
+
+		<% unless dom_type == "checkbox" %>
+			<%= field_label %>
+		<% end %>
+		
+		<% case dom_type %>
+		<% when "paragraph" %>
+			<%= text_area_tag(field_name, field_value, rows: 3, class: input_class, id: field_id, value: field_value, placeholder: field_placeholder) %>
+		<% when "dropdown" %>
+			<%
+				dd_name = field[:name].to_sym
+				opts = { class: "#{input_class} select2" }
+
+				if dd_name  == :owner_id
+					opts[:id] = "task_owner_id"
+					opts[:"data-selected"] = field_value
+					opts[:disabled] = item.owner_id if item.owner&.deactivated_agent?
+					dropdown_choices = item.group_agents
+				elsif dd_name == :workspace_id
+					opts[:id] = "workspace_id"
+					opts[:onchange] = "changeGroupListInTask(this);changeAgentListInTask(this);"
+					dropdown_choices = Workspace.dropdown_choices_by_privilege
+					field_value = is_edit ? item.workspace_id : item.taskable.workspace_id
+					opts[:"data-selected"] = field_value
+				end
+
+				opts[:onchange] = "changeAgentListInTask(this)" if dd_name  == :group_id
+				opts[:include_blank] = "..." unless (dd_name == :status || dd_name == :notify_before || dd_name == :workspace_id)
+			%>
+			<%= select_tag(field_name, options_for_select(dropdown_choices, field_value), opts) %>
+		<% when "date" %>
+			<%
+				if field.dig(:field_options, :date_only).to_s.eql?('true')
+					time_field = hidden_field_tag(field_name[1], account_date_format(field_value, "time"), 
+						{ id: "it_task_#{field[:name]}_time_#{item.id}", class: "datepair time ui-timepicker-input #{required_field_class}", placeholder: "HH:MM"})
+					time_removed = "time_removed"
+				else
+					time_field = text_field_tag(field_name[1], account_date_format(field_value, "time"), 
+						{ id: "it_task_#{field[:name]}_time_#{item.id}", class: "datepair time ui-timepicker-input #{required_field_class}", placeholder: "HH:MM"})
+					time_removed = ""
+				end
+				date_field_opts = { class: "datepair date #{input_class}", 
+									placeholder: placeholder_format,
+									id: "task_pane_#{field[:name]}_#{item.id}",
+									"data-date-format": Account.current.dateformat_type(:form_datepicker) 
+									}
+			%>
+			<%= content_tag(:div, class: "date_time_box #{time_removed}") do %>
+				<%= content_tag(:span, t('profile.clear'), :class=>"clear_date_time#{clear_class}") unless field[:name] == "due_date"%>
+				<%= text_field_tag(field_name[0], account_date_format(field_value, "date"), date_field_opts) %>
+				<%= time_field %>
+			<% end %>
+		<% when "checkbox" %>
+			<div>
+				<% unless field[:required] %>
+					<%= hidden_field_tag(field_name, 0, id: '', class: input_class) %>
+				<% end %>
+				<%= check_box_tag(field_name, 1, field_value, class: input_class) %>
+				<%= field_label %>
+			</div>
+		<% when "url" %>
+			<%= url_field_tag(field_name, nil, class: input_class, id: field_id, value: field_value, placeholder: field_placeholder) %>
+		<% else %>
+			<% field_id += "_#{item.id}" %> 
+			<%= text_field_tag(field_name, nil, class: input_class, maxlength: "255", id: field_id, value: field_value, placeholder: field_placeholder) %>
+		<% end %>
+
+	</li>
+<% end %>
+
+<li class="checkbox field custom_checkbox">
+	<div id="googlecheck">
+		<%= check_for_google_calendar(f, item) %>
+	</div>
+</li>
+
+<%= javascript_tag do %> 
+    var isWLMEnabled = <%= current_account.workload_management_enabled? %>,
+		modalContainer = '<%= is_edit ? ".task-custom-form" : ".add-task-form" %>';
+    jQuery('document').ready(function() {
+      if(isWLMEnabled) {
+        if(jQuery('#task_pane_planned_start_date_<%= item.id %>').length && jQuery('#task_pane_planned_end_date_<%= item.id %>').length) {
+          datetime_pair_automation('#task_pane_planned_start_date_<%= item.id %>', '#it_task_planned_start_date_time_<%= item.id %>', '#task_pane_planned_end_date_<%= item.id %>', '#it_task_planned_end_date_time_<%= item.id %>');
+        }
+		if(jQuery('#it_task_planned_effort_<%= item.id %>').length) {
+			jQuery('#it_task_planned_effort_<%= item.id %>').attr('placeholder', '<%=t('workload-management.effort_placeholder')%>');
+		}
+      }
+	  invokeRedactor('<%= is_edit ? "edit_form_container_#{item.id} ##{module_name}" : "add_task_form ##{module_name}" %>_description', 'task');
+
+	  <% if Workspace.multi_workspace_mode? %>
+		ItilUtil.redefineWsSelect2(modalContainer+' #workspace_id');
+	  <% end %>
+    });
+<% end %>

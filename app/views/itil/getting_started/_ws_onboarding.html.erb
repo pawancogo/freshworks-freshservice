@@ -1,0 +1,96 @@
+<% ws_template = Workspace::TEMPLATE_TYPE.invert[Workspace.current.try(:template_type)] %>
+<% ws_template_name = (ws_template == :blank_template || ws_template == :all_purpose) ? '' :  I18n.t("js_translations.workspace.templates.#{ws_template}.name")  %>
+<div class="new_user_onboarding onboarding_v2 ws_onboarding">
+  <div class="onboarding-progress">
+    <div class="onboarding-left-nav">
+      <div class="get-started-info in-progress">
+        <svg class="progress-circle-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="56">
+          <g stroke-width="4">
+            <circle class="progress-circle-bg" r="14" cx="18" cy="18" fill="none"/>
+            <circle class="progress-circle-meter" r="14" cx="18" cy="18" fill="none" stroke-dasharray="0 100"/>
+            <text id="nuo-progress-text" x="50%" y="20" text-anchor="middle" stroke-width="0">0%</text>
+          </g>
+        </svg>
+        <p class="progress-title ws-progress-title"><%= secondary_workspace? ? t('user_onboarding.getting_started.ws_title',ws_template: ws_template_name) : t('user_onboarding.getting_started.quick_start') %></p>
+      </div>
+      <div class="completed get-started-info not-active" id="completed-steps">
+      <img  src="<%= asset_path('user_onboarding/completed_congratulation.svg')%>" alt=""/>
+        <div>
+          <p class="progress-title"><%= t('user_onboarding.getting_started.great') %></p>
+          <p class="progress-info"><%= t('user_onboarding.getting_started.ws_setup_completed') %></p>
+        </div>
+      </div>
+
+      <div class="setup-items">
+        <div class="started-items items ws-started-items">
+          <% ws_setup_items.each do |item, val| %>
+            <% if val[:privilege] %>
+              <div>
+                <% i18n_key = "ws_#{val[:class_name]}" %>
+                <% list_icon_style = val[:list_icon] ? ' class=' + "#{val[:list_icon]}" : '' %>
+                <%= label_tag val[:class_name], "<span#{list_icon_style}></span><p class='left-nav-label-info'>#{t("user_onboarding.getting_started.#{i18n_key}")}</p>".html_safe, class: "#{val[:class_name]}", 'data-ellipsis': true, title: t("user_onboarding.getting_started.#{i18n_key}") %>
+              </div>
+            <% end %>
+          <% end %>
+          <% unless secondary_workspace? %>            
+            <div class="recommended-for-you-page">
+              <label class="recommended_for_you" data-ellipsis="true" title="<%= t('user_onboarding.recommended_for_you.name') %>" for="recommended_for_you"><p><%= t('user_onboarding.recommended_for_you.name') %></p>  <img src="<%= asset_path('user_onboarding/arrow-right-4.svg')%>" alt=""/></label>
+            </div>
+          <% end %>
+        </div>
+      </div>
+
+      <% unless secondary_workspace? %>
+        <div class="bottom-apps">
+          <hr>
+          <% if current_account.demo_request? %>
+            <%= link_to "<span class='icon-checkmark2'></span>&nbsp;".html_safe+t('user_onboarding.product_guide.demo_req'), "#", :class => "btn btn-secondary getDemo disabled" %>
+          <% else %>
+            <%= link_to t('user_onboarding.product_guide.get_demo'), "#", :class => "btn btn-secondary getDemo" %>
+          <% end %>
+        </div>
+      <%end%>
+    </div>
+
+    <% if workspace_onboarding_guide_v2? %>
+        <a class="btn-hyperlink onb-info-link" href="https://support.freshservice.com/en/support/solutions/articles/50000005550" target="_blank"><%= t('user_onboarding.getting_started.onboarding_checklist') %><i class='ficon-new_window1 ml4'></i></a>
+    <%end%>
+
+    <div class="onboarding-container">
+      <div class="alert notice" id="noticeajax_onboarding" style="display:none;">
+      </div>
+
+      <div class="onboarding-process">
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="hide" id="onboarding-loading">
+  <div class="sloading loading-block loading-small"></div>
+</div>
+
+<% mailbox_data = get_mailbox_params %>
+<%= javascript_tag do %>
+  jQuery.getScript("<%= javascript_path('cdn/user_onboarding') %>", function() {
+  user_onboarding = new UserOnboarding();
+  user_onboarding.is_ws_onboarding = <%= secondary_workspace? %>;
+  user_onboarding.show_primary_ws_banner = <%= Workspace.multi_workspace_mode? && Workspace.current.try(:default_workspace?) %>;
+  user_onboarding.workspace_id = <%= Workspace.current.try(:display_id) %>;
+  user_onboarding.init(<%= Account.current.esm_cloud_type? %>);
+  });
+  if(typeof(email_config) !== "object"){
+    jQuery.getScript("<%= javascript_path('cdn/app/email_config.js') %>", function() {
+      email_config = new EmailConfig({
+        mailbox_data: <%= mailbox_data.to_json.html_safe %>,
+        gmail_oauth_url: '<%= @gmail_app.oauth_url({account_id: current_account.id, user_id: current_user.id}, 'gmail') if @gmail_app %>',
+        microsoft_oauth_url: '<%= @outlook_app.oauth_url({account_id: current_account.id, user_id: current_user.id}, 'outlook') if @outlook_app %>',
+        oauth_gmail_constant: <%= MailboxConstants::SERVER_PROFILES[0].to_json.html_safe %>,
+        oauth_microsoft_constant: <%= MailboxConstants::SERVER_PROFILES[1].to_json.html_safe %>
+      });
+    });
+  }
+<% end %>
+
+<script src="https://fast.wistia.net/assets/external/E-v1.js" async></script>

@@ -1,0 +1,597 @@
+<% action_key = (params[:action] == "new" || params[:action] == "create") ? "create_contract" : params[:action] %>
+<% content_for :header_title do-%>
+  <%= generate_breadcrumbs(params, nil, {:page_title => I18n.t("cmdb.contract.#{action_key}"), :back_url => cmdb_contract_filter_default_path('active'), :show_button => false, :no_sticky_header => true, :module_name => "contract"} ) %>
+<%- end %>
+<%= form_for @contract ,:html => { :multipart => true} do |f|%>
+
+  <input type="hidden" name="approval" value="false" id="approval"/>
+  <%= generate_breadcrumbs(params, f, {:page_title => I18n.t("cmdb.contract.#{params[:action]}"), :ignore_path => true, :back_url => cmdb_contract_filter_default_path('active'), :cancel_url => cmdb_contract_filter_default_path('active'), :submit_btn_additional_classes => "has_attachment_form", :module_name => "contract"} ) %>
+  <% disabled = {}%>
+  <% req_class = @contract.type.try(:approval_required) ? "required" : "" %>
+  <%= f.error_messages %>
+  <div class="form_wrapper ui-form contract-form">
+    <% gen_det_locs = {form_instance: f, req_class: req_class, disabled: disabled} %>
+    <% if Workspace.single_workspace_mode %>
+      <%= render partial: "general_details_with_hidden_ws", locals: gen_det_locs %>
+    <% else %>
+      <%= render partial: "general_details_with_ws", locals: gen_det_locs %>
+    <% end %>
+
+    <div class="contract-form-container">
+      <%= f.fields_for :current_data do |r| %>
+      <h3 class="field_header"><%=t("cmdb.contract.tenure")%></h3>
+      <div class="row-fluid">
+        <div class="cntr-date-span">
+          <div class="span5">
+            <%= f.label :from, required_star(t("cmdb.contract.start_date"))%>
+            <%= f.content_tag :div, construct_clear_option(account_date_format(@contract.start_date, "date")) + text_field("cmdb_contract[current_data_attributes]", "start_date", {:class => "required datepair date", :placeholder => placeholder_format, :value => account_date_format(@contract.start_date , "date")}.merge(disabled)), :class => "date_time_box" %>
+            <%= f.label :note, t("cmdb.contract.alert_date"), :class=> "contract_alert contract_activation_alert" %>
+          </div>
+          <div class="span5">
+            <%= f.label :to, required_star(t("cmdb.contract.end_date"))%>
+            <%= f.content_tag :div, construct_clear_option(account_date_format(@contract.end_date, "date")) + text_field("cmdb_contract[current_data_attributes]", "end_date", {:class => "required datepair date", :placeholder => placeholder_format, :value => account_date_format(@contract.end_date, "date")}.merge(disabled)), :class => "date_time_box" %>
+            <%= f.label :note, t("cmdb.contract.alert_expiry_date"), :class=> "contract_alert contract_expiry_alert" %>
+          </div>
+        </div>
+      </div>
+      <% end %>
+
+      <div class="row-fluid">
+        <div class="span12 auto-renew-wrapper">
+          <div class="checkbox">
+            <%= f.check_box :auto_renew, disabled %>
+            <%= f.label :auto_renew, t('cmdb.contract.auto_renew') %>
+          </div>
+          <div class="helptext">
+            <%= t('cmdb.contract.auto_renew_desc') %>  
+          </div>
+        </div>
+      </div>
+
+      <div class="row-fluid <%= "hide" if @contract.end_date.nil? && @contract.contract_type == Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software]%>" id="notify_expiry_div">
+        <div class="span10 notify-expiry-wrapper">
+          <div class="checkbox">
+            <%= f.check_box :notify_expiry, disabled %>
+            <%= f.label :notify_expiry, t('export_data.fields.contract.notify_expiry'), :class=> @contract.auto_renew ? "expiry-label hide" : "expiry-label"%>
+            <%= f.label :notify_expiry, t('export_data.fields.contract.notify_renewal'), :class=> @contract.auto_renew ? "renewal-label" : "renewal-label hide"%>
+          </div>
+          <div class="helptext">
+            <span class="expiry-desc <%= "hide" if @contract.auto_renew %>">
+              <%= t('cmdb.contract.notify_contract_expiry_desc')%>
+            </span>
+            <span class="renewal-desc <%= "hide" unless @contract.auto_renew %>">
+              <%= t('cmdb.contract.notify_contract_renewal_desc')%>
+            </span>
+          </div>
+          <div class="<%='hide' unless @contract.notify_expiry %>" id="cc_emails_sec">
+            <div>
+                <%= f.label :notify_before, required_star(t("cmdb.contract.notify_before")) %>
+                <div class="notify_before_div notify_parent_div">
+                    <div class="notify_before_div">
+                      <%= f.text_field :notify_before, {:class => "notify_before_form", :id =>"notify_expiry",:name => "cmdb_contract[notify_before]"}.merge(disabled)%>
+                    </div>
+                    <div class="notify_before_label_form">
+                      <%= t('cmdb.contracts.days') %>
+                    </div>
+                </div>
+            </div>
+            <div id="to_email">
+              <label for="ticket_cc_list"><%=required_star(t("cmdb.contract.notify_to"))%></label>
+                <% content_for :onload_script do -%>
+                <% to_emails = @contract.to_emails.blank? ? [] : @contract.to_emails %>
+                <% to_emails.collect {|email| [email.to_s.html_safe, email.to_s.html_safe] }%>
+                  new Autocompleter.MultiValue("cmdb_contract_to_emails", cachedLookup, $A(<%= to_emails.to_json.html_safe %>), {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/});
+                <%- end %>
+                <input type="text" id="cmdb_contract_to_emails" name="cmdb_contract[to_emails]" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cost-details-container contract-form-container <% "hide" if Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software] != @contract.contract_type %>">
+        <%= render :partial => "item_cost_details", locals: { source: :new_edit_form } %>
+    </div> 
+      
+    <div id="sw_fields" class="hide">
+      <%= render :partial => "dynamic_fields", :locals => {:f => f, :type => @contract ? @contract.contract_type : nil}%>
+    </div>
+
+    <div class="contract-form-container">
+      <h3 class="field_header"><%=t("cmdb.contract.associations")%></h3>
+
+      <% unless @contract.attachments.empty? and @contract.cloud_files.empty? %>
+        <div class="control-group wrapper-attach-file">
+          <ul>
+              <div class="attachments-wrap form_wrapper clearfix">
+                <%= content_tag('h4', t("attachments"), :class => "title")%>
+                <ul class="attachment_list">
+                    <% @contract.attachments.each do |attached| %>
+                      <%= attachment_list(attached, true, "itil_attachment",nil) %>
+                    <% end %>
+                    <% @contract.cloud_files.each do |attached| %>
+                      <%= attachment_list(attached, true, "cloud_file",nil) %>
+                    <% end %>
+                </ul>
+              </div>
+          </ul>
+        </div>
+      <% end %>
+
+      <div class="control-group wrapper-attach-file">
+        <%= render :partial => "/cmdb/items/attachment_form", :locals => { :attach_id => "cmdb_contract" , :nsc_param => "cmdb_contract"} %>
+      </div>
+
+      <%
+          show_assoc_asset = privilege?(:view_ci) && (@contract.new_record? ? privilege?(:manage_contracts) : privilege?(:manage_contracts, @contract))
+      %>
+      <% if show_assoc_asset %>
+        <%= f.fields_for :contract_items_attributes do |cmdb_contract|%>
+          <%= cmdb_contract.hidden_field :item_ids%>
+          <%= hidden_field :remove_ids, "items" %>
+        <%end%>
+        <%= render :partial => "list_cmdb_items"%>
+      <%end%>
+
+    </div>
+  </div>
+<% end %>
+
+<%= javascript_tag do %>
+var status = <%= @contract.status.blank? ? -1 : @contract.status %>;
+var draft = <%= Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:draft] %>;
+var expired = <%= Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:expired] %>;
+var active = <%= Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:active] %>;
+var time_zone = <%= Time.zone.now.to_f * 1000 %>;
+var contract_type_present = <%= params[:contract_type_id] ? true : false %>;
+var max_end_date_val = "<%= account_date_format(@contract.renewal.start_date, "date") if @contract.renewal.present? %>";
+var show_status_change_alert = <%= @action == :edit %>;
+var confirm_update_msg = "<%= I18n.t('cmdb.contract.confirm_update') %>";
+
+jQuery(document).ready(function(){
+
+  jQuery('#cmdb_contract_description_html').redactor({ focus: false, autoresize:false, buttons:['bold','italic','underline','|','unorderedlist', 'orderedlist',  '|','fontcolor', 'backcolor', '|' ,'link']});
+
+  jQuery('[name="cmdb_contract[notify_before]"]').toggleClass("required number positive_number whole_number notify_before_number ",jQuery('#cmdb_contract_notify_expiry').is(":checked"));
+  jQuery('.notify-expiry-wrapper').toggleClass('stuffed', jQuery('#cmdb_contract_notify_expiry').is(":checked"));
+  jQuery('.attach_file label').addClass('ficon-attachment');
+  jQuery('#itil_item_sec').addClass('itil-add-link');
+  jQuery("#cmdb_contract_notify_expiry").change(function() {
+    var isExpiryChecked = jQuery('#cmdb_contract_notify_expiry').is(":checked");
+    jQuery("#cc_emails_sec").toggle();
+    jQuery(".multi_value_field .choice").remove();
+    jQuery('.notify-expiry-wrapper').toggleClass('stuffed', isExpiryChecked);
+    jQuery('[name="cmdb_contract[notify_before]"]').toggleClass("required number positive_number whole_number notify_before_number ", isExpiryChecked);
+  });
+
+
+  jQuery(".contract-form-container .attach_file label").on("click", function(){
+    jQuery('.contract-form-container .attach_file .uploader input[name="emptyfile"]').click();
+  });
+
+
+  jQuery('#cmdb_contract_auto_renew, #cmdb_contract_notify_expiry').itoggle({
+    checkedLabel: 'On',
+    uncheckedLabel: 'Off'
+  });
+
+  jQuery("form#new_cmdb_contract, .edit_cmdb_contract").validate({
+    errorPlacement: function(error, element){
+      if(element.prop("autocomplete") == "off"){
+        error.insertAfter(element.parent().parent());
+      } else {
+        error.insertAfter(element);
+      }
+    }
+  });
+
+  if(jQuery("#cmdb_contract_contract_type").val() != ""){
+    jQuery("#dynamic_fields_header").html(jQuery("#cmdb_contract_contract_type option:selected").text()+" Properties");
+    jQuery("#sw_fields").show();
+  }
+
+  <% if @contract.description == t("not_given") %>
+    jQuery("#cmdb_contract_description_html").setCode("");
+    jQuery('#cmdb_contract_description_html').data('redactor').$editor.blur();
+  <% end %>
+
+  jQuery.validator.addMethod("contract_type_number", function(value, element) {
+    return /^(?:[0-9]*)$/.test(value);
+  }, "Please enter valid number without period.Eg. 4 ")
+
+  jQuery("#ctr-add-description").on('click', function(e){
+    jQuery("#ctr-description").removeClass('hide');
+    jQuery("#ctr-add-description").hide();
+  });
+
+  jQuery("#new_vendor").on('click', function(e){
+    d42ComponentControls['vendor-form--placeholder--container'].render();
+    jQuery("#new_itil_vendor").resetForm();
+    jQuery("#new_itil_vendor .select2-container").select2('data',null);
+    if (jQuery("#add_vendor .modal-header").length > 1) {
+      jQuery("#add_vendor .modal-header").first().remove();
+      jQuery("#add_vendor .modal-footer").last().remove();
+      if(jQuery("#add_vendor .modal-header").parent().hasClass("modal fade"))  {
+        jQuery("#add_vendor .modal-header").unwrap();
+        jQuery("#add_vendor .modal-header").unwrap();
+      }
+    }
+    jQuery("#add_vendor-content").children().first().removeClass('modal fade').addClass('dialog hide').removeAttr('role').removeAttr('aria-hidden').removeAttr('style').css('display','block');
+    if(!jQuery("#s2id_cmdb_contract_product_id").is(":visible")) {
+      jQuery(".product_type_form").hide();
+      jQuery(".product_type_form :input").removeClass("required")
+    } else {
+      jQuery(".product_type_form").show();
+      jQuery(".product_type_form #itil_vendor_product_vendor_price").addClass("required")
+      var p_name = jQuery('select.new_product').select2("data").text;
+      jQuery('#product_name_title').text('Product: '+p_name);
+      jQuery('#itil_vendor_product_vendor_warranty_years, #itil_vendor_product_vendor_warranty_months').select2({minimumResultsForSearch: 10});
+    }
+    jQuery("#add_vendor-cancel").text("<%= t('close') %>")
+  });
+
+  jQuery(document).on('click', "#new_product", function(e){
+    jQuery("#new_itil_product").resetForm();
+    if (jQuery("#add_product .modal-header").length > 1) {
+      jQuery("#add_product .modal-header").first().remove();
+      jQuery("#add_product .modal-footer").last().remove();
+      if(jQuery("#add_product .modal-header").parent().hasClass("modal fade"))  {
+        jQuery("#add_product .modal-header").unwrap();
+        jQuery("#add_product .modal-header").unwrap();
+      }
+    jQuery("#add_product-content").children().first().removeClass('modal fade').addClass('dialog hide').removeAttr('role').removeAttr('aria-hidden').removeAttr('style').css('display','block');
+    }
+    jQuery("#add_product-cancel").text("<%= t('close') %>")
+  });
+
+  jQuery("#cmdb_contract_contract_type").change(function(){
+    jQuery('#cmdb_contract_contract_type').trigger("customChange");
+    jQuery("#sw_fields").show();
+    jQuery("#sw_fields").html("<div class='sloading loading-small clearfix'><div class='text-center mt20 pt20'><%= t("cmdb.contract.loading_contracts") %></div></div>");
+    jQuery(".buttons_container .btn").attr('disabled','disabled');
+    jQuery(".delete-row").click();
+    var id = jQuery("#cmdb_contract_contract_type").val();
+    jQuery.ajax({
+      url: "/cmdb/contracts/render_dynamic_fields",
+      data: { type_id : id },
+      type: "post",
+      success: function(result){
+        jQuery("#sw_fields").html(result);
+        jQuery("#dynamic_fields_header").html(jQuery("#cmdb_contract_contract_type option:selected").text()+" <%= t('cmdb.contract_type.properties')%>");
+        jQuery("#dynamic_fields_header").show();
+        jQuery(".buttons_container .btn").removeAttr("disabled");
+        change_status();
+      }
+    });
+  });
+
+  jQuery("#cmdb_contract_current_data_attributes_start_date").datepicker({
+    dateFormat: getDateFormat("form_datepicker"),
+    onClose: function(date){ jQuery("#cmdb_contract_current_data_attributes_end_date").      datepicker("option","minDate",date);
+      change_status();
+      if (date != ""){
+        jQuery("#cmdb_contract_current_data_attributes_start_date-error").remove();
+      }
+    }
+
+  });
+
+  jQuery("#approver_select").change(function(){ change_status(); });
+
+  jQuery("#cmdb_contract_current_data_attributes_end_date").datepicker({
+    dateFormat: getDateFormat("form_datepicker"),
+    maxDate: max_end_date_val || null,
+    onClose: function(date){ jQuery("#cmdb_contract_current_data_attributes_start_date").datepicker("option","maxDate",date); 
+    change_status();
+    if (date != ""){
+      jQuery("#cmdb_contract_current_data_attributes_end_date-error").remove();
+    }
+    jQuery("#notify_expiry_div").show();
+    }
+  });
+
+  function change_status(){
+    var start_date = jQuery("#cmdb_contract_current_data_attributes_start_date");
+    var end_date = jQuery("#cmdb_contract_current_data_attributes_end_date");
+    var app_select = jQuery("#approver_select");
+    if ( start_date.val() != "" &&  end_date.val() != "" ) {
+      if( start_date.datepicker("getDate").setHours(0,0,0,1) < new Date(time_zone)){
+        var tmp_status = jQuery('#cmdb_contract_current_data_attributes_status').val();
+        if(end_date.datepicker("getDate").setHours(23,59,59,0) < new Date(time_zone)){
+          jQuery('#cmdb_contract_current_data_attributes_status').select2("val", expired);
+        }
+        else{
+          if( tmp_status == expired.toString() )
+            jQuery(".icon-minus").click();
+          if ( app_select.val() == "" && !app_select.hasClass("required"))
+            jQuery('#cmdb_contract_current_data_attributes_status').select2("val", active);
+          else
+            jQuery('#cmdb_contract_current_data_attributes_status').select2("val", draft);
+        }
+      }
+      else
+        jQuery('#cmdb_contract_current_data_attributes_status').select2("val", draft);
+    }
+      if (start_date.val() != ""){
+        jQuery(".contract_activation_alert").removeClass("show");
+        jQuery('#cmdb_contract_current_data_attributes_status').val() == expired.toString() ? jQuery(".contract_expiry_alert").addClass("show") : jQuery(".contract_expiry_alert").removeClass("show");
+        if (app_select.val() == "" && !app_select.hasClass("required") && start_date.datepicker("getDate").setHours(0,0,0,1) < new Date(time_zone) && (end_date.val() == "" || end_date.datepicker("getDate").setHours(23,59,59,0) > new Date(time_zone))) {
+         jQuery(".contract_activation_alert").addClass("show");
+         jQuery(".contract_expiry_alert").removeClass("show");
+      }
+    }
+  }
+
+  jQuery("#sw_fields .date.contract_type_date").livequery("#sw_fields .date.contract_type_date", function(){
+    jQuery(this).attr("readonly",true);
+  });
+
+  jQuery('#cmdb_contract_contract_type').on("customChange", function(){
+    var val = Number(jQuery(this).val());
+    var cost_ele  = jQuery('#cmdb_contract_current_data_attributes_cost');
+    var date_fields = jQuery("#cmdb_contract_current_data_attributes_start_date, #cmdb_contract_current_data_attributes_end_date");
+    var text = '<%= Account.current.itam_powered_from_device42? ? I18n.t("cmdb.add_item_assets") : I18n.t("cmdb.add_ci_assets")%>';
+    if(val == 3){
+      text = '<%=I18n.t("cmdb.add_ci_software")%>';
+      if(!jQuery('#cmdb_contract_auto_renew').is(":checked")) {
+        date_fields.removeClass("required");
+        jQuery(".cntr-date-span sup").hide();
+      }
+      cost_ele.removeClass().addClass("number");
+      jQuery(cost_ele.parent()).find('sup').hide();
+      jQuery("#attach_asset").hide();
+      if(!jQuery("#cmdb_contract_notify_expiry").prop("checked"))
+        jQuery("#notify_expiry_div").hide();
+    }
+    else if(val == 4){
+      cost_ele.removeClass().addClass("number");
+      jQuery(cost_ele.parent()).find('sup').hide();
+    }
+    else{
+      date_fields.addClass("required");
+      jQuery(".cntr-date-span sup").show();
+      cost_ele.addClass("required number positive_number decimal_cost");
+      jQuery(cost_ele.parent()).find('sup').show();
+      jQuery("#notify_expiry_div, #attach_asset").show();
+    }
+    jQuery('.cost-details-container').toggleClass('hide', (val !== 3));
+    jQuery("#itil_item_pmy").text(text).attr("title",text);
+  });
+
+  jQuery("#cmdb_contract_submit, .approve").click(function(e){
+    jQuery("#approval").val("false");
+    if(validate_email()) {
+      e.preventDefault();
+      if(!show_status_change_alert || showUpdateMessage()){
+        submitForm(jQuery(this)); 
+      }
+    } else {
+      return false;
+    }
+  });
+
+  function serializeLineItem(item) {
+    var id = item.data("id");
+    var destroy = item.data("destroy");
+
+    var payload = {
+      name: item.find(".service-name .input").val(),
+      pricing_model: item.find(".pricing-model select.input").val(),
+      cost: item.find(".cost .input").val() || 0, // send cost as zero if user empties the cell
+      item_count: item.find(".unlimited-pill").hasClass("hide") 
+        ? item.find(".count .input").val() || 1 // send count as one if user empties the cell
+        : null,
+      comments: item.find(".comments .input").val()
+    };
+
+    if(id) {
+      payload.id = id;
+    }
+
+    if(destroy) {
+      payload._destroy = destroy;
+    } 
+
+    return payload;
+  };
+
+  function constructLineItemPayload() {
+    var renewal_items_attributes = [];
+
+    jQuery(".line-items-table tbody tr").each(function(index, val){
+      var item = jQuery(val);
+      var renewal_item = serializeLineItem(item);
+      if(!item.data("ignore")) {
+        renewal_items_attributes.push(renewal_item);
+      }
+    });
+
+    jQuery("#renewal_items").val(ItilUtil.jsonStringifyWrapper(renewal_items_attributes));
+    jQuery(".line-items-table .edit-value").remove();
+  };
+
+  function displayLineItemError() {
+    var errorFields = jQuery(".line-items-table label.error");
+    var showBox = errorFields.parents("td").find(".show-value");
+    var editBox = errorFields.parents("td").find(".edit-value");
+    
+    errorFields.hide();
+    showBox.addClass("hide");
+    editBox.removeClass("hide");
+  };
+
+  function submitForm(element) {
+    var ele = jQuery("#cmdb_contract_current_data_attributes_cost");
+    var isNotifyExpiry = jQuery("#cmdb_contract_notify_expiry").is(":checked");
+
+    if(!ele.hasClass("required") && ele.val() == "")
+      ele.val(0);
+
+    jQuery(".search_field_item").children("input").toggleClass("required_mail", isNotifyExpiry);
+
+    // Check for software type;
+    if(jQuery("#cmdb_contract_contract_type").val() != <%=Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software]%>) {
+      jQuery(".cost-details-container").remove();
+    }
+
+    jQuery(".buttons_container .btn").attr("disabled","disabled");
+
+    if(!element.closest("form").valid()){
+      jQuery(".buttons_container .btn").removeAttr("disabled");
+      setTimeout(displayLineItemError, 0);
+      return false;
+    }
+    else {
+      if(jQuery(".line-items-table").is(":visible")) {
+        constructLineItemPayload();
+      }
+      
+      jQuery("input[type='file'][id*='_file']").prop("disabled", true);
+      element.closest('form').submit();
+    }
+  };
+
+  jQuery('#cmdb_contract_contract_type').trigger("customChange");
+  if(jQuery("form#new_cmdb_contract #cmdb_contract_contract_type").val() && !contract_type_present){
+    jQuery("form#new_cmdb_contract #cmdb_contract_contract_type").trigger("change")
+  }
+});
+
+jQuery(document).on('click', "#itil-item-list-submit", function(){
+    var arr = jQuery("#"+itil_class_name+"_contract_items_attributes_item_ids").val().split(",");
+      jQuery("input:checkbox[name=config_items]:checked").each(function(){
+            arr.push(jQuery(this).val());
+            jQuery(this).closest('tr').hide();
+            jQuery(this).removeAttr('checked');
+          jQuery("#"+itil_class_name+"_contract_items_attributes_item_ids").val(jQuery.unique(arr).join(','));
+    });
+    item_table = jQuery("#itil-item-list .modal-body").find('table#ci_items_table tbody');
+    add_no_ci_row(item_table);
+    loading_box("#cmdb-request-container");
+    jQuery('form.ci_for_modules').submit();
+    jQuery('#itil-item-list-cancel').trigger('click');
+  });
+
+  function lookup(searchString, callback) {
+    new Ajax.Request('<%= autocomplete_helpdesk_authorizations_path %>?v='+searchString, {
+      method: "get",
+      onSuccess: function(response) {
+        var choices = $A();
+        response.responseJSON.results.each(function(item){
+          if(item.value == "") {
+            choices.push([item.id, item.id]);
+          } else {
+            choices.push([item.value +" <"+item.id+">", item.id]);
+          }
+        });
+        callback(choices);
+      }
+    });
+  }
+  var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 10});
+  var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+
+
+function showUpdateMessage() {
+  if (jQuery('#cmdb_contract_current_data_attributes_status').val() == draft.toString())
+    return confirm(confirm_update_msg)
+  else 
+    return true;
+}
+
+jQuery.validator.addMethod("required_mail", function(value, element) {
+  return(jQuery(".multi_value_field").children("li.choice").length != 0);
+},"<%= I18n.t('cmdb.contract.notify_to_required') %>");
+
+jQuery("#itil_item_pmy, #itil_item_sec").click(function(e){
+  e.preventDefault();
+  var $this = jQuery(this);
+  var href = $this.attr('data-link');
+  href = href+"?type="+jQuery("#cmdb_contract_contract_type").val()+"&status="+jQuery("#cmdb_contract_current_data_attributes_status").val();
+  if(jQuery("#s2id_cmdb_contract_product_id").is(":visible")) {
+    href = href+"&product_id="+jQuery("#cmdb_contract_product_id").val();
+  }
+
+  if(jQuery("#s2id_cmdb_contract_license_type").is(":visible")){
+    href = href+"&license_type="+jQuery("#cmdb_contract_license_type").val()
+  }
+
+    show_associate_asset_panel(href);
+});
+
+function validate_email()
+{
+  if(jQuery('#cmdb_contract_notify_expiry').is(":checked")){
+    var obj = {optional:function(arg){return false}}; //Dummy object to bypass Optional Validation on //multimail method
+    var emails = ""
+    var multi_email_field = '[name="cmdb_contract[to_emails][]"]'
+    jQuery(multi_email_field).each(function(i, email) {
+      emails = emails+ (i==0 ? "" : ",") + email.value
+    });
+    var isInvalidEmail = !jQuery.validator.methods.multiemail.call(obj, emails,jQuery(multi_email_field));
+    if(emails != "" && isInvalidEmail)
+    {
+      alert("<%= t('itil.email_notifications.multiemail_error')%>");
+      return false;
+    }
+  }
+  return true;
+}
+
+jQuery('#cmdb_contract_auto_renew').change(function() {
+  var isSoftwareType = jQuery('#cmdb_contract_contract_type').val() == <%=Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software]%>;
+  var isAutoRenew = jQuery('#cmdb_contract_auto_renew').is(":checked");
+  var date_fields = jQuery("#cmdb_contract_current_data_attributes_start_date, #cmdb_contract_current_data_attributes_end_date");
+  var renew_texts = jQuery(".notify-expiry-wrapper").find(".renewal-label, .renewal-desc");
+  var expiry_texts = jQuery(".notify-expiry-wrapper").find(".expiry-label, .expiry-desc");
+  if (isSoftwareType) {
+    date_fields.toggleClass("required", isAutoRenew);
+    jQuery(".cntr-date-span sup").toggle(isAutoRenew);
+  }
+  expiry_texts.toggleClass("hide", isAutoRenew);
+  renew_texts.toggleClass("hide", !isAutoRenew);
+});
+
+jQuery(document).on("submit", "#new_itil_vendor", function(e){
+  var vendorSelectorType = '<%= Account.current.itam_vendor_component? ? 'input.vendor' : 'select.vendor' %>';
+  jQuery("#add_vendor-submit").addClass("disabled");
+  e.preventDefault();
+    var p_id = jQuery("select.new_product").val();
+      jQuery("#itil_vendor_product_vendor_product_id").val(p_id);
+      var _this = jQuery(this);
+      if (_this.valid()){
+        jQuery.ajax({
+           url: _this.attr("action"),
+           data: _this.serialize(),
+           type: "POST",
+           dataType: "json",
+           success: function(result){
+              jQuery("#add_vendor-submit").removeClass("disabled");
+              if(result.status) {
+                var _message = "<p>"+I18n.t('js_translations.cmdb.item_success', {item_name: result.item.vendor.name}) + "</p>";
+                _this.find("input[type=text], textarea").val("");
+                jQuery("#add_vendor").modal('hide');
+                if (vendorSelectorType === 'input.vendor'){
+                  jQuery(vendorSelectorType).select2('data', { id: result.item.vendor.id, value: result.item.vendor.name });
+                } else {
+                  jQuery(vendorSelectorType).append("<option value='"+result.item.vendor.id+"'>"+result.item.vendor.name+"</option>");
+                  jQuery(vendorSelectorType).select2('val',result.item.vendor.id);
+                }
+                toastr.success(_message);
+              } else {
+                jQuery("#add_vendor-submit").button("reset");
+                jQuery(".modal-body p").remove();
+                var _message = "";
+                for (name in result.errors)
+                  _message += name +" "+result.errors[name];
+                jQuery(".modal-body").prepend(jQuery("<p>").addClass("alert alert-error").html(_message));
+                setTimeout(function() {jQuery(".modal-body p").remove();},3000);
+              }
+           }
+        });
+      }
+      return false;
+  });
+
+
+<% end %>

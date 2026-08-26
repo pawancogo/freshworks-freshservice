@@ -1,0 +1,127 @@
+@Library('fs_jenkins_shared_library@fs_prestaging')_
+fileNames = []
+file_comments = []
+file_comments_details = []
+all_labels = []
+all_commits = []
+main_comments_details = []
+main_comments = []
+pr_files_details = null
+latest_commit_id = null
+latest_commit_details = null
+tech_lead_hash = null
+github = null
+
+pipeline {
+  agent {
+    kubernetes {
+      inheritFrom 'inbound-agent'
+    }
+  }
+
+  options { 
+    skipDefaultCheckout()
+    timestamps()
+    timeout(time: 180, unit: 'MINUTES')
+    // Keep the 30 most recent builds and 2 days
+    buildDiscarder(logRotator(numToKeepStr: '30', daysToKeepStr: '2'))
+    disableConcurrentBuilds abortPrevious: true
+  }
+
+  environment {
+    GITHUB_PERSONAL_TOKEN = get_credentials(['github-personal-token','github-personal-token1'])
+    FRESHRELEASE_TOKEN = credentials('freshrelease_api_token')
+  }
+
+  stages {
+    stage('Adding reviewers') {
+      steps {
+        getNeededDetails()
+        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+          script {
+            details = [
+              githubPersonalToken: GITHUB_PERSONAL_TOKEN,
+              freshreleaseToken: FRESHRELEASE_TOKEN,
+              tech_lead_hash: tech_lead_hash,
+              branchName: CHANGE_BRANCH,
+              pullNumber: CHANGE_ID,
+              repoName: 'itildesk',
+              targetBranch: CHANGE_TARGET,
+              baseBranch: "prestaging",
+              fileNames: fileNames,
+              existingLabels: all_labels,
+              existingFileCommentsDetails: file_comments_details,
+              existingFileComments: file_comments,
+              existingReviewComments: main_comments,
+              existingReviewCommentsDetails: main_comments_details,
+              allCommits: all_commits,
+              latestCommitId: latest_commit_id,
+              prFilesDetails: pr_files_details,
+              latestCommitDetails: latest_commit_details
+            ]
+            AddReviewers(details)
+          }
+        }
+      }
+      post {
+        failure {
+          addGitStatus( "Failure","CI/Jenkins/Add Reviewers", "Failed", env.RUN_DISPLAY_URL)
+        }
+      }
+    }
+  }
+}
+
+def getNeededDetails(){
+  script{
+    github = new Github(this,null,GITHUB_PERSONAL_TOKEN,'itildesk')
+    pr_files_details = github.get_pr_files_details(CHANGE_ID)
+    main_comments_details = github.get_my_comments(CHANGE_ID) //Comments in main conversation of PR
+    main_comments_details.each{ main_comment -> main_comments << main_comment["body"]}
+    file_comments_details = github.get_all_comments(CHANGE_ID) //Comments in PR files
+    file_comments_details.each{ comment_detail -> file_comments << comment_detail["body"]}
+    all_labels = github.get_labels(CHANGE_ID)  
+    latest_commit_details = github.get_single_commit_changes(latest_commit_id)
+    tech_lead_hash = libraryResource 'squad_tech_lead.json'
+    tech_lead_hash = readJSON text: tech_lead_hash
+    echo("Got needed details")       
+  }
+}
+
+def addGitStatus(status, context, description, targetUrl) {
+  if(env.CHANGE_ID) {
+    github.add_status(['state' : status, 'context': context, 'description' : description, "target_url" : targetUrl], latest_commit_id)
+  }
+}
+
+def get_credentials(credentials) {
+  valid_token = null
+  def token_hash = [:]
+  credentials.find { def credential ->
+    def response = checkApiRateLimit(credential)
+    token_hash[response[0]] = response[1]
+  }
+  def least_percentage = token_hash.values().min()
+  print("Least Percentage is" + least_percentage.toString())
+  valid_token = token_hash.find{it.value == least_percentage}.key
+  github = new Github(this,null,valid_token,'itildesk')
+  fileNames = github.get_pr_files(CHANGE_ID)
+  all_commits = github.get_all_commits(CHANGE_ID) 
+  latest_commit_id = github.get_latest_commit(CHANGE_BRANCH)
+  return valid_token
+}
+
+def checkApiRateLimit(credentialsId) {
+  githubPersonalToken = ""
+  withCredentials([string(credentialsId: credentialsId, variable: 'GITHUB_PERSONAL_TOKEN')]) {
+    githubPersonalToken = GITHUB_PERSONAL_TOKEN
+  }
+  response = httpRequest acceptType: 'APPLICATION_JSON', customHeaders: [[name: 'Authorization', value: "token $githubPersonalToken"]], contentType: 'TEXT_HTML', ignoreSslErrors: true, url: "https://api.github.com/rate_limit"
+  echo response.content.toString()
+  responseDetails = readJSON(text: response.content.toString())
+  limit = responseDetails['rate']['limit']
+  used = responseDetails['rate']['used']
+  percentage = (used/limit)*100
+  echo "Percentage value is : " + percentage.toString()
+  return [githubPersonalToken,percentage]
+}

@@ -1,0 +1,178 @@
+<% content_for :pagefixed do %>
+  <script src="/javascripts/helpdesk/expanding_textarea.js" type="text/javascript"></script>
+  <script src="/javascripts/helpdesk/page_switcher.js" type="text/javascript"></script>
+  <%= javascript_tag do -%>
+    document.observe("dom:loaded", function(){
+      new Helpdesk.PageSwitcher({
+        toggleMode: true,
+        pages: ['attachment-options']
+      });
+    });	
+
+	function closeTicket(ticket_id)
+	{
+		jQuery.ajax({
+  					type: 'POST',
+							url: '/support/tickets/close_ticket/'+ticket_id,
+							contentType: 'application/text',
+  					success: function(data){											
+								if(data.success)
+								{
+									jQuery('#status_name_id').text(data.status).show("highlight", 500);
+									jQuery('#close_ticket_btn').css("display", "none");
+								
+								}								
+								//Need to show the message some where data.message
+							}
+	    			});	
+	}	
+
+	show_ticket_props_form = function()
+	{
+		jQuery("#edit_button").hide();
+		jQuery("#ticket_props_form").show();	
+		jQuery("#ticket_props").hide();			
+	}	
+	
+	hide_ticket_props_form = function()
+	{
+		jQuery("#edit_button").show();
+		jQuery("#ticket_props_form").hide();	
+		jQuery("#ticket_props").show();	
+	}	
+    jQuery(document).ready(function(){
+      jQuery('#ticket_props_form').validate(); 
+    });
+	
+  <%- end %>
+<% end %>
+<% content_for :onload_script do -%>
+jQuery('#add_cc_btn').bind("click", function(ev){
+		ev.preventDefault();
+		jQuery("#cc_emails_sec").toggle();
+		jQuery("#cc_emails").val("");
+		jQuery("#cc_emails").trigger("liszt:updated");
+	});
+<%- end %>
+
+<% content_for :sidebar do %>
+    <% if @ticket.responder && !@ticket.deleted %>
+		<div class="sidepanel clearfix public-agent-info">
+			<h4 class="title marbt5"><%=t('agent_working_on_this_ticket')%></h4>
+
+			<div class="responder-container">
+				<%= user_avatar(@ticket.responder, :thumb)  %>
+				<%= content_tag(:b, h(@ticket.responder.name)) %>	
+			</div>		
+		</div>
+  	<% end %>
+	<%
+		has_visible_field = false;
+		has_editable_field = false;
+		portal_ticket_fields = current_portal.optimised_ticket_fields_scoper(workspace: @ticket.workspace);
+
+		portal_ticket_fields.each do |field|
+		  unless field.field_type.eql?("custom_content")
+			field_value = @ticket.field_value(field.field_name)
+			has_visible_field = true if (field.visible_in_view_form? && field.visible_in_portal && !field_value.blank?)
+			has_editable_field = true if (field.visible_in_view_form? && field.editable_in_portal)
+		  end
+		end
+	%>
+	
+	<%if has_visible_field%>
+		<div id="ticket_" class="sidepanel clearfix">
+			<%= link_to_function(t('edit'), "show_ticket_props_form()", 
+					:class => "button floatr", :id => "edit_button") if has_editable_field && current_user && 
+					params[:id] != @ticket.access_token %> 
+					<!-- added params[:id] check for not displaying edit button in public tickets show page-->
+			
+			<h4 class="border_title"><%=t('ticket.properties')%></h4>
+			
+			<div id="ticket_props">
+			   <ul class="cnt">
+				   <% portal_ticket_fields.each do |field| %>
+				   <% if field.field_type != "custom_content" %>
+				     <% if (field.visible_in_view_form? && field.visible_in_portal)%>
+				       <% 
+				          field_value = @ticket.field_value(field.field_name, :value_as_str)
+				          dom_type    = (field.field_type == "default_source") ? "dropdown" : field.dom_type
+				          if(Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type))
+				          	field_value = {}
+				          	field.nested_levels.each do |ff|
+				          		field_value[(ff[:level] == 2) ? :subcategory_val : :item_val] = @ticket.field_value(ff[:name])
+				          	end
+				          	field_value.merge!({:category_val => @ticket.field_value(field.field_name)})
+				          end
+				       %>
+		          	   <%= construct_ticket_text_element :helpdesk_ticket, field, get_label_in_portal(field), dom_type, field.required_in_portal, field_value %>
+		          	   <%#= render(:partial => "/shared/nested_fields", :locals => { :ticket => @ticket, :category => field, :category_field_value =>  field_value, :type => "view"}) if field.field_type == "nested_field"%>
+		             <% end %>
+		            <% end %>
+		           <% end %>
+			   </ul>
+		    </div>
+			
+			<%if has_editable_field%>	
+				<div id="ticket_props_form" style="display:none;">
+					<%= form_for @ticket, :url => {:action => "update", :controller => "support/tickets"}, :html => { :id => 'portal_ticket_form' }, method: :put do |f| %>
+					   <div class="cnt">
+						   <% portal_ticket_fields.each do |field| %>
+						    <% if !field.field_type.eql?("custom_content") %>
+						     <% if (field.visible_in_view_form? && field.editable_in_portal)%>
+						       <% 
+						          field_value = @ticket.field_value(field.field_name)
+						          if(Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type))
+						          	field_value = {}
+						          	field.nested_levels.each do |ff|
+						          	field_value[(ff[:level] == 2) ? :subcategory_val : :item_val] = @ticket.field_value(ff[:name])
+						          	end
+						          	field_value.merge!({:category_val => @ticket.field_value(field.field_name)})
+						          end
+						          dom_type    = (field.field_type == "default_source") ? "dropdown" : field.dom_type
+						       %>
+				          	   <%= construct_ticket_element f, :helpdesk_ticket, field, get_label_in_portal(field), dom_type, field.required_in_portal, field_value %>
+				          	   <%#= render(:partial => "/shared/nested_fields", :locals => { :ticket => @ticket, :category => field, :category_field_value =>  field_value, :type => "edit"}) if field.field_type == "nested_field"%>
+				             <% end %>
+				            <% end %>
+				           <% end %>
+							<li class="button-container">
+								<%= link_to_function(t('cancel'), "hide_ticket_props_form()", :class => "uiButton floatl" )  %>
+								<%= f.submit t('update'), :class => "uiButton special" %>
+							</li>
+									
+					       <%= javascript_tag do %>  
+					       	validateOptions = {
+								onkeyup: false,
+								focusCleanup: true,
+								focusInvalid: false,
+								ignore:":not(:visible)"
+						    };
+							jQuery('#portal_ticket_form').validate(validateOptions);
+					         jQuery('#helpdesk_ticket_group_id')
+					           .bind("change", function(e){
+					             jQuery('#helpdesk_ticket_responder_id')
+					                     .html("<option value=''>...</option>");
+					             jQuery.ajax({
+					               type:        'GET',
+					               url: 		     '/helpdesk/commons/group_agents/'+this.value,
+					               contentType: 'application/text',
+					               success:     function(data){
+					                               jQuery('#helpdesk_ticket_responder_id')
+					                                 .html(data);
+					                            }
+					             });
+					           });
+					    	<% if @ticket.ticket_status.deleted? %>
+         					jQuery("#helpdesk_ticket_status")
+         					.append('<option disabled="disabled" value = "<%= @ticket.status %>"> <%= @ticket.status_name %> </option>')
+         					.val("<%=@ticket.status%>")
+         					<% end %>
+					       <% end %>
+					   </div>
+					<% end %> 	   	
+				</div>
+			<%end%>
+		</div>
+	<%end%>
+<% end %>

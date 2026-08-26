@@ -1,0 +1,645 @@
+<%
+	is_default_category_empty = (!df_status && !obj.admin_choices.length)
+	if((obj.admin_choices.length && obj.admin_choices[0].label) || is_default_category_empty){ %>
+	<% var btn_checks = {},
+		is_global_workspace = global_workspace,
+		is_local_workspace = !global_workspace,
+		is_global_field = obj.disabled_global_field || (obj.id === -1),
+		is_local_field = !is_global_field;
+		isSharedFields = modalSelector === '#itil_default_fields';
+		disable_edit = (typeof disableChoiceEdit !== 'undefined' ? !!disableChoiceEdit : false);
+
+	btn_checks = {
+		require_reorder: is_single_ws_mode || is_global_workspace || (is_local_workspace && is_local_field),
+		disable_delete: !is_single_ws_mode && (is_local_workspace && is_global_field),
+		require_add_choice: is_single_ws_mode || (!obj.disabled_global_field)
+	}
+	
+	/* Determine if user can add new choices based on:
+	 * - Adding choices must be required (require_add_choice is true)
+	 * AND either:
+	 *   - We're in single workspace mode
+	 *   - OR we're not in shared fields
+	 *   - OR the user is not a business agent
+	 */
+	btn_checks.can_add_choice = btn_checks.require_add_choice && (is_single_ws_mode || !isSharedFields || !is_business_agent);
+
+	// Adding dummy option to open category UI in case of default cateory choices are not present
+	if(is_default_category_empty){
+		obj.admin_choices = [{
+			value: "Category",
+			label: "category",
+			choice_enabled: true,
+			nested_options: []
+		}]
+	}
+	learnMoreUrlLink= 'https://support.freshservice.com/en/support/solutions/articles/156451-understanding-dependent-fields?utm_source=in-product';
+	var articleUrl = window.Kbase && window.Kbase.fetchLink ? window.Kbase.fetchLink('ticket_field_manager', ['dependent_field', 'learn_more']) : '';
+	%>
+	<div class="mb20">
+		<a id="ns-hide-preview-btn" class="semi-bold pull-right hide" href="javascript:void(0)"><%= translate.get('hide_preview')%></a>
+		<div class="dep-title-sort-wrapper">
+			<h4 id="ns-area-header" class="semi-bold"><%= translate.get('dropdownChoice')%> <span class="hide">- <%= translate.get('preview') %></span></h4>
+			<div class="nested-field-actions">
+				<% if(btn_checks.require_add_choice && (!isSharedFields || global_workspace || is_single_ws_mode)){ %>
+					<button id="ns-show-add-edit-btn" type="button" class="semi-bold pull-right mr16 btn-link"><%= I18n.t('js_translations.add_edit_choices_bulk')%></button>
+				<% } %>
+				<div class = "nested-choices-sort-btn-container"><%=JST['itil/custom-form/template/sort_choices']()%></div>
+				<a id="ns-show-preview-btn" class="semi-bold pull-right" href="javascript:void(0)"><%= translate.get('preview') %></a>
+			</div>
+		</div>
+		<p class="fsize-12 mt5"><%= I18n.t('js_translations.dependent_choices_head')%> <a class="semi-bold" href="<%= articleUrl %>" target="_blank"><%= I18n.t('js_translations.learn_more')%></a></p>
+		<% if(obj.default_field_type && (typeof is_msp_mode !="undefined") && !is_msp_mode){ %>
+			<div id="category-field-warning-info"> </div>
+		<% } %>
+
+		<!-- Preview select elements -->
+		<div id="nested-field-preview" class="hide">
+			<ul class="nested-selectboxs row-fluid">
+				<li class="span4">
+					<select id="nested-category"><option>...</option></select>
+				</li>
+				<li class="span4 subcategory pt10">
+					<span class="connector mt10"></span>
+					<select id="nested-subcategory"><option>...</option></select>
+				</li>
+				<li class="span4 item pt20">
+					<span class="connector mt20"></span>
+					<select id="nested-item"><option>...</option></select>
+				</li>
+			</ul>
+		</div>
+	</div>	
+
+	<div id="nested-column-wrap" class="mb20 clearfix">
+		<input id="nested_column_data" type="hidden">
+		<!-- Render all level choices -->
+		<%=JST['itil/custom-form/template/nested_field_column_list']({
+			choices: obj.admin_choices,
+			parent_choice_enabled: true,
+			level: 1,
+			'btn_checks': btn_checks,
+			isSharedFields: isSharedFields,
+			disable_edit: disable_edit
+		})%>
+
+		<!-- Render all level 2 choices from first object of level 1 -->
+		<%=JST['itil/custom-form/template/nested_field_column_list']({
+			choices: (obj.admin_choices[0] || {}).nested_options,
+			parent_choice_enabled: (obj.admin_choices[0] || {}).choice_enabled,
+			level: 2,
+			'btn_checks': btn_checks,
+			isSharedFields: isSharedFields,
+			disable_edit: disable_edit
+		})%>
+	
+		<!-- Render all level 3 choices from first object of level 1 and 2 -->
+		<%=JST['itil/custom-form/template/nested_field_column_list']({
+			choices: ((obj.admin_choices[0].nested_options || {})[0] || {}).nested_options,
+			parent_choice_enabled: ((obj.admin_choices[0].nested_options || {})[0] || {}).choice_enabled,
+			level: 3,
+			'btn_checks': btn_checks,
+			isSharedFields: isSharedFields,
+			disable_edit: disable_edit
+		})%>
+	</div>
+
+	<!-- New choice template -->
+	<div id="new-choice-html" class="hide">
+		<li class="nested-option mb10">
+			<% if(btn_checks.require_reorder){ %>
+				<span class="ficon-move mr6 pt5 pb5"></span>
+			<% } %>
+			
+			<input type="text" class="option-input" value="">
+			
+			<button type="button" class="btn btn-mini" data-action="delete"><span class="ficon-delete tooltip" title="<%= translate.get('delete')%>"></span></button>
+		</li>
+	</div>
+
+	<div id="bulk-nested-choices-wrap" class="hide p20 mb20">
+		<h4 class="fsize-14 semi-bold"><%= I18n.t('js_translations.add_choices_in_bulk')%> - <%= translate.get('level')%> <span id="level-id">2</span></h4>
+		<p class="fsize-12"><%= I18n.t('js_translations.bulk_add_content')%></p>
+		<textarea id="bulk-add-content" class="w100" rows="10" placeholder="<%= I18n.t('js_translations.copy_paste_choices')%>"></textarea>
+		<div class="mt20 align-right">
+			<a id="hide-bulk-choices" href="javascript:void(0)"><%= I18n.t('js_translations.bulk_remove')%></a>
+			<button id="add-bulk-choices" type="button" class="btn ml20"><%= I18n.t('js_translations.add_options_btn')%></button>
+		</div>
+	</div>
+
+	<div class="nested-column-errors hide">
+		<p class="error-text"><%= I18n.t('js_translations.dependent_choices_required_error')%></p>
+	</div>
+<% } %>
+
+<%
+setTimeout(function(){
+	var modalElement = jQuery(modalSelector);
+
+	// Nested columns code
+	modalElement.off('.nested-column');
+
+	var nested_column_data = JSON.parse(ItilUtil.protoJSONStringify(obj.admin_choices));
+
+	if(typeof nested_column_data === 'string'){
+		nested_column_data = JSON.parse(nested_column_data);
+	}
+
+	if(modalSelector === '#itil_default_fields'){ // shared category data
+		df_categories_data = nested_column_data;
+	}
+
+	if(obj.admin_choices[0].nested_options.length === 0){ // hide 3rd level column, when 2nd level is empty
+		modalElement.find('.nested-column.level-3').empty();
+	}
+
+	// Switch between levels and its child levels
+	modalElement.on('click.nested-column', ".nested-column .nested-option", function(){
+		var currentOption = jQuery(this);
+		currentOption.addClass('active').siblings().removeClass('active');
+
+		var level = +currentOption.closest('ul').data('level'),
+			currentIndex = currentOption.index() || 0;
+
+		if(level == 3 || isNaN(level)) return;
+
+		var subLevelData = getCurrentLevelChoices(level, currentIndex);
+
+		if(level == 1){ // insert level 2 choices
+			var isParentEnabled = !(nested_column_data[currentIndex]._destroy === 1 || nested_column_data[currentIndex].choice_enabled === false);
+			modalElement.find('.nested-column.level-2').replaceWith(JST['itil/custom-form/template/nested_field_column_list']({
+				choices: subLevelData[0].nested_options,
+				parent_choice_enabled: isParentEnabled,
+				level: 2, 
+				'btn_checks': btn_checks, 
+				isSharedFields: isSharedFields,
+				disable_edit: disable_edit
+			}));
+			modalElement.find('.nested-column.level-2 .toggle-option').itoggle();
+			applySortable();
+		}
+		if(level == 2 || (level == 1 && subLevelData[0].nested_options.length)){ // insert level3 choices
+			var isParentEnabled = !(subLevelData[level-1]._destroy === 1 || subLevelData[level-1].choice_enabled === false);
+			modalElement.find('.nested-column.level-3').replaceWith(JST['itil/custom-form/template/nested_field_column_list']({
+				choices: subLevelData[1].nested_options,
+				parent_choice_enabled: isParentEnabled,
+				level: 3,
+				'btn_checks': btn_checks,
+				isSharedFields: isSharedFields,
+				disable_edit: disable_edit
+			}));
+			modalElement.find('.nested-column.level-3 .toggle-option').itoggle();
+			applySortable();
+		}
+
+		if(level == 1 && subLevelData[0].nested_options.length == 0){
+			modalElement.find('.nested-column.level-3').empty();
+		}
+	});
+
+	// Add New / Update choice label and value
+	modalElement.on('change.nested-column blur.nested-column', ".nested-column li:not(.ui-sortable-helper) .option-input", function(){
+		var elm = jQuery(this),
+		value = jQuery.trim(elm.val());
+
+		if(value){
+			var	levelData = getCurrentLevelObj(elm),
+				currentIndex = levelData.currentIndex,
+				currentObj = levelData.currentObj,
+				dataTempId = CustomNestedField.prototype.extractUniqId(value);
+
+			var hasChoice = currentObj.findIndex(function(choice){ return (choice.value == value ||  choice.dataTempId === dataTempId) });
+			if(hasChoice !== -1 && hasChoice !== currentIndex){ // detect duplicate values
+				elm.addClass('error');
+				return false;
+			}
+
+			if(elm.hasClass('new')){ // add new choice object
+				currentObj.push({
+					'label': escapeHtml(value),
+					'value': escapeHtml(value),
+					'dataTempId': dataTempId,
+					'choice_enabled': true,
+					'nested_options': []
+				});
+				elm.closest('li').before(modalElement.find('#new-choice-html').html());
+				// data-temp-id is used to identify the list during reorder since we are escaping the values in currentObj which cannot be used to compare the value
+				elm.closest('li').prev('li')
+								.find('input').val(value).attr({
+									'value': value,
+									'data-temp-id': dataTempId
+								}).siblings('.toggle-option').itoggle();
+				elm.val('').removeClass('error');
+			}
+			else{ // update existed object
+				currentObj[currentIndex].label = escapeHtml(value);
+				currentObj[currentIndex].value = escapeHtml(value);
+			}
+		}
+	});
+
+	// Update data when Enter key is pressed
+	modalElement.on('keypress.nested-column', ".nested-column .option-input", function(e){
+		if(e.keyCode === 13){
+			e.preventDefault();
+			e.stopPropagation();
+			jQuery(this).trigger('change');
+		}
+	});
+
+	// "Delete" and "Undo" actions
+	modalElement.on('click.nested-column', '.nested-column .btn-mini', function(){
+		var elm = jQuery(this);
+
+		elm.siblings('.option-input').toggleClass('disabled');
+		elm.addClass('hide').siblings('.btn-mini').removeClass('hide');
+
+		updateNestedChoicesStates(jQuery(this));
+	});
+
+	modalElement.on('click.nested-choices-sort-btn-container', '.sort-choices-btn-wrapper', function(e){
+		var elm = jQuery(this);
+		var asc = elm.find('#is-asc-btn');
+		var desc = elm.find('#is-desc-btn');
+    	
+		FORM_FIELD_UTILS.toggleSortOrder(asc[0], desc[0],this);
+		sortAllLevelChoices(nested_column_data, asc[0]);
+  
+		for (var i = 1; i <=3; i++) {
+			var choiceContainer = document.querySelector('.level-' + i + ' ul');
+			if(choiceContainer) {
+				FORM_FIELD_UTILS.sortNestedOrder(choiceContainer, asc[0],'li.nested-option');
+			}
+		} 
+	 	return false;
+	});
+
+	// Enable/ disable choice
+	modalElement.on('change.nested-column', '.nested-column .toggle-option', function(){
+		var elm = jQuery(this);
+
+		elm.siblings('.option-input:not([disabled])').toggleClass('disabled', !this.checked);
+		
+		updateNestedChoicesStates(elm, this.checked);
+	});
+
+	// Show bulk add container for each level
+	modalElement.on('click.nested-column', '.nested-column .bulk-add-level', function(){
+		var level = jQuery(this).data('level');
+		modalElement.find('#nested-column-wrap').hide();
+		modalElement.find('#bulk-nested-choices-wrap').show().find('#level-id').text(level);
+		modalElement.find('#add-bulk-choices').data('level', level);
+		modalElement.find('#bulk-add-content').focus();
+		modalElement.find('#ns-show-preview-btn').hide();
+		modalElement.find('#ns-show-add-edit-btn').hide();
+		modalElement.find('.nested-choices-sort-btn-container').hide();
+	});
+
+	// Update bulk add items for each level
+	modalElement.on('click.nested-column', '#add-bulk-choices', function(){
+		var level = jQuery(this).data('level'),
+			content = modalElement.find('#bulk-add-content').val();
+		
+		if(jQuery.trim(content)){
+			content = content.split('\n');
+			content.each(function(item){
+				modalElement.find('.nested-column.level-'+level).find('.option-input.new').val(item).trigger('change');
+			});
+		}
+		modalElement.find('#hide-bulk-choices').trigger('click');
+	});
+
+	// Hide bulk add container
+	modalElement.on('click.nested-column', '#hide-bulk-choices', function(){
+		modalElement.find('#nested-column-wrap').show();
+		modalElement.find('#bulk-nested-choices-wrap').hide().find('#bulk-add-content').val('');
+		modalElement.find('#ns-show-preview-btn').show();
+		modalElement.find('#ns-show-add-edit-btn').show();
+		modalElement.find('.nested-choices-sort-btn-container').show();
+
+	});
+
+	// Show Preview
+	modalElement.on('click.nested-column', '#ns-show-preview-btn', function(){
+		jQuery(this).hide();
+		modalElement.find('#ns-hide-preview-btn').show();
+		modalElement.find('#ns-show-add-edit-btn').hide();
+		modalElement.find('#ns-area-header span').show();
+		modalElement.find('#nested-column-wrap').hide();
+		modalElement.find('#nested-field-preview').show();
+		modalElement.find('.nested-choices-sort-btn-container').hide();
+		modalElement.find('#nested-category').html(getOptions(nested_column_data)).trigger('change');
+	});
+
+	// Hide Preview
+	modalElement.on('click.nested-column', '#ns-hide-preview-btn', function(){
+		jQuery(this).hide();
+		modalElement.find('#ns-show-preview-btn').show();
+		modalElement.find('#ns-show-add-edit-btn').show();
+		modalElement.find('.nested-choices-sort-btn-container').show();
+		modalElement.find('#ns-area-header span').hide();
+		modalElement.find('#nested-field-preview').hide();
+		modalElement.find('#nested-column-wrap').show();
+	});
+
+	// Open Add Edit Bulk Choices sidepane
+	modalElement.on('click.nested-column', '#ns-show-add-edit-btn', function(){
+		if (!jQuery('#BulkAddEditModal').length) {
+			modalElement.parent().append(JST['itil/custom-form/template/bulk_add_edit_field_choices']({'obj': obj, 'nested_column_data': nested_column_data, 'modalElement': modalElement, 'btn_checks': btn_checks, 'updateNestedColumnData': updateNestedColumnData, 'modalClass': modalClass, 'learnMoreUrlLink': learnMoreUrlLink, 'isSharedFields': isSharedFields}));
+		} else {
+			function onEditorInsert() {
+				var htmlData = CustomNestedField.prototype.prePopulateNestedChoicesInEditor(nested_column_data, 0);
+				agentEditorFroalaInstance.prePopulateData(htmlData);
+			}
+
+			onEditorInsert();
+		}
+		jQuery('#BulkAddEditModal').modal('show');
+	});
+
+	// On change of Level1 select in preview
+	modalElement.on('change.nested-column', '#nested-category', function(){
+		var level1Index = jQuery(this).val();
+		modalElement.find('#nested-subcategory').html(getOptions(nested_column_data[level1Index].nested_options)).trigger('change');
+	});
+
+	// On change of Level2 select in preview
+	modalElement.on('change.nested-column', '#nested-subcategory', function(){
+		var level1Index = modalElement.find('#nested-category').val(),
+			level2Index = jQuery(this).val();
+
+		if(nested_column_data[level1Index].nested_options.length){ // has 2nd level choices
+			modalElement.find('#nested-item').html(getOptions(nested_column_data[level1Index].nested_options[level2Index].nested_options));
+		}
+		else{ // when 2nd level is empty, reset 3rd level
+			modalElement.find('#nested-item').html(getOptions(false));
+		}
+	});
+
+	// Set choices on submit and error handling
+	modalElement.on('click.nested-column', '#PropsSubmitBtn, #Commitfieldtype', function(){
+		if(modalElement.find('#nested-column-wrap').length === 0){ // new field, direct submit case
+			modalElement.find('#add-new-nested-choices').trigger('click');
+		}
+		jQuery(this).trigger('validate');
+		if(modalElement.find('#nested_column_data').data('valid') === false) return false;
+	});
+
+	// custom event to fire validation
+	modalElement.on('validate.nested-column', '#PropsSubmitBtn, #Commitfieldtype, #itil_default_fields-submit', function(){
+		modalElement.find('.nested-column-errors').addClass('hide');
+		modalElement.find('#nested_column_data').data('valid', false);
+
+		var level1_choices_count = nested_column_data.length;
+		level1_disabled_choices = _.filter(nested_column_data, function (obj){ return  obj.choice_enabled === false }).length,
+		level1_deleted_choices = _.filter(nested_column_data, function (obj){ return  obj._destroy }).length;
+
+		var level2_choices = [];
+		nested_column_data.forEach(function(data) {
+			level2_choices.push.apply(level2_choices, data.nested_options)
+		});
+
+		level2_choices_count = level2_choices.length;
+		level2_disabled_choices = _.filter(level2_choices, function (obj){ return  obj.choice_enabled === false }).length,
+		level2_deleted_choices = _.filter(level2_choices, function (obj){ return  obj._destroy }).length;
+		
+		if(level1_choices_count === 0){ // empty level1 choices
+			modalElement.find('.nested-column.level-1 .option-input.new').addClass('error').focus();
+			return false;
+		}
+		else if(level1_choices_count === level1_disabled_choices || level1_choices_count === level1_deleted_choices){ // when all the level1 choices are disabled or deleted
+			modalElement.find('.nested-column-errors').removeClass('hide');
+			jQuery(modalSelector+', .modal-body').animate({ scrollTop: modalElement.find('.nested-column-errors').offset().top }, 500);
+			return false;
+		}
+		else if(level2_choices_count === 0){ // empty level2 choices
+			modalElement.find('.nested-column.level-2 .option-input.new').addClass('error').focus();
+			return false;
+		}
+		else if(level2_choices_count === level2_disabled_choices || level2_choices_count === level2_deleted_choices){ // when all the level2 choices are disabled or deleted
+			modalElement.find('.error-text').html(I18n.t('js_translations.dependent_l2_choices_required_error'));
+			modalElement.find('.nested-column-errors').removeClass('hide');
+			jQuery(modalSelector+', .modal-body').animate({ scrollTop: modalElement.find('.nested-column-errors').offset().top }, 500);
+			return false;
+		}
+
+		modalElement.find('#nested_column_data').data('choices', nested_column_data).data('valid', true);
+	});
+
+	// Apply toggle to choices
+	modalElement.find('#nested-column-wrap .toggle-option').itoggle();
+
+	// Prevent triggering li click to avoid rendering child levels
+	modalElement.on('click.nested-column', '.column-list .ficon-move', function(event){
+		event.stopPropagation();
+	});
+
+	// Reorder choices
+	function applySortable(){
+		modalElement.find('#nested-column-wrap .column-list').sortable({
+			containment: 'parent',
+			handle: '.ficon-move',
+			items: '> .nested-option',
+			start: function(event, ui){
+				jQuery(ui.item).find('.option-input').trigger('blur'); // to handle label update
+			},
+			update: function( event, ui ) {
+				var list = jQuery(event.target);
+				var levelData = getCurrentLevelObj(list.find('li:first')),
+					levelChoices = levelData.currentObj;
+
+				var sortedChoices = reorderChoices(list, levelChoices);
+				
+				if(sortedChoices.length){
+					var fieldChoices;
+					if(obj.id === -1){ // shared category field
+						fieldChoices = df_categories_data;
+					}
+					else{
+						var fieldData = jQuery('.custom-field-form li.custom-field[data-id="'+obj.id+'"]').data();
+						fieldChoices = fieldData && fieldData.customfield.settings.currentData.admin_choices;
+					}
+
+					if(levelData.level === 1){
+						nested_column_data = sortedChoices;
+						if(fieldChoices){
+							fieldChoices = sortedChoices;
+						}
+					}
+					else if(levelData.level === 2){
+						var level1Index = modalElement.find('.nested-column.level-1 li.active').index() || 0;
+						nested_column_data[level1Index].nested_options = sortedChoices;
+						if(fieldChoices){
+							fieldChoices[level1Index].nested_options = sortedChoices;
+						}
+					}
+					else if(levelData.level === 3){
+						var level1Index = modalElement.find('.nested-column.level-1 li.active').index() || 0;
+						var level2Index = modalElement.find('.nested-column.level-2 li.active').index() || 0;
+						nested_column_data[level1Index].nested_options[level2Index].nested_options = sortedChoices;
+						if(fieldChoices){
+							fieldChoices[level1Index].nested_options[level2Index].nested_options = sortedChoices;
+						}
+					}
+
+					if(obj.id === -1){ // update category field
+						df_categories_data = fieldChoices;
+					}
+				}
+			}
+		});
+	}
+
+	applySortable();
+
+	function sortAllLevelChoices(options,asc_btn){
+		options.sort((choice1, choice2) => asc_btn.classList.contains('disabled')? choice1.value.localeCompare(choice2.value) : choice2.value.localeCompare(choice1.value) );
+		options.forEach(subLevel => {
+		  if (subLevel.nested_options && subLevel.nested_options.length > 0) {
+			sortAllLevelChoices(subLevel.nested_options,asc_btn);
+		  }
+		});
+	  
+	}
+
+	function reorderChoices(list, levelChoices){
+		var sortedChoices = [], index;
+		jQuery.each(levelChoices, function(key, choice){
+			if(choice.id){
+				index = list.find('li[data-id="'+choice.id+'"]').index();
+			}
+			else {
+				index = list.find('input[data-temp-id="'+ choice.dataTempId +'"]').parent('li').index();
+			}
+			if(index !== -1){
+				sortedChoices[index] = choice;
+			}
+		});
+		return sortedChoices;
+	}
+
+	function getCurrentLevelChoices(level, currentIndex){
+		if(nested_column_data.length === 0) return [{}, {}];
+
+		var level2Choices = (nested_column_data[currentIndex] || nested_column_data[0]);
+		var level3Choices = level2Choices.nested_options.length && level2Choices.nested_options[0];
+
+		if(level == 2){ // get choices based on level1 selection
+			var level1Index = modalElement.find('.nested-column.level-1 li.active').index() || 0;
+			level2Choices = nested_column_data[level1Index] || {};
+			level3Choices = level2Choices.nested_options[currentIndex] || {};
+		}
+
+		return [level2Choices, level3Choices];
+	}
+
+	function getCurrentLevelObj(elm, level, index){
+		var level = +(level || elm.closest('ul').data('level')),
+			currentIndex = (index || elm.closest('li').index()) || 0,
+			currentObj = nested_column_data;
+
+		if(level == 2){
+			var level1Index = modalElement.find('.nested-column.level-1 li.active').index() || 0;
+			currentObj = nested_column_data[level1Index].nested_options;
+		}
+		else if(level == 3){
+			var level1Index = modalElement.find('.nested-column.level-1 li.active').index() || 0;
+			var level2Index = modalElement.find('.nested-column.level-2 li.active').index() || 0;
+			currentObj = nested_column_data[level1Index].nested_options[level2Index].nested_options;
+		}
+
+		return {
+			level: level,
+			currentIndex: currentIndex,
+			currentObj: currentObj
+		}
+	}
+
+	function setChoiceState(action, choice, state){
+		if(action === 'enable'){
+			choice['choice_enabled'] = state;
+		}
+		else if(action === 'delete' && choice.display_id){ // only for saved choices
+			choice['_destroy'] = 1;
+		}
+		else if(action === 'undo')
+			delete choice['_destroy'];
+			delete choice['disableAddChoice'];
+	}
+
+	function updateNestedChoicesStates(elm, state){
+		var action = elm.data('action'),
+			levelData = getCurrentLevelObj(elm),
+			level = levelData.level,
+			currentIndex = levelData.currentIndex,
+			currentObj = levelData.currentObj[currentIndex];
+
+		if(currentObj === undefined) return false;
+
+		// Delete unsaved choices, without setting _destroy
+		if(action === 'delete' && currentObj.display_id === undefined){
+			var currentList = elm.closest('ul');
+			levelData.currentObj.splice(currentIndex, 1);
+			jQuery('.twipsy.fade.in').remove();
+			elm.closest('li').remove();
+			currentList.find('.nested-option:first').trigger('click'); // to show first choice after delete
+
+			if(currentList.children().length === 1){ // current list is empty, remove its child level
+				if(level === 1)
+					modalElement.find('.nested-column.level-2, .nested-column.level-3').empty();
+				else if(level === 2)
+					modalElement.find('.nested-column.level-3').empty();
+			}
+			return false;
+		}
+
+		if(nested_column_data.length === 0) return false;
+
+		setChoiceState(action, currentObj, state); // set current choice state
+		
+		if(currentObj.nested_options && currentObj.nested_options.length){
+			currentObj.nested_options.each(function(choice){ // update child choices
+				setChoiceState(action, choice, state);
+				if(choice.nested_options && choice.nested_options.length){
+					choice.nested_options.each(function(item){ // update child choices
+						setChoiceState(action, item, state);
+					});
+				}
+			});
+		}
+	}
+
+	function getOptions(choices){
+		var options = '';
+		
+		if(!choices || choices.length === 0) return "<option value=''>...</option>";
+
+		jQuery.each(choices, function(index, choice){
+			options += "<option value="+index+">"+escapeHtml(choice.label)+"</option>";
+		});
+		return options;
+	}
+
+	function updateNestedColumnData(updatedData) {
+		obj.admin_choices = updatedData;
+		nested_column_data = JSON.parse(JSON.stringify(updatedData));
+		if (modalSelector === '#itil_default_fields') { // shared category field
+			df_categories_data = nested_column_data;
+		}
+	}
+
+	if(obj.state === 2) {
+		jQuery('#ns-show-preview-btn').trigger('click');
+	}
+
+	// Removing dummy option for default category
+	if(is_default_category_empty){
+		modalElement.find('button[data-action="delete"]').click();
+	}
+	jQuery('#category-field-warning-info').fsBanner({
+		content: translate.get('category_dropdown_info'),
+		canClose: false,
+		type: 'warning'
+	});
+});
+%>

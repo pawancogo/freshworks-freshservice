@@ -1,0 +1,123 @@
+<div class="search_filter_content">
+  <a id="task_modal_close" class="ficon-close tooltip" href="#" title="<%= t('project_tasks.sidepane.close') %>"></a>
+  <h5 class="current_page_lead">
+    <span><%= t("filter") %></span>
+    <a href="#" id="search_clear"><%= t('search.clear_all')%></a>
+  </h5>
+  <div id="search_filter_body">
+    <form id="FilterOptions" action="#">
+      <input type="hidden" name="data_hash" value="" />
+      <input type="hidden" name="term" value="" />
+    </form>
+      <% 
+      ws_option = {:is_in=>:workspace, :condition=>:workspace_id, :name=>"Workspace", :label=>"workspace"}
+      show_options = [
+        {:is_in=>:resource, :condition=>:resource, :name=>"resource", :label => (itam_powered_from_d42? ? "alert_resource" : "resource")}, 
+        {:is_in=>:integration, :condition=>:integration_id, :name=>"integration", :label =>"integration_name"}, 
+        {:is_in=>:asset, :condition=>:asset_id, :name=>"asset", :label => (itam_powered_from_d42? ? "impacted_business_service" : "impacted_service")}, 
+        {:is_in=>:tag, :condition=>:tags, :name=>"tags", :label =>"alert_tags"}
+      ] 
+      if Workspace.multi_workspace_mode?
+        show_options.insert(0, ws_option)
+      end
+      %>
+    <% show_options.each_with_index do |c_hash, i| %> 
+      <% 
+       if c_hash[:condition].eql?(:workspace_id)
+          container = 'workspace'
+          workspaces = Workspace.dropdown_choices_by_privilege(:view_alerts)
+          
+          if workspaces.length > 1
+            workspaces.insert(0, [I18n.t('js_translations.workspace.all_workspaces'), Workspace::GLOBAL_WORKSPACE_DISPLAY_ID, { 'data-logo-url' => AssetHelper.cdn_url('workspace/all-workspaces.svg'), 'data-logo-present' => true, 'data-logo-id' => '' }])
+          end
+          @current_options.merge!(params.slice('workspace_id')) if params.key?('workspace_id')
+          c_hash[:options] = workspaces
+        else
+          container = c_hash[:name]
+          c_hash[:operator] = :is_in
+          c_hash[:options] = [[1,""]],
+          c_hash[:value] = ""
+          c_hash[:f_type] = :default
+          c_hash[:ff_name] = "default"
+          if ['resource', 'tags'].include?(c_hash[:name])
+            url = "/api/_/ams/search/suggest/#{c_hash[:name]}"
+            if c_hash[:condition].eql?(:resource)
+                objectName = {
+                  :singular => 'common_js_translations.resources.singular',
+                  :plural => 'common_js_translations.resources.plural',
+                }
+            elsif (c_hash[:condition].eql?(:tags))
+              objectName = {
+                :singular => 'common_js_translations.tags.singular',
+                :plural => 'common_js_translations.tags.plural',
+              }
+            end
+          elsif (c_hash[:condition].eql?(:integration_id))
+            url = "/api/_/ams/integrations/autocomplete"
+            objectName = {
+              :singular => 'common_js_translations.integrations.singular',
+              :plural => 'common_js_translations.integrations.plural',
+            }
+          elsif (c_hash[:condition].eql?(:asset_id))
+            url = "/api/_/services"
+            objectName = {
+              :singular => 'common_js_translations.assets.singular',
+              :plural => 'common_js_translations.assets.plural',
+            }
+          end
+        end
+      %>
+      
+      <% alert_filter_values = get_alert_search_filter(c_hash) %>
+      <% unless c_hash[:options].blank? %>
+        <%= content_tag :div,{ 
+                            :id => "div_ff_#{c_hash[:condition]}", 
+                            :class => "ff_item #{ i < 6 || !@current_options[c_hash[:condition].to_s].to_s.split(",").blank? ? 'show' : 'hide' }", 
+                            :condition => c_hash[:condition],
+                            :container => container 
+                          } do %>   
+          <h4 class="title"> <%= t("filter_options.#{c_hash[:label]}") %> </h4>
+          <% if c_hash[:condition].eql?(:workspace_id) %>
+            <%= render :partial => "/helpdesk/tickets/containers/#{container}", :locals => { :custom_translation => true, :container => container, :options => c_hash[:options], :name => c_hash[:name], :selected_val => @current_options[c_hash[:condition].to_s].to_s.split(","), :selected_values => alert_filter_values, :field_id => c_hash[:field_id], :nested_fields => c_hash[:nested_fields], :current_options => @current_options, :c_hash => c_hash} %>
+          <% else %>
+            <%= render :partial => "helpdesk/shared/autocomplete_select", :locals => { :custom_translation => true, :container => container, :options => c_hash[:options], :name => c_hash[:name], :selected_val => @current_options[c_hash[:condition].to_s].to_s.split(","), :selected_values => alert_filter_values, :field_id => c_hash[:field_id], :nested_fields => c_hash[:nested_fields], :current_options => @current_options, :c_hash => c_hash, :url => url, :max_limit => 100, :objectName => objectName, :module_name => 'alert', autoCompletePlaceHolder: 'common_js_translations.search'} %>
+          <% end %>
+        <% end %>
+      <% end %>
+    <% end %>
+  </div>
+  <div id="search_filter_footer">
+    <a href="#" class="btn" id="filter_cancel"> <%= t('js_translations.cancel') %> </a>
+    <a href="#" class="btn btn-primary" id="filter_submit"><%= t('js_translations.apply') %></a>
+  </div>
+</div>
+
+<%= javascript_tag do%>
+  var query_hash  = $A();  
+  jQuery(document).ready(function(){
+
+    jQuery("#search_clear").on("click",function(){
+      var elements= jQuery("#search_filter_body .ff_item.show");
+      jQuery.each(elements,function(index,ele){
+        var ele_container = jQuery(ele).attr("container");
+        if(ele_container == "workspace"){
+          jQuery(ele).find("select").select2("val","");
+        } else {
+          jQuery(ele).find("ul.select2-choices li.select2-search-choice a.select2-search-choice-close").trigger("click");
+        }
+      });
+    });
+    getFilterData();
+    <%= 'jQuery("#FilterOptions input[name=data_hash]").val(query_hash.fs_toJSON());'.html_safe  %>
+    jQuery("#FilterOptions input[name=term]").val(jQuery("#sticky_header .search_head .search-input").val());
+    jQuery(".filter_item").bind("change", function(){
+      jQuery("#active_filter").addClass('unsaved');
+      refresh_tickets();
+    });
+    <% if Workspace.multi_workspace_mode? %>
+      setTimeout(function(){
+        ItilUtil.redefineWsSelect2("#Workspace");
+      }, 0);
+    <% end %>
+  });
+<% end %>

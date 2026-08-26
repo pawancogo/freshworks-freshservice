@@ -1,0 +1,213 @@
+<div class="integration-list" data-test-container="integration-list">
+	{{#each @integrations as |integration|}}
+		<UiComponents::UiAccordion
+				data-test-list="integration"
+				class="alert-integration-accordion" as |accordion|>
+			<accordion.item @expandOnInit={{integration.isRecent}} as |item|>
+				<item.header>
+					<div class="integration-list-item">
+						<div class="content-link {{if this.hasServiceAwareness "with-service-map"}}">
+							<div class="logo-section {{integration.icon}}">
+								<div class="logo-wrapper">
+									<img src={{get this.integrationToolLogoPaths integration.icon}} alt={{integration.name}} />
+								</div>
+							</div>
+							<div class="content" title={{integration.name}}>
+								<div class="flex">
+									{{#if @canShowWorkspace}}
+										<ModuleAms::Services::Workspace @class="mini-logo mr8" @workspaceId={{integration.workspaceId}} @hideName={{true}}/>
+									{{/if}}
+									{{#if (compute this.canShowActions integration)}}
+										{{#if @serviceModel}}
+											<a href="{{compute this.getEditIntegrationURI integration}}" class="name ellipsis">{{integration.name}}</a>
+										{{else}}
+											<LinkTo @route={{this.integrationRoutes.show.name}} @model={{integration.id}} @query={{hash service_id=this.serviceId}} class="name ellipsis">{{integration.name}}</LinkTo>
+										{{/if}}
+									{{else}}
+										<div class="name ellipsis">{{integration.name}}</div>
+									{{/if}}
+								</div>
+								<div class="meta">
+									{{!-- Transition from workspace specific module to non-workspace specific module
+									leads to rootUrl change. Hence using legacy transition. --}}
+									{{#if this.hasViewPrivilege}}
+										<Admin::Itom::AlertIntegrations::ViewAlertsLink
+											@model={{integration}}
+											@onClick = {{this.restrictAccordionToggle}}
+											@linkText={{t (if integration.alerts "fs.ams.admin.alert_integration.view_alerts" "fs.ams.admin.alert_integration.no_alerts") }}
+											@classes="mr4"/>
+										{{t "fs.ams.admin.alert_integration.received"}}
+									{{/if}}
+									{{#if (and this.hasServiceAwareness (or this.isServicePresent this.initTask.lastPerformed.isFinished))}}
+										{{#if (and this.hasViewPrivilege (compute this.showServiceSection integration))}}
+											<span class="separator"></span>
+										{{/if}}
+										{{#if (compute this.isServiceMapped integration)}}
+											<span class="service-status">{{t "fs.services.service_status"}}:</span>
+											<a href="/a/services/{{compute this.getServiceId integration}}" {{on 'click' this.restrictAccordionToggle}} class="ml4" rel="noopener noreferrer" target="_blank">
+												{{compute this.getServiceName integration}}
+											</a>
+										{{else}}
+											{{#if (compute this.showMultipleServicesMapped integration)}}
+												<button type="button"
+													class="btn-link font-weight-bold"
+													{{on 'click' (fn this.showMappedService integration)}}>
+													{{t "fs.services.alert_configurations.map_multiple_services"}}
+												</button>
+											{{else if (compute this.showMapToService integration)}}
+												<button type="button"
+													class="btn-link font-weight-bold"
+													{{on 'click' (fn this.mapService integration)}}>
+													{{t "fs.services.alert_configurations.map_service"}}
+												</button>
+											{{/if}}
+										{{/if}}
+									{{/if}}
+									{{#if integration.showViewActivities}}
+										{{#if (or this.hasViewPrivilege (and this.hasServiceAwareness (or this.isServicePresent this.initTask.lastPerformed.isFinished)))}}
+											<span class="separator"></span>
+										{{/if}}
+										<span class="ember-badge ember-badge-error ember-badge-small">{{t "fs.common.error"}}</span>
+									{{/if}}
+								</div>
+							</div>
+						</div>
+						{{#if (compute this.canShowServiceAmsActions integration)}}
+							{{#if this.hasServiceAwareness}}
+								{{#if (and @detachEnabled this.canManageAsset)}}
+									<UiComponents::TippyTooltip
+										@text={{t "fs.ams.admin.alert_integration.tooltips.detach_service"}}
+										@wrapperClass="tooltip-wrapper"
+										@delay={{200}}>
+										<button type="button" class="btn detach-service" {{on 'click' (fn this.detachService integration)}}>
+											{{svg-jar "detach-service" }}
+										</button>
+									</UiComponents::TippyTooltip>
+								{{/if}}
+								{{#if this.canManageAsset}}
+									<UiComponents::TippyTooltip
+										@text={{t "fs.ams.admin.alert_integration.tooltips.map_service"}}
+										@wrapperClass="tooltip-wrapper"
+										@delay={{200}}>
+										<button type="button" class="btn map-service" {{on 'click' (fn this.mapService integration)}}>
+											{{svg-jar "map-service" }}
+										</button>
+									</UiComponents::TippyTooltip>
+								{{/if}}
+							{{/if}}
+						{{/if}}
+						{{#if (compute this.canShowEditAction integration)}}
+							<UiComponents::TippyTooltip
+								@text={{t "fs.ams.admin.alert_integration.tooltips.edit_integration"}}
+								@wrapperClass="tooltip-wrapper"
+								@delay={{200}}>
+								<button type="button" data-test-btn="edit-integration" class="btn edit-integration" {{on 'click' (fn this.editIntegration integration)}}>
+									{{svg-jar "edit" }}
+								</button>
+							</UiComponents::TippyTooltip>
+						{{/if}}
+						{{#if (compute this.canShowActions integration)}}
+							{{#let (compute this.isBlockedOrDraft integration) as |isBlockedOrDraft|}}
+								<div class="toggle-switch-container">
+									<UiComponents::TippyTooltip
+										@text={{if (eq integration.state this.integrationStates.DRAFT)
+											(t "fs.ams.admin.alert_integration.tooltips.info_payload_mapping")
+											(t "fs.ams.admin.alert_integration.tooltips.blocked")}}
+										@delay={{500}} @disabled={{not isBlockedOrDraft}}>
+										<UiComponents::UiToggleSwitch
+											data-test-id={{concat "toggle-integration-" integration.id "-status" }}
+											@value={{eq integration.state this.integrationStates.ENABLED}}
+											@onchange={{fn this.toggleDisable integration}}
+											@hintText= {{t "fs.ams.admin.alert_integration.tooltips.info_payload_mapping"}}
+											@disabled={{isBlockedOrDraft}} />
+									</UiComponents::TippyTooltip>
+								</div>
+							{{/let}}
+						{{/if}}
+						<div class="toggle-icon">
+							{{#if item.isExpanded}}
+								{{svg-jar "chevron-up" }}
+							{{else}}
+								{{svg-jar "chevron-down" }}
+							{{/if}}
+						</div>
+					</div>
+				</item.header>
+
+				<item.panel class="integration-details-wrapper">
+					<div class="authorization-header">
+						<Admin::Itom::AlertIntegrations::Integrations::AuthorizationDetails @includeMonitorAlertsNotes={{not @isServicesPage}} @isListPage={{true}} @integration={{integration}} />
+					</div>
+				</item.panel>
+			</accordion.item>
+		</UiComponents::UiAccordion>
+	{{/each}}
+</div>
+{{!-- Disable integration confirmation modal --}}
+{{#if this.disableIntegrationModalActive}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick={{false}}
+		@closeOnEscape={{true}}
+		@toggleModal={{this.disableIntegrationModalActive}}
+		@modalClassBindings="toggle-integration-confirmation-modal"
+		@modalTitle={{t "fs.ams.admin.alert_integration.pause_confirmation" }}
+		@cancelText={{t "fs.common.no" }}
+		@submitText={{t "fs.ams.admin.alert_integration.disable" }}
+		@submitAction={{this.confirmPauseIntegration}}
+		@submitButtonClassBindings = {{'btn-danger'}}
+		@closeAction={{this.cancelPauseIntegration}}
+		@confirmModal={{true}}
+		@defaultModal={{false}} as |modal|>
+		<modal.header />
+		<modal.body>
+			<div class="note ember-alert-warning">
+				<span class="title">{{t "fs.ams.admin.integration.note"}}</span>:
+				<span class="content">{{t "fs.ams.admin.alert_integration.pause_confirmation_note" app_name=this.appName}}</span>
+			</div>
+		</modal.body>
+		<modal.footer />
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.detachConfirmationModal}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick={{false}}
+		@closeOnEscape={{true}}
+		@toggleModal={{this.detachConfirmationModal}}
+		@modalClassBindings="toggle-integration-detach-modal {{@class}}"
+		@modalTitle={{t "fs.services.integration_map.detach_title" }}
+		@cancelText={{t "fs.common.cancel" }}
+		@submitText={{t "fs.services.integration_map.detach_integration" }}
+		@submitAction={{this.confirmDetachIntegration}}
+		@submitButtonClassBindings = {{'btn-primary'}}
+		@confirmModal={{true}}
+		@defaultModal={{false}} as |modal|>
+		<modal.header />
+		<modal.body>
+			<div class="note">
+				<span class="content">{{t "fs.services.integration_map.detach_desc"}}</span>
+			</div>
+		</modal.body>
+		<modal.footer />
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.isOpenServiceModal}}
+	<ModuleAms::Services::MapService
+		@isOpenServiceModal={{this.isOpenServiceModal}}
+		@closeServiceModal={{this.closeServiceModal}}
+		@title={{t "fs.services.integration_map.title"}}
+		@description={{t "fs.services.integration_map.description"}}
+		@integration={{this.selectedIntegration}}
+		@saveText = {{t "fs.form.button.save"}} />
+{{/if}}
+
+{{#if this.isOpenMappedServiceModal}}
+	<ModuleAms::Services::MappedServices
+		@modalTitle			= {{t "fs.services.mapped.integration.title"}}
+		@subTitle 			= {{t "fs.services.mapped.integration.sub_title"}}
+		@isOpen					=	{{this.isOpenMappedServiceModal}}
+		@onclose				=	{{this.closeServiceModal}}
+		@integration		=	{{this.selectedIntegration}}
+		@showPagination = {{true}} />
+{{/if}}

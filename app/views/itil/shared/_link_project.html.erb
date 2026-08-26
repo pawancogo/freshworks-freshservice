@@ -1,0 +1,109 @@
+<%
+  type_name = params[:type] if params[:type].present?
+  name = mod
+%>
+<div class="alert alert-error" id="error_dom">You have not chosen a <%= "#{name}" %></div>
+<%= form_tag destination, :class => "ui-form", :id => "link_module", :method => :put do %>
+  <div id="module_list" class="pl10">
+    <% if items.length.zero? %>
+      <div class="list-noinfo">
+        <span class="small">There are no <%= name.pluralize %> available</span>
+      </div>
+    <% else %>
+      <span class="ficon-search search-items"></span>
+      <input type="text" placeholder="<%=I18n.t('itil.search')%>" size="6" id="search_module" />
+       <table class="link_module_table">
+         <thead>
+         <tr>
+             <th></th>
+             <th> <%= I18n.t("ticket_fields.fields.subject") %> </th>
+             <th><span><%= (mod == 'incident') ? Helpdesk::TicketField.customised_labels_for_default_fields[:status] : t('itil.shared.status') %></span></th>
+             <input type="hidden" value="<%= filter_string %>" name="filter_string" id="filter_string" />
+             <input type="hidden" value="<%= multiple %>" name="multiple" id="multiple" />
+             <input type="hidden" value="<%= mod %>" name="mod" id="mod" />
+          </tr>
+         </thead>
+          <tbody id="result_set">
+            <%= render :partial => "/itil/shared/list_project_modules", :locals => { :items => items, :multiple => multiple } %>
+          </tbody>
+       </table>
+      <% if type_name %>
+        <input type="hidden" value="<%= type_name %>" name="type" />
+      <% end %>
+    <% end %>
+  </div>
+<% end %>
+
+<script type="text/javascript">
+  var request;
+
+  var module_type = '<%= module_type %>';
+  var module_id = <%= module_id %>; // Note: params[:id] converted to integer & then used here(to handle xss security issues)
+
+  // Segment event logging 
+  jQuery('#link-ticket-to-project-submit').click(function(e) {
+      e.preventDefault();
+      // Delaying deliberately as location.href(/page) reload will abort all previous ajax calls.
+      setTimeout(function(){
+        jQuery('#link_module').submit();
+      }, 500);
+      return false;
+  });
+
+  function showErrorNotification(){
+    jQuery('.modal.fade.in .modal-body #error_dom').show();
+  }
+
+  jQuery('#result_set tr input, #result_set tr a').bind("click", function(e){
+    e.stopPropagation();
+  });
+
+  jQuery('#result_set tr').bind("click", function(e){
+    var box = jQuery(this).find('input');
+    box.is(':checked') ? box.attr("checked", false) : box.attr("checked", true)
+  });
+
+  jQuery(".modal-footer a[data-submit]").on("click", function(e){
+    if(jQuery('#module_list input:checked').length > 0)
+      return true;
+    else{
+     showErrorNotification();
+     return false;
+    }
+  });
+
+  jQuery('#search_module').live("keydown", function(event){
+    if(event.keyCode == 13) {
+      event.preventDefault();
+      return false;
+    }
+  });
+
+  jQuery("#search_module").live("keyup", function(event){
+    var popup_table = jQuery("#search_module").siblings('table.link_module_table');
+    if (request){
+      request.abort();
+    }
+
+    if(event.keyCode == 13 && jQuery(this).val().length == 0) {
+      showErrorNotification();
+      event.preventDefault();
+      return false;
+    }else{
+      request = jQuery.ajax({
+        url: '/itil/link_modules/search_'+popup_table.find('#mod').val(),
+        data: {
+          search_string: jQuery(this).val(),
+          filter_string: popup_table.find('#filter_string').val(),
+          multiple: popup_table.find('#multiple').val(),
+          module_type: module_type,
+          module_id: module_id
+        },
+        complete: function(data){
+          popup_table.find('#result_set').html(data.responseText);
+        }
+      });
+    }
+  });
+
+</script>

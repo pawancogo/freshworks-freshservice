@@ -1,0 +1,68 @@
+<% should_open_modal = params[:openModal] == 'true' %>
+<div id="copilotModal" class="legacy-modal">
+  <%= render partial: "react/render_component/index",
+    locals: {
+      moduleName: 'appWideModals',
+      componentName: 'CopilotRecommendModalHost',
+      domElementSelectorId: '#copilotModal',
+      props: {
+        open: should_open_modal
+      }
+    }
+  %>
+</div>
+
+<script type="text/javascript">
+  (function() {
+    var SELECTOR = '#copilotModal';
+
+    function triggerCopilotModal() {
+      window.dispatchEvent(new CustomEvent('fs-react-mfe-post-message', {
+        detail: {
+          actionName: 'openCopilotModal',
+          selector: SELECTOR,
+          data: { open: true }
+        }
+      }));
+    }
+
+    function getCopilotOpenSource() {
+      var url = new URL(window.location.href);
+      return url.searchParams.get('openModal') === 'true' ? 'email' : 'banner';
+    }
+
+    // Instrumentation: Log copilot slider opened from banner via API call (source from current URL so it reflects state after removeOpenModalFromUrl)
+    function logCopilotBannerClick() {
+      if (window.DynamicBannerUtils && window.DynamicBannerUtils.CopilotMetrics) {
+        window.DynamicBannerUtils.CopilotMetrics.sliderOpened(getCopilotOpenSource());
+      }
+    }
+
+    function removeOpenModalFromUrl() {
+      var url = new URL(window.location.href);
+      if (!url.searchParams.has('openModal')) return;
+      url.searchParams.delete('openModal');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+
+    // When the React slider/modal is closed, remove openModal=true from the URL.
+    // React branch should dispatch: window.dispatchEvent(new CustomEvent('fs-copilot-recommend-modal-closed'));
+    window.addEventListener('fs-copilot-recommend-modal-closed', removeOpenModalFromUrl);
+
+    jQuery(document).on('click', '.copilot-license-cta', function(e) {
+      e.preventDefault();
+      logCopilotBannerClick();
+      triggerCopilotModal();
+    });
+
+    // When modal opens from email (openModal=true), log unless reassign flow
+    
+    <% if params[:openModal] == 'true' && (params[:reassign].nil? || params[:reassign] != 'true') %>
+      jQuery(window).on('load', function() {
+        logCopilotBannerClick();
+      });
+    <% end %>
+   
+  })();
+</script>
+

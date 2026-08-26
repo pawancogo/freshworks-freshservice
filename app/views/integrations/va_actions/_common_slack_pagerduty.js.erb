@@ -1,0 +1,134 @@
+var current_doc = jQuery(document),
+    modal_automator = "#<%= modal_type %>_automator",
+    modal_id = "new_<%= modal_type %>_modal",
+    modal_button = "new_<%= modal_type %>_workflow_btn",
+    contrl_method = "create_<%= modal_type %>_workflow",
+    modal_input = '<%= I18n.t("integrations.workflow_input",:app_name => modal_type)%>', 
+    modal_textarea = '<%= I18n.t("integrations.#{modal_type}.workflow_textarea") %>';
+    
+current_doc.ready(function () {
+    var common_workflow = {};
+
+    common_workflow.bindEvents = function(){
+        current_doc.on('click.modal_service', modal_automator, function(e){
+            common_workflow.invoke(e);
+        });
+
+        current_doc.on('focus.modal_service', '.custom_modal form input.text, .custom_modal form textarea', function(e){
+            common_workflow.setLength(e);
+        });
+
+        current_doc.on('keydown.modal_service', '.custom_modal form input.text, .custom_modal form textarea', function(e){
+            common_workflow.submit_form_on_enter(e);
+        });
+
+        current_doc.on('submit.modal_service', '.custom_modal.has_name_check', function(e){
+            common_workflow.submit_modal(e,jQuery(this));
+        });
+
+        current_doc.on('shown', '.custom_modal', function(){
+            jQuery(this).find('input.text').focus();
+        });
+
+        current_doc.on('hidden', '.custom_modal', function(e){
+            var target = jQuery(this);
+            var form = target.find('form');
+            target.find('.workflow_name_error').addClass('hide');
+            target.find('label.error').remove();
+            form.find(':input').removeClass('error');
+            form.parents('.custom_modal').find('.input_counter').text('255').end().find('.textarea_counter').text('650');
+            if(form.length){
+                form[0].reset();
+            }   
+        });
+    }
+    // set the modal content
+    common_workflow.invoke = function(e){
+        if(!jQuery('.workflow_button #'+modal_button+'').length){
+            var html = '<button id="'+modal_button+'" data-modal="#'+modal_id+'" class="btn btn-primary hide" title="<%= I18n.t("admin.workflow.ticket_workflow_new") %>" data-backdrop="static" data-target="#'+modal_id+'" data-reset-on-close="false" data-submit-label="<%= I18n.t("admin.workflow.create") %>" data-close-label="<%= I18n.t("admin.workflow.cancel") %>" data-classes="itil_new_dialog custom_modal has_name_check" rel="freshdialog"></button>';
+            jQuery('.workflow_button').append(html);
+        }
+        
+        jQuery('#'+modal_id).find('form').attr('data-module', "ticket").find('input.text').attr('placeholder', modal_input).focus().end().find('textarea').attr('placeholder', modal_textarea);
+        jQuery('#'+modal_button).trigger('click');
+    }
+    // set the length of input & textarea
+    common_workflow.setLength = function(e){
+        var target = jQuery(e.target);
+        var modal = target.parents('.custom_modal');
+        var input_counter = modal.find('.input_counter');
+        var textarea_counter = modal.find('.textarea_counter');
+
+        if(target.is('input.text')){
+            target.val().length == 0 ? input_counter.text('255') : input_counter.text(255 - target.val().length);
+        }else if(target.is('textarea')){
+            target.val().length == 0 ? textarea_counter.text('650') : textarea_counter.text(650 - target.val().length);
+        }
+    }
+    // form submit on press Enter
+    common_workflow.submit_form_on_enter = function(e){
+        if(e.which == 13 && !e.shiftKey){
+            e.preventDefault();
+            jQuery(e.target).parents('.workflow-service-form').submit();
+            return false;
+        }
+    }
+    // submit the form after checking the unique name condition
+    common_workflow.submit_modal = function(e,modal){
+        e.preventDefault();
+        if(modal.find('form').valid()){
+            var value = modal.find('input').val();
+            URL = ItilUtil.createUrl('admin', modal.find('form').attr('data-module')+'_automators','check_name','?').concat('q='+ value);
+            jQuery.ajax({
+                url: URL,
+                type: 'GET',
+                success: function(res){
+                    common_workflow.commonWorkflowWrapper(res, modal);
+                }
+            });
+        }
+        return false;
+    }
+
+    common_workflow.commonWorkflowWrapper = function(res, modal){
+        var label = modal.find('.workflow_name_error');
+        var title = modal.find('input');
+        // name already exists
+        if(res.status == true){
+            modal.find('label.error[for="name"]').addClass('hide');
+            label.removeClass('hide');
+        }else{
+            label.addClass('hide');
+            modal.find('.btn-primary').addClass('disabled');
+            setTimeout(function(){ common_workflow.createCommonWorkflow(modal, "ticket") }, 200);
+        }
+    }
+
+    common_workflow.createCommonWorkflow = function(modal, module){
+        jQuery('#'+modal_id+'-submit').text('<%= t("admin.workflow.btn_creating") %>');
+        jQuery.ajax({
+            url: ItilUtil.createUrl('admin', module+'_automators'),
+            type: 'POST',
+            dataType: 'JSON',
+            data: { name: modal.find('input').val(), description: modal.find('textarea').val() },
+            success: function(res){
+                if(res.status == true){
+                    setTimeout(function(){ common_workflow.createEventsAndNodes(res.item.id, module) }, 200);
+                }
+            }
+        });
+    }
+
+    common_workflow.createEventsAndNodes = function(workflow_id, module){
+        jQuery.ajax({
+            url: ItilUtil.createUrl('admin', module+'_automators', workflow_id, contrl_method),
+            type: 'POST',
+            success: function(res){
+                if(res.status == true) {
+                    window.location.href = ItilUtil.createUrl('admin', module+'_automators', workflow_id, 'edit');
+                }
+            }
+        })
+    }
+    common_workflow.bindEvents();
+});

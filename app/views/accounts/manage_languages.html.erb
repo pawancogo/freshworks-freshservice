@@ -1,0 +1,203 @@
+<% content_for :helpcard do %>
+	<%= render :partial => "languages_helpnote" %>
+<% end %>
+<% back_url = if Account.current.esm_multiple_portals_itsm? && !Account.current.features_included?(:msp_plugin)
+	'/b/admin/servicedesk-settings'
+elsif Account.current.mee_multiple_portals_erm?
+	admin_servicedesk_settings_path
+else
+	edit_account_path
+end %>
+<% parent_breadcrumbs = (back_url == edit_account_path) ? [{ text: t("admin.home.index.rebranding"), url: '/admin/helpdesk-rebranding' }] : nil %>
+<% content_for :header_title do %>
+    <% if classic_ui_enabled? == false && Account.current.try_portal_designer_erm? %>
+        <%= generate_breadcrumbs(params, nil, :page_title => t('accounts.multilingual_support.manage_languages') , :show_button => false, :no_sticky_header => true, :back_text => t("admin.helpdesk_rebranding.helpdesk_settings.title"), :back_url => back_url, :parent_breadcrumbs => parent_breadcrumbs) %>
+    <% else %>
+        <%= generate_breadcrumbs(params, nil, :back_url => back_url, :back_text => rebranding_page_title, :page_title => t('accounts.multilingual_support.manage_languages') , :show_button => false, :no_sticky_header => true) %>
+    <% end %>
+<% end %>
+<div id="sticky_header" rel="sticky" data-scroll-top = "true" class="tkt-details-sticky" data-collapsed="true" data-sticky-bottom="true">
+	<div class="manage-languages-header clearfix">
+		<span class="button-container pull-right language-form-btns">
+			<%= pjax_link_to(t('cancel'), back_url, :class => "btn" ) %>
+			<%= submit_tag t('save'), :class => "btn btn-primary", :id => "manage_languages_submit" %>
+		</span>
+		<%= generate_breadcrumbs(params, nil, :ignore_path => true, :back_url => back_url, :back_text => rebranding_page_title, :page_title => t('accounts.multilingual_support.manage_languages') , :show_button => false, :no_sticky_header => true) %>
+	</div>
+</div>
+<% supported_languages = @account.supported_languages %>
+<div class="manage-languages-body">
+	<%= error_messages_for :account, id: 'errorExplanation', class: 'errorExplanation' %>
+		<%= form_for @account, :url => { :action => 'update_languages' }, :html => { :id => "manage_languages_form", :rel => "validate"
+			} do |f| %>
+			<div class="row-fluid">
+				<%= f.fields_for :main_portal do |portal| %>
+					<div class="fields">
+						<div class="control-group">
+							<%= portal.label :language, t('account.set_primary_language'), :class => "language-heading"  %>
+							<div class="row-fluid multilingual-warning muted">
+								<%= t('account.primary_language_info') %>
+							</div>
+							<div class="controls">
+								<div class="row-fluid">
+								<% if !supported_languages.empty? %>
+									<div class="selected-primary">
+										<div class="language-flags-sprite"></div>
+										<div class="lang-group">				
+											<div class="lang-name">	<%= Language.by_code(@account.language).name %></div>
+											<div class="primary-lang"><%=t('account.primary_language')%></div>		
+										</div>
+										<button type="submit" class="btn download-btn" id="default-download-submit"><%= t('account.download_translation') %></button>
+									</div>
+									<div class="translation_helptext alert alert-warning">
+										<%= t('account.translation_procedure').html_safe %>
+									</div>
+								<% else %>
+									<%= portal.select :language, options_for_select(I18n.available_locales_with_name, selected:  @account.language.to_sym()), { include_hidden: false }, { class: "select2 input-xxlarge" } 
+									%>
+								<% end %>
+								</div>
+							</div>
+						</div>
+						<%= f.fields_for :account_additional_settings do |settings| %>
+							<div class="control-group" id="supported_language_list">
+								<%= settings.label :supported_languages , t('account.additional_languages') , :class => "language-heading" %>
+								<div class="row-fluid muted secondary-languages-field">
+									<%= t("account.supported_languages_info_task_fields") %>
+								</div>
+								<% if supported_languages.empty? %>
+									<div class="rectangle-warning">
+										<div class="ficon-notice-o"></div>
+										<div class="warning-line"></div>
+										<div class="message-warning">
+											<%= t('account.secondary_language_warning') %>
+										</div>
+									</div>
+								<% end %>
+								<div class="controls">
+									<div class="row-fluid">
+										<div class="rounded-add-icon add_language_icon"></div>
+										<%= settings.select :supported_languages, 
+											options_for_select(I18n.available_locales_with_name.reject { |lang, sym| sym == @account.language.to_sym() }, selected: supported_languages),
+											{ include_hidden: false },
+											{ multiple: true, class: "input-xxlarge secondary-languages-field", id: "account_supported_languages" } %>
+									</div>
+									<div class="row-fluid selected-languages mt10"></div>
+								</div>					
+							</div>
+						<% end %>
+					</div>
+				<% end %>
+			</div> 
+		<% end %>
+
+	<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+	<a href='#language-delete-confirmation' rel='freshdialog' id='delete-modal' class='hide' 
+	title="<%= t('account.delete_language') %>" data-close-label="<%= t('general.cancel')%>" 
+	data-submit-label="<%= t('custom_fields.delete')%>" data-submit-class="btn btn-danger" data-width='480px' data-classes="modal-medium"
+	data-destroy-on-close="true"></a>
+	<div id="language-delete-confirmation" class="hide">
+		<div class='confirmation-message'>
+			<div class='imap_error_alert mb16'>
+				<span class='ficon-alert'></span>
+				<span> <%= I18n.t('delete_confirm.hard_delete') %></span>
+			</div>
+			<div class='supported_language'> </div><br>
+			<div class='associated_items'>
+				<li><%= I18n.t('email_notifications.title') %></li>
+				<li><%= I18n.t('js_translations.custom_translation.yml_translation') %></li>
+				<% if(Account.current.kbase_multilingual_enabled?) %>
+				<li><%= I18n.t('import_articles')%></li>
+				<% end %>
+				<li><%= I18n.t('catalog.catalog_item_translation')%></li>
+			</div><br>
+			<b><%= I18n.t('js_translations.custom_translation.delete_confirmation') %></b>
+		</div>
+		</div>
+	</div>
+
+	<div class="sideModal-wrapper hide manage-translation-form" id="sideModal-wrapper">
+		<a href="javascript:void(0)" class="ficon-close close-sideModal" id="sideModal-close"></a>
+		<div class="sideModal">
+			<div class="import-agents">
+				<div class="custom-translation">
+					<div class="header-sideModal side-heading">
+						<h3 class="import-heading"></h3>
+					</div>
+					<div class="sideModal-content side-content">
+						<div class="upload-info"><%= t('account.upload_translation_info') %></div>
+
+						<div id="translation_available">
+							<!-- uploaded translation download section -->
+							<div class="download_translation_file">
+								<%= image_tag "misc/code-file-icon.png", alt: t('account.attach') %>
+								<div class="uploaded_file_deatils">      							
+									<div class="translation-yml-d" id='old-file'></div>		
+									<div class="last-modified" id="last-mod"></div>		
+								</div> 
+								<button type="submit" class="btn btn-primary" id="file-download-submit"><%= t('subscription.download')%></button>
+							</div>
+							<!-- uploaded translation reupload/delete section -->
+							<div class="translation_action_buttons">
+								<a href="#" id="file-reset-submit"><%= t('account.delete_translation') %></a>
+								<a href="#" id="file-re-upload"><%= t('account.upload_new') %></a>
+							</div>
+							<!-- uploaded translation delete inline popup section -->
+							<div class="delete_translation_inline_popup">
+								<div class="delete-message"></div>
+								<div class="group-button">
+									<button type="submit" class="btn btn-secondary" id="cancel-delete"><%=t('account.cancel')%></button>
+									<button type="submit" class="btn btn-primary reset-btn" id="delete-yml"><%= t('custom_fields.delete') %></button>
+								</div>
+							</div>
+						</div>
+
+						<div id="translation_unavailable">
+							<!-- upload form -->
+							<div id="drop-area">
+								<form accept-charset="UTF-8" enctype="multipart/form-data">
+									<div class="upload-container-yml">
+										<div class='upload-icon'><i class='ficon-upload'></i></div>
+										<div class="file-upload-input-container">
+											<a href="javascript:void(0)"><%= t('account.upload_yml')%> </a>
+										</div>
+										<div class='upload-alt-text'><%= t('account.drag_drop_yml') %></div>
+										<div class="multiple-file-error hide"></div>
+									</div>
+									<input name="file" type="file" accept=".yml" class="input-file" id="yml-translation-file">
+								</form>
+							</div>
+							<!-- upload form buttons -->
+							<div class="upload_selected_file_section">
+								<div class="selected_translation_yml"></div>
+								<div>
+									<button type="submit" class="btn btn-secondary cancel-btn" id="file-cancel-submit"><%=t('account.cancel')%></button>
+									<button type="submit" class="btn btn-primary upload-btn" id="file-upload-submit"><%=t('js_translations.common.upload')%></button>										
+								</div>
+							</div>
+							<!-- re-upload form warning -->
+							<div class="mt5" id="delete-warn">
+								<div class="ficon-notice-o"></div>
+								<%= t('account.rewrite_translation_warning') %>
+							</div>
+						</div>
+
+					</div>
+				</div>
+			</div>
+		</div> 
+	</div>
+</div>
+
+<%= javascript_include_tag :'cdn/itil_custom_translation' %>
+
+<script type="text/javascript">
+	jQuery('body').on('assetLoaded.fjax', function() {
+		App.Admin.LanguageSettings.INVALID_LANGUAGE_ALERT =  "<%= t('account.same_language_alert')%>";
+		App.Admin.LanguageSettings.msgPortalVisible =  "<%= t('account.visible_in_portal') %>";
+		App.Admin.LanguageSettings.msgPortalHidden =  "<%= t('account.hidden_on_portal') %>";
+	});
+
+	var ct_supported_languages = <%= supported_languages.to_s.html_safe %>;
+	var primaryLanguage = '<%= Language.by_code(@account.language).code %>';
+</script>

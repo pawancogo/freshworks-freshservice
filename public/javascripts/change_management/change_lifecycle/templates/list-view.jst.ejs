@@ -1,0 +1,128 @@
+
+<div id="deactivate_lifecycle">
+  <div id="deactivate_message"></div>
+  <input type="hidden" value="" id="deactivate_lifecycle_id">
+</div>
+
+<a id="lifecycle_warning" href="#" rel="freshdialog" data-destroy-on-close="true" data-close-on-submit="true" class="hide" title="<%= I18n.t("js_translations.change_lifecycle.deactivate_title") %>" data-submit-label="<%= I18n.t("js_translations.change_lifecycle.deactivate") %>" data-close-label="<%=I18n.t("js_translations.close")%>"  data-target="#deactivate_lifecycle"> </a>
+
+<table class="table change-lifecycle-list">
+<% data = data.state_flows
+// Reorder JSON data for draft states
+var new_arr = [];
+jQuery.each(data,function(){
+  var item = this;
+  if( item.status == CHANGE_LIFECYCLE_CONSTANTS.ACTIVE_STATE || item.status == CHANGE_LIFECYCLE_CONSTANTS.INACTIVE_STATE || item.status == CHANGE_LIFECYCLE_CONSTANTS.TYPE_NA)
+    new_arr.push(item)
+
+    jQuery.each(data,function(){
+      if(this.parent_id == item.id)
+        new_arr.push(this);
+    });
+});
+
+data = new_arr;
+
+if(data.length != 0){ %>
+  <% for (var i = 0; i < data.length; i++) { %>
+    <% draft = (data[i].status == CHANGE_LIFECYCLE_CONSTANTS.DRAFT_STATE); %>
+    <% var type_not_available = (data[i].status == CHANGE_LIFECYCLE_CONSTANTS.TYPE_NA); %>
+    <tr>
+      <td class="valign-top <% if (draft){ %>no-border<% } %>">
+      <% if (!draft && !type_not_available) { %>
+          <input type="checkbox" class="activate_workflow hide" <%=data[i].status == CHANGE_LIFECYCLE_CONSTANTS.ACTIVE_STATE ? "checked" : "" %> data-id="<%=data[i].id%>" data-status="<%=data[i].status%>">
+      <% } %>
+      </td>
+      <td class="<% if (!draft){ %>valign-top<% } %>">
+        <div class="text-info">
+          <% var link = changeLifecycleMethods.generateUrl(CHANGE_LIFECYCLE_CONSTANTS.SHOW_STATE_FLOW_URL, {"{id}": data[i].id})  
+          if (draft)
+            link = changeLifecycleMethods.generateUrl(CHANGE_LIFECYCLE_CONSTANTS.EDIT_STATE_FLOW_URL, {"{id}": data[i].id})
+          %>
+          <a class="item-info" href="<%= link %>"><%= data[i].name %>
+          <% if (draft) { %>
+            <span class="label-draft ml10"><%= I18n.t('js_translations.change_lifecycle.draft')%></span>
+          <% } %>
+          </a>
+            <%if(type_not_available) {%>
+          <span class="ficon-info_icon tooltip ml5 pr5" title="<div class='text-left'><%= I18n.t('js_translations.change_lifecycle.disabled_message') %></div>"></span>
+            <% } %>
+          <% if (!draft) { %>
+          <p>
+            <% if(data[i].description != null){
+                  if(data[i].description.split('').length > 150){ %>
+                    <%= data[i].description.substring(0, 150) %>...
+            <% } else { %>
+              <%= data[i].description %>
+            <% }} %>
+          </p>
+          <% } %>
+        </div>
+      </td>
+      <td class="valign-top" width="200px">
+        <p class="small muted mb0 updated_at_info"><%= changeLifecycleMethods.getUpdatedStatusLabel(data[i].status, data[i].updated_at) %></p>
+        <span class="small muted"><%= I18n.t('js_translations.change_lifecycle.by')%>:</span> <a class="small" href="/users/<%= data[i].last_updated_user.id %>"><%= data[i].last_updated_user.name %></a>
+      </td>
+    </tr>
+  <% } %>
+<% } %>
+</table>
+
+<script>
+
+function toggleState(id, checkBoxEle, currentEle){
+  privateApiAjax({
+          url: changeLifecycleMethods.generateUrl(CHANGE_LIFECYCLE_CONSTANTS.TOGGLE_STATE_URL, {"{id}": id}),
+          dataType: "json",
+          type: 'PUT',
+          contentType: 'application/json',
+          data: {},
+          success: function(data){
+            status = data["state_flow"]["status"]
+            checkBoxEle.removeAttr("checked");
+            checkBoxEle.data("status", status);
+            currentEle.toggleClass("active");
+            var msg = "deactivated";
+            if(status == CHANGE_LIFECYCLE_CONSTANTS.ACTIVE_STATE){
+              msg = "activated"
+            }
+            toastr.success(I18n.t("js_translations.change_lifecycle."+msg));
+            // Set updated time text
+            currentEle.closest('tr').find('.updated_at_info').text(changeLifecycleMethods.getUpdatedStatusLabel(data.state_flow.status, data.state_flow.updated_at));
+          }
+      });
+}
+
+jQuery(".activate_workflow").itoggle();
+jQuery(".toggle-button").unbind("click").bind("click", function(event){ 
+  event.preventDefault();
+  currentEle = jQuery(this);
+  checkBoxEle = currentEle.siblings(".activate_workflow");
+  id = checkBoxEle.data("id")
+  status = checkBoxEle.data("status");
+  if(status == CHANGE_LIFECYCLE_CONSTANTS.INACTIVE_STATE) {
+    toggleState(id, checkBoxEle, currentEle);
+    return;
+  }
+
+  privateApiAjax({
+      url: changeLifecycleMethods.generateUrl(CHANGE_LIFECYCLE_CONSTANTS.PENDING_CHANGES_URL, {"{id}": id}),
+      dataType: "json",
+      success: function(data){
+          if(data.pending_changes_count == 0) {
+            toggleState(id, checkBoxEle, currentEle);
+          } else {
+            var count = data.pending_changes_count;
+            jQuery("#deactivate_lifecycle_id").val(id);
+            jQuery("#deactivate_message").html(I18n.t("js_translations.change_lifecycle.deactivate_message", {change_count: count}))
+            jQuery("#lifecycle_warning").trigger("click")
+          }
+      }
+    });
+})
+
+jQuery(document).on('click', "#deactivate_lifecycle-submit", function(){
+    toggleState(jQuery("#deactivate_lifecycle_id").val(),checkBoxEle, currentEle);
+});
+
+</script>

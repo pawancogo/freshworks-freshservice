@@ -1,0 +1,177 @@
+<UiComponents::UiModal
+	@closeOnEscape             = {{true}}
+	@closeOnOutsideClick       = {{false}}
+	@toggleModal               = {{@showGenerateDocumentModal}}
+	@defaultModal              = {{false}}
+	@showCancel                = {{false}}
+	@showSubmit                = {{false}}
+	@closeAction               = {{fn this.onClose false}}
+	@cancelButtonClassBindings = "btn-link"
+	@modalClassBindings        = "gen-doc-modal wider-modal"
+	@sideModalDirection        = "right" as |modal|>
+
+	<modal.header>
+		<h3 class="title" data-test-id="page-title">
+			{{#if @isRegenerateDocRequest}}
+				{{t "fs.module_admin.document_templates.regen_doc"}}
+			{{else}}
+				{{t "fs.module_admin.document_templates.generate_document"}}
+			{{/if}}
+		</h3>
+	</modal.header>
+
+	<modal.body>
+		{{#if this.fetchDocPlaceholders.isRunning}}
+			<UiComponents::Shimmer data-test-id="loader" @type="form" />
+		{{else}}
+			<div class="gen-doc-modal-body {{if this.showSendScreen "hide"}}">
+				<div class="gen-doc-form">
+					<div class="ember-form mb25" data-test-id="mapping-form">
+						<UiComponents::UiAccordion class="gen-doc-form-accordion" as |accordion|>
+							<accordion.item @expandOnInit={{true}} as |item|>
+								<item.header class="accordion-item-header">
+									<h4 class="flex f-align-center">
+										{{svg-jar (if item.isExpanded "dew-chevron-up" "dew-chevron-down") class="ember-svg size-14" role="presentation"}}
+										{{t "fs.module_admin.document_templates.field_placeholders"}}
+									</h4>
+								</item.header>
+								<item.panel>
+									<DynamicFormFor
+										@model                       = {{this.newDocumentModel}}
+										@schema                      = {{this.formSchema}}
+										@showErrors                  = {{this.formScope.showErrorMessage}}
+										@fieldNameToHintComponentMap = {{this.fieldHintComponentMapping}}
+										@update                      = {{this.formFieldUpdate}} as |f|
+									>
+										<f.drawForm />
+									</DynamicFormFor>
+								</item.panel>
+							</accordion.item>
+						</UiComponents::UiAccordion>
+						{{#if this.signatureFormSchema.signatureList.length}}
+							<UiComponents::UiAccordion class="gen-doc-form-accordion" as |accordion|>
+								<accordion.item @expandOnInit={{true}} as |item|>
+									<item.header class="accordion-item-header">
+										<h4 class="flex f-align-center">
+											{{svg-jar (if item.isExpanded "dew-chevron-up" "dew-chevron-down") class="ember-svg size-14" role="presentation"}}
+											{{t "fs.module_admin.document_templates.signature_placeholders"}}
+										</h4>
+									</item.header>
+									<item.panel>
+										<div class="form-field" data-test-id="signature-fields-form">
+											{{#each this.signatureFormSchema.signatureList as |signatureInfo|}}
+												<div class="signature-banner f-align-center flex" data-test-id="signature-banner">
+													<img class="mr8" src="/a/assets/images/document-templates/esign-signature.svg" alt="" />
+													{{signatureInfo.sname}}
+												</div>
+												<DynamicFormFor
+													@model      = {{this.newSignatureModel}}
+													@schema     = {{signatureInfo}}
+													@showErrors = {{this.signatureFormScope.showErrorMessage}}
+													@update     = {{this.formFieldUpdate}} as |f|
+												>
+													<f.drawForm />
+												</DynamicFormFor>
+											{{/each}}
+										</div>
+									</item.panel>
+								</accordion.item>
+							</UiComponents::UiAccordion>
+						{{/if}}
+					</div>
+				</div>
+				<div class="gen-doc-preview">
+					<div class="document-preview" data-test-id="document-preview">
+						{{#if (or this.generatingPreview this.generatingPdf this.pdfUrlNotAvailable)}}
+							<div class="loading-wrapper">
+								<div class="loading-msg">
+									<span class="preview-load-text semi-bold" data-test-id="loading-text">
+										{{svg-jar "dew-loading" class="ember-loader pull-left"}}
+										{{#if this.generatingPreview}}
+											{{t this.previewLoaderKey}}
+										{{else}}
+											{{t "fs.module_admin.document_templates.generating_document"}}
+										{{/if}}
+									</span>
+								</div>
+							</div>
+						{{else}}
+							<ModuleTickets::Details::GenerateDocument::DocPreviewWithSignature
+								@url={{this.attachmentUrl}}
+								@signatureList={{this.signatureList}}
+							/>
+						{{/if}}
+					</div>
+				</div>
+			</div>
+
+			<div class="send-document {{unless this.showSendScreen "hide"}}" data-test-id="send-doc-wrapper">
+				<ModuleTickets::Details::GenerateDocument::SendGeneratedDocument
+					@sendForEsign         = {{this.sendForEsign}}
+					@backToEdit           = {{this.backToEdit}}
+					@closeModal           = {{this.onClose}}
+					@isDocReadyForSending = {{this.isDocReadyForSending}}
+					@configs              = {{hash 
+						template             = this.docInfo
+						attachment           = this.previewDocInfo
+						generatedPdfDocument = this.generatedPdfDocument
+						reqItem              = @reqItem
+						ticketModel          = this.ticketModel
+						signatureProperties  = this.signatureProperties
+						newSignatureModel    = this.newSignatureModel
+						newActiveDocumentId  = this.newActiveDocumentId
+						esignProvider        = this.esignProvider
+					}}
+					@automateSendDocument     = {{this.automateSendDocument}}
+					@isNonNativeEsignProvider = {{this.isNonNativeEsignProvider}}
+				/>
+			</div>
+		{{/if}}
+	</modal.body>
+
+	<modal.footer @footerClass="gen-doc-footer">
+		<div class="gen-doc-footer-right-content">
+			<div id="doc-submit-footer" class="{{unless this.showSendScreen "hide"}}"></div>
+			{{#unless this.showSendScreen}}
+				<a role="button" href="#" class="'btn-link p10' bold mr5" data-test-id="cancel-btn"
+					{{on "click" (fn this.onClose false)}}>
+					{{t "fs.common.cancel"}}
+				</a>
+				<button type="submit" class="btn" data-test-id="preview-btn"
+					{{on "click" this.updatePreview}}
+					disabled={{or this.generatingPreview this.generatingPdf this.sendingDocument @viewMode}}>
+					{{t "fs.module_admin.document_templates.update_preview"}}
+				</button>
+				<UiComponents::TippyTooltip @text={{if (or @viewMode this.enableGenerate) "" (t "fs.module_admin.document_templates.disable_send_doc_tooltip")}}>
+					<div class="send-document-wrapper" data-test-id="send-dropbox-btn" aria-label={{if (or @viewMode this.enableGenerate) "" (t "fs.module_admin.document_templates.disable_send_doc_tooltip")}} tabindex="0">
+						<div class="flex">
+							<button id="send-document" type="submit" class="btn btn-primary"
+								{{on "click" (fn this.sendDocument true)}}
+								disabled={{this.disableSend}} data-test-id="send-document">
+								{{#if @isSignedDocRequest}}
+									{{t "fs.module_admin.document_templates.generate_and_send_for_esign"}}
+								{{else}}
+									{{t "fs.module_admin.document_templates.generate_and_send"}}
+								{{/if}}
+							</button>
+							<BasicDropdown @class="generate-and-send-document-actions" @renderInPlace={{true}} disabled={{this.disableSend}}
+								@verticalPosition="above" as |dropdown|>
+								<dropdown.trigger class="send-dropdown-trigger" aria-label={{t "fs.tickets.submit_dropdown"}} tabIndex={{this.disableSend -1 0}} disabled={{this.disableSend}}>
+									{{svg-jar "dew-chevron-down" class="ember-svg size-18" role="presentation"}}
+								</dropdown.trigger>
+								<dropdown.content>
+									<div role="menu">
+										<button type="button" role="menuitem" id="send-custom-email" class="btn-list-item basic-dropdown-item"
+											data-test-id="send-custom-email" disabled={{this.disableSend}} {{on "click" (fn this.sendDocument false)}}>
+											{{t "fs.module_admin.document_templates.generate_and_send_custom_email"}}
+										</button>
+									</div>
+								</dropdown.content>
+							</BasicDropdown>
+						</div>
+					</div>
+				</UiComponents::TippyTooltip>
+			{{/unless}}
+		</div>
+	</modal.footer>
+</UiComponents::UiModal>

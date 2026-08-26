@@ -1,0 +1,120 @@
+<div class="assignment-history-wrapper">
+    <h3 class="semi-bold"><%= t('cmdb.assignment_history.title') %></h3>
+    <div id="assignment-history-list">
+        <div id="no-assignment-history" class="no_data hide"><%= t('js_translations.itil_table_ui.empty_view') %></div>
+    </div>
+</div>
+
+<% if defined?(@config_item) && @config_item && @config_item.hardware? && @config_item.asset_state %>
+    <% asset_state_name = Cmdb::CiTypeFieldValues.translate_state_name(current_account.ci_asset_states.find_by(state_id: @config_item.asset_state), Cmdb::CmdbHelper::DEFAULT_CI_ASSET_STATES)%>
+<% end %>
+
+<script type= "text/javascript">
+    jQuery(document).ready( function($) {
+
+        function formatDate(date) {
+            if(date) {
+                if(date.length > 20) date = date.substr(0,19);
+                return moment(date).format(getDateFormat('filter_format') + ' ' + current_user_time_format['moment']);
+            }
+            return date;
+        }
+
+        function getTranslationStr(key, options) {
+            var translationStr = I18n.t(key, options);
+            if(options.source === '<%= Cmdb::CmdbHelper::USER_AUTHOR %>') return translationStr;
+            // Relpace hyperlink with b tag, if the source contains other that User - 'Workflow'
+            var $wrap = $('<span>').append(translationStr);
+            var $aTag = $wrap.find('a');
+            $aTag.replaceWith($('<b>').text(options.source));
+            return $wrap.prop('outerHTML');
+        }
+
+        function processData(data) {
+            var assignments = data.assignment_history;
+
+            <% unless defined?(userView) && userView %>
+            assignments = data.assignment_history.map(assignment => {
+                assignment.user = {
+                    // checking for image url /users//image - work around to avoid change in major impact area (backend)
+                    url: (assignment.user_avatar_url && !(assignment.user_avatar_url.indexOf('/users//image') > -1)) ? assignment.user_avatar_url : '/assets/misc/profile_blank_medium.gif',
+                    title: $('<a></a>').attr({href: '/users/' + assignment.user_id, target: '_blank'}).text(assignment.user_name).prop('outerHTML'),
+                    subtitle: assignment.assigned_on ? "<%= t('ci_type_fields.default_assigned_on') %> " + formatDate(assignment.assigned_on) : ''
+                };
+                assignment.stepper = {
+                    steps: [],
+                    stepperClass: 'general-stepper',
+                    is_collapsed: true,
+                    hide_collapse_btn: true
+                };
+                var translationOpts = {
+                    usedBy: {
+                        date: formatDate(assignment.created_at),
+                        user_link: '/users/' + assignment.assigned_by,
+                        user_name: assignment.assigned_by_name,
+                        source: assignment.assigned_by_source
+                    }
+                };
+                if(!assignment.assigned_till && <%= (@config_item.hardware? && defined?(asset_state_name) && asset_state_name) ? true : false %>) {
+                    assignment.stepper.steps.push({text: '<div class="asset-state"><%= asset_state_name %></div>', next_status: 'general'});
+                    assignment.stepper.steps.push({text: getTranslationStr('js_translations.cmdb.assignment_history.used_by_set_on', translationOpts.usedBy)});
+                } else {
+                    translationOpts.unassignedBy = {
+                        date: formatDate(assignment.assigned_till),
+                        user_link: '/users/' + assignment.unassigned_by,
+                        user_name: assignment.unassigned_by_name,
+                        source: assignment.unassigned_by_source
+                    }
+                    assignment.assigned_till && assignment.stepper.steps.push({text: getTranslationStr('js_translations.cmdb.assignment_history.unassigned_on', translationOpts.unassignedBy), next_status: 'general'});
+                    assignment.stepper.steps.push({text: getTranslationStr('js_translations.cmdb.assignment_history.used_by_set_on', translationOpts.usedBy) });
+                }
+                return assignment;
+            });
+            <% end %>
+
+            $('#assignment-history-list').append(assignmentHistory({ assignments, userView: <%= defined?(userView) ? userView : false %> }));
+        }
+
+        function setPagelessConfig(assignmentHistoryUrl) {
+            $('#assignment-history-list').pageless({
+                url: assignmentHistoryUrl,
+                loaderMsg: "<%= t('common_js_translations.loading_msg') %>",
+                loaderHtml: '<div class="loading-box event-type-loading"></div>',
+                container: '#assignment-history-list',
+                currentPage: 0,
+                dataType: 'json',
+                params,
+                scrape: processData,
+                contentType: 'application/json',
+                beforeSend: function(jqXHR, settings){
+                    if(window.APP_ENV === 'development') {
+                        settings.crossDomain = true;
+                        settings.xhrFields = { withCredentials: true }
+                    }
+                },
+                complete: function(data, settings) {
+                    if(!data.assignment_history.length || data.assignment_history.length < params.per_page)
+                        $('#assignment-history-list').off('.pageless');
+                    if(!data.assignment_history.length && settings.currentPage === 1) {
+                        <% if defined?(userView) && userView %>
+                        $('.assignment-history-wrapper').toggleClass('hide', true);
+                        <% end %>
+                        $('#no-assignment-history').toggleClass('hide', false);
+                    } else {
+                        $('#no-assignment-history').toggleClass('hide', true);
+                    }
+                }
+            });
+        }
+
+        var assignmentHistory = HBSUtils.getTemplate('assets/assignment_history'),
+            params = { per_page: 30, page: 1 },
+            <% if defined?(userView) && userView %>
+            assignmentHistoryUrl = API_V2_PATH + '/users/<%= agentId %>/assignment-history';
+            <% else %>
+            assignmentHistoryUrl = API_V2_PATH + '/assets/<%= @config_item.display_id %>/assignment-history';
+            <% end %>
+
+        setPagelessConfig(assignmentHistoryUrl);
+    });
+</script>

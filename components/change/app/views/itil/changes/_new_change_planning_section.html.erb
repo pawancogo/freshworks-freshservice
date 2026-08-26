@@ -1,0 +1,286 @@
+<%
+template_form ||= false
+@item = item
+apply_template ||=false
+%>
+<% include_nsc_attributes = "_attributes" %>
+<div class="itil-content-title">
+  <%= t("itil.release.planning.#{name.downcase}") %>
+</div>
+<% change_planning_fields = @item.workspace.change_planning_fields_from_cache %>
+
+<div id="itil_analysis_options">
+	<div class="itil_analysis_options_table">
+		<% change_planning_fields.each do |a| %>
+      <div class="analysis_row <%= 'global_planning_field' if a.global_field? %>" data-field-section="<%= a.name %>">
+				<% analysis_name = RailsSanitizer.full_sanitizer.sanitize(a.label) %>
+				<h3><%= analysis_name.html_safe%></h3>
+        <% custom_field = "custom_plan_field" if a.cust_field?  %>
+            <!-- TODO: Custom planning section is not supported in new template page -->
+        <div class="add_option" id="<%= a.name %>">
+					<% if !@item.safe_send(a.name) %>
+            <% placeholder = a.placeholder.present? ? a.placeholder : t("itil.release.planning.add_build_plan", :plan => analysis_name).html_safe%>
+						<textarea "data-type"="<%=a.name.to_s%>" id="textarea_<%=a.name%>" placeholder='<%= placeholder%>' data-field-name="<%=a.name%>"></textarea>
+			        	<div class="add_analysis_form hide">
+			            	<div rel="analysis_form" id="add_analysis_form" class="add_analysis_form_container">
+			            		<div class="ui-form" id="analysis_form">
+			            			<div class="itil-analysis-form <%=custom_field%>" id="analysis_type_<%=a.name%>">
+					            		<textarea id="analysis_text_<%= a.name %>" class="analysis_text" name="sample"></textarea>
+										<div class="size_exceeded hide">
+										<span><%= t('warning') %>!</span><%= t('attachment_size_exceeded', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+										</div>
+										<div class="inline-field field attachment-options continous" id="attachment-options-note">
+                      <% nsc_param = a.cust_field? ? "change_analysis_plans_attributes][#{a.name}#{include_nsc_attributes}" : "#{a.name}#{include_nsc_attributes}" %>
+										  <%= render :partial => "itil/shared/attachment_form", :locals => { :mod => a.name ,:changes => true, :nsc_param => nsc_param, :content_param => true } %>
+										</div>
+										<div class="clear"></div>
+									</div>
+								</div>
+							</div>
+			        	</div>
+            <div class="planning-ht helptext-info"> <%= a.helptext %> </div>
+
+						<!-- Only default fields are translated. Changed to fix missing translations in custom fields. -->
+						<span class="hide" rel="type_translation"><%= a.cust_field? ? a.label.to_s : t("itil.#{mod.singularize}.types.#{a.name.to_s}") %></span>
+					<%else%>
+            <% plan_val = @item.safe_send(a.name)%>
+						<div class="edit_form ui-form dont-validate" id="edit_form_<%= a.name %>">
+						 	<div class="itil-analysis-form <%=custom_field%>" id="analysis_type_<%=a.name%>">
+						        <textarea id="edit_plan_<%=a.name%>" class="analysis_text edit_analysis_textarea planning_field" name="sample">
+						        	<%=(plan_val && plan_val.description_html)%>
+						        </textarea>
+						        <div class="size_exceeded hide">
+						          <span><%= t('warning') %>!</span><%= t('attachment_size_exceeded', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+						        </div>
+						        <div class="inline-field field attachment-options continous" id="attachment-options-note">
+                      <% nsc_param = a.cust_field? ? "change_analysis_plans_attributes][#{a.name}#{include_nsc_attributes}" : "#{a.name}#{include_nsc_attributes}" %>
+						          <%= render :partial => "itil/shared/attachment_form", :locals => { :mod => a.name ,:changes => true, :nsc_param => nsc_param, :content_param => true } %>
+						        </div>
+								<div class="clear"></div>
+								<%if !apply_template && plan_val.attachments.count > 0%>
+									<ul class="attachment_list">
+										<% plan_val.attachments.each do |attached| %>
+											<%= attachment_list(attached, true, "change_template",nil) %>
+										<% end %>
+									</ul>
+								<% end %>
+								<%if !apply_template %>
+									<input type='hidden' name='itil_change[<%="#{a.name}#{include_nsc_attributes}"%>][id]' value='<%= plan_val.id %>' />
+								<%end%>
+								<%= javascript_tag do %>
+								jQuery(document).ready(function(){
+									invokeRedactor("edit_plan_<%=a.name%>", 'analysis');
+								})
+								<%end%>
+						    </div>
+						</div>
+					<%end%>
+				</div>
+				<div class="clear"></div>
+			</div>
+		<% end %>
+	</div>
+</div>
+
+<a id="trigger-use-mw" class="hide" rel="freshdialog" data-target="#use-mw-info" data-close-on-submit="true" title="<%= I18n.t("js_translations.change_windows.associate")%> <%=CGI::escapeHTML(Itil::ChangeField.change_fields_custom_labels[:change_window]) %>" data-width="480px" data-classes="auto-height" data-close-label="<%= I18n.t("change_fields.update.skip") %>" data-submit-label="<%= I18n.t("js_translations.change_windows.associate") %>" data-template-footer="<div class='modal-footer'><a href='#' data-dismiss='modal' class='btn'><%= t("cancel") %></a></div>"></a>
+<div id="use-mw-info" class="hide">
+	<p><%= I18n.t("change_fields.update.use_maintenance_window_info").html_safe %></p>
+</div>
+
+<script type="text/javascript">
+	jQuery(document).ready(function(){
+  	
+		window.collisionDetectorPlanningSection = new SubmitCollisionDetector(collisionUrlCreate, submitNewChange);
+
+		<% change_planning_fields.each do |a| %>
+			invokeRedactor("analysis_text_<%=a.name%>", 'analysis');
+		<% end %>
+		
+		<% change_planning_fields.each do |a| %>
+			jQuery("#textarea_<%=a.name%>").on("focus",function(){
+				var list_of_shown_redactors=jQuery(".new_planning_section .redactor_editor:visible").parents(".add_option");
+				jQuery(this).hide();
+				jQuery(this).siblings('.add_analysis_form').show();
+				jQuery.each(list_of_shown_redactors,function(index,item){
+					var item_id="#"+jQuery(item).attr("id");
+					if(jQuery(item_id).find(".a-count").text() != "0"){
+						jQuery(item_id).find(".add_analysis_form").show();
+					}
+					else if(jQuery(item_id).find(".redactor_editor p").text() != "" || jQuery(item_id).find(".redactor_editor li").text() != ""){
+						jQuery(item_id).find(".add_analysis_form").show();
+					}				
+					else{
+						jQuery(item_id).find(".add_analysis_form").hide();
+						jQuery(item_id).find('.add_analysis_form').siblings('textarea').show();
+					}
+				});
+			});
+		<% end %>
+
+		jQuery("#itil_change_submit").off('click').on('click', function (ev) {
+			var planning_fields = jQuery(".itil-analysis-form[id^='analysis_type_']");
+			var start_date_validation_hash = {
+      	error_msg: ['<%= I18n.t("itil.change.fields.start_if_end")%>' ],
+      	button_id : '#itil_change_submit'
+    	};
+			var start_date_present = validate_start_date_presence("#itil_change_planned_start_date_date","#itil_change_planned_start_date_time","#itil_change_planned_end_date_date","#itil_change_planned_end_date_time", start_date_validation_hash)
+
+			jQuery.each(planning_fields,function(index,item){
+				check_required_planning_description(item);
+			});
+			if(!start_date_present || !jQuery(".new_itil_change,.edit_itil_change").valid() )
+				return false;
+			getBlackoutWindow("blackout_events", planning_fields);
+		});
+
+    <% if params[:action].eql?('apply_workspace') %>
+      <% change_planning_fields.each do |a| %>
+        <% if a.global_field? &&  a.cust_field? %>
+          if(planningFieldDetails["<%=a.name%>"]['description'] || jQuery("#<%=a.name%>_file").val()){
+            jQuery("#textarea_<%=a.name%>").focus();
+          }
+        <% end %>
+      <% end %>
+    <% end %>
+		window.collisionDetectorPlanningSection.setInitialData(false);
+	});
+
+	function submitNewChange(){
+		var planning_fields = jQuery(".itil-analysis-form[id^='analysis_type_']");
+		//Validate busineess rule before submitting form
+		var hasExceptionsInBusinessRule = window.businessRulesFormValidator && !window.businessRulesFormValidator.isFormValidationDisabled
+										  ? window.businessRulesFormValidator.executeValidationRules()
+										  : false;
+		if(!hasExceptionsInBusinessRule) {
+			jQuery.each(planning_fields,function(index,item){
+				submit_planning_section(item);
+			});
+			jQuery("textarea[name='sample']").remove();
+			jQuery(".new_itil_change,.edit_itil_change").trigger('submit');
+			jQuery("#itil_change_submit").attr('disabled',true);
+		}
+	}
+
+	function submit_planning_section(item_field){
+      var _this = jQuery(item_field);
+      var _type = _this.attr("id").fs_gsub("analysis_type_","");
+      if(jQuery(item_field).hasClass("custom_plan_field")) {
+          var field_to_append = jQuery("<input type='hidden' name='itil_change[change_analysis_plans_attributes]["+_type+"][description_html]'/>");
+          field_to_append.val(jQuery(item_field).find(".analysis_text").val());
+          _this.prepend(field_to_append);
+      }else{
+          _type=_type.concat("_attributes");
+          if (jQuery(item_field).children().find('.analysis_text').getCode().replace(/ +/g, "").replace(/(<([^>]+)>)/ig, "").replace(/\&nbsp;/g, "").replace(/<br>/g, "").length > 1 || jQuery(item_field).find('.redactor_editor img').length) {
+              var value_to_set= jQuery(item_field).find(".analysis_text").val();
+              var field_to_append= jQuery("<input type='hidden' name='itil_change["+_type+"][description_html]'/>")
+              field_to_append.val(value_to_set);
+              _this.prepend(field_to_append);
+          }
+          else {
+              return false;
+          }
+      }
+
+	}
+
+	getBlackoutWindow = function(type, planning_fields) {
+		var data = {"type": type};
+		
+		if(isNewChangePage) {
+			var disabled_fields = new_change_form.find('input:disabled, select:disabled, textarea:disabled').removeAttr('disabled');
+			data["itil_change"] = jQuery("#NewChange").serializeObject()["itil_change"];
+			disabled_fields.attr('disabled', 'disabled');
+			data["itil_change"]["status"] = jQuery('#itil_change_status').val();
+			var planningArray = [];
+
+			<% change_planning_fields.each do |a|%>
+				planningArray.push("<%=a.name%>_attributes");
+			<% end %>
+			
+			planningArray.push("change_analysis_plans_attributes");
+			
+			jQuery.each(planningArray, function(index, value){
+					delete data["itil_change"][value];
+			});
+			
+			if(data.itil_change.hasOwnProperty("custom_field_attributes")) {
+				jQuery.each(data.itil_change.custom_field_attributes, function(key, value) {
+					// handled for multiselect custom fields.
+					if (key.startsWith('msf_') && (typeof value === 'object')) {
+						value = value.filter(function(choice) { return choice; });
+						return data.itil_change.custom_field_attributes[key] = value.map(Number);
+					}
+				});
+			}
+		}
+		else{
+			data["itil_change"] = jQuery("#custom_ticket_form").serializeObject()["itil_change"];
+			data["itil_change"]["subject"] = jQuery("#side_panel_subject").val();
+			data["itil_change"]["change_body_attributes"] = {"description_html": jQuery("#ticket_original_request").text()}
+		}
+
+		jQuery(document).off('click.blackout').on("click.blackout", '#blackout_error-submit', function(e){
+			submitNewChange();
+		});
+
+		jQuery(document).one('click', '#use-mw-info-cancel', function(){
+			submitNewChange();
+		});
+
+		jQuery(document).off('click.mw').on('click.mw', '#use-mw-info-submit', function(){
+			jQuery('html, body').animate({
+				scrollTop: jQuery('#itil_change_change_window_id').offset().top - 60
+			}, 500);
+		});
+
+		privateApiAjax({
+			type: "POST",
+			url: API_V2_PATH + "/change_windows/matching_windows/",
+			data: ItilUtil.jsonStringifyWrapper(data),
+			contentType: "application/json",
+			success: function (res) {
+				if (res.blackout_found) {
+					jQuery('#blackout-confirm').click();
+				}
+				else {
+					//Don't trigger maintenance window popup if field is disabled or hidden due to Business rule action
+					var $mw = jQuery('#itil_change_change_window_id');
+					if($mw.parent().hasClass('disabled-field-group') || $mw.parent().hasClass('hide')) {
+						submitNewChange();
+					}
+					else if($mw.val() == '' && res.maintenance_found) {
+						jQuery('#trigger-use-mw').trigger('click');
+					}
+					else {
+						window.collisionDetectorPlanningSection.execute();
+					}
+				}
+			}
+		});
+	};
+
+	function check_required_planning_description(item_field){
+		var _this = jQuery(item_field);
+		var num_att_new = jQuery(_this).find('.a-count').text();
+		var num_att_old = jQuery(_this).find('.attachment_list .attachment').length;
+		var analysis_row = _this.closest('.analysis_row');
+
+		if(analysis_row.find('> h3 sup').length) {
+			if(_this.find(".redactor_editor p").text() != "") {
+				analysis_row.find('.mandatory_check').removeClass('required mandatory_check').removeAttr('name').next('label.error').remove();
+			}
+			else {
+				analysis_row.find('.add_option > textarea').addClass('required mandatory_check').attr('name', function(){ return jQuery(this).attr('id')});
+			}
+		}
+
+		if(num_att_new > 0 || num_att_old > 0) {
+			jQuery(_this).find('.analysis_text').addClass("required required_redactor");
+		}
+		else {
+			jQuery(_this).find('.analysis_text').removeClass("required required_redactor");
+		}
+	}
+</script>
+
+<%= render :partial => "change_management_validation" %>

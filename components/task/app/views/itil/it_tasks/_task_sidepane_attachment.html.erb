@@ -1,0 +1,274 @@
+<%
+	attachment_count = task['attachments'].count || 0
+	is_project_archived = project['deleted']
+
+	att_not_editable = is_project_archived || !task_admin?(project)
+%>
+
+<div class="attachment-row" style="overflow-y: auto">
+	
+	<div class="attachments-wrapper">
+		<div class="wrapper-inner">
+			<div class="attachment-text <%= '_hide' if attachment_count == 0 %>">
+				<span class="attachment-count"><%= attachment_count %></span> <%= t('project.attachments') %>
+				<span class="attachment-tooltip tooltip" data-original-title="<%= t('project.attachment_warning') %>"><i class="icon-info"></i></span>
+			</div>
+			<% if !att_not_editable %>
+				<span class="task_attach_file_icon ficon-attachment"><%= t("project_tasks.sidepane.file_upload.attach_files") %></span>
+			<% end %>	
+		</div>
+	</div>
+	
+	<form id="task-file-upload-form" method="POST" action="<%= attach_file_project_task_path(:project_id => task['taskable_display_id'], :id => task['id']) %>">
+		<button id="task-file-upload-save" class="has_attachment_form btn btn-primary hide"><%= t('project.save') %></button>
+		<%= render(:partial => "itil/shared/attachment_form", :locals => {:mod => "task", :attach_id => "it_task", :nsc_param => "it_task", :service_param => true}) %>
+	</form>
+	
+	<div class="tasks-thumbnail-wrapper hide">
+		
+		<% task && task['attachments'].reverse.each do |attachment| %>
+				<div class="image-thumbnail" data-image-id="<%= attachment['id'] %>">
+					<%
+						file_id = attachment['id']
+						file_url = attachment['attachment_url']
+						file_name = attachment['content_file_name']
+						file_type = attachment['content_content_type'].split('/')[0]
+					%>
+					<a href="<%= file_url %>" target="_blank">
+						
+						<%= form_attachment(attachment) %>
+						
+						<div class="file-name-holder ellipsis" title="<%= h file_name %>"><%= h file_name %></div>
+						
+						<div class="overlay">
+							<div class="overlay-content">
+								<div class="thumb-col-1"></div>
+								<div class="thumb-col-2 <%= 'thumb-col-2-hover round-btn remove-file' unless att_not_editable %>" style="<%= 'width:5% !important' if att_not_editable %>">
+									<% if !att_not_editable %>
+										<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+										<span class="ficon ficon-delete task-remove-attachment-link"
+													title="<%= t('project.remove_attachment') %>"
+													data-id="<%= file_id %>"
+													data-backdrop="static"
+													data-target="#task-remove-attachment-modal"
+													data-submit-label="<%= t('project.remove_attachment_submit') %>"
+													data-submit-loading="<%= t('project.removing') %>"
+													data-close-label="<%= t('project.cancel') %>"
+													data-classes="itil_new_dialog modal-medium"
+													data-width="550"
+													rel="freshdialog">
+										</span>
+									<% end %>
+								</div>
+								<div class="thumb-col-3"></div>
+								<div class="thumb-col-4 round-btn">
+									<div class="thumb-col-4-content download-file" title="<%= t('project.download') %>">
+										<span class="ficon ficon-download" data-id="<%= file_id %>" data-link="<%= file_url %>" data-name="<%= h file_name %>"></span>
+									</div>
+								</div>
+								<div class="thumb-col-5"></div>
+							</div>
+						</div>
+					</a>
+				</div>
+		<% end %>
+	
+	</div>
+
+</div>
+
+<% unless is_project_archived %>
+		
+		<script type="text/javascript">
+			
+			jQuery(document).ready(function () {
+				
+				// slide panel open animation complete - load all ui heavy stuffs here
+				jQuery("#modal_task_container").off('slideopen').on('slideopen', function () {
+					// updateAttachmentsRow();
+				});
+				
+				function bindEvents(){
+
+					var removingSubTasksAttachmentIds = [];
+				
+					// overlay on the attachments
+					jQuery('.task_modal_attachments').off('mouseenter mouseleave').on({
+						mouseenter: function (e) {
+							jQuery(this).find('.overlay').show();
+						},
+						mouseleave: function (e) { // retain the overlay with spinner for the attachment being removed
+							e.preventDefault();
+							e.stopImmediatePropagation();
+
+							var id = jQuery(e.currentTarget).attr('data-image-id');
+							if(removingSubTasksAttachmentIds.indexOf(parseInt(id)) === -1)
+								jQuery(this).find('.overlay').hide();
+
+							return false;
+						}
+					}, '.image-thumbnail');
+
+					// Task attachment download handler is in _task_modal.html.erb common events
+
+					// adjust height for thumbnails
+					function updateAttachmentsRow() {
+						var $row = jQuery('.task_modal_attachments .attachment-row');
+						var $count = $row.find('.attachments-wrapper > .wrapper-inner > .attachment-text');
+						var $countVal = $count.find('.attachment-count');
+						if(parseInt($countVal.text()) === 0) {
+							$count.hide();
+							$row.find('.tasks-thumbnail-wrapper').height('auto');
+						} else {
+							$count.show();
+							$row.find('.tasks-thumbnail-wrapper').removeClass('hide').height(110);
+						}
+					}
+
+					var $taskFileUploadForm = jQuery(".task_modal_attachments #task-file-upload-form");
+					var $taskFileUploadSaveBtn = jQuery(".task_modal_attachments #task-file-upload-save");
+				
+					// trigger open file dialog
+					jQuery('.task_modal_attachments .task_attach_file_icon').off('click').on('click', function () {
+						jQuery('#task-file-upload-form').removeClass('hide');
+						updateAttachmentsRow();
+						
+						var $attachWrapper = $taskFileUploadForm.find('.attachments-container .attach-wrapper');
+						$attachWrapper.find('.hidden_upload').find('input').first().click();
+					});
+					
+					// show/hide 'Save' button based on file selection/removal
+					App.Projects && App.Projects.Summary && App.Projects.Summary.attachmentsSection.prepareAttachmentUpdate({
+						formEl: '.task_modal_attachments #task-file-upload-form',
+						saveBtnEl: '.task_modal_attachments #task-file-upload-save'
+					});
+				
+					// check and trigger file upload submit
+					var taskFileUpload = false;
+					$(document).off('click', ".task_modal_attachments #task-file-upload-save").on('click', ".task_modal_attachments #task-file-upload-save", function (e) {
+						var hasAttachments = jQuery('#it_task-attachments').find('.item .valid_attachment').length > 0;
+						if(hasAttachments) {
+							taskFileUpload = true;
+							$taskFileUploadForm.submit();
+						}
+						else {
+							taskFileUpload = false;
+							toastr.error('<%= t('project.select_file') %>');
+						}
+					});
+
+					// add attachment submit
+					$taskFileUploadForm.off('submit').on('submit', function (e) {
+						e.preventDefault();
+						
+						// to handle unexpected auto submit event triggers
+						if(!taskFileUpload)	
+							return;
+						
+						taskFileUpload = false;
+						App.Projects && App.Projects.Summary && App.Projects.Summary.attachmentsSection.addAttachment({
+							contextEl: this,
+							wrapperEl: '#task_modal_attachments',
+							saveBtnEl: '#task-file-upload-save',
+							fileBrowseLink: '.task_attach_file_icon',
+							flashEl: '#taskFlash',
+							texts: {
+								btn: '<%= t('project.save') %>',
+								progress: '<%= t('project.saving') %>',
+								success: '<%= t("project.attachment_save_success")%>',
+								failure: '<%= t('project.attachment_save_failed') %>',
+								delete: '<%= t('project.click_to_delete') %>',
+								download: '<%= t('project.click_to_download') %>'
+							}
+						}, function cb(errors, content) {
+							if(errors && _.size(errors)){
+								App.Projects.util.showError(errors, '<%= t('project.attachment_save_failed') %>', '#taskFlash');
+								jQuery("#it_task-container .attachment_list .item .attachment-close").trigger("click");
+								$taskFileUploadSaveBtn.addClass('hide');
+								jQuery("#task_modal_attachments .tasks-thumbnail-wrapper").hide();
+								return;
+							}
+							content && jQuery('#task_modal_attachments').html(content);
+							ItilUtil.showToastr('<%= t("project.attachment_save_success")%>');
+							updateAttachmentsRow();
+
+							bindEvents(); // re bind events for the reloaded attachments section
+							jQuery('.tasks-thumbnail-wrapper').slideUp();
+						});
+						
+						return false;
+					});
+
+					var removingId = null;
+				
+					// remove attachment cross icon click
+					jQuery('#task_modal_attachments').off('click', '.task-remove-attachment-link').on('click', '.task-remove-attachment-link', function () {
+						removingId = jQuery(this).data('id');
+						removingSubTasksAttachmentIds.indexOf(removingId) === -1 && removingSubTasksAttachmentIds.push(removingId);
+					});
+				
+					// remove attachment confirmation - cancel
+					jQuery(document).on('hidden', '#task-remove-attachment-modal', function () {
+						var id = removingSubTasksAttachmentIds.pop();
+						
+						// trigger mouseleave action on the overlay to hide it, unless removal is in progress 
+						var $image = jQuery('#task_modal_attachments').find('.thumbnail-wrapper .image-thumbnail[data-image-id=' + id + ']');
+						if($image.find('.spinner').length === 0)
+							$image.trigger('mouseleave');
+					});
+				
+					// remove attachment confirmation modal open
+					jQuery(document).on('shown', '#task-remove-attachment-modal', function () {
+						jQuery('#task-remove-attachment-modal-submit').text('<%= t('project.remove_attachment_submit') %>').removeClass('disabled');
+						App.Projects.util.unwrapModal(this);
+					});
+				
+					// remove attachment
+					jQuery(document).off('click', '#task-remove-attachment-modal #task-remove-attachment-modal-submit').on('click', '#task-remove-attachment-modal #task-remove-attachment-modal-submit', function (e) {
+						e.preventDefault();
+						
+						if(!removingId)
+							return;
+						
+						jQuery(this).text('<%= t('project.removing') %>').addClass('disabled');
+						var attachmentId = removingId;
+						removingSubTasksAttachmentIds.indexOf(attachmentId) == -1 && removingSubTasksAttachmentIds.push(attachmentId);
+						
+						var $imageThumbnail = jQuery('#task_modal_attachments').find('.tasks-thumbnail-wrapper .image-thumbnail[data-image-id=' + attachmentId + ']');
+						$imageThumbnail.find('.task-remove-attachment-link').removeClass('ficon-delete').addClass('sloading loading-small');
+						$imageThumbnail.find('.download-file > span.ficon[data-id=' + attachmentId + ']').hide();
+						
+						App.Projects && App.Projects.Summary && App.Projects.Summary.attachmentsSection.removeAttachment({
+							url: createURL('projects', '<%= task['taskable_display_id'] %>', 'tasks', '<%= task['id'] %>', 'remove_file'),
+							data: {'it_task[attachment_id]': attachmentId},
+							tileToDelete: jQuery('.task_modal_attachments [data-image-id=' + attachmentId + ']'),
+							counterEl: jQuery('.task_modal_attachments .attachment-count'),
+							flashEl: '#taskFlash',
+							texts: {
+								progress: '<%= t('project.attachment_removing') %>',
+								success: '<%= t('project.attachment_remove_success') %>',
+								failure: '<%= t('project.attachment_remove_failed') %>'
+							}
+						}, function cb(success) {
+							if(success) {
+								removingSubTasksAttachmentIds.splice(removingSubTasksAttachmentIds.indexOf(attachmentId), 1);
+								updateAttachmentsRow();
+							} else {
+								$imageThumbnail.find('.task-remove-attachment-link').addClass('ficon-delete').removeClass('sloading loading-small');
+								$imageThumbnail.find('.download-file > span.ficon[data-id=' + attachmentId + ']').show();
+								$imageThumbnail.find('.overlay').hide();
+							}
+							jQuery('#task-remove-attachment-modal-submit').text('<%= t('project.remove_attachment_submit') %>').removeClass('disabled');
+							jQuery('#task-remove-attachment-modal').modal('hide');
+						});
+
+						return false;
+					});
+				}
+
+				bindEvents();
+				
+			});
+		</script>
+
+<% end %>

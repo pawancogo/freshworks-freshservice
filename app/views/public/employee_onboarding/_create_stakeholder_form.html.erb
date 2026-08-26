@@ -1,0 +1,684 @@
+<%# Common Onboarding Form : Fields + Items (Reporting Manager, Employee) %>
+
+<%
+  # is_initiator = @actor_id.eql?(FormService::EmpOnboardingConstants::INITIATOR)
+  is_internal = @onboarding_request.check_internal?(@actor_id)
+  # Handling delta gap here
+  items_visible = @curr_actor.items_visible
+  items_present = !@initiator_hash[:item_data].empty?
+  # show_price_sidebar = is_internal
+  # (@actor_id == FormService::EmpOnboardingConstants::INITIATOR)
+%>
+
+<div id="dom-templates">
+  <div data-template="fields-and-values">
+    <div class="field-label" title="{{title}}">
+      {{name}}
+    </div>
+    <div class="field-value" data-field-type="{{type}}" title="{{val}}">
+      {{value}}
+    </div>
+  </div>
+
+  <div data-template="items">
+    <div class="item-display">
+      <div>
+        <div class="item-name">{{name}}</div>
+        <div class="item-name">{{quantity}}</div>
+        <div class="item-name">{{cost}}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<%= form_tag('', id: "hrDataForm", class: "generic_custom_fields_form") do |f| %>
+  <div class="catalog-request clearfix">
+    <div class="container">
+      <div id="initiator_display">
+        <div id="fields-list">
+        </div>
+        <% if items_visible %>
+            <div id="items-list">
+                <div class="item-display">
+                    <div>
+                        <div class="field-value"><%= I18n.t('support.employee_onboarding.items_selected', initiator: @initiator_hash[:name] ) %></div>
+                        <div class="field-value"><%= I18n.t('js_translations.business_rules.fields.quantity') %></div>
+                        <div class="field-value"><%= I18n.t('support.employee_onboarding.index.price') %></div>
+                    </div>
+                </div>
+                <div class="list-items">
+                </div>
+            </div>
+            <% if items_present %>
+                <div class="item-total">
+                    <div><%= t('total_price') %></div>
+                    <div class="total-amount" id="sidebar-total-cost"></div>
+                </div>
+            <% end %>
+        <% end %>
+      </div>
+      <div class="main-display">
+      <%# Fields section %>
+      <div class="row-fluid fields-wrapper" id="custom_field_dropbox">
+        <div class="control-group">
+          <input type="hidden" name="jsonData" id="field_values" value=""/>
+          <div class="ui-custom-form">
+            <ul id="hr-custom-item-field-form" class="ui-form">
+              <ul class='accordion ui-form custom-fields new-onb-form-fields' id='hr-form'>
+              </ul>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <%# Items section %>
+      <% if @items.present? %>
+            <div class="price-bar">
+                <span class="pull-left"><b><%= I18n.t('support.employee_onboarding.onboarding_items') %></b></span>
+                <% if is_internal %>
+                    <span class="price-text"><b>
+                        <%= I18n.t("support.employee_onboarding.total_text") %> :
+                        <span id='total-cost'>0</span>
+                        </b>
+                    </span>
+                <% end %>
+            </div>
+      <% end %>
+
+      <div class="item-wrapper">
+        <ul class="itemslist" id="eob-sr-item-list">
+          <%# Items list appears here %>
+        </ul>
+      </div>
+
+    </div>
+    </div>
+
+  </div>
+
+<% end %>
+
+
+<script type="text/javascript">
+
+    (function ($) {
+        var empFetchItemFieldsPath = "<%= fetch_catalog_item_fields_public_onboarding_index_path %>";
+        var hrFetchItemFieldsPath = "<%= fetch_catalog_item_fields_support_employee_onboarding_index_path %>";
+        var catalog_field_type_map = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>;
+        var itemFields = <%= @items.to_json.html_safe %>;
+        var initiatorValues = <%= @initiator_hash.to_json.html_safe %>;
+        var mandatoryItemIds = <%= @items.select {|item| item[:required]}.collect {|item| item[:id]} %>;
+        var customFields = <%= @fields.html_safe %>;
+        var currencySymbol = <%= @currency_symbol.to_json.html_safe %>;
+        var currentActorId = $("#public-onboarding-wrapper").find("#hrUpdateForm input[name='actor']").val();
+        var employeeMode = <%= !is_internal %>;
+        var itemsCounter = 0;
+        // Location Options for Location Lookup Fields
+        var locationLfOptions = <%= location_tree(current_account&.cmdb_locations.arrange(:order => :name)).to_json.html_safe %>;
+
+        // Group all mandatory items (in turn sorted by name asc) on top of the list
+        itemFields = _.sortBy(itemFields, function (item) {
+            return [mandatoryItemIds.indexOf(+item.id) === -1, item.name]
+        });
+
+        (function initiatorFieldsDisplay(){
+            $("#dom-templates").hide();
+            var domt = new DOMtemplates('#dom-templates');
+            var $initcont = $("#initiator_display");
+
+            if(!initiatorValues.field_data.length && !initiatorValues.item_data.length){
+                $initcont.hide();
+                return;
+            }
+
+            // $initcont('fieldsList');
+            var attachments = {};
+            var fieldsDOM = initiatorValues.field_data.filter(function(x){return x.value}).map(function(field){
+                var isAttachmentType = catalog_field_type_map[field.type] === 'custom_attachment';
+                // If the field is an array make it as a comma separated string, since it will be used to escape quotes if it is in a string format
+                if(Array.isArray(field.value) && !isAttachmentType) {
+                    field.value = field.value.join(', ');
+                }
+                var value = field.value;
+                if(isAttachmentType) {
+                    if (!window.attachmentField) return '';
+                    attachments[field.name] = field.value;
+                    field.value = field.name;
+                } else if(catalog_field_type_map[field.type] == 'custom_url') {
+                    field.value = $(value).text();
+                    value = ellipsize(field.value,30);
+                } else if(catalog_field_type_map[field.type] !== 'custom_paragraph') {
+                    value = ellipsize(field.value,30);
+                }
+                return domt.compile('fields-and-values',{
+                    name: field.label,
+                    title: field.label,
+                    val: (typeof field.value == 'string') ? PortalUtil.escapeQuotes(field.value) : field.value,
+                    value: value,
+                    type: catalog_field_type_map[field.type]}
+                );
+            });
+
+           if (initiatorValues.item_data.length) {
+             var itemsDOM = initiatorValues.item_data.map(function (item) {
+                var $itemDOM = domt.compile('items', {
+                  id: item.id,
+                  name: ellipsize(item.name, 21),
+                  title: item.name,
+                  icon_url: item.icon_url,
+                  quantity: (item.additional_data && item.additional_data.quantity)|| '-',
+                  cost: item.cost ? (currencySymbol + item.cost) : '-'
+                });
+                if (!item.cost) {
+                  $itemDOM.find('.price').text('-');
+                }
+                return $itemDOM;
+              }
+            )
+          } else {
+             var itemsDOM = "<div class='field-label'><%= I18n.t('support.employee_onboarding.no_items') %></div>";
+          }
+
+
+            var totalPrice = initiatorValues.item_data.filter(function(item){
+                return item.cost;
+            }).reduce(function(totalCost, item){
+                var itemQty = item.additional_data && item.additional_data.quantity || 1;
+                return totalCost + (parseInt(item.cost) * parseInt(itemQty));
+            },0);
+
+            $('#fields-list').html(fieldsDOM);
+            $('#items-list .list-items').html(itemsDOM);
+            $('#sidebar-total-cost').text(currencySymbol + totalPrice.toFixed(2));
+
+            jQuery('[data-field-type="custom_attachment"]').each(function(){
+                var attachmentsDOM = '';
+                attachments[this.title].forEach(function(attachment){
+                    attachmentsDOM += '<div class="attachment-item">' +
+                    '<img src="<%= asset_path("itil/eob/file-gray.svg") %>" class="attachment-icon" aria-hidden="true" alt="' + attachment.name + '">' +
+                    '<div class="attachment-name ellipsis ml8" title="' + attachment.name + '">' + attachment.name + '</div>' +
+                    '<a class="attachment-download" target="_blank" href="' + attachment.canonical_path + '?download=true">' +
+                    '<img class="attachment-download" src="<%= asset_path("portal_v2/download-hover.svg") %>">' +
+                    '</a>' +
+                    '</div>';
+                });
+                if (attachmentsDOM) {
+                    attachmentsDOM = '<div class="attachment-field-list">' + attachmentsDOM + '</div>';
+                } else {
+                    attachmentsDOM = '--';
+                }
+                jQuery(this).html(attachmentsDOM);
+            });
+        })();
+
+
+        function ellipsize( str, len ){
+            if(typeof str != "string" || str.length < len) return str;
+            return str.slice(0,len-3)+"...";
+        }
+
+        function DOMtemplates( DOMScope ){
+            this.templates = {};
+            var self = this;
+
+            //populating templates once for all
+            $(DOMScope).find("[data-template]").each(function(){
+                var key = $(this).data('template');
+                var DOM = $(this);
+                self.templates[key] = DOM;
+            });
+
+            //Compiling each time
+            this.compile = function( templateName, pholders ){
+                var html = this.templates[templateName].html();
+                Object.keys(pholders).each(function (key) {
+                    html = html.replace("{{"+key+"}}",pholders[key]);
+                });
+                return $(html);
+            }
+        }
+
+        $(document).on('state:visible', function (e) {
+            if (e.value) {
+                jQuery('.required', e.target).attr('required', true);
+            } else {
+                jQuery('[required]', e.target).removeAttr('required');
+            }
+        });
+
+        function getFetchItemFieldsURL(itemid) {
+            if (+currentActorId === 1) {
+                return hrFetchItemFieldsPath + "?item_id=" + itemid
+            } else {
+                return empFetchItemFieldsPath + "?item_id=" + itemid + "&token=" + $("[name='token']").val()
+            }
+        }
+
+
+        function showSubItemsforEmployee() { employeeMode && $(".custom-form-class").show(); }
+
+        // Toggles given item card with given direction - expand/collapse
+        function toggleCard($itemRow, dir) {
+            var $accordionIcon = $itemRow.find('.acc-icon');
+            var $fieldsWrapper = $itemRow.find('> .wrapper');
+            if (dir === 'open') {
+                $accordionIcon.removeClass('arrow-down').addClass('arrow-up');
+                $fieldsWrapper.slideDown();
+            } else if (dir === 'close') {
+                $accordionIcon.removeClass('arrow-up').addClass('arrow-down');
+                $fieldsWrapper.slideUp();
+            } else {
+                $accordionIcon.toggleClass('arrow-up', !$accordionIcon.hasClass('arrow-up'));
+                $accordionIcon.toggleClass('arrow-down', !$accordionIcon.hasClass('arrow-down'));
+                $fieldsWrapper.slideToggle();
+            }
+
+            if($itemRow.length && !_.isEmpty(window.serviceRequestBRFormValidator) && window.serviceRequestBRFormValidator.isInitComplete) {
+                var itemId = $itemRow.attr("id").split("itemid").slice(-1)[0];
+                if (Number(itemId)) window.serviceRequestBRFormValidator.executeBusinessRules(itemId);
+            }
+        }
+
+        jQuery(function ($) {
+
+            var $pageContainer = $('#employee-onboarding-new, #public-onboarding-wrapper');
+            var $formFieldsContainer = $pageContainer.find(".new-onb-form-fields");
+            var $itemsListContainer = $pageContainer.find(".itemslist");
+            var MAX_QUANTITY = 999999999;
+
+            $('#public-onboarding-form-main #fields-list [data-field-type="custom_paragraph"]').readmore({
+                selector: '#public-onboarding-form-main #fields-list [data-field-type="custom_paragraph"]',
+                collapsedHeight: 100,
+                moreLink: '<a href="#" class="link-no-decoration"><%= I18n.t('support.employee_onboarding.view_more') %></a>',
+                lessLink: '<a href="#" class="link-no-decoration"><%= I18n.t('support.employee_onboarding.view_less') %></a>'
+            });	
+
+            // Render form fields section
+            OnboardingPublicFormUtils.renderform('.new-onb-form-fields', customFields, {"location_lf_options": locationLfOptions, module: 'employee_onboarding', actorId: currentActorId}, catalog_field_type_map);
+            OnboardingPublicFormUtils.initInputTypes();
+            OnboardingPublicFormUtils.addEventForDynamicField();
+            // Render items section
+            $.each(itemFields, function (index, item) {
+                item.cost = item.cost ? item.cost : "";
+                item.currency = item.cost ? currencySymbol : "";
+                var required = mandatoryItemIds.indexOf(+item.id) > -1;
+                var inputgroup = "<div class='inputgroup  visible'>" +
+                    "<input id=item-" + item.id +
+                    " data-item-id=" + item.id +
+                    " data-item-index=" + index +
+                    " class='itemcheck visible"  + (required ? " disabled" : "") + "'" +
+                    (required ? " checked" : "") +
+                    " type='checkbox'/>" +
+                    "</div>";
+                var itemImg = item['icon_url']
+                    ? "<img src=" + item['icon_url'] + " />"
+                    : "<span class='" + (item['icon_name'] || "default_services") + "' title='" + item['name'] + "'></span>";
+                var imgWrap = "<div class='preview_pic imgwrap'>" + itemImg + "</div>";
+                var itemName = "<span class='name'>" + item.name + ("<span class='required'>" + (required ? "*" : "") + "</span>") + "</span>";
+                var quantitySelector = '<div><div class="section-title">' + I18n.t('js_translations.business_rules.fields.quantity') + '</div>'
+                    + '<div id="quantity-selector" class="quantity-selector">'
+                    + '<button type="button" class="slider-decrement btn" data-btn="minus">-</button>'
+                    + '<input class="quantity-value" type="number" inputmode="numeric" pattern="[0-9]*" aria-label="" />'
+                    + '<button type="button" class="slider-increment btn" data-btn="add">+</button></div></div>';
+                var priceText = "<div class='section-title'>" + I18n.t("js_translations.employee_onboarding.price") + "</div>";
+                var currency = "<span class='currencytype'>" + item.currency + "</span>";
+                var price = "<span class='price'>" + item.cost + "</span>";
+                var priceSection = item.cost ? ("<div>" + priceText + '<div class="price-wrapper">' + currency + price + '</div>'+ "</div>") : "";
+                var details = "<div class='details'>"
+                    + itemName
+                    + quantitySelector
+                    + (!employeeMode ? priceSection : '') +
+                    "</div>";
+                var arrow = (item.fields && item.fields.length > 0) ? "<div class='acc-icon arrow-down'></div>" : "<div class='acc-icon'></div>";
+
+                var itemRowHtml = "<li id='itemid" + item.id + "'" +
+                    " class='custom-fields single-items subitem" + index + "'" +
+                    " data-required=" + !!required + ">";
+
+                itemRowHtml += "<div class='toggle " + (!!required ? " required " : "") + (employeeMode ? " no-checkbox" : "") + "'>";
+                itemRowHtml += inputgroup;
+                itemRowHtml += imgWrap;
+                itemRowHtml += details;
+                itemRowHtml += arrow;
+                itemRowHtml += "</div>";
+                itemRowHtml += "</li>";
+
+                // Append parent item
+                $itemsListContainer.append(itemRowHtml);
+                var $quantityCol = $itemsListContainer.find('.quantity-selector').eq(index);
+                $quantityCol.attr({
+                    id: 'quantity-selector-' + item.id
+                });
+                $quantityCol.find('.quantity-value').attr({
+                    id: 'quantity-value-' + item.id,
+                    name: 'quantity-value-' + item.id,
+                    value: 1
+                });
+                $quantityCol.on('change', '.quantity-value', function (event) {
+                    event.stopPropagation();
+                    var value = event.target.value;
+                    if (!value || parseInt(value) < 1) {
+                        value = 1;
+                    }
+                    if (value && parseInt(value) > MAX_QUANTITY) {
+                        value = MAX_QUANTITY;
+                    }
+                    event.target.value = value;
+                    updateSidebarPriceList();
+                });
+                $quantityCol.on('click', '.btn', function (event) {
+                    event.stopPropagation();
+                    var $quantityValue = jQuery(this).siblings('.quantity-value');
+                    var quantity = parseInt($quantityValue.val());
+                    // Increment the value
+                    if (this.dataset.btn === 'add') {
+                        quantity += 1;
+                        if (quantity > MAX_QUANTITY) {
+                            quantity = MAX_QUANTITY;
+                        }
+                    } else if (quantity > 1) {
+                        quantity -= 1;
+                    }
+                    $quantityValue.val(quantity);
+                    // update price
+                    updateSidebarPriceList();
+                });
+                if (!item['quantity']) {
+                    $quantityCol.text('-');
+                    $quantityCol.addClass('no-val');
+                }
+
+                // Since we escape characters like &,<, > we need to unescape them to map the prefill data
+                if (item.prefillData && item.prefillData.length > 0) {
+                    item.prefillData.forEach(function(item) {
+                        if (item.value && typeof(item.value) === 'string') {
+                            item.value = unescapeHtml(item.value);
+                        }
+                    });
+                }
+                $itemsListContainer.find("#itemid" + item.id).data({'prefillData': item.prefillData, 'itemFields': item.item_fields, 'itemId': item.id});
+
+
+                // Render fields for the current item and hide
+                if (typeof(item.fields) !== 'undefined' && item.fields.length > 0) {
+                    var $wrapper = $('<ul/>').attr({
+                        'id': 'item-' + item.id + '-fields-wrapper',
+                        'class': 'wrapper'
+                    });
+                    $itemsListContainer.find("#itemid" + item.id).append($wrapper);
+                    // Location Options for Location Lookup Fields
+                    OnboardingPublicFormUtils.renderform('#item-' + item.id + '-fields-wrapper', item.fields, {"location_lf_options": locationLfOptions, "brItemId": item.id, "customPrefix": item.id+"~"}, catalog_field_type_map);    // customPrefix is used to make the field element names unique. Currently used in autocomplete fields.
+                    $itemsListContainer.find('#item-' + item.id + '-fields-wrapper').hide();                  // item fields hidden until checked
+                    OnboardingPublicFormUtils.prefillServiceItemFields(item.id);
+                }
+
+                if (!!required) {
+                    var $checkbox = jQuery(itemRowHtml).find('input[type="checkbox"].itemcheck');
+                    updateSidebarPriceList();
+                }
+
+                showSubItemsforEmployee();
+            });
+
+            // Init helper to autofill values from form fields section into items fields section
+            var eobAutoFillHelper = new AutofillFields.ParentChildGenericAutofillHelper({
+                parentContainerEl: $formFieldsContainer,
+                childContainerEl: $itemsListContainer,
+                autoFillTriggerParent: $formFieldsContainer.find('li .control-element'), // trigger event to autofill all matching child fields if any parent field value is changed
+                preventAutoFillTriggerChild: $itemsListContainer.find('li.single-items') // trigger event to prevent autofill if manual change in child field is made
+            });
+
+            // Remote fetch fields for the given itemrow
+            function getFieldsById(index, id) {
+                jQuery.ajax({
+                    method: "GET",
+                    url: getFetchItemFieldsURL(id)
+                }).done(function (data) {
+                    var $itemRow = jQuery("#itemid" + id);
+                    if (data.fields.length > 0) {
+                        $itemRow.removeClass('no-fields');
+                        itemFields = itemFields.each(function (element, index) {
+                            if (element.id == id) {
+                                element.fields = data.fields
+                            }
+                        });
+
+                        // Item fields wrapper
+                        var wrapperId = 'item-' + id + '-fields-wrapper';
+                        $itemRow.append(jQuery('<ul/>').attr({
+                            id: wrapperId,
+                            class: 'wrapper',
+                            style: 'display: none'
+                        }));
+
+                        // Render item forms
+                        // Location Options for Location Lookup Fields
+                        OnboardingPublicFormUtils.renderform('#' + wrapperId, data.fields, {"location_lf_options": locationLfOptions, "brItemId": id}, catalog_field_type_map);
+                        OnboardingPublicFormUtils.initInputTypes();
+
+                        // Item checked - Autofill field values from parent form into this new expanding child form
+                        OnboardingPublicFormUtils.prefillServiceItemFields(id);
+
+                        eobAutoFillHelper.afStaticValuesToChildItems({ childContainerEls: jQuery('.item-wrapper .itemslist').find('#itemid' + id), initiatorValues: initiatorValues });
+                        eobAutoFillHelper.copyValueFromAllParents({childEl: $itemRow.find('[id$="-fields-wrapper"] > li')});//[ autofill direction :: all parents fields --> this child form ]
+
+                        toggleCard($itemRow, 'open');
+                    } else {
+                        $itemRow.addClass('no-fields');
+                        $itemRow.find('.acc-icon').removeClass('arrow-down arrow-up');
+                    }
+                });
+            }
+
+            // Display or remove items from the price list to view the total cost, whenever checked or unchecked.
+            function updateSidebarPriceList() {
+                var $container = $pageContainer.find('#hrDataForm');
+                var $itemDetails = $container.find('.itemslist .custom-fields');
+                var totalCost = 0;
+                
+                jQuery.each($itemDetails, function (index, item) {
+                    $item = jQuery(item);
+                    if ($item.find('.inputgroup input').is(':checked')) {
+                        var $itemDetails = $item.find('.details');
+                        var price = parseInt($itemDetails.find('.price').text() || "0");
+                        var quantity = $itemDetails.find('.quantity-value').val() || 1;
+                        totalCost += (price * quantity);
+                    }
+                });
+                $container.find('.price-bar #total-cost').text(totalCost);
+                $pageContainer.find('#total-cost').text(currencySymbol + totalCost);
+            }
+
+            // Items tile click - collapse/expand
+            $itemsListContainer.on('click', '> .custom-fields .toggle', function (e) {
+                var $this = $(this);
+                var $itemRow = $this.closest('.custom-fields');
+                var $fieldsWrapper = $itemRow.find('> .wrapper');
+                var required = !!$itemRow.data('required');
+                var $checkBox = $itemRow.find('input.itemcheck');
+
+                var getItemFormFieldsAndToggle = function (dir) {
+                    var hasFields = $fieldsWrapper.find("li").length > 0;
+                    hasFields
+                        ? toggleCard($this.closest('.custom-fields'), dir)
+                        : (!$itemRow.hasClass('no-fields') && getFieldsById($checkBox.data('itemIndex'), $checkBox.data('itemId')));
+                };
+
+                // Toggle checkbox, even when the click is on the parent card
+                if ($(e.target).attr('type') !== 'checkbox') {
+                    if($checkBox.prop('checked')) {
+                        getItemFormFieldsAndToggle();
+                        return; // Decouples toggling from priceList and unchecking
+                    }
+                    $checkBox.prop('checked', !$checkBox.prop('checked'));
+                }
+
+                // Restrict uncheck of 'required' items
+                required && $checkBox.prop('checked', true);
+
+                var isChecked = $checkBox.prop('checked');
+
+                if (required) {
+                    getItemFormFieldsAndToggle();
+                } else {
+                    if (isChecked) {
+                        updateSidebarPriceList();  // update sidebar - price list section
+                        getItemFormFieldsAndToggle('open');
+                        $itemRow.addClass('selected');
+                    }
+                    else {
+                        updateSidebarPriceList();
+                        getItemFormFieldsAndToggle('close');
+                        $itemRow.removeClass('selected');
+                    }
+                }
+
+                // Remove accordion icon when item fields are not present
+                ($fieldsWrapper.length === 0) && $itemRow.find('.arrow-down').removeClass('arrow-down');
+            });
+
+            // Fetch associated form fields for ALL MANDATORY ITEMS & keep the forms section expanded !
+            $itemsListContainer.find('.toggle.required').trigger('click');
+
+            // Form fields
+            $pageContainer.find("#hrDataForm")
+                .validate({
+                    errorPlacement: function (error, element) {
+                        if (element.hasClass("datepair") || element.prop("type") === "checkbox") {
+                            if (element.parent().parent().find(".error").not("input").length) {
+                                element.parent().parent().find(".error").not("input").remove();
+                            }
+                            if (element.hasClass("datepair")) {
+                                error.insertAfter(element.parent());
+                            }
+
+                            if (element.prop("type") === "checkbox") {
+                                error.insertAfter(element.parent().parent().find('.control-label'));
+                            }
+                        }
+                        else {
+                            error.insertAfter(element);
+                        }
+                    },
+                    onfocusout: function (element) {
+                        if (element.classList.contains("datepair") && $(element).parent().parent().find(".error").not("input").length) {
+                            $(element).valid();
+                        }
+                    }
+                });
+
+            // Submit button in the page
+            $pageContainer.find(".hr-update-form").submit(function (event) {
+                event.preventDefault();
+                var form = $pageContainer.find("#hrDataForm");
+                var final_obj = {};
+                restrictCharLimitTextBox(form);
+                var $submitBtn = $(this).find('input[type="submit"]');
+
+                // Force open all 'required' items, so that the associated fields become visible & can be included in the form validation
+                toggleCard($itemsListContainer.find('.toggle .itemcheck:checked').parents('li.single-items'), 'open');
+
+                var areFormAttachmentFieldsValid = true;
+                if (typeof areAttachmentFieldsValid !== 'undefined') {
+                    areFormAttachmentFieldsValid = areAttachmentFieldsValid(form, '<%= I18n.t("portal.validator.required") %>');
+                }
+
+                // Calling this method while submit, to disable empty option of a multi-select-field for both onb form and items list.
+                OnboardingPublicFormUtils.addDisabledAttributeForMS($itemsListContainer);
+                OnboardingPublicFormUtils.addDisabledAttributeForMS($formFieldsContainer);
+                // Add item Id to name of the fields to make them unique between items
+                OnboardingPublicFormUtils.makeItemFieldsNameUniq();
+                if (form.valid()) {
+                    // Remove item Id after the form is valid
+                    OnboardingPublicFormUtils.makeItemFieldsNameUniq(false);
+                    if (!areFormAttachmentFieldsValid) return;
+                    // 1. Collect fields data
+                    final_obj.field_data = OnboardingPublicFormUtils.getFieldData(form, false, customFields, catalog_field_type_map);
+
+                    // 2. Collect items data
+                    var $checkedItems = $itemsListContainer.find(".toggle .itemcheck:checked");
+                    var itemData = {};
+                    if ($checkedItems.length) {
+                        var currentChecked = [];
+                        $checkedItems.each(function () {
+                            currentChecked.push($(this).attr('data-item-id'));
+                        });
+                        var itemFieldsData = OnboardingPublicFormUtils.getFieldData(form, true, itemFields, catalog_field_type_map);
+                        var finalItemData = _.groupBy(itemFieldsData, function (itemField) {
+                            return itemField.parentid;
+                        });
+                        var $priceCalcContainer = $('.main-display .itemslist');
+                        finalItemData['additional_data'] = {};
+                        currentChecked.each(function (elem, k) {
+                            if (typeof(finalItemData[elem]) === 'undefined') {
+                                finalItemData[elem] = [];
+                            }
+                            var quantity = $priceCalcContainer.find('#quantity-selector-' + elem + ' .quantity-value').val();
+                            if (quantity) {
+                                finalItemData['additional_data'][elem] = { 'quantity': +quantity };
+                            }
+                        });
+                        itemData = finalItemData;
+                    }
+                    final_obj.item_data = itemData;
+
+                    // 3. Update hidden input & submit form
+                    var jsnStringifyFn = (typeof ItilUtil !== 'undefined') ? ItilUtil.protoJSONStringify : JSON.stringify;
+                    $pageContainer.find("input[name='actor_data_attributes']").val(jsnStringifyFn(final_obj));
+                    $(this)[0].submit();            //  NOT $(this).submit() !! This will cause infinite event handler loop.
+                    $submitBtn.attr('disabled', 'disabled');
+                    return false;
+                } else {
+                    // Show required fields alert only for mobile devices
+                    if (isMobile.any()) {
+                        setTimeout(function () {
+                            alert('<%= I18n.t("support.employee_onboarding.fill_all_required_fields") %>');
+                        }, 150);
+                    }
+                    // Auto scroll to the first field in the form with error
+                    setTimeout(function () {
+                        $('html, body').animate({scrollTop: $('.error:visible').first().offset().top - 50}, 300);
+                    }, 100);
+                    // Remove item Id if the form is invalid
+                    OnboardingPublicFormUtils.makeItemFieldsNameUniq(false);
+                }
+            });
+            eobAutoFillHelper.afStaticValuesToParentForm(initiatorValues);
+            eobAutoFillHelper.afStaticValuesToChildItems({ childContainerEls: jQuery('.item-wrapper .itemslist > li'), initiatorValues: initiatorValues });
+        });
+        PortalUtil.SR_dynamicSectionChangeHandler();
+    })(jQuery);
+
+</script>
+
+<% if @has_business_rules.present? %>
+    <%
+        rules_filters = { form_type: :new_form, user_type: :requester }
+
+        items_data = {costs: {}, delivery_times: {}, display_ids: {}}
+            @br_item_list.each do |item|
+            items_data[:costs][item.id.to_s] = item.cost.to_s
+            items_data[:delivery_times][item.id.to_s] = item.delivery_time.to_s
+            items_data[:display_ids][item.id.to_s] = item.display_id.to_s
+        end
+
+        form_options = {
+            formSelector: '#hrDataForm',
+            submitSelector: '#hrUpdateForm input[type="submit"]',
+            formType: 'new_form',
+            itemCosts: items_data[:costs],
+            deliveryTimes: items_data[:delivery_times],
+            displayIds: items_data[:display_ids],
+            employeeOnboardingForm: true,
+            timeZone: Time.zone.now.to_s
+        }
+    %>
+
+    <%= 
+        render(
+            partial: "/support/shared/service_request_business_rules_validator",
+            locals: { rules_filters: rules_filters, form_options: form_options }
+        )
+    %>
+<% end %>

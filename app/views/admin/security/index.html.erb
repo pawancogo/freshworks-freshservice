@@ -1,0 +1,662 @@
+<% 
+  @portal.set_default_sso_options unless @portal.sso_enabled?
+  sso_type = SsoUtil::SSO_TYPE_BY_VAL[@portal.sso_options[:sso_type]]
+  auth_details_from_org = current_account.main_portal_from_cache&.authentication_details_from_org
+  freshid_migration_in_progress = current_account.freshid_migration_in_progress? || current_account.freshid_v2_sso_migration? || multi_account_msp_enabled? || current_account.freshid_v2_silent_migration_in_progress?
+  organisation_url = @account.main_portal_from_cache.entrypoint_url || "https://#{@account.organisation_domain}"
+  org_security_url = "#{organisation_url}/security"
+  redirect_url = "#{freshid_authorize_callback_url(host: current_account.full_domain, protocol: ((Rails.env.development? || Rails.env.test?) ? 'http' : 'https'))}?testing_sso=true&hd=#{@portal.host}"
+  organisation_url_with_redirect = "#{organisation_url}?client_id=#{FRESHID_V2_CLIENT_ID}&redirect_uri=#{redirect_url}"
+  test_config_url = Freshid::V2::UrlGenerator.freshid_logout(organisation_url_with_redirect, current_portal.get_cname_logout_hd, current_portal.check_post_logout_redirect_flag) if @sso_configured
+  is_admin_in_all_multi_acc_msp = @account.multi_account_msp_enabled? && current_user.admin_task_privilege_in_org_accounts?
+  auth_configs = @auth_configs
+  default_sso = @current_selection
+  is_service_settings_page = Account.current.mee_multiple_portals_erm? # true => service settings page. false => security settings page
+  # below are changes basd on page type (service settings or account settings)
+  if is_service_settings_page
+    @str_service_desk_settings = t("admin.helpdesk_rebranding.helpdesk_settings.title")
+    @str_security_settings = t("admin.security.helpnote.title_v2")
+    @helpnote_title = t("admin.security.helpnote.helpnote_title")
+    @helpnote_ssl = CustomTranslate.by_strategy('admin.security.helpnote.ssl_desc')
+    @helpnote_trusted_ip = t('admin.security.helpnote.trusted_ip_desc')
+    form_classes = "edit_account edit_account_sd_settings"
+    select_admin = t('admin.security.index.select_admin_v2')
+    agent_create_or_delete = t('admin.security.index.agent_create_or_delete_v2')
+    ip_range_restriction_modified = t('admin.security.index.ip_range_restriction_modified_v2')
+    attachment_type = t('admin.security.index.attachment_type_v2')
+  else
+    @str_service_desk_settings = t("admin.security.index.security_title")
+    @str_security_settings = t("admin.security.helpnote.title")
+    @helpnote_title = t("admin.security.helpnote.title")
+    @helpnote_ssl = t('admin.security.helpnote.info2')
+    @helpnote_trusted_ip = t('admin.security.helpnote.trusted_ip')
+    form_classes = "edit_account"
+    select_admin = t('admin.security.index.select_admin')
+    agent_create_or_delete = t('admin.security.index.agent_create_or_delete')
+    ip_range_restriction_modified = t('admin.security.index.ip_range_restriction_modified')
+    attachment_type = t('admin.security.index.attachment_type')
+  end
+
+%>
+<% content_for :helpcard do %>
+	<%= render :partial => "helpnote", locals: {title: @helpnote_title, is_service_settings_page: is_service_settings_page, ssl: @helpnote_ssl, trusted_ip: @helpnote_trusted_ip } %>
+<% end %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :force_admin => true, :redirect_to_admin => true, :show_button => false, :no_sticky_header => true, :page_title =>@str_service_desk_settings) %>
+<% end %>
+<% if @account.freshid_v2_sso_migration_in_progress? && (!@account.multi_account_msp_enabled? || is_admin_in_all_multi_acc_msp)%>
+  <!-- This block will be shown while migrating non-msp/msp sso enabled customers to FreshID -->
+  <%= render :partial => "/shared/sso_acc_migration", locals: { portal_object: @portal } %>
+<% end %>
+
+<%= form_for  @account, :url=> admin_security_path(@account) ,  :html => { :method => :put, :id => "sso_form" , :rel => 'validate', :class => form_classes  } do |f| %>
+  <%= generate_breadcrumbs(params, f, :force_admin => true, :ignore_path => true, :submit_text => "save", :redirect_to_admin => true, :page_title =>@str_service_desk_settings) %>
+  <!-- Title added for ITIL breadcrumb -->
+  <%= f.error_messages %>
+  <ul class="security-form <%= 'security-form-sd-settings' if is_service_settings_page %>">
+    <% if is_service_settings_page %>
+      <li class="inline-field general-settings top-space-none">
+        <%=render :partial => "general_settings", :locals => { :f => f } %>
+      </li>
+    <% else %>
+      <% unless @account.freshid_org_v2_enabled? %>
+        <%= f.fields_for :main_portal do |portal| %>
+        <li class="inline-field top-space-none">
+          <%= portal.check_box :sso_enabled, { disabled: freshid_migration_in_progress } %> <span class="enable_heading"> <%=t("admin.security.index.enable_sso")%> </span>
+          <div class="extra_tabbed lead" id="sso_enabled_content" style="display:<%= @portal.sso_enabled ? "block": "none" %>;">
+            <!-- SSO BEGIN -->
+            <ul>
+              <li class="inline-field">
+                <%= radio_button_tag("account[main_portal_attributes][sso_options][sso_type]", SsoUtil::SSO_TYPE_BY_KEY[:saml], (sso_type == :saml), { id: :sso_type_saml, disabled: freshid_migration_in_progress }) %>
+                <span class="enable_heading"> <%=t("admin.security.index.enable_saml")%> </span>
+                <%= content_tag( :div, t("admin.security.index.enable_saml_info"), :class => "info-data mt5" ) %>
+                <div class="info-data"  id="saml_sso_form" style="display:<%= sso_type == :saml ? "block": "none" %>;">
+                  <ul class="ui-form-inline">
+                    <%= portal.fields_for :sso_options, @portal.sso_options do |p| %>
+                      <li>
+                        <%= p.label :login_url, t('admin.security.index.saml_login_url') %>
+                        <%= content_tag( :div, t("admin.security.index.saml_login_url_info"), :class => "info-data" ) %>
+                        <%= p.text_field :login_url, :value => @portal.sso_options[:login_url], :size => 50, :class => "text", disabled: freshid_migration_in_progress %>
+                      </li>
+                      <li>
+                        <%= p.label :logout_url, t('admin.security.index.saml_logout_url') %>
+                        <%= content_tag( :div, t("admin.security.index.saml_logout_url_info"), :class => "info-data" ) %>
+                        <%= p.text_field :logout_url, :value => @portal.sso_options[:logout_url], :size => 50, :class => "text", disabled: freshid_migration_in_progress %>
+                      </li>
+                      <li>
+                        <%= p.label :saml_cert, t('admin.security.index.saml_cert_fingerprint') %>
+                        <%= content_tag( :div, t("admin.security.index.saml_cert_fingerprint_info_sha256"), :class => "info-data" ) %>
+                        <%= p.text_field :cert_fingerprint, :value => @portal.sso_options[:cert_fingerprint], :size => 50, :class => "text", disabled: freshid_migration_in_progress %>
+                      </li>
+                    <% end %>
+                  </ul>
+                </div>
+              </li>
+              <li>
+                <%= radio_button_tag("account[main_portal_attributes][sso_options][sso_type]", SsoUtil::SSO_TYPE_BY_KEY[:simple], (sso_type == :simple), { id: :sso_type_simple, disabled: freshid_migration_in_progress }) %>
+                <span class="enable_heading"> <%=t("admin.security.index.enable_simple_sso")%> </span>
+                <%= content_tag( :div, t("admin.security.index.enable_sso_info"), :class => "info-data mt5" ) %>
+                <div class="info-data"  id="simple_sso_form" style="display:<%= sso_type == :simple ? "block": "none" %>;">
+                  <ul class="ui-form-inline">
+                    <li>
+                      <%= portal.label :shared_secret, t('admin.security.index.shared_secret') %>
+                      <%= content_tag( :div, t("admin.security.index.shared_secret_info"), :class => "info-data" ) %>
+                      <%= content_tag( :div, @portal.shared_secret, :class => "highlight-textbox-info" ) %>
+                    </li>
+                    <%= portal.fields_for :sso_options, @portal.sso_options do |p| %>
+                      <li>
+                        <%= p.label :login_url, t('admin.security.index.remote_login_url') %>
+                        <%= content_tag( :div, t("admin.security.index.remote_login_url_info"), :class => "info-data" ) %>
+                        <%= p.text_field :login_url, :value => @portal.sso_options[:login_url], :size => 50, :class => "text", disabled: freshid_migration_in_progress %>
+                      </li>
+                      <li>
+                        <%= p.label :logout_url, t('admin.security.index.remote_logout_url') %>
+                        <%= content_tag( :div, t("admin.security.index.remote_logout_url_info"), :class => "info-data" ) %>
+                        <%= p.text_field :logout_url, :value => @portal.sso_options[:logout_url], :size => 50, :class => "text", disabled: freshid_migration_in_progress %>
+                      </li>
+                    <% end %>
+                  </ul>
+                </div>
+              </li>
+            </ul>
+            <!-- SSO END -->
+          </div>
+        </li>
+        <% end %>
+      <% else %>
+        <% if current_account.freshid_org_v2_enabled? %>
+          <li class="inline-field top-space-none">
+            <%= render :partial => "/shared/freshworks_security_banner", :locals => {:auth_configs => auth_details_from_org} %>
+          </li>
+          <% unless auth_configs.blank? %>
+            <li class="inline-field top-space-none sso-redirect-toggle">
+              <%= render :partial => "/shared/sso_redirect_page", :locals => {:is_main_portal => true, :auth_configs => auth_configs, :default_sso => default_sso, :is_service_settings_page => is_service_settings_page } %>
+            </li>
+          <% end %>
+        <% end %>
+      <% end %>
+    <% end %>
+
+    <% if is_service_settings_page %>
+      <hr class="ticket-sharing-top"/>
+      <h3 class="btn-bold m0 mb3 pb4 notification-heading notification-title"><%= @str_security_settings %></h3>
+    <% end %>
+    <% if current_account.features_included?(:whitelisted_ips) %>
+    <li class="inline-field <%= 'security-settings' if is_service_settings_page %>">
+      <%= check_box('account[whitelisted_ip_attributes]', 'enabled', options = { :checked => @whitelisted_ips.enabled}, checked_value = "1", unchecked_value = "0") %>
+      <span class="enable_heading">
+      <% if is_service_settings_page %>
+        <%=t("admin.security.index.ip_range_restriction_enabled_v2")%>
+      <% else %>
+        <%=t("admin.security.index.ip_range_restriction_enabled")%>
+      <% end %>
+      </span>
+      <%= content_tag( :div, t("admin.security.index.ip_range_restriction_enabled_info"), :class => "info-data medium_tabbed#{' medium_tabbed_sd_settings' if is_service_settings_page}" ) %>
+      <div class="info-data medium_tabbed<%= ' medium_tabbed_sd_settings' if is_service_settings_page %>"  id="ip-form" style="display:<%= feature?(:whitelisted_ips) ? "block": "none" %>;">
+        <%= f.fields_for :whitelisted_ip_attributes, @whitelisted_ips do |p| %>
+        <%#= p.error_messages %>
+        <%= p.hidden_field :id unless @whitelisted_ips.new_record? %>
+        <%= content_tag( :div, t('admin.security.index.current_ip_information', :current_ip => request.env['CLIENT_IP'] ).html_safe, :class => "info-data" ) %>
+        <br/><div class="row-fluid">
+          <div class="span2">
+              <label><%= t("admin.security.index.applies_to") %> :</label>
+          </div>
+          <div class="span10">
+            <label class="radio-label">
+              <input type="radio" name="account[whitelisted_ip_attributes][applies_only_to_agents]" id= "agents" value= "1" checked>
+              <%= t("admin.security.index.only_agents") %>
+            </label>
+            <label class="radio-label">
+              <input type="radio" name="account[whitelisted_ip_attributes][applies_only_to_agents]" id= "both" value= "0" >
+              <%= msp_content_change("admin.security.index.agents_customers") %>
+            </label>
+          </div>
+        </div>
+        <br/>
+        <div class="row-fluid">
+          <div class="span2"><%= p.label :ip_range, t('admin.security.index.ip_range') %></div>
+          <div class="span10">
+            <div id="security-ip-range-container"></div>
+          </div>
+        </div>
+        <div class="row-fluid">
+          <div class="span2"></div>
+          <div class="span10">
+            <a href="#" id="ip-range-btn">
+              <span class="span8 app-omega"> 
+                <i class="rounded-add-icon pull-left"></i> &nbsp&nbsp<%= t('.add_new') %>
+              </span>
+            </a>
+          </div>
+        </div>
+        <% end %>
+      </div>
+    </li>
+    <% end %>
+     <li class="inline-field <%= 'security-settings' if is_service_settings_page %>">
+      <%=render :partial => "session_timeout", locals: {is_service_settings_page: is_service_settings_page} %>
+    </li>
+    <li class="inline-field <%= 'security-settings' if is_service_settings_page %>">
+      <%= render :partial => "authenticate_public_url", locals: {is_service_settings_page: is_service_settings_page} %>
+    </li>
+    <% if current_account.csp_toggle? %>
+    <li class="inline-field <%= 'security-settings' if is_service_settings_page %>">
+      <%= render :partial => "csp_feature_check", locals: {is_service_settings_page: is_service_settings_page} %>
+    </li>
+    <% end %>
+    <li class="inline-field">
+      <%= render :partial => "ticket_sharing", locals: {is_service_settings_page: is_service_settings_page} %>
+    </li>
+    <% if is_service_settings_page && !current_account.features_included?(:multiple_portals) %>
+      <li class="inline-field security-settings">
+        <div id="permission">
+          <div class="helpdesk-restriction">
+            <%= content_tag(:h3, t('account.permission.helpdesk_restrictions'), :class => "subtitle") %>
+          </div>
+          <ul class="ui-form admin-portal admin-portal-settings admin-portal-section">
+            <li>
+              <div class="control-group">
+                <div class="moderation-setting">
+                  <div class="label-container">
+                    <label><%= t('account.permission.who_can_create') %></label>
+                  </div>
+                  <div class="controls">
+                    <% restricted_helpdesk_value = @account.restricted_helpdesk? ? 1 : 0 %>
+                    <div>
+                      <%= radio_button_tag "account[restricted_helpdesk]", 0, restricted_helpdesk_value == 0, :class => "enable-restricted-helpdesk-field pull-left", :id => "enable_restricted_helpdesk_destroy" %>
+                      <%= content_tag(:label, t('account.permission.users_from_any_domain'), :for => 'enable_restricted_helpdesk_destroy') %>
+                    </div>
+                    <div>
+                      <%= radio_button_tag "account[restricted_helpdesk]", 1, restricted_helpdesk_value == 1, :class => "enable-restricted-helpdesk-field pull-left", :id => "enable_restricted_helpdesk_create" %>
+                      <%= content_tag(:label, t('account.permission.users_from_selected_domains'), :for => 'enable_restricted_helpdesk_create') %>
+                      <div class="label-description muted"><%= t('account.includes_contacts') %></div>
+                    </div>
+                    <div class="domains-list admin-portal-settings domains-list-full-width <%= restricted_helpdesk_value == 0 ? 'hide' : '' %>">
+                      <%= text_field_tag "account[permissible_domains]", @account.permissible_domains, :class => "select2-domain-list", :id => "domains-list",
+                                         :data => { :width => '100%', "select-on-blur" => "true", "placeholder" => "#{ t('admin.portal.enter_domain_name') } " } %>
+                      <div id="duplicate-domain-error"></div>
+                    </div>
+                    <div id="empty-domain-warning"></div>
+                  </div>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </div>
+        <hr/>
+      </li>
+    <% end %>
+    <li class="inline-field clearfix">
+      <div class="<%= 'ml10' unless is_service_settings_page %>">
+        <h3 class="btn-bold m0 mb3 pb4 notification-heading">
+          <% if is_service_settings_page %>
+            <%= t('admin.security.index.admin_notifications_v2') %>
+          <% else %>
+             <%= t('admin.security.index.admin_notifications') %>
+          <% end %>
+        </h3>
+        <div class="row-fluid">
+        <div class="span8 admin-notification">
+          <div class="pb5 notification-label"><%= t('admin.security.index.send_notifications') %></div>
+          <%= select_tag "account[account_configuration_attributes][]",
+            options_for_select( @account.account_managers.collect{|i| [i.name, i.email]},
+            selected = @account.account_configuration.contact_info[:notification_emails] ),
+            { :class => "select2 required input-xlarge input-flexi", :multiple => :multiple, :placeholder => select_admin } %>
+        </div>
+        <div class="span4 notify-divider" style="">
+          <div class="btn-bold pb5"><%= t('admin.security.index.notifications') %></div>
+          <ul>
+            <li>
+              <%= agent_create_or_delete %>
+            </li>
+            <% if current_account.features_included?(:whitelisted_ips) %>
+              <li>
+                <%= ip_range_restriction_modified %>
+              </li>
+            <% end %>
+            <li>
+              <%= t('admin.security.index.agent_api_key_enabled_or_disabled') %>
+            </li>
+            <% if is_service_settings_page && current_account.features_included?(:multiple_portals) %>
+              <li>
+                <%= t('admin.security.index.agents_portal_modified') %>
+              </li>
+            <% end %>
+          </ul>
+        </div>
+        </div>
+        <div class="clear"></div>
+      </div>
+    </li>
+
+    <% unless current_account.freshid_org_v2_enabled? %>
+    <li class="password-policy-section <%= 'disabled faded' if @portal.sso_enabled? %>">
+      <div>
+        <h3 class="rebrand-head-text top-space-none"><%= t('.password_policy') %></h3>  
+          <p class="info-data">
+            <%= t('.password_policy_info3') %>
+            <%= t('.password_policy_info4') if(@agent_policy.new_record? or @contact_policy.new_record?) %>
+            <%= t('.password_policy_info5') if msp_enabled? %>
+          </p>
+        <div class="row-fluid"> 
+          <% unless current_account.freshid_enabled? %>
+          <div class="span6 input-xlarge password-policy-container">
+            <div class="btn-bold pb5"><%= t('.for_agents') %></div>
+            <%= render :partial => "password_security",
+              :locals => { :user => "agent", :policy => @agent_policy  } %>
+          </div>
+          <% end %>
+          <div class="span6 <%= 'notify-divider' if(!current_account.freshid_enabled?) %> password-policy-container">
+            <div class="btn-bold pb5"><%= msp_content_change('.admin.security.index.for_contacts') %></div>
+            <%= render :partial => "password_security",
+              :locals => { :user => "contact",  :policy => @contact_policy} %>
+          </div>
+          <div class="clear"></div>     
+        </div>
+      </div>  
+    </li>
+    <% end %>
+    <%if Workspace.multi_workspace_mode? && current_account.itsm? %>
+      <li>
+        <div id='email_security'>
+          <div class = 'btn-bold pb15'><%= t('.email_security') %></div>
+          <%= render(:partial => "/admin/email_configs/dkim_settings")%>
+        </div>
+      </li>
+    <%end%>
+
+    <li class="inline-field">
+      <div class="<%= 'ml10' unless is_service_settings_page %>">
+        <h3 class="btn-bold m0 mb3 pb4 notification-heading"><%= attachment_type %></h3>
+        <div class="row-fluid">
+          <div class="span8">
+            <div class="pb5 attachment-type-subnote"><%= t('admin.security.index.attachment_type_subnote')%></div>
+            <div class="pb5 attachment-type-helpnote"><%= t('admin.security.index.attachment_type_helpnote')%></div>
+            <ul class="m5 attachment-extensions-container">
+              <li class="pull-left">
+                <label class="radio_button attach-radio-text">
+                  <%= radio_button_tag :whitelist_attachment_extensions, 0, !@has_attachment_extensions %>
+                  <%= t('admin.security.index.all_file_types')%>
+                </label>
+              </li>
+              <li class="pull-left attach-radio">
+                <label class="radio_button attach-radio-text">
+                  <%= radio_button_tag :whitelist_attachment_extensions, 1, @has_attachment_extensions %>
+                  <%= t('admin.security.index.specific_file_types')%>
+                </label>
+              </li>
+            </ul>
+            <div class="clear"></div>
+            <div class="attachment-type default m5 hide">
+              <%= text_field_tag 'account[whitelisted_attachment_extensions]', @attachment_extensions.join(','), id: 'attachment-ext-list', class: @has_attachment_extensions ? 'select2-attachment-type required' : 'select2-attachment-type', width: '100%',  multiple: :multiple, placeholder: t('admin.security.index.attachment_type_placeholder')%>
+              <span>
+                <div class="checkbox_container empty-extension">
+                  <%= check_box_tag 'account[allow_empty_extension]', true, @allow_empty_extension, id: 'allow-empty-extension' %>
+                  <label class="vertical-alignment" for="allow-empty-extension"><%= t('admin.security.index.allow_empty_extension')%></label>
+                </div>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>  
+    </li>
+  </ul>
+
+	<script id="security-ip-range-template" type="text/x-jquery-tmpl">
+		<div class="row-fluid">
+			<a href="#" class="delete-row">
+        <i class="rounded-minus-icon"></i>
+			</a>
+			<input type="text" name="account[whitelisted_ip_attributes][ip_ranges][][start_ip]" value="${start_ip}" placeholder= "<%= t('admin.security.index.start_ip') %>" class="span4 required"/>
+				&nbsp&nbsp-&nbsp&nbsp
+			<input type="text" name="account[whitelisted_ip_attributes][ip_ranges][][end_ip]" value="${end_ip}" placeholder= "<%= t('admin.security.index.end_ip') %>" class="span4 required"/>
+		</div>
+	</script>
+
+  <div class="button-container row-fluid itil-hide pt20">
+    <%= link_to "#{t('cancel')}".html_safe, "/admin/home", :class => "btn" %>
+    <%= f.submit t('save'), :class => "btn btn-primary" %>
+  </div>
+<% end %>
+
+<% if is_service_settings_page %>
+  <% content_for :onload_script do %>
+    DATE_FORMATS_BINDING = <%= AccountConstants::DATEFORMATS.to_json.html_safe%>
+
+    var set_default_date = function(element){
+      var date_format = DATE_FORMATS[DATE_FORMATS_BINDING[element.val()]]['filter_format']
+      jQuery("#sample_date").html("<span class='muted'>"+moment(new Date()).format(date_format)+"</span>");
+    }
+
+    jQuery('select').select2();
+    //disable "blank" option in time_zone select
+    jQuery("#account_time_zone option:last").addClass("select2-disabled");
+
+    jQuery("#account_account_additional_settings_attributes_date_format").on("change",function(){
+      set_default_date(jQuery(this));
+    }).trigger('change');
+  <% end %>
+<% end %>
+
+<%= javascript_tag do %>
+  (function($){
+
+    $('.custom_ssl_form, input').keypress(function(event) { return event.keyCode != 13; });
+
+    $("#account_main_portal_attributes_sso_enabled, #account_ssl_enabled, #account_whitelisted_ip_attributes_enabled").itoggle();
+
+    if($("#account_main_portal_attributes_sso_enabled").prop("checked")) {
+      resetSSOFields();
+    }
+
+    $("#account_main_portal_attributes_sso_enabled").bind("change",function(e){
+      slide($("#sso_enabled_content"), this.checked);
+      $("#sso_enabled_content").find(":text").not(":disabled").val("");
+      $(".password-policy-section").toggleClass("faded");
+      $(".password-policy-section").toggleClass("disabled");
+
+    });
+
+    function slide($slideObj, condition){
+      if(condition) 
+        $slideObj.slideDown();
+      else
+        $slideObj.slideUp();
+    }
+
+    function ssoFormSlideHandler(){
+      slide($('#simple_sso_form'), $('#sso_type_simple').is(':checked'));
+      slide($('#saml_sso_form'), $('#sso_type_saml').is(':checked'));
+      resetSSOFields();
+    }
+    
+    function resetSSOFields(){
+      if( !$('#sso_type_simple').is(':checked')) {
+        $('#simple_sso_form #account_main_portal_attributes_sso_options_login_url').val("");
+        $('#simple_sso_form #account_main_portal_attributes_sso_options_logout_url').val("");
+      }
+      if( !$('#sso_type_saml').is(':checked')) {
+        $('#saml_sso_form #account_main_portal_attributes_sso_options_login_url').val("");
+        $('#saml_sso_form #account_main_portal_attributes_sso_options_logout_url').val("");
+        $('#saml_sso_form #account_main_portal_attributes_sso_options_cert_fingerprint').val("");
+      }
+    }
+
+    $("#sso_type_saml, #sso_type_simple").bind("change", ssoFormSlideHandler );
+
+    $(".policies-checkbox").click(function(){
+      var container = $(this).parents('.policy-checkbox-container');
+      var select_opt = container.find('.select2')
+      if(select_opt){
+        var pwd_history = container.find('#password-history');
+        var checked = $(this).is(":checked");
+        select_opt.attr('disabled', !checked);
+        if(checked) {
+          pwd_history.select2('destroy').select2({minimumResultsForSearch: 10});
+        } else {
+          pwd_history.select2('disable');
+        }
+        container.toggleClass('checked');
+      }
+    });
+
+    $(".password-policy-toggle").click(function(){
+      var container = $(this).parents('.password-policy-container');
+      var section  = $(this).val();
+      container.find('.password-policies').hide();
+      container.find('.password-policies[data-section="'+section+'"]').show();
+    });
+
+    $("#custom_ssl_link").click(function() {
+      $(".custom_ssl_form").slideToggle();
+    });
+
+    $("#account_whitelisted_ip_attributes_enabled").bind("change", function(e){
+      $('#ip-form').slideToggle(this.checked);
+    });
+
+    function validatePasswordPolicy(){
+      $('.password-policy-container').each(function(){
+        var is_default = $(this).find(".password-policy-toggle[value='default']").is(":checked");
+        if(is_default){
+          $(this).find(".advanced-policies").removeAttr('checked');
+          $(this).find("#minimum-characters").attr('value', '');
+          $(this).find("#password-expiry").attr('value', '');
+          $(this).find("#password-history").attr('value', '');
+        }
+      });
+    }
+
+    $('#sso_form').submit(function() {
+      validatePasswordPolicy();
+      // since same names are used, clear the non-assigned attributes before submit
+      if($("#account_main_portal_attributes_sso_enabled").prop("checked")) {
+        if($("#sso_type_simple").prop("checked")) {
+          $('#saml_sso_form #account_main_portal_attributes_sso_options_login_url').remove();
+          $('#saml_sso_form #account_main_portal_attributes_sso_options_logout_url').remove();
+          $('#saml_sso_form #account_main_portal_attributes_sso_options_cert_fingerprint').remove();
+        } else if($("#sso_type_saml").prop("checked")) {
+          $('#simple_sso_form #account_main_portal_attributes_sso_options_login_url').remove();
+          $('#simple_sso_form #account_main_portal_attributes_sso_options_logout_url').remove();
+        }
+      }
+    });
+
+    <% if current_account.features_included?(:whitelisted_ips) %>
+
+
+      _ip_template = $("#security-ip-range-template").template();
+
+      $("#ip-range-btn").bind("click", function(ev){
+        ev.preventDefault();
+        $.tmpl( _ip_template, { start_ip : "", end_ip : "" } ).appendTo( "#security-ip-range-container" );
+      })
+
+      $(document).on('click', '.delete-row', function (ev) {
+        ev.preventDefault();
+        if($(this).parent().parent().children().length > 1)
+          $(this).parent().remove()
+      })
+
+      <% unless @whitelisted_ips.enabled.present? %>
+        $("#ip-form").hide();
+      <% end %>
+
+      <% if @whitelisted_ips.ip_ranges.present? %>
+        _data = <%= @whitelisted_ips.ip_ranges.to_json.html_safe %>
+        _data.each(function(item){
+          $.tmpl( _ip_template, item ).appendTo( "#security-ip-range-container" );
+        });
+
+        <%= @whitelisted_ips.applies_only_to_agents %> ? $("#agents").prop("checked","checked") : $("#both").prop("checked","checked")
+        <%= @whitelisted_ips.enabled %> ? $("#ip-form").show() : $("#ip-form").hide()
+      <% else %>
+        $.tmpl( _ip_template, { start_ip : "<%= request.env['CLIENT_IP'] %>", end_ip : "<%= request.env['CLIENT_IP'] %>" } )
+          .appendTo( "#security-ip-range-container" );
+      <% end %>
+
+
+      function checkVisibility(actual_ele, target_ele, clsName){
+          if(jQuery(actual_ele).is(':visible')){
+              jQuery(target_ele).addClass(clsName);
+          }
+          else{
+              jQuery(target_ele).removeClass(clsName);
+          }
+      }
+
+      $('#sso_form').submit(function(){
+         checkVisibility("#domain_name", "#domain_name", "required");
+         $('input[name="account[whitelisted_ip_attributes][ip_ranges][][start_ip]"]').each(function(){
+            start_ip = $(this);
+            end_ip = $(this).siblings('input[name="account[whitelisted_ip_attributes][ip_ranges][][end_ip]"]');
+            if((start_ip.val() == "") && (end_ip.val() == ""))
+            {
+              $(this).siblings('.delete-row').trigger('click');
+            }
+
+            if((start_ip.val() != "") && (end_ip.val() == ""))
+            {
+              end_ip.val(start_ip.val());
+            }
+
+            if((start_ip.val() == "") && (end_ip.val() != ""))
+            {
+              start_ip.val(end_ip.val());
+            }
+            checkVisibility(start_ip, start_ip, "required");
+            checkVisibility(end_ip, end_ip, "required");
+          });
+          if(jQuery('#text_0_session_timeout_time').is(':visible')){
+              jQuery('#session_timeout_0_session_timeout_time').addClass("only_digits session_timeout_time");
+          }
+          else{
+              jQuery('#session_timeout_0_session_timeout_time').removeClass("only_digits session_timeout_time");
+          }
+          
+      })
+    <% end %>
+
+    // Attachment type restriction section
+ 
+      <% if @has_attachment_extensions %>
+        $(".attachment-type").show();
+      <% end %>
+
+      $("input[type=radio][name='whitelist_attachment_extensions']").bind("change", function(e){
+        if(this.value == "0"){
+          $(".attachment-type").slideUp();
+          jQuery('#attachment-ext-list').toggleClass('required', false);
+        }else{
+          $(".attachment-type").slideDown();
+          jQuery('#attachment-ext-list').toggleClass('required', true);
+        }
+      });
+
+    <% if is_service_settings_page && !current_account.features_included?(:multiple_portals) %>
+      function validateEmptyDomainList() {
+        var showBanner = jQuery("#enable_restricted_helpdesk_create").prop("checked") && !jQuery("#domains-list").select2("val").length;
+        jQuery("#empty-domain-warning").toggle(showBanner);
+      }
+
+      $(".enable-restricted-helpdesk-field").on("change", function(){
+        if (this.value == "1") {
+          $(".domains-list").slideDown();
+        } else {
+          $(".domains-list").slideUp();
+        }
+        validateEmptyDomainList();
+      });
+
+      jQuery("#domains-list").on("change", validateEmptyDomainList);
+      validateEmptyDomainList();
+
+      var TOKEN_SEPERATORS = [",", " "];
+      jQuery("#permission input.select2-domain-list").select2({
+        width: "100%",
+        tags: [],
+        tokenSeparators: TOKEN_SEPERATORS,
+        formatNoMatches: function () {
+          return "  ";
+        }
+      });
+
+      jQuery('#empty-domain-warning').fsBanner({
+        content: I18n.t('js_translations.empty_domain_warning_msg'),
+        canClose: false,
+        type: 'info',
+        multiple: false
+      });
+
+      validateEmptyDomainList();
+
+      jQuery('#domains-list').on('change', function() {
+        validateEmptyDomainList();
+      });
+      <%# Alert on duplicate domain for domains-list select2 %>
+      var tempNewDomainTag='';
+      var tempAddedDomainsList='';
+      jQuery(".domains-list input.select2-input").keyup(function(event){
+        <%# Checking if token seperators comma or space is pressed %>
+        if(TOKEN_SEPERATORS.includes(event.key) && tempAddedDomainsList && tempAddedDomainsList.split(',').includes(tempNewDomainTag)){
+          jQuery("#duplicate-domain-error").text(I18n.t('js_translations.portal_settings.duplicate_domain_alert', {name: tempNewDomainTag})).fadeIn().fadeOut(5000)
+          <%# resetting newTag as this is a duplicate tag %>
+          tempNewDomainTag='';
+        }
+        else{
+          tempNewDomainTag = jQuery(this).val();
+          tempAddedDomainsList = jQuery("input.select2-domain-list").val();
+        }
+      });
+    <% end %>
+
+      $("input.select2-attachment-type").select2({
+        tags: [],
+        tokenSeparators: [",", " "],
+        formatNoMatches: function () {
+         return "  ";
+        }
+      });
+
+  })(jQuery)
+<% end %>

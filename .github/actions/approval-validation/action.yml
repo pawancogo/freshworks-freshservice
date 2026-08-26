@@ -1,0 +1,181 @@
+name: PR Approval Status
+description: 'Check whether PR is approved by required reviewers'
+inputs:
+  module:
+    required: true
+    description: 'Module name'
+  owner:
+    required: true
+    description: 'Repository owner'
+  repo: 
+    required: true
+    description: 'Repository name'
+  latest_commit: 
+    required: true
+    description: 'Latest commit SHA'
+  run_id:
+    required: true
+    description: 'Run ID of the workflow'
+  github_token: 
+    required: true
+    description: 'Github token'
+  required_reviewers:
+    required: true
+    description: 'Required Reviewers of the PR'
+  all_leads:
+    description: 'All Backend/Frontend Reviewers of the PR'
+  tech_archs:
+    description: 'Tech Archs of the PR'
+  current_approvers:
+    required: true
+    description: 'Current Approvers of the PR'
+  
+runs:
+  using: composite
+  steps:
+
+      # Step: 1 Verify Required reviewers have approved.
+      # This step uses the `actions/github-script@v7` action to verify if the required reviewers have approved the pull request.
+      # It checks if the module is part of the common modules and accordingly fetches the list of required reviewers and tech architects.
+      # It then checks if any of the current approvers are in the list of required reviewers or tech architects.
+      # The result of the verification is returned as "success" or "failure".
+      - name: Verify Required reviewers have approved.
+        id: approval_status
+        uses: actions/github-script@v7
+        env:
+          common_modules: "frontend backend"
+        with:
+          script: |
+            const commonModules = '${{ env.common_modules }}';
+            console.log('Module: ', "${{ inputs.module }}");
+            let reviewersList = [];
+            let techArchs = [];
+            let reviewerApproved = "failure";
+            console.log('All leads list: ', ${{ inputs.all_leads }});
+
+            if (commonModules.includes('${{ inputs.module }}')) {
+              const squadReviewers = JSON.parse(${{ inputs.required_reviewers }})["${{ inputs.module }}"];
+              reviewersList = squadReviewers.concat(JSON.parse(${{ inputs.all_leads }}));
+              techArchs = JSON.parse(${{ inputs.tech_archs }})["${{ inputs.module }}"];
+            }
+            else if ('${{ inputs.module }}' === "common") {
+              reviewersList = JSON.parse(${{ inputs.all_leads }});
+              console.log('Reviewers List: ', reviewersList);
+              const parsedTechArchs = JSON.parse(${{ inputs.tech_archs }});
+              console.log('Parsed Tech Archs: ', parsedTechArchs);
+              techArchs = [...parsedTechArchs.backend, ...parsedTechArchs.frontend];
+              console.log('Tech Archs: ', techArchs);
+            } else {
+              reviewersList = JSON.parse(${{ inputs.required_reviewers }});
+            }
+
+            // Ensure current_approvers is not empty
+            const currentApproversString = '${{ inputs.current_approvers }}';
+            const currentApprovers = JSON.parse(currentApproversString);
+
+            if (currentApprovers.length === 0) {
+              console.log("❌ No approvals found! ❌");
+              return reviewerApproved;
+            }
+
+            // Check if required backend reviewers have approved
+            for (const approver of currentApprovers) {
+              if (reviewersList.includes(approver) || ((commonModules.includes('${{ inputs.module }}') || '${{ inputs.module }}' === "common") && techArchs.includes(approver))) {
+                reviewerApproved = "success";
+                break;
+              }
+            }
+            return reviewerApproved;
+
+      # Step 2: Set Commit Description
+      # This step sets the commit description based on the approval status result from the previous step.
+      # It uses a bash script to check the approval status and updates the GitHub environment variables and step summary accordingly.
+      # If the approval status is "success", it indicates that the required lead reviewers have approved.
+      # If the approval status is "failure", it provides detailed information about the missing approvals and lists the required reviewers.
+      - name: Set Commit Description
+        shell: bash
+        id: set-commit-description
+        env:
+          common_modules: '["frontend", "backend"]'
+        run: |
+          # Get the approval status result and remove any surrounding quotes
+          state=$(echo ${{ steps.approval_status.outputs.result }} | sed 's/^"\|"$//g')
+          echo "STATE=$state" >> $GITHUB_ENV
+          echo "approval_status=$state" >> $GITHUB_OUTPUT
+
+          # Check if the approval status is success
+          if [ "$state" == "success" ]; then
+            echo "DESCRIPTION=Lead Reviewers Approvals present." >> $GITHUB_ENV
+            echo "✅ Required Lead reviewers have approved. ✅."  >> $GITHUB_STEP_SUMMARY 
+            echo "✅ Current Approvers: ${{ inputs.current_approvers }}. ✅" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "DESCRIPTION=Lead Reviewers Approvals not present." >> $GITHUB_ENV
+
+            # Extract tech archs and parse it to get the backend and frontend tech archs
+            if [[ -n "${{ inputs.tech_archs }}" ]]; then
+              tech_archs=$(echo ${{ inputs.tech_archs }} | sed 's/^"//' | sed 's/"$//' | sed 's/\\"/"/g')
+              echo "Tech Archs: $tech_archs"
+              backend_tech_archs=$(echo "$tech_archs" | jq -r '.backend | join(", ")')
+              frontend_tech_archs=$(echo "$tech_archs" | jq -r '.frontend | join(", ")')
+              combined_tech_archs=$(echo "$backend_tech_archs, $frontend_tech_archs")
+              echo "Combined Tech Archs: $combined_tech_archs"
+            fi
+
+            if [[ '${{ env.common_modules }}' == *"${{ inputs.module }}"* ]]; then
+              # Extract the squad reviewers input and parse it to get the backend and frontend reviewers
+              squad_reviewers=$(echo ${{ inputs.required_reviewers }} | sed 's/^"//' | sed 's/"$//' | sed 's/\\"/"/g')
+              backend_reviewers=$(echo "$squad_reviewers" | jq -r '.backend | join(", ")')
+              frontend_reviewers=$(echo "$squad_reviewers" | jq -r '.frontend | join(", ")')
+
+              # Extract all lead reviewers
+              lead_reviewers=$(echo ${{ inputs.all_leads }} | sed 's/^"//' | sed 's/"$//' | sed 's/\\"/"/g' | jq -r 'join(", ")')
+
+              # Output failure messages and details to the GitHub step summary
+              echo -e "### ❌ REQUIRED LEAD REVIEWERS HAVE NOT APPROVED. AT LEAST ONE LEAD REVIEW IS REQUIRED.❌\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "🚨 **Current Approvers:** ${{ inputs.current_approvers }}\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌 **Squad's Frontend Reviewers:**\n\t$frontend_reviewers\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌 **Squad's Backend Reviewers:**\n\t$backend_reviewers\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌 **Frontend Tech Archs:**\n\t$frontend_tech_archs\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌 **Backend Tech Archs:**\n\t$backend_tech_archs\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌 **All ${{ inputs.module }} Lead Reviewers List:**\n\t$lead_reviewers.\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "### 🔄 To Rerun: Click *'Re-run all jobs'* found at the top right" >> $GITHUB_STEP_SUMMARY
+              echo -e "### ℹ️ IF EXPECTED REVIEWER'S NAME IS NOT FOUND, KINDLY RAISE A REQUEST HERE:  🔗 [Request Link](https://docs.google.com/spreadsheets/d/1tHf1z7Jd5qzo83JZAQode4Nmq9NNYFrEOdB-8US6Coc/edit?gid=630831714#gid=630831714)" >> $GITHUB_STEP_SUMMARY
+            elif [[ "${{ inputs.module }}" == "common" ]]; then
+              echo -e "### ❌ Lead Reviewers HAVE NOT approved. Any one Lead approval is required. ❌\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌  **Current Approvers:** ${{ inputs.current_approvers }}\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌  **All Lead Reviewers:**\n\t${{ inputs.all_leads }}\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌 **All Tech Archs:**\n\t$combined_tech_archs\n" >> $GITHUB_STEP_SUMMARY
+              echo "### 🔄 To Rerun: Click *'Re-run all jobs'* found at the top right" >> $GITHUB_STEP_SUMMARY
+              echo "### ℹ️ IF EXPECTED REVIEWER'S NAME IS NOT FOUND, KINDLY RAISE A REQUEST HERE:  🔗 [Request Link](https://docs.google.com/spreadsheets/d/1tHf1z7Jd5qzo83JZAQode4Nmq9NNYFrEOdB-8US6Coc/edit?gid=630831714#gid=630831714)" >> $GITHUB_STEP_SUMMARY
+            else
+              echo -e "### ❌ Required ${{ inputs.module }} reviewers HAVE NOT approved. ❌\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌  Any one approval from ${{ inputs.module }} Reviewers: **${{ inputs.required_reviewers }}** is required.\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "📌  **Current Approvers:**\n\t${{ steps.approvers_list.outputs.current_approvers }}\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "### 🔄 To Rerun: Click *'Re-run all jobs'* found at the top right\n" >> $GITHUB_STEP_SUMMARY
+              echo -e "### ℹ️ For queries: Reach out to ${{ inputs.required_reviewers }}\n" >> $GITHUB_STEP_SUMMARY
+            fi
+          fi
+
+      # Step 3: Create Commit Status
+      # This step uses the `freshdesk/fs_git_workflows_helper/.github/actions/add_commit_status@main` action to create a commit status.
+      # It sets the commit status on the pull request based on the approval status result.
+      # The status includes the state (success or failure), description, and context indicating the module and approval status.
+      - name: Create Commit Status
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/add_commit_status@main
+        with:
+          github_token: ${{ inputs.github_token }}
+          github_owner: ${{ inputs.owner }}
+          github_repo:  ${{ inputs.repo }}
+          run_id:       ${{ inputs.run_id }}
+          sha:          ${{ inputs.latest_commit }}
+          state:        "${{ env.STATE }}"
+          description:  "${{ env.DESCRIPTION }}"
+          context:      "${{ inputs.module }}-Review / Approval-Status"
+
+      - name: Check squad name and trigger rspec job
+        if: inputs.module == 'backend'
+        uses: ./.github/actions/rspec-run-trigger
+        with:
+          squad_list: "${{ env.SQUADS_REGEX }}"
+          state: "${{ env.STATE }}"
+          latest_commit: "${{ inputs.latest_commit }}"

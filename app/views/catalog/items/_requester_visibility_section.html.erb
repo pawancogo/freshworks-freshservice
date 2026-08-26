@@ -1,0 +1,151 @@
+<%
+  is_shared_catalog = local_assigns[:is_shared_catalog] || false
+  selected_requester_groups = load_selected_requester_groups_data(@item, is_shared_catalog) if is_shared_catalog
+%>
+
+<div id="requester-visibility" class="<%= local_assigns[:css_classes] %>">
+  <label class="visibility-label"><%= msp_content_change("catalog.category.item.visibility.requester") %></label>
+  <%= f.select :group_visibility, Catalog::ItemConstants::REQUESTER_GROUP_VISIBILITY.collect{|name,val| [msp_content_change("catalog.category.item.requester.#{name}"),val]}, {},{:class => "select2 visibility_setting", 'data-user-type' => "requester" }%>
+  <% isAllRequesters = (@item.group_visibility == Catalog::ItemConstants::REQUESTER_GROUP_VISIBILITY[:all_requesters]) %>
+  <% requesterGroupVisibility = @item.requester_group_visibilities %>
+  <div id="requester-groups-container" class="groups-container <%= 'hide' if isAllRequesters %>">
+    <%= f.fields_for "requester_group_visibilities", requesterGroupVisibility.build  do |s| %>
+        <% if is_shared_catalog %>
+          <%= hidden_field_tag '', 
+              (selected_requester_groups).map { |group| group[:id] }.join(','),
+              {
+                id: 'requester-group-search-select',
+                class: "requester-group-search-select2 visible-group #{"required" unless isAllRequesters}",
+                data: {
+                  placeholder: msp_content_change("js_translations.catalog.items.requester_group_placeholder"),
+                  url: '/search/autocomplete/requester_groups',
+                  params: 'qf=name'
+                }
+              } %>
+          
+          <script type="text/javascript">
+            jQuery(document).ready(function() {
+              var selectedRequesterGroups = <%= (selected_requester_groups).to_json.html_safe %>;
+              var requesterGroupSearchSelect = jQuery('#requester-group-search-select');
+              
+              // Common function to format group name with workspace info
+              function formatRequesterGroup(group) {
+                if (!group.id) {
+                  return group.text;
+                }
+                
+                var groupName = group.text || group.id;
+                if (group.workspace && group.workspace.name && group.workspace.id !== 1) {
+                  return groupName + ' (' + group.workspace.name + ')';
+                }
+                return groupName;
+              }
+
+              requesterGroupSearchSelect.select2({
+                multiple: true,
+                initSelection: function(element, callback) {
+                  // Pre-populate with selected requester groups including workspace info
+                  var preSelectedData = selectedRequesterGroups.map(function(group) {
+                    return { 
+                      id: group.id, 
+                      text: group.name,
+                      workspace: group.workspace // Include workspace data for formatSelection
+                    };
+                  });
+                  callback(preSelectedData);
+                },
+                ajax: {
+                  url: API_V2_PATH +'/requester_groups/autocomplete',
+                  dataType: 'json',
+                  delay: 250,
+                  cache: true,
+                  data: function(term) {
+                    return {
+                      qf: 'name',
+                      q: term || ''
+                    };
+                  },
+                  results: function (data) {
+                    var groups = data.requester_groups || [];
+                    return {
+                      results: groups.map(function(group) {
+                        return {
+                          id: group.id,
+                          text: group.value,
+                          workspace: group.workspace
+                        };
+                      })
+                    };
+                  }
+                },
+                placeholder: requesterGroupSearchSelect.data('placeholder'),
+                allowClear: true,
+                minimumInputLength: 2,
+                formatResult: formatRequesterGroup,
+                formatSelection: formatRequesterGroup,
+                escapeMarkup: function(markup) {
+                  return markup; // Allow HTML if needed
+                }
+              });
+
+              // Handle requester group selection change
+              requesterGroupSearchSelect.on('change', function() {
+                var selectedValues = jQuery(this).val();
+                // Handle both array and comma-separated string values
+                if (typeof selectedValues === 'string') {
+                  selectedValues = selectedValues ? selectedValues.split(',') : [];
+                } else {
+                  selectedValues = selectedValues || [];
+                }
+                updateRequesterGroupHiddenInputs(selectedValues);
+              });
+
+              // Function to update hidden inputs for form submission
+              function updateRequesterGroupHiddenInputs(groupIds) {
+                var requesterGroupsContainer = jQuery('#requester-groups-container');
+                
+                // Remove existing hidden inputs for requester group visibilities
+                jQuery('input[name*="requester_group_visibilities"]').remove();
+                
+                // Add new hidden inputs for form submission
+                if (groupIds && groupIds.length > 0) {
+                  groupIds.forEach(function(groupId, index) {
+                    jQuery('<input>').attr({
+                      type: 'hidden',
+                      name: 'catalog_item[requester_group_visibilities][group_id][]',
+                      value: groupId
+                    }).appendTo(requesterGroupsContainer);
+                  });
+                }
+              }
+
+              // Trigger change event to update hidden inputs with pre-selected groups
+              if (selectedRequesterGroups.length > 0) {
+                requesterGroupSearchSelect.trigger('change');
+              }
+
+              // Listen for client applicability changes to refresh requester groups
+              jQuery('#applicable-action-type-select').on('change', function() {
+                // Clear current requester group selection when client selection changes
+                if(jQuery(this).val() === 'none') {
+                  requesterGroupSearchSelect.select2('val', '');
+                }
+                updateRequesterGroupHiddenInputs([]);
+              });
+
+              // Listen for client search changes to refresh requester groups  
+              jQuery('#client-search-select').on('change', function() {
+                // Clear current requester group selection when specific clients change
+                var clientApplicabilitySelect = jQuery('#applicable-action-type-select');
+                if (clientApplicabilitySelect.val() === 'specific_clients') {
+                  updateRequesterGroupHiddenInputs([]);
+                }
+              });
+            });
+          </script>
+        <% else %>
+          <%= s.select(:group_id, options_for_select(current_account.requester_groups.order_by_name.collect{ |requester_group| [CGI.unescapeHTML(requester_group['name']), requester_group['id']] }, :selected => requesterGroupVisibility.map(&:group_id)), {include_hidden: false}, {:class => isAllRequesters ? "select2 visible-group" : "select2 visible-group required", :multiple => true, :id => 'requester_group_id', :placeholder => msp_content_change("js_translations.catalog.items.requester_group_placeholder")}) %>
+        <% end %>
+    <% end %>
+  </div> 
+</div>

@@ -1,0 +1,429 @@
+<%
+  agent_role_ids = @agent.user.roles.pluck(:id)
+  is_access_control_feature_added = current_account.advanced_access_control_enabled?
+
+  all_groups, non_selected_groups_name = [], []
+
+  @agent.excluded_groups.each do |group|
+    escaped_name = escape_javascript(CGI.unescapeHTML(group.name))
+    all_groups << "{id: '#{group.id}', value: '#{escaped_name}', text: '#{escaped_name}', restricted: #{group.restricted}, approval_required: #{group.approval_required}}"
+    non_selected_groups_name << "{id: '#{group.id}', name:'#{escaped_name}'}"
+  end
+
+  selected_groups, selected_groups_for_roles = [], []
+  member_groups, observer_groups, pending_leader_groups = get_awaiting_approval_groups(@agent, is_edit_page)
+  # MEMBER_GROUPS & OBSERVER GROUPS CONTAIN GROUPS WITH PENDING APPROVALS
+  selected_groups = member_groups + observer_groups
+  all_leader_groups = @agent.leader_groups.map(&:id) + pending_leader_groups
+  groups = @agent.groups.select("`groups`.id,`groups`.name,`groups`.restricted,agent_groups.observer, `groups`.approval_required")
+  if groups
+     groups.each do |group|
+      next if pending_leader_groups.include?(group.id)
+      escaped_name = escape_javascript(CGI.unescapeHTML(group.name))
+      group_entry = {id: "#{group.id}", value: "#{escaped_name}", text: "#{escaped_name}", restricted: "#{group.restricted}", approval_required: "#{group.approval_required}" }
+      selected_groups << group_entry
+      selected_groups_for_roles << "{id: '#{group[:id]}', name:'#{escaped_name}'}"
+      group.observer? ? observer_groups << group_entry : member_groups << group_entry 
+    end
+  end
+  roles_list = []
+  admin_roles = @roles.select{|role| role.privilege?(:manage_account) || role.privilege?(:admin_tasks)}.map(&:id)
+  roles = @roles
+  if roles
+    roles.each do |role|
+      role_obj = get_translated_role_attributes(role)
+      roles_list << "{name: '#{role.id}',
+                    label: '#{escape_javascript(role_obj[:name])}'}" 
+    end
+  end
+
+  agent_roles = []
+  user_roles_with_scope = @agent.user.user_roles_with_scope
+  user_roles_with_scope.each do |user_role|
+    agent_roles <<  "{name: '#{user_role[:role_id]}',
+                    operator: '#{user_role[:scope]}',
+                    value: #{user_role[:group_id].map(&:to_s) }}"
+  end
+%>
+
+<script>
+  (function($) {
+    window.isMspClientModule = <%= Account.current.msp? %>;
+    var freshid_info_fields = $('#user_name,#user_phone,#user_mobile,#user_job_title');
+    var $userEmail = $('#user_email');
+
+    /* Roles object is changed to array like object for managing default and custom roles properly. @roles will have
+    default roles at the top and then custom roles. This behaviour should be maintained */
+    var roles = {};
+    roles.length = 0;
+    var role_details = {};
+    var scopes = {};
+    scopes.length = 0;
+    function resetRoles(checkVal, resetVal)
+    {
+        for(var i = 0; i < roles.length; i++){
+          if(roles[i][0] == checkVal){
+             roles[i][1] = resetVal;
+          }
+        }
+    }
+
+    function getRoleScopes() {
+      userScopes = { "ticket": undefined, "problem": undefined,
+                    "change": undefined, "release": undefined }
+      $.each(roles, function() {
+        if(this[1]) {
+          $.each(this[2], function(k,v){ userScopes[k] = [userScopes[k], v].min(); });
+        }
+      });
+      $.each(Object.keys(userScopes), function() {
+        (userScopes[this] == undefined) && delete userScopes[this]
+      });
+      return userScopes;
+    }
+
+    function resetScopes(flag) {
+      scope = getRoleScopes();
+      if(!$.isEmptyObject(scope)) {
+          $('.scope-details').children().remove();
+          $.each(scope, function(name, scope_id) {
+            $("#no-role").remove();
+            scopeElement = $('.scope-details');
+            newElement = '<li id="'+scopes[scope_id][0]+'">'+
+                            '<li class="roles-label"> <label class="control-label">'+scopes[scope_id][1]+'</label> </li>'+
+                            '<ul class="agent-role-list">'+
+                            '<li class="roles-description controls disc-styled"> <span class="scope-name">'+scopes[scope_id][2]+'</span>'+
+                                '<span class="muted info_data tooltip" data-ellipsis="true">'+ scopes[scope_id][3]+'</span>'+
+                            '</li></ul>'+
+                          '</li>';
+            newScope = scopeElement.find('ul');
+            if(newScope.length > 0) {
+              $(newScope[0]).append(newElement);
+            } else {
+              scopeElement.append('<ul>'+newElement+'</ul>');
+            }
+          });
+      }
+      else if(flag) {
+        $('.scope-details').children().remove();
+        $('.scope-details').append("<b id='no-role'>" + "<%= t("agent.select_a_role") %>" + "</b>")
+      }
+      ItilUtil.handleEllipsis();
+
+    }
+
+    $(document).ready(function() {
+      <% @roles.each do |role| %>
+          <% role_obj = get_translated_role_attributes(role) %>
+          roles[roles.length++] = [<%= role.id %>, <%= agent_role_ids.include?(role.id) %>, <%= sanitize(acc_matching_scopes(current_account, role.scopes).to_json) %>];
+          role_details[<%= role.id %>] = ["<%= role_obj[:name] %>", "<%= escape_javascript(role_obj[:description]) %>"];
+      <% end %>
+
+      <% Itil::RolesConstants::SCOPE_HASH.each do |mod, mod_scopes| %>
+        <%
+            mod_scopes = mod_scopes.reject { |scp| scp[:text] == 'agent.spec_group' } unless current_account.advanced_access_control_enabled?
+        %>
+        <% mod_scopes.each do |scope_hash| %>
+          <%module_name = t("header.tabs.#{mod}")%>
+          scopes[scopes.length++] = ["<%= mod %>" , "<%=module_name%>" ,"<%=t("#{scope_hash[:text]}")%>", "<%=t(scope_hash[:info_text], module_name: module_name ) %>"];
+        <% end %>
+      <% end %>
+
+      $('#agent_role ul').on('change', '.checkbox input', function(){
+        $(this).closest('li').find('.scope-info').toggle();
+      });
+
+      $('#selected-roles, #agent_role').on('click', '.view-more', function(event){
+        event.preventDefault();
+        $(this).closest('li').find('.info_data').toggle();
+      });
+
+      <% if is_freshid_v2_enabled_edit_page %>
+        $("#user_first_name").focus();
+      <% else %>
+        $userEmail.focus();
+      <% end %>
+
+      $(window).off('beforeunload');
+      <% if @agent.deactivated? %>
+        $("#deactivated-agent-warning").fsBanner({
+          content: "<%= t('agent.deactivated_agent') %>",
+          canClose: false,
+          type: "warning"
+        });
+      <% end %>
+    });
+
+    $(document).on("click", '#selected-roles div.icon_remove', function(){
+      $('#role_'+jQuery(this).attr('rel')).remove();
+      $('.twipsy').remove();
+      jQuery("#agent_form").valid();
+      resetRoles(parseInt(jQuery(this).attr('rel')), false);
+      resetScopes(true);
+    });
+
+    $(document).on("click", '#agent_role ul li input, #agent_group ul li input', function(){
+      jQuery(this).parents("li").toggleClass("selected_to_yellow", this.checked);
+    });
+
+
+    $('#add-role').click(function(){
+      $("#agent_role ul").children().remove();
+      for(var i = 0; i < roles.length; i++){
+        var key = roles[i][0];
+        if(!roles[i][1]){
+          htm = "<li id='role_dom_" + key + "'><label class='check_box checkbox'><input id= 'role_check_" + key + "' rel='" + key + "' multiple='multiple' name='roles[]' type='checkbox' value='" +  key + "'><label for='role_check_" + key + "'><b>" + role_details[key][0] + "</b></label> </label>";
+          htm += (role_details[key][1].length > 120 ? "<div class='info_data ml20'>" +(role_details[key][1].substring(0, 110) + "... <a class='view-more' href='#'>View more</a></div><div class='info_data ml20 hide'>" + role_details[key][1] + " <a class='view-more' href='#'>View less</a></div>") : "<div class='info_data ml20'>" + role_details[key][1]) + "</div>";
+          role_scope = roles[i][2];
+          if(!jQuery.isEmptyObject(role_scope)) { htm += "<div class='scope-info ml20 hide'><p><b><%= t("admin.roles.scope") %>:</b><br></p> <p>"; }
+          jQuery.each(role_scope, function(k,v) {
+            module_name = scopes[v][1]
+            module_scope = scopes[v][2]
+            htm += "<span>" + module_name+": "+module_scope+"</span><br>";
+          });
+          /* for(var m = 0; m < role_scope.length; m++){
+            scope_id = role_scope[m];
+            module_name = scopes[scope_id][1]
+            module_scope = scopes[scope_id][2]
+            htm += "<span>" + module_name+": "+module_scope+"</span><br>";
+          } */
+          htm+= '</p></div></li>'
+          $("#agent_role ul").append(htm);
+        }
+      }
+    });
+
+    $(document)
+      .off('click','#agent-role-container-submit')
+      .on("click",'#agent-role-container-submit', function(){
+      $('#agent_role input:checked').each(function(){
+        var role_id = jQuery(this).attr('rel');
+        resetRoles(parseInt(role_id), true);
+        $("#selected-roles ul").append("<li id='role_" + role_id + "'><div class='icon_remove tooltip' title='Remove role' id='remove_role_" + role_id +"' rel='"+role_id+"'><span></span></div><label for='agent_ticket_permission'><b> <a href='/admin/roles/"+role_id+"' target='_blank'>" + role_details[role_id][0] + "</a></b>" + (role_details[role_id][1].length > 160 ? "<div class='info_data'>" +(role_details[role_id][1].substring(0, 150) + "... <a class='view-more' href='#'>View more</a></div><div class='info_data hide'>" + role_details[role_id][1] + " <a class='view-more' href='#'>View less</a></div>") : "<div class='info_data'>" + role_details[role_id][1]) + "</div></label><input type='hidden' name='user[role_ids][]' id='user_role_ids' value='"+ role_id +"' /></li>");
+      });
+      resetScopes(true);
+
+      $('#agent_role input:unchecked').each(function(){
+         resetRoles(parseInt(jQuery(this).attr('rel')), false);
+      });
+
+      jQuery("#agent_form").valid();
+    });
+
+    $('#agent_form').submit(function(ev) {
+      <% if is_freshid_v2_enabled_edit_page %>
+        $userEmail.removeAttr('disabled');
+      <% end %>
+      if($("#selected-roles").length > 0 && !$("#selected-roles ul li").length > 0) {
+        $('<input>').attr({
+          type: 'hidden',
+          name: 'user[role_ids][]',
+          id: 'user_role_ids'
+        }).appendTo('#agent_form');
+      }
+      ev.stopImmediatePropagation();
+      ev.preventDefault();
+    });
+
+    jQuery('#business_hour_dropdown').on('change', function() {
+      var url = jQuery("#business_hour_dropdown option:selected").attr('work_schedule_link');
+      jQuery("#business_hour_link").attr("href", url);
+    });
+
+    select2_requester_format = function(result, container, query) {
+      return result.name;
+    }
+
+    select2_requester_results = function(result, container, query) {
+      name = result.name;
+      display_result = "<b>"+ name + "</b><br><span class='select2_list_detail'></span>";
+      return display_result;
+    }
+
+    jQuery("#user_department_id").select2({
+      placeholder: "<%= msp_content_change('itil.requesters.form.department_search')%>",
+      minimumInputLength: 2,
+      multiple: true,
+      allowClear: true,
+      data: [],
+      ajax: {
+        url: "/search/autocomplete/departments",
+        dataType: 'json',
+        data: function (term) {
+          var params = {
+            v: term
+          };
+
+          var workspaceId = jQuery('#user_belongs_to_workspace_ids').val();
+          if(window.isMspClientModule && workspaceId) {
+            params.workspace_id = workspaceId;
+          }
+
+          return params;
+        },
+        results: function (data) {
+          var results = [];
+          jQuery.each(data.results, function(i, item){
+            results.push({id: item.id, name: item.value});
+          });
+          return {results: results}
+        }
+      },
+      initSelection: function(element, callback) {
+        var data = [<%= sanitize(get_user_departments(agent_user_departments)) %>];
+        callback(data);
+      },
+      specialFormatting: true,
+      formatResult: select2_requester_results,
+      formatSelection: select2_requester_format,
+      formatNoMatches: function () { return "<%= msp_content_change('user.no_department')%>"; },
+      formatInputTooShort: function (input, min) {
+        return I18n.t("js_translations.enter_characters", {char_count: (min - input.length)});
+      },
+      formatSelectionTooBig: function (limit) {
+        return "<%= msp_content_change('user.max_select_msg')%> " + limit + " <%= msp_content_change('user.department')%>" + (limit == 1 ? "" : "s");
+      },
+      maximumSelectionSize: window.isMspClientModule ? 1 : 0
+    });
+
+    <% if agent_user_departments %>
+      jQuery("#user_department_id").select2("val", <%= agent_user_departments.pluck(:id) %>);
+    <% end%>
+
+    jQuery("#user_reporting_manager_id").select2({
+      placeholder: "<%= sanitize(t('user.reporting_manager_name')) %>",
+      minimumInputLength: 2,
+      allowClear: true,
+      data: [],
+      ajax: {
+        url: "<%= search_autocomplete_requesters_path %>",
+        dataType: 'json',
+        data: function (term) {
+          var params = {
+            q: term,
+            user_id: "<%= @agent.user.id %>"
+          };
+
+          var workspaceId = jQuery('#user_belongs_to_workspace_ids').val();
+          if(window.isMspClientModule && workspaceId) {
+            params.belongs_to_workspace_id = workspaceId;
+            params.qf = 'details';
+          }
+
+          return params;
+        },
+        results: function (data) {
+          var results = [];
+          jQuery.each(data.results, function(i, item){
+            results.push({id: item.id, name: escapeHtml(item.details)});
+          });
+          results = _.uniq(results, true, function(val){ return val.id });
+          return {results: results}
+        }
+      },
+      initSelection : function (element, callback) {
+        <% if @agent.user.reporting_manager %>
+          var data = <%= sanitize("{id:#{@agent.user.reporting_manager.id}, name:'#{escape_javascript(@agent.user.reporting_manager.name)}'}") %>
+          callback(data);
+        <% end %>
+      },
+      specialFormatting: true,
+      formatResult: select2_requester_results,
+      formatSelection: select2_requester_format,
+      formatNoMatches: function () { return "<%= t('general.no_matching_users_found') %>"; },
+      formatInputTooShort: function (input, min) {
+        return I18n.t("js_translations.enter_characters", {char_count: (min - input.length)});
+      },
+      formatSelectionTooBig: function (limit) {
+        return "You can only select " + limit + " <%= sanitize(t('user.reporting_manager')) %>" + (limit == 1 ? "" : "s");
+      }
+    });
+
+    <% if @agent.user.reporting_manager %>
+      jQuery("#user_reporting_manager_id").select2("val", <%=@agent.user.reporting_manager.id %>)
+    <% end%>
+
+    // For Managing Groups
+    jQuery(document).ready(function(ev){
+      $LAB.script(LAB_URL_LIST["user_forms"]).wait(function(){
+        var select2RowOptions = {
+          elementId: '#group_list',
+          all_non_selected_options: [<%= sanitize(all_groups.join(","))%>],
+          all_selected_options: <%= sanitize(selected_groups.to_json) %>,
+          selected_observer_options: <%= sanitize(observer_groups.to_json) %>,
+          selected_member_options: <%= sanitize(member_groups.to_json) %>,
+          formName: "#agent_form",
+          isNested: <%= is_agent_assignability_enabled %>,
+          isSameAgent: <%= @agent.user === current_user && !is_clone %>,
+          leaderGroups: <%=  is_edit_page ? sanitize(all_leader_groups.to_json) : [] %>,
+          onlyLeaderGroups: [<%= @agent.only_leader_groups.map(&:id).join(',') if is_edit_page %>],
+          isSecretGroupsEnabled: <%= current_account.secret_groups_enabled? %>,
+          isAgentPage: true,
+          agent_name: "<%= escape_javascript(@agent.user.name) %>"
+        };
+        var opts = {
+          currentEmail: "<%= sanitize(@agent.email) %>",
+          oldEmail: "<%= request.path_info == '/agents' ? '' : sanitize(@agent.user.changes[:email].try(:first) || @agent.user.email) %>",
+          isFreshidV1Enabled: <%= !!is_freshid_v1_enabled %>,
+          isFreshidV2Enabled: <%= !!is_freshid_v2_enabled %>,
+          isEditPage: <%= is_edit_page %>,
+          isRequesterPage: false,
+          isFreshidEnabled: <%= is_freshid_enabled %>,
+          isLoginWithAliasEnabled: <%= current_account&.login_with_alias? %>,
+          isDeactiveUser: <%= @agent.deactivated? %>,
+          loggedInUser: "<%= current_user.email %>",
+          workSchedulePrivilege: <%= current_user.manage_work_schedule_privilege? %>,
+          defaultAccountValues: {
+            time_zone: "<%= current_account.time_zone %>",
+            language: "<%= current_portal.language %>"
+          }
+        };
+
+        <% if is_edit_page %>
+          opts.departmentHead = <%= @departments_as_head %>
+          <% if is_freshid_v2_enabled %>
+            jQuery.extend(opts, {
+              initialUserFidDetails: {
+                user_id: '<%= @user.id %>',
+                first_name: '<%= escape_javascript(@user.first_name) %>',
+                last_name: '<%= escape_javascript(@user.last_name) %>',
+                job_title: '<%= escape_javascript(@user.job_title) %>',
+                mobile: '<%= escape_javascript(@user.mobile) %>',
+                phone: '<%= escape_javascript(@user.phone) %>',
+                time_zone: '<%= @user.time_zone %>',
+                language: '<%= @user.language %>'
+              }
+            })
+          <% end %>
+        <% end %>
+
+        var userFormAction = new usersFormActions(opts);
+        <% if is_freshid_v1_enabled && is_edit_page && !@agent.deactivated? %>
+          userFormAction.getAgentData(jQuery("#user_email").val());
+        <% end %>
+
+        var selGroupsObj = [];
+        var allGroupsObj = [];
+        var rolesObj = [<%= sanitize(roles_list.join(',')) %>];
+        var agentRoles = [<%= sanitize(agent_roles.join(',')) %>];
+        var adminRoles = <%= admin_roles %>;
+        <%if is_access_control_feature_added %>
+          selGroupsObj = [<%= sanitize(selected_groups_for_roles.join(",")) %>];
+          allGroupsObj = jQuery.merge([<%= sanitize(non_selected_groups_name.join(",")) %>],selGroupsObj);
+        <% end %>
+        var rolesFilterOpts = {
+          groups: selGroupsObj,
+          isAdvanceAccessCont: <%= is_access_control_feature_added %>,
+          select2RowOpts: select2RowOptions,
+          isEditPage: <%= is_edit_page || is_clone %>,
+          existingRoles: agentRoles,
+          allGroups: allGroupsObj,
+          adminIds: adminRoles,
+          agent_assignability_enabled: <%= is_agent_assignability_enabled %>,
+          isDeactiveUser: <%= @agent.deactivated? %>
+        };
+        userFormAction.rolesFilterInit(rolesObj, rolesFilterOpts);
+      });
+    });
+  })(jQuery);
+</script>

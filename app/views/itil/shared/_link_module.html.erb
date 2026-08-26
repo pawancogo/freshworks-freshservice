@@ -1,0 +1,193 @@
+<%
+  type_name = params[:type] if params[:type].present?
+  name = type_name.eql?("changes") ? "ticket" : mod
+%>
+<div class="alert alert-error" id="error_dom">You have not chosen a <%= "#{name}" %></div>
+<%= form_tag destination, :class => "ui-form", :id => "link_module", :'data-domhelper-name' => "#{mod}Associated", :method => :put do %>
+  <div id="module_list" class="pl10">
+    <% if items.length.zero? %>
+      <div class="list-noinfo">
+        <span class="small">
+            <%= I18n.t("cmdb.items.map.no_data_to_show_#{name.pluralize}").capitalize %>
+        </span>
+      </div>
+    <% else %>
+      <div id="select-all-search-container" class="select-all-search-container">
+        <div class="select-all-column"><input class="link-module-select-all" id="link-module-select-all" type="checkbox" /><label for="link-module-select-all"> <span><%= t("js_translations.components.multiselect_checkbox.select_all") %></span></label></div>
+        <div class="selected-count-column pl8"><span class="link-module-selected-count"></span></div>
+        <div class="search-field-column" style="position: relative;">
+          <span class="ficon-search search-items"></span>
+          <input type="text" placeholder="<%=I18n.t('itil.search')%>" size="6" id="search_module" />
+          <button type="button" class="btn btn-icon btn-no-bg close-icon" id="clear_module_search" onmousedown="return false;" onselectstart="return false;">
+            <i class="ficon-cross"></i>
+          </button>
+        </div>
+      </div>
+       <table class="link_module_table">
+         <thead>
+           <tr>
+              <th></th>
+               <th> <%= I18n.t("ticket_fields.fields.subject") %> </th>
+               <th>
+                <span>
+                <%= (mod.eql?('change') && Account.current.change_fields_rename? ) ? Itil::ChangeField.change_fields_custom_labels[:status] 
+                  : (mod.eql?('incident') ? Helpdesk::TicketField.customised_labels_for_default_fields[:status] 
+                  : t('itil.shared.status'))%>
+                </span>
+               </th>
+               <input type="hidden" value="<%= filter_string %>" name="filter_string" id="filter_string" />
+               <input type="hidden" value="<%= multiple %>" name="multiple" id="multiple" />
+               <input type="hidden" value="<%= mod %>" name="mod" id="mod" />
+            </tr>
+         </thead>
+          <tbody id="result_set">
+            <%= render :partial => "/itil/shared/list_modules", :locals => { :items => items, :multiple => multiple } %>
+          </tbody>
+       </table>
+      <% if type_name %>
+        <input type="hidden" value="<%= type_name %>" name="type" />
+      <% end %>
+    <% end %>
+  </div>
+<% end %>
+
+<%= javascript_tag do %>
+
+  var request;
+
+  function showErrorNotification(){
+    jQuery('.modal.fade.in .modal-body #error_dom').show();
+  }
+  jQuery('#result_set tr input, #result_set tr a').bind("click", function(e){
+    e.stopPropagation();
+  });
+
+  jQuery(document).ready(function() {
+    var totalCount = 0,
+        selectedCountElement = jQuery('.link-module-selected-count'),
+        selectAllCheckboxElement = jQuery('.link-module-select-all'),
+        selectAllShown = selectAllCheckboxElement.is(':visible');
+
+    jQuery('#module_list:visible').livequery("#module_list:visible", function() {
+      resetSelection();
+    });
+
+    //  Triggered on row click
+    jQuery('#result_set tr').bind("click", function(e){
+      var box = jQuery(this).find('input');
+      box.attr("checked", !box.is(':checked'));
+      checkSelectedCount();
+    });
+
+    //  Triggered on Select all checkbox click
+    selectAllCheckboxElement.on('click', function(e){
+      jQuery('#module_list #result_set input').attr('checked', this.checked);
+      checkSelectedCount();
+    });
+
+    //  Triggered on checkbox click
+    jQuery('#module_list #result_set').on('change', 'input', function() {
+      checkSelectedCount();
+    });
+
+    function resetSelection() {
+      totalCount = jQuery('#module_list:visible #result_set input').length;
+      jQuery('#module_list #result_set input').attr('checked', false);
+      checkSelectedCount(0);
+    }
+
+    function checkSelectedCount(count){
+      if (!selectAllShown) {
+        return;
+      }
+      var selectedItemsCount = count ? count : jQuery('#module_list:visible #result_set input:checked').length;
+      selectedCountElement.html(selectedItemsCount ? I18n.t('js_translations.components.multiselect_checkbox.selected_count', {count: selectedItemsCount}) : '');
+      (totalCount > 0 && totalCount === selectedItemsCount) ?
+        selectAllCheckboxElement.attr('checked', true).prop('indeterminate', false):
+        selectAllCheckboxElement.attr('checked', false).prop('indeterminate', totalCount > 0 && selectedItemsCount > 0);
+    }
+    
+    jQuery('#search_module').on("keyup", function(event){
+      var popup_table = jQuery("#select-all-search-container").siblings('table.link_module_table');
+      var clearButton = jQuery('#clear_module_search');
+      
+      if (jQuery(this).val().length > 0) {
+        clearButton.show();
+      } else {
+        clearButton.hide();
+      }
+      
+      if (request){
+        request.abort();
+      }
+  
+      if(event.keyCode == 13 && jQuery(this).val().length == 0) {
+        showErrorNotification();
+        event.preventDefault();
+        return false;
+      }else{
+        request = jQuery.ajax({
+          url: '/itil/link_modules/search_'+popup_table.find('#mod').val(),
+          dataType: 'html',
+          data: {
+            search_string: jQuery(this).val(),
+            filter_string: popup_table.find('#filter_string').val(),
+            multiple: popup_table.find('#multiple').val()
+          },
+          complete: function(data){
+            popup_table.find('#result_set').html(data.responseText);
+            resetSelection();
+          }
+        });
+      }
+    });
+  });
+
+  jQuery(".modal-footer a[data-submit]").on("click", function(e){
+    if(jQuery('#module_list #result_set input:checked').length > 0)
+      return true;
+    else{
+     showErrorNotification();
+     return false;
+    }
+  });
+
+  jQuery('#search_module').on("keydown", function(event){
+    if(event.keyCode == 13) {
+      event.preventDefault();
+      return false;
+    }
+  });
+
+
+  jQuery('#clear_module_search').on("click", function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    
+    var searchInput = jQuery('#search_module');
+    var popup_table = jQuery("#select-all-search-container").siblings('table.link_module_table');
+    
+    searchInput.val('');
+    
+    jQuery(this).hide();
+    
+    if (request) {
+      request.abort();
+    }
+    
+    request = jQuery.ajax({
+      url: '/itil/link_modules/search_'+popup_table.find('#mod').val(),
+      dataType: 'html',
+      data: {
+        search_string: '',
+        filter_string: popup_table.find('#filter_string').val(),
+        multiple: popup_table.find('#multiple').val()
+      },
+      complete: function(data){
+        popup_table.find('#result_set').html(data.responseText);
+        resetSelection();
+      }
+    });
+  });
+
+<% end %>

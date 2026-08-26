@@ -1,0 +1,91 @@
+#!/usr/bin/env groovy
+githubPersonalToken = ""
+withCredentials([string(credentialsId: 'github-personal-token', variable: 'GITHUB_PERSONAL_TOKEN')]) {
+  githubPersonalToken = GITHUB_PERSONAL_TOKEN
+}
+docker_image = '792634465463.dkr.ecr.us-east-1.amazonaws.com/freshservice/frontend'
+branch = params.BRANCH
+emailTo = params.EMAIL_TO
+mailContent = "Hi, <br><br> &nbsp;&nbsp;&nbsp;&nbsp;Frontend tests for your branch ($branch) is completed.<br><br>"
+subject = ""
+if(env.ghprbSourceBranch != null) {
+  branch = env.ghprbSourceBranch
+  mail_content = "Hi, <br><br> &nbsp;&nbsp;&nbsp;&nbsp;Frontend tests for this <a href='"+env.ghprbPullLink+"'>PR</a> (against the <a href='https://github.com/freshdesk/itildesk/commit/"+env.ghprbActualCommit+"'>Commit</a>) is complete.<br><br>"
+  emailTo += (env.ghprbActualCommitAuthorEmail == "") ? env.ghprbTriggerAuthorEmail : env.ghprbActualCommitAuthorEmail
+}
+timeout(time: 30, unit: 'MINUTES') {
+  timestamps {
+    node("freshservice_frontend") {
+      stage("Checkout") {
+        cleanWs()
+        checkout scm
+      }
+
+      docker.image(docker_image).inside('--privileged') {
+        stage("Build") {
+          sh """#!/bin/bash
+            sudo -- sh -c "echo 127.0.0.1 localhost.freshservice-dev.com >> /etc/hosts"
+            sudo -- sh -c "echo tmpfs      /dev/shm      tmpfs   defaults,size=4g   0   0  >> /etc/fstab"
+            sudo mount -o remount /dev/shm
+            df -k | grep shm
+            ssh-keyscan -t rsa github.com >> ~/.ssh/known_hosts
+            cd frontend
+            source /root/.nvm/nvm.sh
+            npm install --save uglify-js
+          """
+        }
+        
+        stage("Run") {
+          Qunit: {
+            try {
+              sh """#!/bin/bash
+                cd frontend
+                source /root/.nvm/nvm.sh
+                COVERAGE=true npm test | tee -a "consoleText.txt"
+              """
+            } catch (e) {
+              echo 'Issue ' + e
+              currentBuild.result = "UNSTABLE"
+            } finally {
+              stage("Send Report") {
+                def numberOfCases = sh returnStdout: true, script: "grep '# tests ' frontend/consoleText.txt"
+                numberOfCases = numberOfCases.split(" ").collect().last()
+                def numberOfPassed = sh returnStdout: true, script: "grep '# pass ' frontend/consoleText.txt"
+                numberOfPassed = numberOfPassed.split(" ").collect().last()
+                def numberOfFailed = sh returnStdout: true, script: "grep '# fail ' frontend/consoleText.txt"
+                numberOfFailed = numberOfFailed.split(" ").collect().last().trim()
+                if(numberOfFailed.equals("0") == false) {
+                  currentBuild.result = "UNSTABLE"
+                }
+                mail_content += "<b>Build Link:</b> $env.BUILD_URL <br>"
+                mail_content += "<b>Total cases:</b> $numberOfCases <br>"
+                mail_content += "<b>Passed cases:</b> $numberOfPassed <br>"
+                mail_content += "<b>Failed cases:</b> $numberOfFailed <br>"
+                mail_content += "<b>Coverage Link:</b> $env.BUILD_URL/Frontend_20coverage <br>"
+                publishHTML([allowMissing: false, alwaysLinkToLastBuild: true, keepAll: true, reportDir: 'frontend/coverage', reportFiles: 'index.html', reportName: 'Frontend coverage', reportTitles: ''])
+                subject = "Freshservice frontend test build has ${currentBuild.currentResult} in your branch ($branch), Build No: $env.BUILD_NUMBER"
+                def emails = []
+                def keys_and_values = [:]
+                env.getEnvironment().each { environmentVariable ->
+                    keys_and_values[environmentVariable.key] = environmentVariable.value
+                }
+                def response = httpRequest acceptType: 'APPLICATION_JSON', customHeaders: [[name: 'Authorization', value: "token $githubPersonalToken"]], contentType: 'TEXT_HTML', ignoreSslErrors: true, url: env.REPO_URL+"pulls/$env.ghprbPullId/requested_reviewers"
+                def json_response = readJSON text: response.content
+                def users = json_response['users']
+                users.each { def user ->
+                  if(keys_and_values[user['login']] != null) {
+                    emails << keys_and_values[user['login']]
+                  }
+                }
+                echo "======> Reviewers Emails <======"
+                echo emails.toString()
+                emailTo += "," + emails.join(",")
+                emailext body: mail_content, mimeType: 'text/html', replyTo: emailTo, subject: subject, to: emailTo
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

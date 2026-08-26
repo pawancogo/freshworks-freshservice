@@ -1,0 +1,146 @@
+{{#if this.isSampleDashboard}}
+	<EmberWormhole @to="header-page-title-container">
+		<h1 class="page-heading">{{t "fs.dashboard.sample_dashboard.title"}}</h1>
+	</EmberWormhole>
+	<AppLayout::PageWrapper @class="dashboard dashboard-show" as |section|>
+		<section.title>
+			<div class="content-title-container flex f-align-center">
+				<ModuleDashboard::SampleDashboard @dismissBanner={{this.dismissSampleDashboardBanner}} />
+			</div>
+		</section.title>
+		<section.content class="dashboard-widgets-wrapper sample-db">
+			<ModuleDashboard::SampleDashboard::PreviewImage />
+			{{!-- Though a beacon is not necessary for a sample dashboard,
+						added it here since the deferred loading of legacy assets relies on it --}}
+			<InteractivityBeacon/>
+		</section.content>
+	</AppLayout::PageWrapper>
+{{else}}
+	{{#if this.canShowDashboardHeader}}
+		<ModuleDashboard::Header
+			@model				 = {{this.currentDashboard}}
+			@dashboardList = {{this.dashboardList}} >
+		</ModuleDashboard::Header>
+	{{else}}
+		<EmberWormhole @to="header-page-title-container">
+			<div class="dashboard-shimmer">
+				<div class="shimmer-loader-container">
+					<div class="shimmer-loader-item-fast line-short"></div>
+					<div class="shimmer-loader-item-fast line-medium"></div>
+				</div>
+			</div>
+		</EmberWormhole>
+	{{/if}}
+	<ModuleDashboard::YearInReviewBanner />
+	<ModuleDashboard::SysAdminBanner />
+	<AppLayout::PageWrapper @class="dashboard dashboard-show" as |section|>
+		<section.title>
+			<div class="content-title-container flex f-align-center">
+				{{!-- Having if checks to avoid CLS and load the info seamlessly --}}
+				{{#if (and this.visibleToValue (or this.isDefaultDashboard this.userName))}}
+					<div class="info-container flex f-align-center">
+						<div class="visibility flex f-align-center">
+							{{svg-jar "eye" role="img" aria-labelledby="visibleTo"}}
+							<span id="visibleTo" class="visible-label">
+								{{t (concat "fs.dashboard.team_dashboard.visibility." this.visibleLabelKey)}}:
+							</span>
+							<span class="visible-value">{{html-safe this.visibleToValue}}</span>
+						</div>
+						{{#if this.userName}}
+							<div class="updated-info">
+								{{html-safe (t "fs.dashboard.updated_info" name=this.userName date=(moment-format this.currentDashboard.updatedAt this.dateFormat))}}
+							</div>
+						{{/if}}
+					</div>
+				{{/if}}
+				<div class="btns-container flex">
+					<button type="button" class="btn btn-icon btn-ghost" {{on 'click' this.openActivitiesModal}}>
+						{{svg-jar 'activities'}}
+						<span class="btn-text">{{t 'fs.dashboard.activities'}}</span>
+					</button>
+					<div class="announcement-wrapper" id="announcement-wrapper"></div>
+				</div>
+			</div>
+		</section.title>
+
+		<section.content class="dashboard-widgets-wrapper">
+
+			<ModuleDashboard::TrialNotifier />
+			<ModuleDashboard::AnnouncementBanner />
+			{{#if this.isGridstackImported}}
+				<GridStack
+					class={{concat "grid-stack-animate grid-stack-" this.gridOptions.width}}
+					@options={{this.gridOptions}}
+					{{did-update this.onDashboardChange @dashboardId}}>
+					{{#each this.currentDashboardWidgets as |widget|}}
+						<GridStack::GridStackItem
+							@class="gridstack-widget"
+							@options={{hash
+								w=widget.width
+								h=widget.height
+								x=widget.x
+								y=widget.y
+								id=widget._uniq}}>
+
+							<div class="gridstack-widget--item dashboard-show {{dasherize widget.typeName}}">
+								{{#if widget.widgetData}}
+									{{component (concat 'module-dashboard/dashboard-widgets/widget-' (dasherize widget.typeName))
+										widget = widget
+										isEdit = false
+										currentDashboard = this.currentDashboard
+										isDefaultDashboard = this.isDefaultDashboard}}
+								{{else}}
+									<ModuleDashboard::DashboardWidgets::WidgetLayout
+										@widget = {{widget}}
+										@widgetBodyClass = "widget--loading"
+										@widgetFeatureAvailability = {{this.widgetFeatureAvailability}}
+										@isEdit = {{false}} as |widget|>
+										<widget.body>
+											{{#unless this.widgetFeatureAvailability}}
+												<div role="img" class="loading" aria-label="{{t 'fs.common.loading'}}"></div>
+											{{/unless}}
+										</widget.body>
+									</ModuleDashboard::DashboardWidgets::WidgetLayout>
+								{{/if}}
+							</div>
+						</GridStack::GridStackItem>
+					{{else}}
+						<div class="dashboard-empty-wrapper">
+							<img src="/a/assets/images/empty-states/no-widgets.svg" alt="" class="widget--empty-icon">
+							<div class="empty-state--content">
+								<h5>{{t 'fs.dashboard.empty_state.title'}}</h5>
+								<p>{{t 'fs.dashboard.empty_state.content'}}</p>
+							</div>
+						</div>
+					{{/each}}
+				</GridStack>
+			{{/if}}
+			<InteractivityBeacon/>
+		</section.content>
+	</AppLayout::PageWrapper>
+	{{#if this.isActivityOpen}}
+		<UiComponents::UiModal
+			@closeOnOutsideClick  = {{true}}
+			@closeOnEscape		  = {{true}}
+			@showSubmit			  = {{false}}
+			@showCancel			  = {{false}}
+			@toggleModal          = {{this.isActivityOpen}}
+			@modalTitle  		  = {{t 'fs.dashboard.activities'}}
+			@sideModalDirection   = {{"right"}}
+			@modalClassBindings   = {{"no-footer"}}
+			@defaultModal         = {{false}} as |modal|
+		>
+			<modal.header/>
+			<modal.body>
+				<AppComponents::Activities
+					@hasExport={{false}}
+					@groupByDate={{false}}
+					@uimodal = {{modal}}
+					@activityForModule = {{'dashboard'}}
+					@hasAutoRefresh = {{true}}
+					@perPage = {{30}}
+				/>
+			</modal.body>
+		</UiComponents::UiModal>
+	{{/if}}
+{{/if}}

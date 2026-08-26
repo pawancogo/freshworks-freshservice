@@ -1,0 +1,52 @@
+<%
+  client_autocomplete_field_id = 'client_autocomplete'
+  show_department_company_field = multi_account_msp_enabled? || Account.current.msp_enabled?
+  additional_client_search_params = { :include => 'portal,email_settings', :state => 'active' }
+%>
+<%= javascript_tag do %>
+  function clientsResultFormatter(id, clients) {
+    if(id === "<%= client_autocomplete_field_id %>") {
+      const mappedClients = jQuery('#client_form_field').val() || [];
+      const portalInfo = <%= (portal_object.slice(:id, :name, :portal_url) || {})&.to_json&.html_safe %>;
+      const defaultClientId = <%= Workspace::PRIMARY_WORKSPACE_DISPLAY_ID %>;
+      return clients.reduce((arrClients, item) => {
+        if(mappedClients.indexOf(item.id.toString()) > -1 || item.id === defaultClientId) {
+          return arrClients;
+        }
+        const client = Object.assign({}, item, { text: escapeHtml(item.name) });
+        // If a client has a dedicated portal, exclude it from search results.
+        // Also, if the user removes the dedicated client from its portal and searches again in the client autocomplete,
+        // it should remain searchable and not be disabled.
+        if(client.portal && client.portal.dedicated_client) {
+          client.disabled = !(mappedClients.indexOf(client.id.toString()) === -1 && +client.portal.id === +portalInfo.id);
+        }
+        client.tooltip = client.disabled ? "<%= t('admin.portal_settings.client_dedicated_tooltip').html_safe %>" : "";
+        arrClients.push(client);
+        return arrClients;
+      }, []);
+    }
+    return clients;
+  }
+<% end %>
+<% if show_department_company_field %>
+  <%=department_field%>
+<% elsif current_account.features_included?(:multiple_portals) %>
+  <div class="control-group">
+    <label class="control-label"><%= t("search.clients") %><span class='required_star'>*</span></label>
+    <div class="controls">
+      <div class="search-clients">
+        <%= render :partial => "/shared/autocomplete_client", locals: { :element_id => client_autocomplete_field_id, :element_name => 'portal_workspace_ids', 
+            :placeholder_text => t('admin.portal_settings.client_search_placeholder'), :allow_multiple => true, :params => additional_client_search_params } %>
+        <button type="button" id="client-add" class="btn ml12"><%= t("js_translations.add") %></button>
+      </div>
+      <%
+        portal_clients_ids = get_portal_workspaces(portal_object)&.pluck(:id) || []
+        portal_clients = options_for_select(portal_clients_ids, portal_clients_ids)
+      %>
+      <%= form.select :workspaces, portal_clients, { :include_blank => false, :include_hidden => false },
+                      { :required => true, :class=>"required", :multiple => true, :id => 'client_form_field',
+                        data: { msg: t('admin.portal_settings.client_select_error') } } %>
+    </div>
+  </div>
+  <div id="client_result_container"></div>
+<% end %>

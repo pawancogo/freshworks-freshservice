@@ -1,0 +1,213 @@
+<% content_for :helpcard do -%>
+  <div class="helpcard">
+      <%=t("integrations.salesforce.helptext").html_safe%>
+  </div>
+<%- end %>
+
+  <% method_type = (@action == "install") ? "post" : "put" %>
+<%= form_tag("/integrations/salesforce/#{@action}", :method => method_type, :class => "saleforce_install_form", :onsubmit => "return fillLabels()")  do %>
+  <div id="sticky_header" class="fixed-header">
+    <div class="installed_application_header">
+      <div class="pull-left">
+        <i class="icon-arrow-left"></i>
+        <a href="/integrations/applications"><%= t('integrations.back') %></a>
+      </div>
+    </div>
+    <div class="pull-right buttons_container">
+       <%= link_to t('back'), {:controller => 'applications', :action => 'index'}, :class => "btn" %>
+        <%= submit_tag t('update'), :class => "btn btn-primary" %>
+    </div>
+    <div class="clear"></div>
+  </div>
+  <h3 class="lead"><%=t("integrations.salesforce.form.salesforce_settings")%></h3>
+
+   <% default_fields = ["Name"]%>
+    <ul class="ui-form">
+    <li class="inline-field">
+      <label class="caption">
+        <div class="logo application-logo-salesforce"></div>
+        <div class="logo info-data">
+          <%=t('integrations.salesforce.desc')%>
+        </div>
+      </label>
+      <div class="salesforce-wrapper">
+      <% divider_class = "hidden" %>
+        <% if current_account.features?(:salesforce_sync) %>
+          <% divider_class = "" %>
+          <div class="ticket_sync">
+            <% sync_checked = false%>
+            <%unless @installed_app.blank? %>
+              <% installed_sync_checked = @installed_app.configs_salesforce_sync_option %>
+              <% sync_checked = installed_sync_checked.to_bool if installed_sync_checked.present? %>
+            <%end%>
+            
+            <%= check_box(:salesforce_sync_option, "value", :checked => sync_checked) %>
+            <%= content_tag(:span, "Sync tickets to salesforce", :class => 'sync-ticket') %>
+          </div>  
+        <% end%>
+        <div>
+          <% if current_account.reauth_salesforce_app? && @installed_app.present? && !(@installed_app[:configs][:inputs]['reoauth_status'] == 'v1') %>
+            <% oauth_url = @installed_app.oauth_url({ account_id: current_account.id }, @installed_app[:configs][:inputs]["app_name"]) %>
+            <div class = 'setup_oauth_button'>
+              <a class = 'btn btn-primary' title='Re-Authorise Salesforce account' href="<%= oauth_url %>"><%=t("integrations.setup_oauth")%></a>
+            </div>
+          <%end%>
+        </div>
+        <div class="contact-fields"> 
+          <h3 class="leftselect2"><%=t("integrations.salesforce.form.contact")%></h3>
+          <div id='sfcontacts'>
+            <span>
+              <div id="contactslist">
+                <ul>
+                  <%selected_fields = default_fields.collect{|x| x} %>
+                  <%unless @installed_app.blank? %>
+                    <%selected_fields.push(@installed_app.configs_contact_fields.split(",").collect!{ |x| next if  default_fields.include?(x);
+                       x
+                      })%>
+                  <%end%>
+                </ul>
+              </div>
+              <!--select_tag input for selected fields is considering it as string if we directly pass the array object. Hence this workaround to convert it at runtime -->
+              <%data =selected_fields.join(",").html_safe%>
+              <% contact_fields = @salesforce_config['contact_fields'] %>
+              <% # order the fields in such a way so that default fields come at the top
+                contact_fields_list = []
+                if contact_fields.present?
+                  default_fields.each { |field| contact_fields_list.push([contact_fields[field],field]) } 
+                  @salesforce_config['contact_fields'].keys.collect{|field|
+                    contact_fields_list.push([contact_fields[field],field]) if not default_fields.include?(field); 
+                  }
+                end
+              %>
+              <%=hidden_field_tag :contact_labels %>
+              <%= select_tag :contacts, 
+                      options_for_select(contact_fields_list,data.split(",")), { :multiple => true, :class => "select2-fields int-select","data-placeholder" => " "} %> <!-- space in placeholder to add an empty option -->
+            </span>
+          </div>
+        </div>
+        <div class="lead-fields">
+          <h3><%=t("integrations.salesforce.form.lead")%></h3>   
+          <div id="sfleads">
+            <span>
+            <div id="leadslist">
+                  <ul>
+                    <%selected_lead_fields = default_fields.collect{|x| x} # use a copy to not change default fields %>
+                  <%unless @installed_app.blank? %>
+                  <%selected_lead_fields.push(@installed_app.configs_lead_fields.split(",").collect!{ |x| next if default_fields.include?(x);
+                   x
+                   })%>
+                  <%end%>
+                  </ul>
+            </div>
+            <%data =selected_lead_fields.join(",").html_safe%>
+            <% lead_fields = @salesforce_config['lead_fields'] %>
+            <% # order the fields in such a way so that default fields come at the top
+              lead_fields_list = []
+              if lead_fields.present?
+                default_fields.each { |field| lead_fields_list.push([lead_fields[field],field]) } 
+                @salesforce_config['lead_fields'].keys.collect{|field|
+                  lead_fields_list.push([lead_fields[field],field]) if not default_fields.include?(field); 
+                }
+              end
+              %>
+            <%=hidden_field_tag :lead_labels %>
+            <%= select_tag :leads, 
+                      options_for_select(lead_fields_list,data.split(",")),{:multiple=>true, :class=>"select2-fields int-select","data-placeholder" => " "} %><!-- space in placeholder to add an empty option -->
+                </span>
+          </div>
+        </div>
+        <div class="account-fields"> 
+          <h3 class="leftselect2"><%=t("integrations.salesforce.form.account")%></h3>
+          <div id='sfaccounts'>
+            <span>
+              <div id="accountslist">
+                <ul>
+                  <%selected_fields = default_fields.collect{|x| x} %>
+                  <%unless @installed_app.blank? %> 
+                    <%config_account_fields = @installed_app.configs[:inputs]['account_fields'] ? @installed_app.configs[:inputs]['account_fields'] : ""%>
+                    <%selected_fields.push(config_account_fields.split(",").collect!{ |x| next if  default_fields.include?(x);
+                       x
+                      })%>
+                  <%end%>
+                </ul>
+              </div>
+              <!--select_tag input for selected fields is considering it as string if we directly pass the array object. Hence this workaround to convert it at runtime -->
+              <%data =selected_fields.join(",").html_safe%>
+              <% account_fields = @salesforce_config['account_fields'] %>
+              <% # order the fields in such a way so that default fields come at the top
+                account_fields_list = []
+                if account_fields.present?
+                  default_fields.each { |field| account_fields_list.push([account_fields[field],field]) } 
+                  @salesforce_config['account_fields'].keys.collect{|field|
+                    account_fields_list.push([account_fields[field],field]) if not default_fields.include?(field); 
+                  }
+                end
+              %>
+              <%=hidden_field_tag :account_labels %>
+              <%= select_tag :accounts, 
+                      options_for_select(account_fields_list,data.split(",")), { :multiple => true, :class => "select2-fields int-select","data-placeholder" => " "} %> <!-- space in placeholder to add an empty option -->
+            </span>
+          </div>
+        </div>
+      </div>
+    </li>
+    </ul>
+
+  <%end%>
+
+
+
+<script type="text/javascript">
+
+function fillLabels(){
+   var selectedValues = []; 
+   var leadValues =[];   
+   var accountValues =[];   
+    jQuery("#contacts :selected").each(function(){
+        selectedValues.push(jQuery(this).text()); 
+    });
+    jQuery('#contact_labels').val(selectedValues);
+
+    jQuery("#leads :selected").each(function(){
+        leadValues.push(jQuery(this).text()); 
+    });
+    jQuery('#lead_labels').val(leadValues);
+
+    jQuery("#accounts :selected").each(function(){
+        accountValues.push(jQuery(this).text()); 
+    });
+    jQuery('#account_labels').val(accountValues);
+    return true;
+}
+
+
+jQuery(document).ready(function(){
+  setTimeout(function(){
+        jQuery("#contacts").select2({maximumSelectionSize: 10,removeOptionOnBackspace:false})
+        jQuery("#leads").select2({maximumSelectionSize: 10,removeOptionOnBackspace:false})
+        jQuery("#accounts").select2({maximumSelectionSize: 10,removeOptionOnBackspace:false})
+        jQuery("#sfcontacts ul .select2-search-choice div").each(function(index,element){
+        value = jQuery(element).text();
+        if(value =="Full Name"){
+          jQuery(element).next("a").remove();
+        }
+      });
+
+    jQuery("#sfleads ul .select2-search-choice div").each(function(index,element){
+    value = jQuery(element).text();
+    if(value =="Full Name"){
+      jQuery(element).next("a").remove();
+    }
+    });
+    jQuery("#sfaccounts ul .select2-search-choice div").each(function(index,element){
+    value = jQuery(element).text();
+    if(value =="Account Name"){
+      jQuery(element).next("a").remove();
+    }
+  });
+  }, 500);
+});
+  //setting the Name as default field(can't be removed.)
+ 
+
+</script>

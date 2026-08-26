@@ -1,0 +1,189 @@
+<div class="search_filter_content">
+  <a id="task_modal_close" class="ficon-close tooltip" href="#" title="<%= t('project_tasks.sidepane.close') %>"></a>
+  <% non_val_arr = [] %>
+  <h5 class="current_page_lead">
+    <span><%= t("filter") %></span>
+    <a href="#" id="search_clear"><%= t("search.clear_all") %></a>
+  </h5>
+  <div id="search_filter_body">
+    <form id="FilterOptions" action="#">
+      <input type="hidden" name="data_hash" value="" />
+      <input type="hidden" name="term" value="" />
+    </form>
+    <% 
+      # Determine device42 type from action
+      device42_type = case params[:action]
+                     when 'device_filters', 'devices'
+                       'device'
+                     when 'asset_filters', 'assets'
+                       'asset'
+                     when 'resource_filters', 'resources'
+                       'resource'
+                     when 'software_component_filters', 'software_components'
+                       'softwarecomponent'
+                     when 'business_service_filters', 'business_services'
+                       'businessservice'
+                     when 'application_group_filters', 'application_groups'
+                       'applicationgroup'
+                     when 'application_component_filters', 'application_components'
+                       'applicationcomponent'
+                     else
+                       'device'
+                     end
+      
+      # Get filter options for the specific Device42 type
+      filter_options = device42_show_options(device42_type)
+    %>
+    <% filter_options.each_with_index do |c_hash, i| %> 
+      <%
+        # Determine container type based on field configuration (following ticket search pattern)
+        if c_hash[:name] == 'requesters'
+          container = "requester"
+        elsif c_hash[:condition].eql?(:workspace_id)
+          container = 'workspace'
+          workspaces = Workspace.dropdown_choices_by_privilege(:view_ci)
+          if workspaces.length > 1
+            workspaces.insert(0, [CustomTranslate.by_strategy('js_translations.workspace.all_workspaces'), Workspace::GLOBAL_WORKSPACE_DISPLAY_ID, { 'data-logo-url' => AssetHelper.cdn_url('workspace/all-workspaces.svg'), 'data-logo-present' => true, 'data-logo-id' => '' }])
+          end
+          c_hash[:options] = workspaces
+        else
+          container = c_hash[:container] || "multi_select"
+        end
+      %>
+      <%=
+        if container == 'text' || (c_hash[:options] && !c_hash[:options].blank?)
+          content_tag :div,{ :id          => "div_ff_#{c_hash[:condition]}", 
+                                :class       => "ff_item #{ i < 5 || !(@current_options && @current_options[c_hash[:condition].to_s].to_s.split(",").blank?) ? 'show':'hide'}", 
+                                :condition   => c_hash[:condition],
+                                :container   => container } do %>
+                   <% if !(i < 5 || !(@current_options && @current_options[c_hash[:condition].to_s].to_s.split(",").blank?))
+              non_val_arr << [ get_device42_field_label(c_hash).html_safe.capitalize, c_hash[:condition]]
+                  end %>    
+
+                <h4 class="title"><%= get_device42_field_label(c_hash).html_safe.capitalize %></h4>
+                <%= render :partial => "/helpdesk/tickets/containers/#{container}", :locals => { 
+                      :custom_translation => true, 
+                      :container => container, 
+                      :options => c_hash[:options], 
+                      :name => c_hash[:name], 
+                      :selected_val => (@current_options && @current_options[c_hash[:condition].to_s].to_s.split(",")) || [], 
+                      :field_id => c_hash[:field_id], 
+                      :nested_fields => c_hash[:nested_fields], 
+                      :current_options => @current_options || {}, 
+                      :c_hash => c_hash} %>
+          <% end
+          end 
+      end %>
+    <% hide_class = "hidden" %>
+    <% unless non_val_arr.blank? %>
+      <%= select_tag :more_options, "<option></option>".html_safe << options_for_select(non_val_arr), :class =>"select2 hide","data-placeholder" => t('problem_fields.choose_field') %> 
+      <% hide_class = "" %>
+    <% end %>
+    <div id="more" class="<%=hide_class%>"><i class="ficon-plus-0"></i><a><%= t('search.add_filter') %></a></div>
+  </div>
+  <div id="search_filter_footer">
+    <a href="#" class="btn" id="filter_cancel"><%= t("cancel") %></a>
+    <a href="#" class="btn btn-primary" id="filter_submit"><%= t("apply") %></a>
+  </div>
+</div>
+
+<%= javascript_tag do%>
+  jQuery(document).ready(function(){
+    var query_hash = $A();
+    
+    function getDevice42FilterData(){
+      query_hash = $A();
+      
+      jQuery("div.ff_item").map(function () {
+        var condition = this.getAttribute("condition"),
+            container = this.getAttribute("container");
+        var value;
+        
+        if(container === "multi_select") {
+          value = jQuery(this).find('select[multiple]').val() || [];
+        }
+        else if(container === "workspace"){
+          value = jQuery('#workspace_id').val() || '';
+        }
+        else if(container === "requester") {
+          value = jQuery('#requester_filter').val() || jQuery(this).find('input[name="requester_id"]').val() || '';
+        }
+        else if(container === "text") {
+          value = jQuery(this).find('input[type="text"]').val() || '';
+        }
+        
+        if(value && (value.length || value !== '')) {
+          var query_params_obj = {};
+          query_params_obj[condition] = value.toString();
+          query_hash.push(query_params_obj);
+        }
+      });
+      
+      jQuery("#FilterOptions input[name=page]").val(1);
+    }
+
+    function refresh_device42_results() {
+      getDevice42FilterData();
+      jQuery("#FilterOptions input[name=data_hash]").val(query_hash.fs_toJSON()).trigger("change"); 
+    }
+
+    jQuery("#search_clear").on("click",function(){
+      jQuery("#search_filter_body .ff_item.show select").select2("val", "");
+      jQuery("#search_filter_body .ff_item.show input[type='text']").val("");
+    });
+    
+    jQuery('#more_options').on("change", function(event){
+      var target = jQuery('.ff_item.show:last');
+      if(!target.length){
+        target = jQuery('#FilterOptions');
+      }
+      var condition_id = jQuery(this).val();
+      var filterElement = jQuery("[condition='"+ condition_id +"']");
+      target.after(filterElement);
+      filterElement.addClass('show').removeClass('hide').find('div:first').show();
+      
+      if(condition_id === "requester_id"){
+          jQuery('#s2id_requester_filter .select2-input').mousedown();
+      }
+      else{
+          jQuery("[condition='"+ condition_id +"'] .select2").select2('open');
+      }
+      
+      jQuery(this).find('option:selected').remove();
+      jQuery(this).select2("val", "");
+      jQuery('#s2id_more_options').removeClass("show");
+      if(jQuery(this).find('option').length === 1){
+          jQuery('#more').css("visibility","hidden");
+      }
+    });
+
+    jQuery('#more').on('click', function(){
+        jQuery('#s2id_more_options').addClass("show");
+        jQuery('#more_options').select2('open');
+    });
+
+    jQuery(".filter_item").bind("change", function(){
+      refresh_device42_results();
+    });
+
+    //Timeout given to override global select call
+    setTimeout(function(){
+      jQuery('#more_options').select2({
+          minimumResultsForSearch: 1         
+      });
+    }, 1000);
+
+    getDevice42FilterData();
+    jQuery("#FilterOptions input[name=data_hash]").val(query_hash.fs_toJSON());
+    jQuery("#FilterOptions input[name=term]").val(jQuery("#sticky_header .search_head .search-input").val());
+
+    window.getFilterData = getDevice42FilterData;
+    window.refresh_tickets = refresh_device42_results;
+    
+    <% if Workspace.multi_workspace_mode? %>
+       setTimeout(function(){
+        ItilUtil.redefineWsSelect2("#Workspace");
+       }, 0);
+    <% end %>
+  });
+<% end %>

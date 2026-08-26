@@ -1,0 +1,137 @@
+<div class="ember-form">
+	<FormFor
+		{{on "keydown" this.preventEnterImplicitSubmitWhenDisabled}}
+		data-test-id="role-form"
+		@object={{this.modelSchema}}
+		@submit={{perform this.createRole this.modelSchema}}
+		@update={{this.update}} as |f|>
+
+		<div class="form-fields">
+			{{f.text-field "name"
+				required=true
+				label=(t "fs.roles.name")
+				autocomplete="off"
+				disabled=@readOnly
+			}}
+
+			{{f.textarea-field "description"
+				label=(t "fs.common.description")
+				placeholder=(t (concat 'fs.roles.' (concat @type '_role_desc_placeholder')))
+				disabled=@readOnly
+			}}
+
+			<StickyElement @top={{this.stickyTop}} @class="permissions-wrapper">
+				<h3 class="title pt16">{{t 'fs.roles.permissions'}}</h3>
+
+				<div class="flex privileges">
+					{{#if (eq @type 'agent')}}
+						<div class="privileges-nav-wrapper">
+							<ul class="nav-tabs privilege-nav-tab" role="navigation">
+								{{#each this.modules as |module|}}
+									<li title={{t (concat "fs.roles.modules." module)}} data-test-id="nav-{{module}}" class="module {{if (eq this.activeTab module) 'active'}}">
+										<button type="button" {{on "click" (fn (mut this.activeTab) module)}} class="btn btn-link ellipsis">{{t (concat "fs.roles.modules." module)}}</button>
+									</li>
+								{{/each}}
+							</ul>
+						</div>
+					{{/if}}
+					<div class="privileges-tab-content {{@type}}-privileges">
+						{{#each this.modulePrivileges as |module|}}
+							<div id="{{module.id}}" class="privilege-tab-items {{unless (eq this.activeTab module.id) 'hide'}}">
+								{{#if module.info_banner}}
+									{{#if (eq module.id 'freddy_ai')}}
+										{{#if (and this.currentAccount.isFreddyCopilotEnabled (not this.isSandboxAccount))}}
+											{{#if (gt this.currentAccount.freddyCopilotLicenseCount 0)}}
+												<UiComponents::Alerts @type="info" @icon="circle-info">
+													{{this.freddyCopilotLicenseCountText}}
+												</UiComponents::Alerts>
+											{{/if}}
+										{{/if}}
+									{{else}}
+										<UiComponents::Alerts @type="info" @icon="circle-info">
+											{{t (concat 'fs.roles.group_permission_msg.' module.id)}}
+										</UiComponents::Alerts>
+									{{/if}}
+								{{/if}}
+								{{#if module.warning_banner}}
+									<UiComponents::Alerts
+										@type="warning" @icon="circle-warning">
+										{{t (concat 'fs.roles.warnings.' module.id)}}
+									</UiComponents::Alerts>
+								{{/if}}
+								<h5 class="user-type bold pb4">{{t (concat 'fs.roles.' (concat @type '_user_can'))}}</h5>
+								<Admin::Roles::Form::Privileges @parent={{module}} @form={{f}}  @showInfoMap={{if (has-temp-feature "er_report_manage_access") this.showInfoMap null}} />
+							</div>
+						{{/each}}
+					</div>
+				</div>
+			</StickyElement>
+		</div>
+
+		<EmberWormhole @to={{@buttonsTargetId}}>
+			<button
+				type="button"
+				class="btn role-form-cancel"
+				data-test-id="role-form-cancel"
+				{{on "click" this.cancelForm}}>
+				{{t "fs.form.button.cancel"}}
+			</button>
+			{{#if (has-temp-feature "er_restrict_empty_role")}}
+				<span class="role-form-submit-tooltip-root">
+					<f.submit class="btn btn-primary {{unless @readOnly 'pointer-events-auto'}} {{if (or @readOnly this.isSubmitButtonDisabled) 'disabled'}}" data-test-id="role-form-submit" id="role-form-submit-btn">
+						{{#if (eq this.page 'edit')}}
+							{{t "fs.common.update"}}
+						{{else}}
+							{{t "fs.common.save"}}
+						{{/if}}
+					</f.submit>
+					{{#if this.isSubmitButtonDisabled}}
+						<EmberTooltip
+							@event="hover"
+							@targetId="role-form-submit-btn"
+							@side="bottom"
+							@tooltipClass="role-form-submit-tooltip"
+							@text={{t "fs.roles.submit_disabled_tooltip"}}
+						/>
+					{{/if}}
+				</span>
+			{{else}}
+				<f.submit class="btn btn-primary {{if @readOnly 'disabled'}}" data-test-id="role-form-submit">
+					{{#if (eq this.page 'edit')}}
+						{{t "fs.common.update"}}
+					{{else}}
+						{{t "fs.common.save"}}
+					{{/if}}
+				</f.submit>
+			{{/if}}
+		</EmberWormhole>
+
+	</FormFor>
+</div>
+
+{{#if this.dependentPrivilege.showPrompt}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick	= {{false}}
+		@toggleModal			= {{this.dependentPrivilege.showPrompt}}
+		@modalTitle				= {{t "fs.common.confirm"}}
+		@showCancel				= {{false}}
+		@showSubmit				= {{false}}
+		@closeOnEscape			= {{false}}
+		@modalClassBindings = 'dependent-privilege-prompt'
+		@defaultModal			= {{false}} as |modal| >
+		<modal.header/>
+		<modal.body>
+			{{t (concat "fs.roles." this.dependentPrivilege.message)}}
+		</modal.body>
+		<modal.footer>
+			<button type="button" class="btn"
+				{{on 'click' this.retainExistingPrivilege}}>
+				{{t "fs.common.cancel"}}
+			</button>
+			<button type="button" class="btn btn-primary"
+				{{on 'click' this.updateDependentPrivilege}}>
+				{{t "fs.common.proceed"}}
+			</button>
+		</modal.footer>
+	</UiComponents::UiModal>
+{{/if}}

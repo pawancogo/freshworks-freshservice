@@ -1,0 +1,360 @@
+<div class="set-conditions-body">
+	<div class="select-item-type">
+		<FormFields::RadioGroup
+			@optionValuePath = 'value'
+			@optionLabelPath = 'label'
+			@options = {{@moveItemOptions}}
+			@propertyName = "item_type"
+			@object = {{@moveItemObj}}
+			@formScope = {{null}}
+			@fieldClasses = "move-item-radio-group"
+			data-test-id="move-item-type"
+			@update={{@updateMoveItem}}
+		/>
+	</div>
+	<div class="select-workspace-container">
+		<h3 class="subsection-title mb16">
+			{{t "fs.workspaces.migrate.set_conditions.workspace_selection"
+				item_type=(lowercase @moveItemString)
+			}}
+		</h3>
+		<Admin::ModuleWorkspaces::Migrate::MigrateSelector
+						@sourceOptions={{@sourceWorkspaces}}
+						@selectedSourceOption={{@sourceWorkspace}}
+						@setTargetOption={{@setTargetWorkspace}}
+						@targetOptions={{@targetWorkspaces}}
+						@selectedTargetOption={{@targetWorkspace}}
+						@setSourceOption={{null}}
+						@sourceLabel="fs.workspaces.primary_workspace"
+						@targetLabel="fs.common.target_workspace"
+						@isTargetMandatory={{true}}
+						@isSourceDisabled={{true}}
+						@sourcePlaceholder="fs.workspaces.migrate.select_source_workspace"
+						@targetPlaceholder="fs.workspaces.migrate.select_target_workspace"
+						@sourceSelectorClass="source-workspace-select"
+						@targetSelectorClass="target-workspace-select"
+		/>
+	</div>
+	<div class="specify-conditions-section">
+		<h3 class="subsection-title mb8">
+			{{t "fs.workspaces.migrate.set_conditions.specify_conditions"
+				item_type=(lowercase @moveItemString)
+			}}
+		</h3>
+		<UiComponents::ConditionsFilterContainer
+						@isInitiallyOpen={{@isInitiallyOpen}}
+						@onFormSubmit={{@onFormSubmit}}
+						@onAddCondition={{@onAddCondition}}
+						@isRuleAddDisabled={{@isRuleAddDisabled}}
+						@addButtonText={{t "fs.ams.rules.add_condition"}}
+						@fields={{@fields}}
+						@onDeleteCondition={{@onDeleteCondition}}
+						@showChippedDropdown={{true}}
+						@nameRemainingChoices={{@nameRemainingChoices}}
+						@onNameChoiceUpdate={{@onNameChoiceUpdate}}
+						@conditionRemainingChoices={{@conditionRemainingChoices}}
+						@onConditionChoiceUpdate={{@onConditionChoiceUpdate}}
+						@ruleConditionInitiallyOpened={{@ruleConditionInitiallyOpened}}
+						@onConditionDropDownOpen={{@onConditionDropDownOpen}}
+						@formData={{@formData}}
+						@updateFieldValue={{@updateFieldValue}}
+						@dateUpdate={{@dateUpdate}}
+						@updateSelectChoice={{@updateSelectChoice}}
+						@autoCompleteUpdateHandler={{@autoCompleteUpdateHandler}}
+						@selectedKeyChoice={{@selectedKeyChoice}}
+						@ruleNameInitiallyOpened={{@ruleNameInitiallyOpened}}
+						@onApplyFilter={{@onApplyFilter}}
+						@isApplyEnabled={{@isApplyEnabled}}
+						@applyText={{t "fs.form.button.save_and_filter"}}
+						@chippedDropdownLabel={{@itemFieldsLabel}}
+						@hasConditionalSeparator={{true}}
+						@separatorText={{uppercase (t "fs.common.and")}}
+		/>
+	</div>
+	{{#if @isFilterResultsLoading}}
+		<UiComponents::Shimmer
+						@customClassNames=""
+						@isLoading={{true}}
+						@count={{1}}
+						@type="ticket-filtered-card"/>
+	{{else}}
+		{{#if @filterResult}}
+			<div class="applied-filter-results-container{{if @showMaxMigrateLimitWarning ' exceed-warning' ''}}">
+				<UiComponents::Alerts @type="{{if @showMaxMigrateLimitWarning 'warning' 'info'}}"
+															@iconClass="ember-svg size-16" @icon="circle-info">
+					<div class="applied-filter-information">
+						<span class="applied-filter-information-msg">
+							{{t "fs.workspaces.migrate.set_conditions.filtered_count"
+								item_type=@moveItemString
+							}}: <b>{{@filterResult.filtered}}</b>
+						</span>
+						<span class="applied-filter-information-date">
+							{{t "fs.common.date.time"}}: <b>{{get-date-time @filterResult.filteredAt 'dateTimeAtWithoutSecsAt'}}</b>
+						</span>
+					</div>
+				</UiComponents::Alerts>
+			</div>
+		{{/if}}
+	{{/if}}
+	{{#if @showMaxMigrateLimitWarning}}
+		<UiComponents::Alerts @class="max-limit-warning mt0 mb0" @type="warning" @iconClass="ember-svg" @icon="circle-warning">
+			{{html-safe (t "fs.workspaces.migrate.max_mapping_limit_warning"
+				item_type=(lowercase @moveItemString)
+			)}}
+		</UiComponents::Alerts>
+	{{/if}}
+	<UiComponents::UiModal
+					@toggleModal= {{@isFieldsMissingModalOpen}}
+					@submitText={{t "fs.common.proceed"}}
+					@submitAction={{@submitWithFieldsMissing}}
+					@confirmModal={{false}}
+					@defaultModal={{false}}
+					@cancelText={{t "fs.common.cancel"}}
+					@closeOnOutsideClick={{@closeFieldsMissingModal}}
+					@sideModalDirection={{"right"}}
+					@dialogClass="migrate-ws-modal fields-missing-modal"
+	as |modal|
+	>
+		<modal.header>
+			<h2 class="title fields-missing-modal-title">
+				{{t "fs.common.attention"}}
+			</h2>
+		</modal.header>
+		<modal.body>
+			<div data-test-id="impact-warning-alert" class="ember-badge ember-badge-error">
+				{{svg-jar "alert"}}
+				{{t "fs.workspaces.migrate.impact_warning"}}
+			</div>
+			{{#if @showUnresolvedTicketWarning}}
+				<div class="unresolved-tickets-impact-container mt24">
+					<div class="title-normal bold" data-test-id="unresolved-tickets-impact">
+						{{t "fs.workspaces.migrate.unresolved_tickets_impact.title"}}
+					</div>
+					<ul class="impact-list sub-list list-style-disc ml24 mt12 mb12">
+						{{#each (range 1 5) as |index|}}
+							{{#if (or (not (eq index 3)) (and (eq index 3) (not @targetWorkspace.isITWorkspace)))}}
+								<li class="mb16">
+									{{html-safe (t (concat "fs.workspaces.migrate.unresolved_tickets_impact.point" index)) }}
+								</li>
+							{{/if}}
+						{{/each}}
+						{{#if @showOncallTicketWarning}}
+							<li class="mb16">
+								{{html-safe (t "fs.workspaces.migrate.unresolved_tickets_impact.point5")}}
+							</li>
+						{{/if}}
+					</ul>
+					<a class="mt24 semi-bold" rel="noopener noreferrer" target="_blank"
+						href="https://support.freshservice.com/en/support/solutions/articles/50000009671-workspace-organizer-usage-playbook#STEP-3%3A%C2%A0Moving-tickets-and-tasks">
+						{{t "fs.workspaces.migrate.unresolved_tickets_impact.link_text"}}
+					</a>
+				</div>
+			{{/if}}
+			{{#if (or (gt @missingFields.ticket_fields.length 0) (gt @missingFields.sr_fields.length 0))}}
+				<div class="title-normal bold mt24" data-test-id="fields-not-present-title">
+					{{t "fs.workspaces.migrate.field_not_present.title"}}
+				</div>
+				<div class="text-content">
+					{{t "fs.workspaces.migrate.field_not_present.part1" to=@targetWorkspace.name}}
+				</div>
+				<div class="text-content">
+					{{t "fs.workspaces.migrate.field_not_present.part2" to=@targetWorkspace.name}}
+				</div>
+			{{/if}}
+			<UiComponents::UiCollapsible as |accordion|>
+				<Admin::ModuleWorkspaces::Migrate::SetConditions::ValidationListPanel
+								@accordion={{accordion}}
+								@accordionItemClasses="ticket-fields-validation-panel"
+								@heading="fs.workspaces.migrate.ticket_fields"
+								@isPrevalidating={{@isPrevalidating}}
+								@fields={{@missingFields.ticket_fields}}
+								@expandOnInit={{true}}
+				/>
+				<Admin::ModuleWorkspaces::Migrate::SetConditions::ValidationListPanel
+								@accordion={{accordion}}
+								@accordionItemClasses="service-item-fields-validation-panel"
+								@heading="fs.workspaces.migrate.service_item_fields"
+								@isPrevalidating={{@isPrevalidating}}
+								@fields={{@missingFields.sr_fields}}
+								@expandOnInit={{true}}
+				/>
+			</UiComponents::UiCollapsible>
+			{{#unless @targetWorkspace.isITWorkspace}}
+				<div class="impact-alert ticket-assoc-alert mt8">
+					<div class="impact-alert-title bold title-normal">{{t "fs.workspaces.migrate.impact_on_associations" }} </div>
+					<div class="impact-alert-body">
+						{{t "fs.workspaces.migrate.impact_on_association_description" to=@targetWorkspace.name type=@missingFields.destination_incident_type}}
+					</div>
+				</div>
+			{{/unless}}
+			{{#if (or (gt @missingFields.ticket_fields_diff.length 0) (gt @missingFields.service_item_diff.length 0))}}
+				<div class="impact-alert field-names-updated-alert mt24">
+					<div class="impact-alert-title bold title-normal">
+						{{t "fs.workspaces.migrate.field_name_impact"}}
+					</div>
+					<div class="impact-alert-body">
+						{{t "fs.workspaces.migrate.field_name_impact_description" to=@targetWorkspace.name}}
+					</div>
+				</div>
+				<Admin::ModuleWorkspaces::Migrate::SetConditions::FieldNamesDiff
+					@ticketFields={{@missingFields.ticket_fields_diff}}
+					@serviceItems={{@missingFields.service_item_diff}}
+				/>
+			{{/if}}
+		</modal.body>
+		<modal.footer/>
+	</UiComponents::UiModal>
+	<UiComponents::UiModal
+		@toggleModal={{@isMoveTaskModalOpen}}
+		@submitText={{t "fs.workspaces.migrate.move_tasks.heading"}}
+		@submitAction={{@onClickMoveTasks}}
+		@confirmModal={{false}}
+		@defaultModal={{false}}
+		@cancelText={{t "fs.common.cancel"}}
+		@closeOnOutsideClick={{@closeMoveTaskModal}}
+		@sideModalDirection="right"
+		@dialogClass="move-task-modal"
+		@modalTitle={{t "fs.common.confirm_move"}}
+		as |modal|
+	>
+		<modal.header />
+		<modal.body>
+			<div class="move-task-modal-container">
+				<ul class="sub-list list-style-disc ml24">
+					<li class="mb16">{{t "fs.workspaces.migrate.move_tasks.points.point1"  workspace_name=@targetWorkspace.name}}</li>
+					<li class="mb16">{{t "fs.workspaces.migrate.move_tasks.points.point2"  workspace_name=@targetWorkspace.name}}</li>
+					<li>
+						{{t "fs.workspaces.migrate.move_tasks.points.point3"}}
+						<ul class="sub-list list-style-disc ml24 mt16">
+							<li class="mb16">{{t "fs.workspaces.migrate.move_tasks.points.point3_subpoints.point1"}}</li>
+							<li>{{t "fs.workspaces.migrate.move_tasks.points.point3_subpoints.point2" to=@targetWorkspace.name}}</li>
+						</ul>
+					</li>
+					<li class="mt16 list-style-none">{{t "fs.workspaces.migrate.move_tasks.points.note"}}</li>
+				</ul>
+			</div>
+		</modal.body>
+		<modal.footer />
+	</UiComponents::UiModal>
+	<UiComponents::UiModal
+		@backAction={{@onBackButtonClickInFinalConfirmation}}
+		@backButtonText={{t "fs.common.back"}}
+		@cancelConfirmation={{false}}
+		@cancelText={{t "fs.common.cancel" }}
+		@canShowBackButton={{true}}
+		@closeOnOutsideClick={{@closeFinalMigrationConfirmModal}}
+		@confirmModal={{false}}
+		@defaultModal={{false}}
+		@dialogClass="migrate-ws-modal confirm-migration-modal"
+		@modalTitle={{t "fs.common.confirm_move" }}
+		@sideModalDirection={{"right"}}
+		@submitAction={{@submitWithFinalConfirmation}}
+		@submitText={{t "fs.workspaces.migrate.final_migration_confirmation.initiate_migration" }}
+		@toggleModal={{@confirmMigrationModalOpen}} as |modal|
+	>
+		<modal.header/>
+		<modal.body>
+			<div class="initiate-migration-warning warning-badge-container">
+				<div class="initiate-migration-information">
+					<div class="mb16">
+						{{t "fs.workspaces.migrate.final_migration_confirmation.info" to=@targetWorkspace.name}}
+					</div>
+					<div class="mb16">
+						<div class="bold mb10">{{t "fs.workspaces.migrate.final_migration_confirmation.pre_move_checklist.title"}}</div>
+						<ul class="sub-list list-style-disc ml24">
+							{{#each (range 1 3) as |index|}}
+								<li class="mb16">{{t (concat "fs.workspaces.migrate.final_migration_confirmation.pre_move_checklist.point" index) to=@targetWorkspace.name}}</li>
+							{{/each}}
+						</ul>
+					</div>
+					<div>
+						<div class="bold mb10">{{t "fs.workspaces.migrate.final_migration_confirmation.not_move_message.title"}}</div>
+						<div>
+							{{t "fs.workspaces.migrate.final_migration_confirmation.not_move_message.point0"}}
+							<ul class="sub-list list-style-disc ml24">
+								<li>{{t "fs.workspaces.migrate.final_migration_confirmation.not_move_message.point1"}}</li>
+								<li>{{t "fs.workspaces.migrate.final_migration_confirmation.not_move_message.point2" to=@targetWorkspace.name}}</li>
+								<li>{{t "fs.workspaces.migrate.final_migration_confirmation.not_move_message.point3" to=@targetWorkspace.name}}</li>
+							</ul>
+							{{t "fs.workspaces.migrate.final_migration_confirmation.not_move_message.point4"}}
+						</div>
+						<div class="mt16">
+							{{html-safe (t "fs.workspaces.migrate.final_migration_confirmation.note")}}
+						</div>
+					</div>
+				</div>
+			</div>
+		</modal.body>
+		<modal.footer/>
+	</UiComponents::UiModal>
+	<UiComponents::UiModal
+		@toggleModal={{@showIncidentNotEnabledWarning}}
+		@modalTitle={{t "fs.common.attention"}}
+		@submitText             = {{t "fs.common.got_it"}}
+		@submitAction={{@toggleIncidentNotEnabledWarning}}
+		@defaultModal           = {{false}}
+		@confirmModal           = {{false}}
+		@showCancel={{false}}
+		@dialogClass="incident-not-enabled-warning-modal"
+		as |modal|
+	>
+		<modal.header />
+		<modal.body>
+			<div class="incident-disabled-warning-container">
+				<div class="incident-disabled-warning">
+					{{t "fs.workspaces.migrate.incidents_disabled_alert" workspace_name=@targetWorkspace.name}}
+				</div>
+				<div class="incident-disabled-warning-suggestion">
+					{{html-safe (t "fs.workspaces.migrate.incident_disabled_alert_part2" workspace_name=@targetWorkspace.name)}}
+				</div>
+			</div>
+		</modal.body>
+		<modal.footer />
+	</UiComponents::UiModal>
+</div>
+<div class="set-conditions-footer">
+	<UiComponents::Buttons::ActionButton
+					@defaultButton= {{false}}
+									@actionBtnClassName="detach-btn"
+					@clickAction= {{@closeMigrationTool}}
+									@needsConfirmation= {{true}}
+					@confirmModalAriaLabel= {{t "fs.common.attention"}}
+									@confirmModalTitle
+	= {{t "fs.common.attention"}}
+	@confirmModalSubmitBtnText       = {{t "fs.common.confirm_cancel"}}
+	@confirmModalCancelBtnText = {{t "fs.common.no"}}
+	@confirmModalSubmitBtnClassName  = "btn-primary"
+	@confirmModalBodyText            = {{t "fs.workspaces.migrate.confirm_cancel_body"}}
+	@dialogClass="cancel-action-dialog"
+	as |cancelBtn|
+	>
+		<button type="button" class="btn editor-action-btn" {{on "click" cancelBtn.toggleConfirmation}}
+						data-test-id="set-conditions-close-button">
+			{{t "fs.form.button.cancel"}}
+		</button>
+	</UiComponents::Buttons::ActionButton>
+	<UiComponents::Buttons::ActionButton
+					@defaultButton= {{false}}
+									@actionBtnClassName="detach-btn"
+					@clickAction= {{@onClickProceed}}
+									@needsConfirmation
+	= {{true}}
+	@confirmModalAriaLabel           = {{t "fs.common.attention"}}
+	@confirmModalTitle               = {{t "fs.common.attention"}}
+	@confirmModalSubmitBtnText       = {{t "fs.workspaces.migrate.create_mapping"}}
+	@confirmModalSubmitBtnClassName  = "btn-primary"
+	@dialogClass="proceed-action-dialog"
+	@confirmModalBodyText            = {{@notMappedWarning}}
+	as |proceedBtn|
+	>
+		<UiComponents::TippyTooltip @text={{html-safe @proceedDisabledTooltip}} @disabled={{@isProceedEnabled}}>
+			<button
+							type="button"
+							disabled={{not @isProceedEnabled}}
+				{{on 'click' (fn @onClickProceedBtn proceedBtn.toggleConfirmation)}}
+							class="btn btn-primary proceed-button">
+				{{t "fs.common.proceed"}}
+			</button>
+		</UiComponents::TippyTooltip>
+	</UiComponents::Buttons::ActionButton>
+</div>

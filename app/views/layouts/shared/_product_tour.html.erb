@@ -1,0 +1,142 @@
+<!-- Appcues settings and embed player -->
+    <script type="text/javascript">
+        window.AppcuesSettings = { enableURLDetection: true };
+    </script>
+    <script src='//fast.appcues.com/<%=APPCUES_TOKENS['account_id']%>.js'></script>
+    <script>
+        if (window.Appcues && typeof window.Appcues.identify === 'function') {
+        <% if Account.current.is_analytics_enabled? %>
+           window.Appcues && window.Appcues.identify(<%= appcues_people_tracing[:userId] %>, <%= appcues_people_tracing.to_json.html_safe %>);
+        <% else %>
+            window.Appcues && window.Appcues.identify(<%= appcues_people_tracing[:userId] %>);
+        <% end %>
+        }
+    </script>
+
+<% if !Account.current.msp? %>
+<!-- Copilot nudges code will be loaded when both freddy_copilot_addon and copilot_nudges_enabled, and if user has role with copilot abilities -->
+<% if current_user&.eligible_for_nudge? %>
+	<%= javascript_include_tag :'cdn/copilot_nudges'%>
+<% end %>
+
+<!-- Inlinemanual embed player and tracking code -->
+<script>
+	<% if Account.current.is_analytics_enabled? %>
+		window.inlineManualTracking = <%= inline_manual_people_tracing.to_json.html_safe %>
+    <% if Account.current.subscription_from_cache.trial? %>
+		  window.inlineManualOptions = <%= inline_manual_dynamic_options.to_json.html_safe %>
+    <% end %>
+	<% else %>
+		window.inlineManualTracking = { uid: <%= inline_manual_people_tracing[:uid] %> };
+	<% end %>
+
+	//if copilot nudges flag is enabled
+	function getCopilotNudgesAttributes(){
+		return {
+			'userId': <%= current_user.id %>,
+			'isAdmin': <%= current_user.is_admin? %>,
+			'totalLicenseCount': <%= current_account.co_pilot_lic_count %>,
+			'usedLicenseCount': <%= current_account.used_co_pilot_count %>,
+			'userLanguage': "<%= current_user.language ? current_user.language.downcase : current_account.language.downcase %>",
+			'isSingleWSMode': <%= current_account.workspaces.single_workspace_mode %>,
+			'primaryWSId': <%= Workspace.primary_workspace.display_id %>,
+			'globalWSId': <%= current_account.global_workspace_from_cache.display_id %>
+		}
+	}
+	
+	jQuery(window).on('load', function(){
+		
+		var playerCallbacks = {
+			onInit: onInlineManualInit,
+			onTopicEndClose: onTopicEndClose
+		};
+
+		window.inlineManualCallbacks = {
+			showTicketMoveInlineManual: function() {
+				// callback used to open more options in ticket show page (/helpdesk/tickets) to show move workspace inline manual
+				setTimeout(function(){
+					if(!jQuery('[data-target="#move_workspaces"]').is(':visible')) {
+						jQuery('.ticket-btns.top-nav-more-placeholder #ticket-more-options').click();
+					}
+				}, 2000);
+			},
+      			showMyWorkDialogueBox: function() {
+				// callback used to open more options in My Work drop down at top right to show WLM 2 inline manual
+          			setTimeout(function(){
+                    			if(jQuery('a.header-workload-tab').length) {
+                        			jQuery('.my_work_container #my_work_icon').click();
+                    			}
+          			}, 2000);
+      			},
+        		recommendedTopicCompletion: function(player_id, topic_id, step_id, custom_data) {
+        		    var topicComplete = localStorage.getItem('topic_complete') ? JSON.parse(localStorage.getItem('topic_complete')) : {};
+                if(topicComplete[custom_data.redirect_topic_name]) {
+                    custom_data.redirect_topic_url ? window.location.href = custom_data.redirect_topic_url : '';
+                }
+                else {
+                    window.location.href = custom_data.topic_url;
+                }
+                !topicComplete[custom_data.topic_name] ? topicComplete[custom_data.topic_name] = true : '' ;
+                localStorage.setItem('topic_complete', ItilUtil.protoJSONStringify(topicComplete));
+        		},
+            showBusinessAgentTopic: function(player_id, topic_id, step_id, custom_data) {
+                setTimeout(function(){
+                    jQuery(custom_data.element).click();
+                }, custom_data.timeOut);
+            },
+            workspaceBasedRedirection: function(player_id, topic_id, step_id, custom_data) {
+                if(window.multiWorkspaceMode) {
+                    window.location.href = custom_data.redirect_url;
+                }
+            },
+            setRecommendedLocalStorage: function(player_id, topic_id, step_id, custom_data) {
+                var topicComplete = localStorage.getItem('topic_complete') ? JSON.parse(localStorage.getItem('topic_complete')) : {};
+                topicComplete.hasOwnProperty(custom_data.redirect_topic_name) ? topicComplete[custom_data.redirect_topic_name] = true : '';
+                localStorage.setItem('topic_complete', ItilUtil.protoJSONStringify(topicComplete));
+            },
+            removePointerInTooltip: function() {
+                jQuery('.inmplayer-popover-pointer-holder').remove();
+            },
+			updateInlineManualPlayer: function(){
+				// Using setTimout here to properly update the player instance
+        		//500 ms is suggested by the inline manual team
+				setTimeout(function(){
+					try{
+						window.inline_manual_player && window.inline_manual_player.update();
+					}
+					catch(error){
+						console.error('Error updating inline manual player:', error);
+					}
+				}, 500)
+			}
+		}
+
+		function onInlineManualInit(){
+			window.initCopilotNudgesTour && window.initCopilotNudgesTour();
+		}
+
+		function onTopicEndClose(playerInstance, topicId, stepId){
+			try{
+				const customData = playerInstance.topics[topicId].steps[stepId].custom_data || {};
+				window.onCopilotNudgeDeactivate && window.onCopilotNudgeDeactivate(playerInstance, customData);
+			}
+			catch(error){
+				console.error('Error in onTopicEndClose:', error);
+			}
+		}
+		
+		function onInlineManualLoad(){
+			if(!window.inline_manual_player) return;
+			
+			try{
+				window.inline_manual_player.setCallbacks(playerCallbacks);
+			}
+			catch(error){
+				console.error('Error setting callbacks for inline manual player:', error);
+			}
+		}
+
+		jQuery.getScript('https://cdn.inlinemanual.com/embed/player.<%=INLINE_MANUAL_TOKENS['access_key']%>.js', onInlineManualLoad);
+	});
+</script>
+<% end %>

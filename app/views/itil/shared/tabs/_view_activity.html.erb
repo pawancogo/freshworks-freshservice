@@ -1,0 +1,122 @@
+<%# Activity item %>
+<% @item = @ticket if defined? @ticket %>
+<% if @ticket %>
+	<% if @activities.present?  %>
+		<a class='api_activity_export ficon-upload tooltip' title="<%= t('common.export_text') %>"> </a>
+	<% end %>
+	<div id="itil-activities-list">
+		<%= render :partial => "/itil/shared/tabs/view_#{params[:tab_type]}_items" %>
+	</div>
+
+	<script type="text/javascript">
+
+		jQuery(document).ready(function(){
+			var paramsObj = { id: "<%= @ticket.display_id %>", paginate: "true", tab_type: "activity"};	
+
+			var apiArg = { 
+				start_token: "<%= @activities.last[:start_token] if @activities.try(:last) %>", 
+				start_time: "<%= @activities.last[:before_time] if @activities.try(:last) %>" 
+			};
+
+			var itil_pageless_config = {
+				url: '<%= render_activities_itil_ticket_path %>',
+				loaderMsg: '<%= t("loading.activities") %>',
+				currentPage: 1,
+				container: "#activity",
+				dataType: "html",
+				params: jQuery.extend({}, paramsObj, apiArg),
+				complete: function(data, settings){
+					
+						var start_token = jQuery(data).last().find('.start_token').text().trim();
+						settings.params['start_token'] = start_token
+						settings.params['start_time'] = jQuery(data).last().find('.before_time').text().trim();
+						if (!start_token){
+							jQuery('#activity').off('.pageless');
+						}
+				}
+			}
+			if(apiArg.start_token){
+				jQuery('#itil-activities-list').pageless(jQuery.extend({}, itil_pageless_config));
+			}
+			else{
+				jQuery("#itil-activities-list").append(jQuery("<div>",{class:"hide"}));
+			}
+			jQuery(".api_activity_export").off("click").on("click.export_act", function(e){
+				e.preventDefault();
+				privateApiAjax({
+					url: "<%= API_V2_PATH + '/tickets/' + @ticket.display_id.to_s + '/export_activities'%>",
+					type: 'get',
+					dataType: 'json',
+					success: function(res){
+						toastr.info("<%= t('js_translations.common.export_success', display_id: @item.human_display_id) %>");
+					},
+					error: function(err){
+						toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+					}
+				});
+			});
+		});
+	
+	</script>
+
+<% else %>
+
+	<div class="activity_list">
+		<% activity_list = @item.activities.newest_first.includes([:notable, :user]).all %>
+		<div class="lastest_activities">
+			<% activity_list.first(5).each do |activity| %>
+			  <div class="local_activities">
+			    <%= Liquid::Template.parse(h t(activity.short_descr)).render(eval_activity_data(activity.activity_data).merge(
+			          'user_path' => link_to(h(activity.user), activity.user),
+			          'notable_path' => link_to(h(activity.notable), activity.notable) )).html_safe %>
+			    <div class="activity_time"><%= formated_date(activity.created_at,{:format => :short_day_with_time,:include_year => true})%> </div>
+			  </div>
+			  <span class="seperator"></span>
+			<% end %>
+		</div>
+		<div class="older_activities hide">
+		<%
+			count = activity_list.length
+			if count > 5
+				activity_list.last(count - 5).each do |activity|
+		%>
+				<div class="local_activities">
+					<%= Liquid::Template.parse(h t(activity.short_descr)).render(eval_activity_data(activity.activity_data).merge(
+					      'user_path' => link_to(h(activity.user), activity.user, target: '_blank', rel: "noopener noreferrer"),
+					      'notable_path' => link_to(h(activity.notable), activity.notable ,target: '_blank', rel: "noopener noreferrer") )).html_safe %>
+					<div class="activity_time">
+						<%= formated_date(activity.created_at,{:format => :short_day_with_time,:include_year => true})%>
+					</div>
+				</div>
+				<span class="seperator"></span>
+				<% end %>
+			<% end %>
+		</div>
+	</div>
+	<% if count > 5 %>
+		<div>
+			<a class="see_all newest_logs"><%= t('see_more') %></a>
+		</div>
+	<% end %>
+
+	<script type="text/javascript">	
+
+		jQuery(".see_all").bind("click",function(){
+			if(jQuery(this).hasClass("newest_logs"))
+			{
+				jQuery(this).removeClass("newest_logs");
+				jQuery(this).text("<%= t('see_less') %>");
+				jQuery(".older_activities").removeClass("hide");
+				jQuery(".activity_list").attr("style","overflow:auto; height:200px;");
+			}
+			else
+			{
+				jQuery(this).addClass("newest_logs");
+				jQuery(this).text("<%= t('see_more') %>");
+				jQuery(".older_activities").addClass("hide");
+				jQuery(".activity_list").removeAttr("style");
+			}
+		});
+		
+	</script>
+<% end %>

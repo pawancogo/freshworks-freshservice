@@ -1,0 +1,1 @@
+//= require ../app/task_global_search_filter

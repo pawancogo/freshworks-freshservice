@@ -1,0 +1,12 @@
+//= require prototype-1.6.js
+//= require jquery-1.7.2.js
+//= require frameworks/plugins/jquery.ui.js
+//= require frameworks/plugins/jquery.livequery.js
+//= require bootstrap/twipsy.js
+//= require frameworks/plugins/jquery.unveil.js
+//= require frameworks/d3/d3.v2.js
+//= require frameworks/d3/d3.custom.js
+//= require frameworks/plugins/select2.js
+//= require portal/bootstrap.js
+//= require security.js
+//= require frameworks/plugins/jquery.pageless.js

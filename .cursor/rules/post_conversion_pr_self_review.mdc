@@ -1,0 +1,184 @@
+---
+alwaysApply: false
+description: "MANDATORY post-conversion PR self-review. Validates spec against pr-review-checklist.mdc and produces a self-review summary with READY FOR PR / NEEDS FIXES verdict. Called as Step 10 of convert_integration_to_request_spec_V2.mdc."
+globs: spec/integration/**/*_spec.rb, components/*/integration_spec/**/*_spec.rb, spec/support/integration/**/*.rb
+---
+
+# Post-Conversion PR Self-Review (Step 10)
+
+Mandatory final phase after spec conversion. Validates converted specs against team PR review patterns before opening a PR.
+
+## WHEN TO APPLY
+
+- After completing spec conversion via `convert_integration_to_request_spec_V2.mdc` (Step 9)
+- After batch conversion via `batch_conversion_orchestrator.mdc` (Phase 8)
+- When user says "self-review", "review my spec", or "pre-PR check"
+- Before opening any PR that adds or modifies integration specs
+
+
+
+### Purpose
+
+Check the converted spec file(s) against every item in `pr-review-checklist.mdc`.
+
+### Procedure
+
+1. Read `.cursor/rules/pr-review-checklist.mdc`
+2. Read the converted spec file(s)
+3. Read any new/modified helper files under `spec/support/integration/`
+4. For each checklist item, scan the file(s) for violations
+
+### Checklist items to validate
+
+#### CRITICAL (must fix before PR)
+
+| # | Check | How to detect |
+|---|-------|--------------|
+| C1 | No `allow_any_instance_of` | Grep for `allow_any_instance_of` |
+| C2 | No hardcoded user emails | Grep for `User.find_by(email:` where email is NOT `sample@freshservice.com` |
+| C3 | DB operations scoped to account | Grep for unscoped `Model.find_by(`, `Model.where(` without `account` |
+| C4 | No `require_relative` for helpers | Grep for `require_relative` in spec files |
+| C5 | No `severity:` tags | Grep for `severity:` in `it` blocks |
+| C6 | Use integration helpers, not controller helpers | Grep for `include RolesHelper`, `include UsersHelper`, `include AccountHelper` |
+| C7 | No manual require for support helpers | Grep for `require.*spec/support/integration` |
+| C8 | Move HTTP calls to helpers | Check if `post`, `get`, `put`, `delete` appear directly in `it` blocks for operations that exist in helpers |
+
+#### HIGH (should fix before PR)
+
+| # | Check | How to detect |
+|---|-------|--------------|
+| H1 | HTTP status asserted in every `it` block | Each `it` block must contain `have_http_status` |
+| H2 | Use `save!` not `save` in setup | Grep for `\.save\b` (without `!`) in `let`/`before` blocks |
+| H3 | Use `find_by!` in setup | Grep for `find_by(` (without `!`) in `let`/`before` blocks |
+| H4 | Use existing integration helpers | Check includes against `spec/support/integration/` inventory |
+| H5 | No duplicate testIDs | Collect all `testID:` values, check for duplicates |
+| H6 | No duplicate stubs from webmock_helper | Grep for `stub_request.*formserv\|freshid\|central\|emailserv` in spec files |
+| H7 | Helpers return parsed response only | Check helper methods for `have_http_status` or `expect(response)` assertions |
+| H8 | Use `let_it_be` for expensive shared setup | Check if `admin_user`, `headers`, or static lookups use `let` instead of `let_it_be` |
+| H9 | Dynamic test data | Grep for hardcoded names/IDs in payloads (strings that don't use `SecureRandom` or factory values) |
+| H10 | No duplicate or placeholder testIDs | Collect all `testID:` values; reject `'-'`, `''`, and duplicates |
+| H11 | Hoist shared `let` to top-level describe | Check for `let` blocks repeated or defined inside nested `describe` when used by siblings |
+| H12 | No duplicate header `let` blocks | Grep for multiple `let` blocks that return the same header hash (e.g. `headers` vs `read_headers`) |
+
+#### SUGGESTIONS (nice to have)
+
+| # | Check | How to detect |
+|---|-------|--------------|
+| S1 | Prefer FactoryBot over inline `create!` | Grep for `@account.*\.create!` or `Model.create!` |
+| S2 | No `gsub!` on shared constants | Grep for `gsub!` on `$` globals |
+| S3 | Nil-guard helper return values | Check helper methods that call `.map` or `.dig` without nil guards |
+| S4 | Match errors by field name, not index | Grep for `json['errors'].first` or `json.dig('errors', 0,` |
+| S5 | Use `aggregate_failures` for grouped assertions | Check `it` blocks with 3+ `expect` calls on the same response |
+| S6 | Tests must be deterministic | Check for reliance on execution order or non-deterministic data |
+| S7 | Avoid scattering `make_current` | Grep for multiple `make_current` calls; should be set once in `before_all` |
+
+### Output format
+
+```markdown
+## Self-Review Results: <spec_file_name>
+
+| # | Item | Severity | Status | Location |
+|---|------|----------|--------|----------|
+| C1 | No allow_any_instance_of | CRITICAL | PASS | — |
+| C2 | No hardcoded user emails | CRITICAL | PASS | — |
+| ... | ... | ... | ... | ... |
+
+### Summary
+- CRITICAL: X/8 passed
+- HIGH: X/12 passed
+- SUGGESTIONS: X/7 passed
+```
+
+### On FAIL
+
+- **CRITICAL failures**: Fix immediately before proceeding. Go back to the spec and apply the fix.
+- **HIGH failures**: Fix if straightforward. Document if intentional (e.g., duplicate testID from single source test split into positive/negative).
+- **SUGGESTION failures**: Note for the user but do not block.
+
+---
+
+## PHASE 9c: UPDATE CHECKLIST
+
+### Purpose
+
+If you or the user have identified new review patterns not already in `pr-review-checklist.mdc`, append them.
+
+### Procedure
+
+1. Compare any new patterns surfaced during this review against the items in `pr-review-checklist.mdc`
+2. For each new pattern NOT already covered:
+   - Classify as CRITICAL / HIGH / SUGGESTION based on frequency
+   - Write a checklist entry with: title, explanation, BAD/GOOD code example
+   - Append to the appropriate section in `pr-review-checklist.mdc`
+3. Report what was added
+
+### Rules for updating
+
+- Do NOT remove existing items
+- Do NOT modify existing items (only append)
+- Maintain the existing format: `### Title (seen in N+ PRs)` followed by explanation and code block
+- Increment the "seen in N+ PRs" count if an existing pattern was seen in additional PRs
+
+---
+
+## PHASE 9d: SELF-REVIEW SUMMARY
+
+### Purpose
+
+Produce the final self-review report.
+
+### Output format
+
+```markdown
+# Self-Review Summary
+
+## Spec files reviewed
+- `<spec_path>` (N lines, M examples)
+
+## PR Pattern Refresh
+- N new patterns identified during this self-review (if any)
+
+## Results
+
+| Severity | Total | Passed | Failed | N/A |
+|----------|-------|--------|--------|-----|
+| CRITICAL | 8 | X | Y | Z |
+| HIGH | 12 | X | Y | Z |
+| SUGGESTION | 7 | X | Y | Z |
+
+## Failures requiring action
+
+| # | Item | File | Line | Fix |
+|---|------|------|------|-----|
+| ... | ... | ... | ... | ... |
+
+## Verdict: READY FOR PR / NEEDS FIXES
+```
+
+### Pre-verdict gates
+
+Before issuing the verdict, confirm these pass:
+
+1. **RuboCop** — `bundle exec rubocop <all new/changed spec and helper paths>` must exit 0. Fix all offenses; re-run until clean.
+
+### Verdict rules
+
+- **READY FOR PR**: All CRITICAL items pass; RuboCop passes; no more than 2 HIGH items fail (with documented reasons).
+- **NEEDS FIXES**: Any CRITICAL item fails; RuboCop fails; **or** more than 2 HIGH items fail without documented reasons.
+
+If verdict is NEEDS FIXES, list the specific fixes required and apply them before returning.
+
+---
+
+## QUICK REFERENCE
+
+**Every conversion run**:
+```
+Phase 9c (update checklist with new patterns) → Phase 9d (verdict)
+```
+
+**Standalone self-review** (no conversion):
+```
+Ask: "Run self-review on spec/integration/cmdb/my_spec.rb"
+→ Phase 9c + 9d
+```

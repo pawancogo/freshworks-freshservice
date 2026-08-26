@@ -1,0 +1,89 @@
+<% service_category ||= false%>
+<% cancel_save_on_top ||= false %>
+<% unless(items.length <= 1) -%>
+	<% container_id = container_id || "sortable" %>
+	<div class="sortable hide" id="<%= container_id %>">
+		<h4 class="title"><%= t('reorder') %></h4>
+		<%= form_for items.first, :url => action_url, :html => { :method => :put } do |f| %>
+			<%if service_category || cancel_save_on_top %>
+				<div class="button-container">
+					<%= link_to  t("cancel"), "#", :id => "#{container_id}_cancel", :class => "btn"  %>
+				    <input type="submit" class="btn btn-primary" value="<%= t("save") %>" />				
+			  	</div>
+			<%end%>
+		  <input name="reorderlist" type="hidden" value="" />
+      <% if container_id == "sla_policies_sort" %>
+        <input name="reorderedItems" type="hidden" value="" />
+        <input name="initialItemsPosition" type="hidden" value="" />
+      <% end %>
+		  <ul class="sort-list" rel="sortlist">
+			  <% items.each do |item| %>
+			  	<% disabled ||= nil %>
+			  	<% class_name = disabled_folder?(item) if defined? disabled_folder? %> <!-- Added for ITIL-->
+			  	<%= content_tag :li, :item_id => item.id, 
+			  	:class => class_name || (disabled && item.respond_to?(disabled) && item.send(disabled) && "disabled") do %>
+			  		<span class="<%if reorder_id === 'service_category_reorder_button'%>ficon-reorder1<%else%>ficon-rearrange<%end%>"></span>
+			  		<%= h(item.send(title)) %> 
+			  	<% end %>
+			  <% end %> 
+		  </ul>
+		  <% unless (service_category || cancel_save_on_top) %>
+	  		<div class="button-container">
+				<%= link_to  t("cancel"), "#", :id => "#{container_id}_cancel", :class => "btn"  %>
+			    <input type="submit" class="btn btn-primary" value="<%= t("save") %>" />				
+		  	</div>
+		  <% end %>
+		<% end %>
+	</div>
+<% end %>
+
+<%= javascript_tag do %>
+	jQuery(document).ready(function(){
+		var reorder_id = "<%=reorder_id%>"
+		var list_id = "<%=list_id%>"
+		var container_id = "<%=container_id%>"
+		var reorder_form = jQuery("#" + container_id + ' ul');
+		reorder_form.sortable({
+	        	containment: "parent", 
+	        	tolerance: "pointer",
+	        	items: "li:not(.disabled)"
+	      	}).parents("form")
+			  .submit(function(ev){
+            this['reorderlist'].value = getItemsPosition();
+
+            <% if container_id == "sla_policies_sort" %>
+              this['reorderedItems'].value = _.uniq(reoderedItems);
+              this['initialItemsPosition'].value = initialItemsPosition;
+            <% end %>
+            });
+            <% if container_id == "sla_policies_sort" %>
+              var reoderedItems = [];
+              var initialItemsPosition = getItemsPosition();
+              reorder_form.on("sortstop", function(event, ui) {
+                reoderedItems.push(ui.item.attr('item_id'));
+              });
+            <% end %>
+			jQuery("#"+reorder_id).click(function(ev){
+				ev.preventDefault();
+				showSortableForm(reorder_id, list_id, container_id);
+			});
+			jQuery("#"+container_id+"_cancel").click(function(ev){
+				ev.preventDefault();
+				var container_id = "<%=container_id%>"
+				var reorder_form = jQuery("#" + container_id + ' ul');
+				reorder_form.sortable("cancel");
+				hideSortableForm(reorder_id, list_id, container_id);
+			});
+      function getItemsPosition() {
+        var position_hash = $H();
+        jQuery.each(jQuery("#" + container_id + " ul li"), function(index, item){
+          var item_id = item.getAttribute("item_id");
+          position_hash.set(item_id, index+1);
+        });
+        return position_hash.fs_toJSON();
+      }
+
+
+  });
+
+<% end %>

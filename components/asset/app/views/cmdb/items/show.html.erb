@@ -1,0 +1,459 @@
+<%= javascript_include_tag :'cdn/d3tree'  %>
+<% content_for :layoutType do -%>cmdb-item-detail tree_struct<%- end %>
+<div class='alert alert-error error-flash hide'>
+</div>
+
+<% content_for :header_title do -%>
+  <%= generate_breadcrumbs(params, nil, :page_title => h(@config_item.name), :show_button => false, :no_sticky_header => true)  %>
+<%- end %>
+
+<div id="sticky_header" class="single problem-details ticket_details tkt-details-sticky" rel="sticky" data-scroll-top = "true" data-collapsed="true" data-sticky-bottom="true">
+    <div class="sticky_right">
+        <%if (privilege?(:delete_ci) || privilege?(:manage_ci)) && @config_item.is_active? %>
+          <%= render partial: "ci_action_buttons"%>
+        <%end%>
+        <div class="pull-right">
+          <% if Account.current.itam_deprecated_cloud_actions? && privilege?(:manage_ci) && @config_item.cloud? %>
+            <%= render partial: "cloud_take_action" %>
+          <% end %>
+          <% if privilege?(:view_ci, @config_item)%>
+            <%= link_to ("<i class='icon-flow-tree'></i> ".html_safe.concat(t("cmdb.items.map.view_relationship_map"))), "/a/assets/#{@config_item.display_id}/relationship-map", class: 'btn', target: '_blank', title: t("cmdb.items.map.view_relationship_map") %>
+          <% end %>
+        </div>
+      <div class="clear"></div>
+    </div>
+</div>
+<div class="tkt-wrapper ticket_show" data-showing="notes">
+  <div class="tkt-wrapper-inner clearfix">
+    <div id="tkt-inner" class="scollable_content">
+    <div id="ticket_details_sidebar" class="tkt-sidebar">
+      <div class="default_fields_wrapper">
+        <span id="default_fields">
+          <% if Account.current.multi_workspace_mode? %>
+            <div class="item-summery display-flex mb4">
+              <span class="ticket-label" title="workspace"><%= I18n.t('cmdb.items.new.workspace') %></span>
+              <%= render partial: 'admin/workspace/logo', locals: { workspace_id: @config_item.workspace.try(:display_id), css_cls: 'small-drop', show_name: true } if @config_item.workspace %>
+            </div>
+          <% end %>
+          <%= render partial: "root_fields", :locals => {fields: @field_array.first[:ci_field]} if @config_item.roots_ref_id == 115000000000000 %>
+        </span>
+      </div>
+      <script type='text/javascript'>
+        var page_type = "asset",
+            context = "0";
+        window.sidebarLoaded = true;
+      </script>
+
+      <% if can_render_mkp_apps_on_dev? %>
+          <% inst_plugs = installed_mkp_apps %>
+          <% if (!inst_plugs.kind_of?(Hash) && inst_plugs.length > 0 || params[:dev] == "true") %>
+            <%= render "cmdb/items/marketplace_data" %>
+          <% end %>
+          <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "asset_background", :workspace_id => @config_item.workspace.display_id} %>
+          <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "asset_sidebar", :workspace_id => @config_item.workspace.display_id} %>
+      <% end %>
+
+      <%if @config_item.is_active? %>
+        <%= render :partial => "edit_properties"%>
+      <% end %>
+      <% bomgar = get_app_details("bomgar")
+      if bomgar.present? && can_add_bomgar?(@config_item) %>
+        <%= render :partial => "bomgar/bomgar_asset_widget",:locals => {:bomgar => bomgar} %> 
+      <%end%>
+      <%= render :partial => "itil/shared/integrations", :locals => {:mod => "asset_show"} %>
+    </div>
+
+    <div class="leftcontent">
+      <div class="itil-discovery-excluded"></div>
+      <div class="itil-detail-note">
+      	<%= render :partial => "original_note" %>
+     </div>
+     <div id="cmdb_tabs_item">
+        <% 
+         showList = true
+         if params[:showList] 
+            showList = params[:showList]
+         end
+        %>
+        <%= render :partial => 'items_tab', :locals => { :showList => showList}%>
+      </div>
+      <%= link_to "Back", "javascript:;", "rel" => "back_cmdb_components", :class => "btn pull-left hide" %>
+    </div>
+  </div>
+</div>
+</div>
+<div class="sideModal-wrapper hide add-relationship-form" id="sideModal-wrapper">
+    <a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+    <div class="sideModal">
+      <div class="add-relationship">
+          <div class="header-sideModal relationship-side-modal">
+            <h2 class="attach-heading"><%= t("cmdb.relationships.title") %></h2>
+          </div>
+          <div id="itil-item-list">
+            <div class="sideModal-content itil_item second_add_link modal-body relationship-side-modal-body"></div>
+          </div>
+        <div class="footer-sideModal hide">
+          <button type="reset" class="btn close-sideModal-btn" id="add-relationship-close"><%= t('itil.ci_type.close') %></button>
+          </div>
+              <div id="add-relationship-error-list" class="hide">
+                  <div class="server-error"></div>
+                  <div id="something-went-wrong"><%=t('cmdb.applications.list.SAM_list_ajax_error')%></div>
+                  <div class="please-try-later"><%=t('cmdb.applications.list.please_try_later')%></div>
+              </div>
+      </div>
+    </div>
+</div>
+
+<%if privilege?(:manage_ci) && !@config_item.is_discovery_enabled? && !(@config_item.deleted || @config_item.disabled) %>
+  <div class="hide" id="enable-discovery-modal" >
+    <%= t("cmdb.asset_discovery.enable_discovery_desc") %>
+  </div>
+  <div class="hide" id="enable-discovery-banner">
+    <%= t("cmdb.asset_discovery.excluded_discovery") %> 
+    <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+    <a title="<%= t('cmdb.asset_discovery.enable_discovery_title') %>" data-submit-label="<%= t('enable')%>" 
+      data-backdrop="static" data-width="480px" data-classes="modal-medium" data-close-on-submit="true" data-close-label="<%= t('cancel')%>" 
+      href="#enable-discovery-modal" rel="freshdialog" data-destroy-on-close="true"> 
+      <%= t("cmdb.asset_discovery.enable_asset_discovery") %> 
+    </a>
+  </div>
+<%end%>
+
+<%= render partial: 'move_assets_modal', locals: { bulk_page: false } %>
+
+<%= javascript_tag do %>
+  var add_relationship_sidepanel = new sideModal();
+
+    var model_name = "cmdb";
+    var config_item_id = "<%= @config_item.display_id%>";
+    jQuery(document).on("click", '#new_cmdb_component, .edit_component_link', function(e){
+      e.preventDefault();
+      var _this = jQuery(this);
+      jQuery.ajax({
+         url: _this.data("remoteLoad"),
+         data: {'component_type' : jQuery('#components').val()},
+         beforeSend: function(data){
+            if(_this.attr('id') == "new_cmdb_component")
+            {
+              _this.parent().hide();
+              _this.parent().next().hide();
+              _this.parent().siblings(":last").show();
+            }
+            else{
+            jQuery("#cmdb-list .modal-body").html("<div class='loading-box'></div>")
+          }
+         },
+         success: function(data){
+            jQuery("#cmdb-list .modal-body").find('div.loading-box').remove();
+            if(_this.data('id') == "edit_component_link"){
+            jQuery('#cmdb-list .modal-footer').show();
+              jQuery('#cmdb-list .modal-body').html(data);
+            }
+            else if(_this.attr('id') == "new_cmdb_component"){
+            jQuery('#cmdb-list-new .modal-footer').show();
+              jQuery('#cmdb-list-new .modal-footer').find("[rel='back_cmdb_components']").remove();
+              jQuery('#cmdb-list-new .modal-footer').prepend("<a class='btn pull-left' rel='back_cmdb_components' href='#'>Back</a>");
+              jQuery('#cmdb-list-new .modal-body').find('.components-list').hide();
+              jQuery('#cmdb-list-new .modal-body').append(data);
+              _this.parent().show();
+              _this.parent().next().show();
+              _this.parent().siblings(":last").hide();
+            }
+         }
+      });
+   });
+
+    jQuery(document).on('change', '#components', function(){
+   		jQuery.ajax({
+   			url: jQuery(this).data("remoteLoad"),
+   			data: {'component_type' : jQuery('#components').val()},
+   			success: function(data){
+     			jQuery('#cmdb_component_elements').html(data);
+          if(jQuery("table.config_item_components").find('tbody tr.no-data').length == 0){
+            jQuery("#new_cmdb_component").show();
+          }
+          else{
+            jQuery("#new_cmdb_component").hide();
+          }
+   		  }
+   		})
+	})
+
+    jQuery(document).on("click", '[rel=back_cmdb_components]', function(e){
+      e.preventDefault();
+      jQuery('#cmdb-list-new .modal-body').find('.components-list').show().next().remove();
+      jQuery('#cmdb-list-new .modal-footer').hide();
+   });
+
+    jQuery('body').on('click','#back_cmdb_relationship', function(e){
+         e.preventDefault();
+         var _this = jQuery(this);
+         jQuery.ajax({
+         url: _this.data("remoteLoad"),
+         success: function(data) {
+          if(data.success){
+            jQuery('.add-relationship-form .sideModal .sideModal-content').html(data.content);
+            jQuery(".add-relationship-form .add-relationship .attach-heading").text(_this.data("title"));
+            jQuery('.add-relationship-form .sideModal .footer-sideModal').hide();
+            jQuery('#back_cmdb_relationship, #associate_item_link').remove();
+          }
+          else{
+            window.location.href = document.URL;
+          }
+        },
+        error: function(err){
+          jQuery('.add-relationship-form .sideModal-content,.add-relationship-form .footer-sideModal').hide();
+            jQuery('#add-relationship-error-list').show();
+          }
+      });
+    })
+
+    jQuery(document).on('click', "#cmdb-list-new-cancel, #cmdb-list-new .modal-header .close", function(e) {
+      jQuery('[rel=back_cmdb_components]').trigger('click');
+    });
+
+    jQuery(document).on('click', ".modal-backdrop", function(e){
+    if(jQuery("#change_tabs").find(".active").children().attr("href") == "#relationships") {
+      jQuery("#cmdb-relationship-list .modal-header .close").trigger('click');
+    } else {
+      jQuery("#cmdb-list-new .modal-header .close").trigger('click');
+    }
+  });
+
+      jQuery('body').on('click','.add-relationship-form .close-sideModal,.add-relationship-form .close-sideModal-btn,#add-relationship-close',function(){
+        jQuery(".add-relationship-form .add-relationship .attach-heading").text('<%= t("cmdb.relationships.title") %>');
+        jQuery('#back_cmdb_relationship, #associate_item_link').remove();
+        jQuery('.add-relationship-form .sideModal .footer-sideModal').hide();
+      });
+
+    jQuery(document).on('click', '.cmdb-relationship-linking', function(e){
+         e.preventDefault();
+         var _this = jQuery(this);
+         jQuery.ajax({
+         url: _this.data("remoteLoad"),
+         success: function(data) {
+          if(data.success){
+            jQuery('.add-relationship-form .sideModal .sideModal-content').html(data.content);
+            jQuery(".add-relationship-form .add-relationship .attach-heading").text("<%= t("cmdb.relationships.add").html_safe %> - '" + _this.text() + "'");
+            jQuery('.add-relationship-form .sideModal .footer-sideModal').show().append('<a id="back_cmdb_relationship" class="btn" data-title="<%= t("cmdb.relationships.title") %>" data-remote-load=<%= list_cmdb_relationship_types_path %> ><%= t("cmdb.back") %> </a><a id="associate_item_link" class="btn btn-primary" title="<%= t('js_translations.add') %>"><%= t("js_translations.add") %> </a>');
+          }
+          else{
+            window.location.href = document.URL;
+          }
+        },
+        error: function(err){
+          jQuery('.add-relationship-form .sideModal-content,.add-relationship-form .footer-sideModal').hide();
+            jQuery('#add-relationship-error-list').show();
+          }
+      });
+   });
+
+  <%if privilege?(:manage_ci) && !@config_item.is_discovery_enabled? && !(@config_item.deleted || @config_item.disabled) %>
+    jQuery(".itil-discovery-excluded").fsBanner({ 
+      content: jQuery('#enable-discovery-banner').html(),
+      type: 'warning',
+      canClose: false
+    });
+
+    jQuery(document).on('click', '#enable-discovery-modal-submit', function() {
+      jQuery.ajax({
+        url: "<%= enable_discovery_cmdb_item_path(:id => @config_item.display_id) %>",
+        type: "PUT",
+        success: function(data){
+          if ( data.success ) {
+            jQuery('.itil-discovery-excluded').remove();
+            toastr.success(data.message, "", { timeOut: 5000 });
+          } else {
+            toastr.error(data.message, "", { timeOut: 5000 });
+          }
+        },
+        error:  function(err){
+          toastr.error(I18n.t("js_translations.common.something_went_wrong"))
+        }
+      });
+    });
+  <%end%>
+  var cloudDisplayId = <%= @config_item.display_id %>;
+  var redirectToCloud = <%= params[:redirect_to] && params[:redirect_to].eql?(:cloud_assets.to_s) ? true : false %> || +getCookie('cmdb_redirect_to_cloud') === cloudDisplayId;
+  if(redirectToCloud) {
+    setCookie('cmdb_redirect_to_cloud', cloudDisplayId);
+    jQuery("a[href='/cmdb/items'].lightgrey").attr({
+      'href': '/a/cloud-assets',
+      'data-pjax': '#ember-body-content',
+      'data-ember-transition': '{"name":"cloud-assets.view.index"}'
+    });
+  }
+  jQuery(document).off('change.add-relationship-events');
+  jQuery(document).on('change.add-relationship-events', '#entity', function(){
+    var entity = jQuery("#entity :selected"), ciType = jQuery("#ci_type_id :selected"), softwareType = jQuery("#software_types :selected"), data, type, searchPlaceholder;
+    showTypeDropdown(ciType, softwareType, entity.data('type'));
+    if(entity.data('type') == 'assets'){
+      data = {'ci_type' : ciType.val(), 'config_item_id' : <%= @config_item.display_id %>};
+      type = ciType.data('type');
+      searchPlaceholder = ciType.text();
+    }
+    else if(entity.data('type') == 'application'){
+      data = {'option' : 'applications', 'status' : softwareType.val()};
+      type = softwareType.data('type');
+      searchPlaceholder = (softwareType.val() == '') ? softwareType.text() : softwareType.text() + ' ' + '<%=I18n.t('cmdb.applications.list.software') %>';
+    }
+    else{
+      data = {'option' : entity.val()};
+      type = entity.data('type');
+      searchPlaceholder = entity.text();
+    }
+     populate_table_data(data, type, searchPlaceholder);
+  })
+
+  jQuery('.add-relationship-form').on('change.add-relationship-events', '#ci_type_id', function(){
+    var ciType = jQuery("#ci_type_id :selected");
+    populate_table_data({'ci_type' :  ciType.val(), 'config_item_id' : <%= @config_item.display_id %>}, ciType.data('type'), ciType.text());
+  })
+
+  jQuery(document).on('change.add-relationship-events', '#software_types', function(){
+    var softwareType = jQuery("#software_types :selected");
+    searchPlaceholder = (softwareType.val() == '') ? softwareType.text() : softwareType.text() + ' ' + '<%=I18n.t('cmdb.applications.list.software') %>';
+    populate_table_data({'option' : 'applications', 'status' : softwareType.val()}, softwareType.data('type'), searchPlaceholder);
+  })
+
+  // show asset types dropdown and software status dropdown for assets and software respectively
+  var showTypeDropdown = function(ciType, softwareType, entityType){
+    ciType.parents('.entity-field').toggleClass('hide', entityType != 'assets');
+    softwareType.parents('.entity-field').toggleClass('hide', entityType != 'application');
+  }
+
+  var populate_table_data = function(data, type, searchPlaceholder){
+    jQuery.ajax({
+      url: '<%= fetch_selected_ci_items_cmdb_items_path%>',
+      data: data,
+      beforeSend: function(){
+        jQuery('#ci_items_table, #ci_items_table_filter').hide();
+        jQuery('.ci-loading').show();
+      },
+      success: function(response){
+        jQuery('#ci-container').html(response);
+        if(type == 'ci_type'){
+          jQuery('#ci_items_table_filter').show();
+          jQuery('#search_filter').val('');
+          jQuery('#search_filter').attr('placeholder', '<%= I18n.t("common_js_translations.search")%>'+ ' ' + searchPlaceholder.trim().toLowerCase());
+        }
+        else{
+          jQuery('#ci_items_table_wrapper > #ci_items_table_filter').find('input').attr('placeholder', '<%= I18n.t("common_js_translations.search")%>'+ ' ' + searchPlaceholder.trim().toLowerCase());
+        }
+        jQuery('.ci-loading').hide();
+      }
+    })
+  }
+
+    jQuery('.add-relationship-form').on('click', '#associate_item_link', function(e){
+    var _data;
+    var _type_id_array = []
+    //var selected_element = jQuery("input:radio[name='config_item']:checked");
+    var selected_element
+          jQuery("input:checkbox[name='config_item_new']:checked").each(function() {
+                selected_element = jQuery(this);
+                _type_id_array.push(selected_element.val());
+          });
+          if(selected_element){
+              //Added for attach and add relationship link handling
+              var showList = true;
+              if(jQuery('.mapview').css('display') ==="block"){
+                showList = false;
+              }
+              if(selected_element.data('type') == "ci_type")
+                _data = {"type_id" : _type_id_array, "type": selected_element.data('type'), "showList": showList};
+              else
+                _data = { "type" : selected_element.data('type'), "type_id" : _type_id_array, "showList": showList};
+              jQuery.extend(_data, {
+                  "relationship_type_id" : jQuery('#relationship_id').val(), 
+                  "relationship_type" : jQuery('#relationship_type').val()});
+              
+              
+                jQuery(".add-relationship-form .close-sideModal").trigger('click');
+                jQuery('#relationships').html("<div class='loading-box'></div>");
+                jQuery.ajax({
+                   url: "<%= associate_cmdb_item_path(:id => @config_item.display_id)%>",
+                   type: 'post',
+                   data: _data,
+                   dataType: 'script'
+                })
+          }
+          else
+          alert("<%= t('cmdb.select_an_item')%>");
+  })
+
+jQuery("select.dropdown").livequery('select.dropdown', function(){
+          jQuery(this).select2({
+            minimumResultsForSearch: 10
+          });
+      });
+
+  jQuery('#cmdb-relationship-header').on('click', function(){
+
+    jQuery('#relationshipsTab').click();
+})
+
+<%end%>
+
+<% content_for :onload_script do -%>
+  var handleEllipsis = function(){
+    jQuery("[data-ellipsis-cmdb=true]").each(function(){
+          var ele = jQuery(this)[0];
+          if(!ItilUtil.isEllipsisActive(ele) && !ele.classList.contains('paragraph-text')){
+              jQuery(ele).removeAttr('title');
+          }
+          else{
+              jQuery(this).qtip({
+                  prerender: false,
+                  position: { 
+                    my: 'top left',
+                    at: 'bottom  left',
+                    viewport: jQuery(window) 
+                  }, 
+                  style : {
+                    classes: 'ui-tooltip-ticket ui-tooltip-rounded',
+                  tip: {
+                    mimic: 'center'
+                  }
+              },             
+              content: {
+                text: escapeHtml(jQuery(this).text()),
+              },
+              show: {
+                solo: true,
+                delay: 500,
+                effect: function(offset) {
+                  jQuery(this).show("fade", 200); // "this" refers to the tooltip
+                }
+              },
+            });
+          }
+    });
+  };
+  handleEllipsis();  
+  var whitelisted_val = <%= raw Cmdb::ItemsHelper::CMDB_ITEMS_TAB_WHITELIST.to_json %>;
+  var hash_val = window.location.hash;
+  if(hash_val && whitelisted_val.indexOf(hash_val) != -1 )
+    jQuery(hash_val+"Tab").trigger('click');
+<%- end %>
+<% content_for :pagetop do -%>
+    <% if !@config_item.is_active? %>
+      <div class="alert block-message">
+          <strong>
+            <% if @config_item.disabled %>
+              <%= t(ci_type_to_asset_type("cmdb.items.disabled")) %>
+            <% else %>
+              <%= t(ci_type_to_asset_type("cmdb.items.deleted")) %>
+            <% end %>
+            <%if privilege?(:delete_ci)%>
+              <%= link_to(t(ci_type_to_asset_type("cmdb.items.activate")), {:action => "restore", :id => @config_item.display_id},
+                :method => :put ) %> / 
+              <%= link_to(t(ci_type_to_asset_type("cmdb.items.destroy")), {action: "delete_forever", id: @config_item.display_id},
+                method: :put, data: { confirm: t('cmdb.items.destroy_ci_confirm_msg') } ) %>
+            <%end%>
+      </strong>
+      </div>
+    <% end %>
+<% end %>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+

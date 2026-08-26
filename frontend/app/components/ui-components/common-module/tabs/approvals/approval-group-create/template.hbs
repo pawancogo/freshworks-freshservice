@@ -1,0 +1,158 @@
+<UiComponents::UiModal
+	@toggleModal = {{@showCreateGroupModal}}
+	@modalTitle = {{if this.approvalGroup (t "fs.common.approval.edit_group") (t "fs.common.approval.request_for_approval")}}
+	@modalClassBindings	= "approval-modal"
+	data-test-id = "approval-group-modal"
+	@sideModalDirection	= "right"
+	@defaultModal = {{false}}
+	@showSubmit = {{false}}
+	@closeOnOutsideClick = {{false}}
+	@closeOnEscape = {{false}}
+	@cancelConfirmation	= {{false}}
+	@closeAction = {{this.closeAction}} as |modal|>
+	{{#if this.showCancelApprovalConfirmation}}
+		<div class="inline-dialog-box-overlay">
+			<div class="inline-box-content">
+				<div class="modal-content">
+					<h3 class="inline-box-title"> {{t "fs.common.approval.cancel_approval"}} </h3>
+					<div> {{t 'fs.common.approval.cancel_approval_message'}} </div>
+				</div>
+
+				<div class="inline-box-action">
+					<button type="button" {{on "click" (fn this.cancelApproval null false)}} class="btn">
+						{{t "fs.common.no" }}
+					</button>
+					<button type="button" {{on "click" (perform this.cancelApprovalAction)}} class="btn btn-primary" data-test-id="cancel-approval-submit">
+						{{t "fs.common.approval.cancel_approval"}}
+					</button>
+				</div>
+
+			</div>
+		</div>
+	{{/if}}
+	<modal.header/>
+	<modal.body>
+		<div class="ember-form">
+			{{#if (or this.setInitialOptions.isRunning this.fetchApprovalTemplate.isRunning)}}
+				<UiComponents::Shimmer @count={{4}} />
+			{{else}}
+				<div class="group-create-form form-wrapper">
+					<UiComponents::CommonModule::Tabs::Approvals::ApprovalGroupCreate::ApproversDropdown @model={{this.model}}
+						@parentOptions={{this.moduleApprovalOptions}} @options={{this.options}} @onApproverSelect={{this.addApprover}}
+						@groupsSelected={{this.groupsSelected}} @apiOverrides={{@apiOverrides}} @moduleName={{@moduleName}} />
+
+					{{#if (or (and this.addGroupMembers.isRunning (not this.fetchNextGroupMembers.isRunning)) this.cancelApprovalAction.isRunning)}}
+						<UiComponents::Shimmer @count={{4}} @colorType="dark" />
+					{{else}}
+						<div>
+							{{#each this.groupsSelected as |group groupIndex|}}
+								<UiComponents::UiAccordion class="group-accordion" as |accordion|>
+									<accordion.item @expandOnInit={{true}} as |item|>
+										{{#if this.hasMultipleModuleApprovalParents}}
+											<item.header>
+												<div data-test-id="approver-selected-{{group.parent}}" class="group-accordion-header {{if item.isExpanded 'header-expand'}}">
+													<span class="title">
+														{{svg-jar (if item.isExpanded "chevron-down" "chevron-right") class="ember-svg size-14 down-right-chevron" role="presentation"}}
+														<span class="group-name ellipsis"> {{group.name}} <span class="group-select-count">{{#if group.selectedCount}}({{group.selectedCount}}){{/if}}</span></span>
+														<button {{on "click" (fn this.removeSelectedGroup group)}} type="button" class="btn btn-link cross-btn">
+															{{svg-jar "cross" class="ember-svg size-12 cross-icon" role="presentation"}}
+														</button>
+													</span>
+												</div>
+											</item.header>
+										{{/if}}
+										<item.panel>
+											<div class="group-accordion-panel">
+												{{#if this.hasMultipleModuleApprovalParents}}
+													<div class="group-member ellipsis">
+														<UiComponents::CheckBox
+															@showLabelOnSelected = {{true}}
+															@showLabelOnUnSelected = {{true}}
+															@id = "approver-group-{{group.parent}}-{{group.id}}"
+															@value = {{group.allSelected}}
+															@indeterminate = {{group.indeterminate}}
+															@checkBoxEvent = {{fn this.onSelectAll groupIndex}} />
+													</div>
+												{{/if}}
+												{{#each group.members as |member|}}
+													<div class="group-member ellipsis">
+														<UiComponents::CheckBox
+															@value = {{member.selected}}
+															@disabled = {{or member.disabledSelection member.existingApprover}}
+															@checkBoxEvent = {{fn this.onCheckboxSelect groupIndex member}}
+															@label = {{concat member.name (if member.email (concat " (" member.email ")") "")}}
+															@id="approver-group-member-{{group.parent}}-{{group.id}}-{{member.id}}"
+															@showLabelOnSelected = {{true}}
+															@showLabelOnUnSelected = {{true}} />
+													</div>
+												{{/each}}
+												{{#if group.hasNext}}
+													<InfinityLoader @infinityLoad={{perform this.fetchNextGroupMembers group group.parent}} @eventDebounce={{100}}>
+													</InfinityLoader>
+												{{/if}}
+											</div>
+										</item.panel>
+										{{#if group.selectedCountLimitCrossed}}
+											<div class="limit-info" data-test-id="approver-max-limit">
+												{{t "fs.common.modules.associations.max_associations_helptext"}}
+											</div>
+										{{/if}}
+									</accordion.item>
+								</UiComponents::UiAccordion>
+								<br/>
+							{{/each}}
+							{{#if this.existingApprovalsGroup.length}}
+								<UiComponents::UiAccordion class="group-accordion" as |accordion|>
+									<accordion.item @expandOnInit={{true}} as |item|>
+										<item.header>
+											<div class="group-accordion-header">
+												<span class="title">
+													{{svg-jar (if item.isExpanded "chevron-down" "chevron-right") class="ember-svg size-14 down-right-chevron" role="presentation"}}
+													<span class="group-name ellipsis"> {{t "fs.common.approval.existing_approvers"}} <span class="group-select-count">({{this.existingApprovalsGroup.length}})</span></span>
+												</span>
+											</div>
+										</item.header>
+										<item.panel>
+											<div class="group-accordion-panel">
+												{{#each this.existingApprovalsGroup as |approval index|}}
+													<div class="group-member ellipsis">
+														<UiComponents::TippyTooltip @text={{if (not (or this.allowCancelAction (eq this.currentUser.userId approval.userId))) (t "fs.common.approval.cancel_approval_permission") (t "fs.common.approval.cancel_approval")}}>
+															<button class="btn-link cancel-approval-btn" type="button" {{on "click" (fn this.cancelApproval index true)}}
+																disabled={{(not (or (eq this.currentUser.userId approval.userId) this.allowCancelAction))}}>
+																{{svg-jar "minus-red" class='remove-icon'}}
+															</button>
+														</UiComponents::TippyTooltip>
+														{{concat approval.member.name (if approval.member.email (concat " (" approval.member.email ")") "")}}
+													</div>
+												{{/each}}
+											</div>
+										</item.panel>
+									</accordion.item>
+								</UiComponents::UiAccordion>
+								<br/>
+							{{/if}}
+						</div>
+					{{/if}}
+
+					<DynamicFormFor
+						@schema = {{this.formSchema}}
+						@class = {{"ember-form"}}
+						@model = {{this.formModel}}
+						@submitButtonName = {{t "fs.form.button.send"}}
+						@update = {{this.onFormFieldChange}}
+						@save = {{perform this.handleSubmit this.formModel}} as |f| >
+						<f.drawForm/>
+						<EmberWormhole @to={{"approval-modal-footer"}}>
+							<f.submit class="btn btn-primary"
+								disabled = {{this.submitDisabled}}
+								data-test-id = "approval-modal-form-submit" />
+						</EmberWormhole>
+					</DynamicFormFor>
+				</div>
+			{{/if}}
+		</div>
+	</modal.body>
+	<modal.footer>
+		<div id="approval-modal-footer"></div>
+	</modal.footer>
+</UiComponents::UiModal>

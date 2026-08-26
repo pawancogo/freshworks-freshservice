@@ -1,0 +1,216 @@
+<%
+	members = []
+	if is_project
+		globalUsers = @users
+		@project['member_ids'].each do |member_id|
+			member = globalUsers[member_id]
+			members.push(member) if member && !member.deactivated_agent?
+		end
+	else
+		globalUsers = task['owner_id'].blank? ? {} : current_account.all_agents_from_cache.inject({}) do |res, e|
+			res[e.user_id] = e.user
+			res
+		end
+		current_account.groups_from_cache.each do |group|
+			members.push(group)
+		end
+	end
+
+	current_time = acc_date_format(DateTime.parse(Time.zone.now.to_s).to_s)
+	current_year = DateTime.parse(Time.zone.now.to_s).to_date.year
+
+	if is_project
+		start_date = acc_date_format(DateTime.parse(task['start_date'].to_s).to_s)
+		start_time = DateTime.parse(task['start_date'].to_s).strftime(FsTimeFormat.time_format_mappings[:strftime])
+		acc_format_sd = Date.strptime(start_date, current_account.date_type(:short_account_date))
+	end
+	due_date = acc_date_format(DateTime.parse(task['due_date'].to_s).to_s)
+	due_time = DateTime.parse(task['due_date'].to_s).strftime(FsTimeFormat.time_format_mappings[:strftime])
+	
+	acc_format_due = Date.strptime(due_date, current_account.date_type(:short_account_date))
+
+	format = {:format => :short_day_separated, :include_year => false}
+
+	# when both the dates are in the current year, year need not be shown
+	include_year = !((is_project && (acc_format_sd.year == current_year) && (acc_format_due.year == current_year)) || (!is_project && (acc_format_due.year == current_year)))
+	format.update(:include_year => true) if include_year
+	
+	parsed_start = "#{formated_date(acc_format_sd, format)} #{start_time}" if is_project
+	parsed_due = "#{formated_date(acc_format_due, format)} #{due_time}"
+	
+	owner_id = task['owner_id'].present? ? task['owner_id'] : nil
+    task_completed = (task['status'].to_i == ProjectConstants::STATUS_BY_TOKEN[:completed])
+    due_past = DateTime.parse(task['due_date'].to_s).past?
+%>
+
+<%# Task duration column %>
+<div id="task_calendar" data-calendar="true" class="task_detail_calender <%= 'task_itil_calendar' if !is_project %>"
+		 data-date="<%= due_date %>"
+		 data-time="<%= due_time %>"
+		 data-norify="<%= task['notify_before'] %>"
+		 style="width:<%= '265px' if !include_year %>">
+
+	<span class="ficon-calendar"></span>
+	
+	<%# Date range section %>
+	<span class="task_datetime_text ficon-arrow-down <%= 'due' if due_past && !task_completed %> <%= 'overdue' if due_past %>">
+    <% if is_project %>
+      <%= parsed_start %> - <%= parsed_due %>
+    <% else %>
+      <%= parsed_due %>
+    <% end %>
+  </span>
+	
+	<%# Notify time section %>
+	<div class="task_notify" data-notify-before="<%= task['notify_before'] %>">
+		<span><%= t("project_tasks.sidepane.notify") %> : </span>
+		<% if is_project %>
+        <span class="task_notify_data">
+          <%= task['notify_before'] ? task['notify_time'] : 'Never' %>
+        </span>
+		<% else %>
+        <span class="task_notify_data">
+          <%= task[:notify_time] %>
+        </span>
+		<% end %>
+	</div>
+
+</div>
+
+<%# Task status column %>
+<% if is_project %>
+	<div class="task_modal_status project_task" data-status-id="<%= task['status'] %>">
+		<div class="task_modal_status_content">
+			<span class="ficon-paperplane"></span>
+			<span class="task_modal_status_text ellipsis ficon-arrow-down"><%= ProjectConstants::translate_status_name(task['status']) %></span>
+			<div id="task_modal_status_dropdown" class="custom_dropdown dropdown-menu">
+				<div class="row-fluid">
+					<ul>
+						<% Itil::ItTask.status_options.each do |status| %>
+								<li data-status-id="<%= status[1] %>"><a href="javascript:void(0)"><%= status[0] %></a></li>
+						<% end %>
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+<% end %>
+
+<%# Group selection / Task owner column %>
+
+<!-- ITIL TASK -->
+<% if !is_project %>
+		<%
+			group_name = ""
+			members.each do |group|
+				if group.id == task['group_id']
+					group_name = CGI.unescapeHTML(group.name)
+				end
+			end
+		%>
+		
+		<div class="itil_task_group_agents ficon-group itil_task_group_lists">
+			<div class="task_avatar">
+				<span class="itil_task_groups ficon-arrow-down ellipsis" data-group-id="<%= task['group_id'].nil? ? "" : task['group_id'] %>">
+					<%= group_name || t('project_tasks.sidepane.select_group') %>
+				</span>
+			</div>
+			<div id="itil_task_groups" class="dropdown-menu">
+				<div class="select2-search">
+					<input type="text" autocomplete="off" autofocus class="select2-input" tabindex="0" placeholder="<%= t("project_tasks.sidepane.search_group") %>">
+				</div>
+				<div class="tasks_fields_table row-fluid">
+					<ul>
+						<li data-member-id="">
+							<div class="task_avatar">
+								<div><%= t("project_tasks.sidepane.none") %></div>
+							</div>
+						</li>
+						<% members.each do |member| %>
+								<li data-group-id="<%= member.id %>">
+									<div class="task_avatar">
+										<div class="ellipsis"><%= member.name.html_safe %></div>
+									</div>
+								</li>
+						<% end %>
+					</ul>
+				</div>
+			</div>
+		</div>
+		
+		<% if !is_project %>
+			<div class="task_modal_status itil_task" data-status-id="<%= task['status'] %>">
+				<div class="task_modal_status_content">
+					<span class="ficon-paperplane"></span>
+					<span class="task_modal_status_text ellipsis ficon-arrow-down"><%= ProjectConstants::translate_status_name(task['status']) %></span>
+					<div id="task_modal_status_dropdown" class="custom_dropdown dropdown-menu">
+						<div class="row-fluid">
+							<ul>
+								<% Itil::ItTask.status_options.each do |status| %>
+										<li data-status-id="<%= status[1] %>"><%= status[0] %></li>
+								<% end %>
+							</ul>
+						</div>
+					</div>
+				</div>
+			</div>
+		<% end %>
+
+		<div class="itil_task_group_agents itil_task_list_agents">
+			<div class="task_avatar">
+				<%= user_avatar(globalUsers[owner_id]) %>
+				<span class="task_modal_group_owner ficon-arrow-down ellipsis" data-owner-id="<%= owner_id.nil? ? "" : owner_id %>"
+							title="<%= (owner_id && globalUsers[owner_id]) ? globalUsers[owner_id].deactivated_name : t("project_tasks.sidepane.assign_agent") %>">
+      				<%= (owner_id && globalUsers[owner_id]) ? globalUsers[owner_id].deactivated_name : t("project_tasks.sidepane.assign_agent") %>
+    			</span>
+			</div>
+			<div id="task_group_agents" class="dropdown-menu">
+				<div class="select2-search">
+					<input type="text" autocomplete="off" autofocus class="select2-input" tabindex="0" placeholder="<%= t("project_tasks.sidepane.search_agent") %>">
+				</div>
+				<div class="tasks_fields_table row-fluid">
+					<ul></ul>
+				</div>
+			</div>
+		</div>
+
+<% end %>
+
+<!-- PROJECT TASK -->
+<% if is_project %>
+		
+		<div class="task_modal_taskowner">
+			<div class="task_avatar">
+				<%= user_avatar(globalUsers[owner_id],:thumb) %>
+				<span class="task_modal_taskowner_name ficon-arrow-down ellipsis"
+							title="<%= (owner_id && globalUsers[owner_id]) ? globalUsers[owner_id].deactivated_name : t("project_tasks.sidepane.assign_member") %>"
+							data-owner-id="<%= owner_id %>">
+				<%= (owner_id && globalUsers[owner_id]) ? globalUsers[owner_id].deactivated_name : t("project_tasks.sidepane.assign_member") %>
+				</span>
+			</div>
+			
+			<div id="tasks_fields_holder_taskowner" class="dropdown-menu">
+				<div class="select2-search">
+					<input type="text" autocomplete="off" autofocus class="select2-input" tabindex="0" placeholder="<%= t("project_tasks.sidepane.search_member") %>">
+				</div>
+				<div class="tasks_fields_table row-fluid">
+					<ul>
+						<li data-member-id="">
+							<div class="task_avatar">
+								<div><%= t("project_tasks.sidepane.none") %></div>
+							</div>
+						</li>
+						<% members.each do |member| %>
+								<li data-member-id="<%= member.id %>">
+									<div class="task_avatar">
+										<span class="hide"><%= user_avatar(member) %></span>
+										<div class="ellipsis"><%= member.name_with_suffix.html_safe %></div>
+									</div>
+								</li>
+						<% end %>
+					</ul>
+				</div>
+			</div>
+		</div>
+
+<% end %>

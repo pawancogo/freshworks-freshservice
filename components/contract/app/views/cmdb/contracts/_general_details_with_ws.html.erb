@@ -1,0 +1,157 @@
+<%
+  ws_opts = Workspace.dropdown_choices_by_privilege(:manage_contracts, true)
+  ws_id = ws_opts.length == 2 ? (@contract.workspace_id || ws_opts.last[1]) : @contract.workspace_id
+%>
+<div class="contract-form-container">
+  <h3 class="field_header">
+    <%= I18n.t("cmdb.contract.general_details") %>
+  </h3>
+
+  <div class="row-fluid">
+    <div class="span12 contract-name">
+      <%= form_instance.label :name, required_star(t("cmdb.contract.name")) %>
+      <%= form_instance.text_field :name, {class: "required"}.merge(disabled) %>
+    </div>
+  </div>
+
+  <% if @contract.description.present? %>
+    <% desc_class = '' %>
+  <% else %>
+    <% desc_class = 'hide' %>
+    <button type="button" class="btn-link ctr-add-description cntrct_link" id="ctr-add-description">
+      <%=t("cmdb.contract.add_description")%>
+    </button>
+  <% end %>
+
+  <div class="row-fluid <%= desc_class %>" id="ctr-description">
+    <div class="span12">
+      <%= form_instance.label :description, t("cmdb.contract.desc") %>
+      <%= form_instance.text_area :description_html, class: "redactor html_paragraph", value: @contract.description_html %>
+    </div>
+  </div>
+
+  <div class="row-fluid">
+    <div class="span5">
+      <%= form_instance.label :workspace_id, required_star(t("cmdb.contract.workspace")) %>
+      <%=
+        form_instance.select :workspace_id,
+          options_for_select(ws_opts, ws_id),
+          {},
+          class: "select2 w100 required", id: "cmdb_contract_workspace_id", disabled: (@action == :edit)
+      %>
+    </div>
+
+    <div class="span5">
+      <%= form_instance.label :contract_id, required_star(t("cmdb.contract.id")) %>
+      <%= form_instance.text_field :contract_id,
+            {
+              value: @contract.contract_id ? @contract.contract_id : @contract.get_max_id,
+              class: "required"
+            }.merge(disabled)
+      %>
+    </div>
+  </div>
+
+  <div class="row-fluid">
+    <%= construct_field(@contract, "vendor_id", current_account.itil_vendors, "Vendor", "vendor", false) %>
+
+    <div class="span5">
+      <%= form_instance.label :contract_type, required_star(t("cmdb.contract.type"))%>
+      <%=
+        form_instance.select :contract_type,
+          "<option></option>".html_safe << options_for_select(fetch_contract_types, @contract.contract_type),
+          {},
+          @contract.id ? {class: "select2 required w100", disabled: true} : {class: "select2 required w100", placeholder: t('catalog.category.item.choose') }
+      %>
+    </div>
+  </div>
+
+  <div class="row-fluid">
+    <%= form_instance.fields_for :current_data do |r| %>
+      <div class="span5">
+        <%= r.label :status, required_star(t("cmdb.contract.status")) %>
+        <%= r.select :status, options_for_select(Contract::ContractConstants.status_names, @contract.status), {}, class: "select2 required w100", disabled: true %>
+      </div>
+    <% end %>
+
+    <div class="span5">
+      <%
+        effective_ws_grps = ws_id.present? ? group_choices_by_ws(ws_id, blank_ellipsis: true) : ['...', '']
+        html_attrs = {
+          class: "select2 w100",
+          id: "cmdb_contract_group_id"
+        }
+        html_attrs.merge!(disabled: true) unless ws_id.present?
+      %>
+      <%= form_instance.label :group_id, t("cmdb.contract.group") %>
+      <%= form_instance.select(:group_id, options_for_select(effective_ws_grps, @contract.group_id), {}, html_attrs) %>
+    </div>
+  </div>
+
+  <%= form_instance.fields_for :current_data do |r| %>
+    <div class="row-fluid">
+      <div class="span5">
+        <%= r.label :approver_id, @contract.type.try(:approval_required) ? required_star(t("cmdb.contract.approver")) : t("cmdb.contract.approver"), id: "approver_label"%>
+        <%=
+          r.select :approver_id,
+            "<option value='' selected>...</option>".html_safe <<
+              options_for_select(
+                current_account.agents_from_cache.collect { |p| [p.user.name_with_suffix,p.user.id] },
+                @contract.approver_id
+              ),
+            {},
+            {class: "select2 #{req_class} w100", id: "approver_select", placeholder: '-- Choose --'}.merge(disabled)
+        %>
+      </div>
+
+      <div class="span5">
+        <%= r.label :cost, required_star("#{t('cmdb.contract.cost')} (#{@currency_symbol})" ) %>
+        <%= r.text_field :cost, {class: "number required positive_number decimal_cost w100"}.merge(disabled) %>
+      </div>
+    </div>
+  <% end %>
+</div>
+
+<script type="text/javascript">
+
+  jQuery(document).ready(function() {
+
+    jQuery("#cmdb_contract_workspace_id").change(
+      function() {
+        var selectedWs = jQuery(this).val();
+        var grpElement = jQuery("#cmdb_contract_group_id");
+        if (selectedWs) {
+          grpElement.attr("disabled", false);
+
+          var url = API_V2_PATH + "/ws/" + selectedWs + "/groups/workspace_groups";
+          privateApiAjax(
+            {
+              url: url,
+              type: "GET",
+              contentType: "application/json",
+              success: function(result) {
+                grpElement.empty();
+                grpElement.append(new Option("...", "", false, true));
+
+                jQuery.each(result.groups, function(index, object) {
+                  grpElement.append(new Option(object.name, object.id));
+                });
+
+                grpElement.select2('destroy');
+                grpElement.select2();
+              }
+            }
+          );
+        } else {
+          grpElement.val("").trigger("change");
+          grpElement.attr("disabled", true);
+        }
+      }
+    );
+
+    setTimeout(
+      function() { ItilUtil.redefineWsSelect2("#cmdb_contract_workspace_id"); },
+      0
+    );
+  });
+</script>

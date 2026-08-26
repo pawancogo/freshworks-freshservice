@@ -1,0 +1,475 @@
+<% content_for :helpcard do %>
+	<%= render :partial => "helpnote_without_tour", :class => "sidepane" %>
+<% end %>
+<%= link_to t('subscription.error.upgrade.message'), current_account.subscription_url, :class => "pull-right", :target => "'_blank'" unless (feature?(:customer_slas) || feature?(:customer_olas) ) %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :show_button => false, :page_title => t('admin.home.index.sla_ola'), :no_sticky_header => true, back_text: (t('admin.home.index.policies_rules') if current_account.itsm_policy_grouping? ), back_url: (url_generator('/a/admin/policies-rules') if current_account.itsm_policy_grouping?))%>
+<% end %>
+<% show_change = Workspace.current.itil_enabled? && !User.current.business_agent? %>
+<% show_problem = Workspace.current.itil_enabled? && !User.current.business_agent? %>
+<div class="list-page admin-wrapper group-management esm-page-wrap sla_policy_index">
+	<% if current_account.features_included?(:customer_slas) or current_account.features_included?(:customer_olas) %>
+		<div class="tkt-details-sticky collapsed sla-ola-title-header" data-collapsed="true" data-scroll-top="true" data-sticky-bottom="true" id="sticky_header" rel="sticky">
+			<div class="non-sticky">
+				<div class="header-opt-menu pull-left"><h3 class="title"><%= t("admin.home.index.sla_ola") %></h3>
+				</div>
+			</div>
+			<div class="pull-right btn-group buttons_container">
+				<button class="btn btn-primary dropdown-toggle" data-toggle="dropdown" id='create_new_policy'>
+					<%= t("common.policy_new") %>
+					<span class="caret"></span>
+				</button>
+				<ul class="dropdown-menu" id='new_policy_types'>
+					<li class = "<%= 'tooltip' if !current_account.features_included?(:customer_slas) %>" data-original-title="<%= t("non_covered_feature_error") %>">
+						<a data-module="ticket" data-title="<%= t("admin.workflow.ticket_workflow") %>" href="<%=resource_locator('sla_policy', :new)%>"><%= t("admin.workflow.ticket_new") %></a>
+					</li>
+					<li class = "<%= 'tooltip' if !current_account.features_included?(:customer_olas) %>" data-original-title="<%= t("non_covered_feature_error") %>">
+						<a data-module="tasks" 
+						id="new-ola-policy"
+						data-target="#new-ola-policy-modal"
+						data-reset-on-close="false"
+						data-submit-label="<%= t('admin.workflow.create') %>"
+						data-close-label="<%= t('admin.workflow.cancel') %>"
+						data-classes="itil_new_dialog custom_modal modal-medium"
+						rel="freshdialog"
+						data-title="<%= t("js_translations.ola_policy.new") %>" ><%= t("admin.workflow.task_new") %>
+					</a></li>
+					<% if show_change && current_account.change_sla_policy_enabled? %>
+						<li class = "<%= 'tooltip' if !current_account.features_included?(:customer_slas) %>" data-original-title="<%= t("non_covered_feature_error") %>">
+							<a data-module="change" href="<%=resource_locator('change_sla_policy', :new)%>"><%= t("admin.workflow.change_new") %></a>
+						</li>
+					<% end %>
+					<% if show_problem && current_account.problem_sla_policy_enabled? %>
+						<li class = "<%= 'tooltip' if !current_account.features_included?(:customer_slas) %>" data-original-title="<%= t("non_covered_feature_error") %>">
+							<a data-module="problem" href="<%= resource_locator('problem_sla_policy', :new) %>"><%= t("admin.workflow.problem_new") %></a>
+						</li>
+					<% end %>
+				</ul>
+				<div id = "new-ola-policy-modal" class="hide"></div>
+			</div>
+		</div>
+	<% else %>
+		<%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t('admin.home.index.sla_ola'), :feature => "customer_slas") %>	
+	<% end %>
+	<div class="sla-ola-menu">
+		<ul class="custom-tabs" data-tabs="tabs">
+			<li class="first active">
+				<a class="ficon-tickets" href="#"  data-toggle="tab" data-module="ticket"><%= t("admin.workflow.ticket") %></a>
+			</li>
+			<li>
+				<a class="ficon-tasks" href="#" data-toggle="tab" data-module="tasks"><%= t("itil.tab_section.tasks") %></a>
+			</li>
+			<% if show_change %>
+				<li>
+					<a class="ficon-changes" href="#" data-toggle="tab" data-module="change"><%= t("itil.tab_section.changes") %></a>
+				</li>
+			<% end %>
+			<% if show_problem %>
+				<li>
+					<a class="ficon-problems" href="#" data-toggle="tab" data-module="problem"><%= t("itil.tab_section.problems") %></a>
+				</li>
+			<% end %>
+		</ul>
+	</div>
+	<div class="ola-container">
+	<div class="list-page-header hide">	
+		<div class="sla-header reorder-header">
+		  	<div class="reorder-info"> 
+		  		<i class="ficon-arrow-down-2"></i>
+		  		<span class="reorder-msg">
+		  		<% if Workspace.multi_workspace_mode? && Workspace.current.global_workspace? %>
+					<%= CustomTranslate.by_strategy('js_translations.global_reorder_title').html_safe %>
+		  		<% else %>
+		  			<%= t('js_translations.local_reorder_title')%>
+		  		<% end %> 
+		  		</span>
+		  	</div>	
+			<div id="reorder-btns" class="pull-right pagination-right header_buttons align-right" >	
+				<%= link_to t('reorder'),'#', :id => "sla_policies_reorder_button", :class => "btn" %>
+			  	<%= link_to t('reorder'),'#', :id => "ola-policies-reorder-button", :class => "btn hide" %>	
+			  	<%= (link_to t('sla_policy.new'), resource_locator('sla_policy', :new), :class => "btn btn-primary itil-hide") if feature?(:customer_slas) %>	
+			  	<div class="hide reorder-action">
+				  <button class="btn reorder-cancel"><%= t('admin.workflow.cancel') %></button>
+				  <button class="btn btn-primary reorder-save"><%= t('admin.workflow.save') %></button>
+				</div>
+	      	</div>	
+	    </div>
+    </div>
+	<div>
+		<% reorder_policies = Workspace.current.ws_sla_policies.ticket.all_policies.active.rule_based %>
+		<% all_reorder_policies =  Workspace.current.global_workspace? ? reorder_policies + @sla_policies.default : reorder_policies %> 
+		<%= render :partial => "/shared/reorder_list", :locals => {
+		:items => all_reorder_policies,
+		:action_url => resource_locator('sla_policies', :reorder),
+		:title => :name, :container_id => "sla_policies_sort",
+		:reorder_id => "sla_policies_reorder_button", :list_id => "sla_policies_list",
+		:disabled => :is_default} %>
+	</div>
+	<div class="reorder-ola-list hide"></div>
+	<div class="list-page-body esm-table-list" id="sla_policies_list">
+		<%= render partial: 'helpdesk/shared_index_view', locals: { all_entities: Helpdesk::SlaPolicy.fetch_index_sla_policies, path: "sla_item", list_name: I18n.t("admin.home.index.sla"), global_presendence: false }%>
+	</div>
+	<div class="list-page-body ola-index" id="ola_policies_list">
+		<div class="loading-box hide" id="ola-fields-loader"></div>
+	</div>
+	<div class="list-page-body change-sla" id="change_sla_policy">
+	</div>
+		<div class="list-page-body problem-sla" id="problem_sla_policy">
+		</div>
+	</div>
+</div>
+<% if show_change %>
+	<%= javascript_include_tag :'cdn/admin/sla_policy/list' %>
+<% end %>
+<%= javascript_tag do %>
+	(function($){
+		var taskPolicyEnabled = <%= current_account.features_included?(:customer_olas) %>,
+			slaActiveCount = <%= reorder_policies.limit(2).size %>,
+			olaRedirectUrl = '<%= resource_locator('ola_policy', 'new') %>',
+			nonDefaultActiveCount = 0,
+			reorderSLAButton = $('#sla_policies_reorder_button'),
+			reorderOLAButton = $('#ola-policies-reorder-button'),
+			listPageHeader = $('.list-page-header'),
+			taskRowId, olaPolicies =[], localOlaPolicies = [], globalOlaPolicies = [],
+			taskOlaList = $('#ola_policies_list'),
+			changeSlaList = $('#change_sla_policy');
+			problemSlaList = $('#problem_sla_policy');
+			newOlaModal = $('#new-ola-policy-modal'),
+			parentEntities = <%= ola_parent_entities.to_json.html_safe %>,
+			defaultOlaPositions ={},
+			reorderAction = $('.reorder-action'),
+			reorderList = $('.reorder-ola-list'),
+			reorderedItems =[],
+			globalWorkspace = <%= Workspace.current.global_workspace? %>,
+			localWorkspace = <%= Workspace.multi_workspace_mode? && !Workspace.current.global_workspace? %>,
+			globalWorkspaceId = <%= current_account.global_workspace_from_cache&.display_id %>;
+
+		function generateTogglebutton(id) {
+			$(id + ' .activate').itoggle({
+				checkedLabel: 'On',
+				uncheckedLabel: 'Off'
+			}).change(function() {
+				var activate = $(this),
+					form = activate.parent(),
+					actionData, toggleButton;
+				if(id === '#ola_policies_list') {
+					actionData = form.attr('action');
+					toggleButton = activate.siblings().first();
+					privateApiAjax({
+						url: API_V2_PATH + actionData,
+						type: 'PUT',
+						dataType: 'json',
+						contentType: 'application/json',
+						data: ItilUtil.protoJSONStringify({ 'active' : toggleButton.hasClass('active')}),
+						success: $.proxy(function(response){
+							showOlaList()
+						}, this),
+						error: function() {
+							toastr.error(I18n.t('js_translations.common.something_went_wrong'))
+						}
+					});	
+				} else {
+					form.submit();
+				}	
+			});
+		}
+		generateTogglebutton('#sla_policies_list');
+		listPageHeader.toggleClass('hide', slaActiveCount<2 );
+		reorderSLAButton.toggleClass('hide', slaActiveCount<2);
+		function showOlaList() {
+			var loader = $('#ola-fields-loader');
+			loader.show();
+			taskOlaList.children().not('#ola-fields-loader').remove();
+			privateApiAjax({
+				url: API_V2_PATH + '/ola-policies',
+				type: 'get',
+				success: $.proxy(function(response){
+					olaPolicies = response.ola_policies;
+					if(localWorkspace) {
+						localOlaPolicies = [];
+						globalOlaPolicies = [];
+						olaPolicies.forEach(function(policy) {
+							if(policy.workspace_id !== globalWorkspaceId) {
+								localOlaPolicies.push(policy)
+							} else {
+								globalOlaPolicies.push(policy);
+							}
+						})
+						olaPolicies = localOlaPolicies.slice()
+					}
+					loader.hide();
+					bindPolicies(olaPolicies);
+					taskOlaList.addClass('ola-response');
+				}, this),
+				error: function() {
+					toastr.error(I18n.t('js_translations.common.something_went_wrong'))
+				}
+			});		
+		}
+
+		function orderPolicies(policyList, deletedPolicyId) {
+			var deletedParentEntity, defaultActiveOla =[], defaultNonActiveOla = [], activeOla =[], nonActiveOla =[];
+			policyList.forEach(function(val) {
+				if(val.id !== deletedPolicyId) {
+					if(val.active) {
+						if(val.default){ 
+							defaultActiveOla.push(val)
+						} else {
+							activeOla.push(val)
+						}
+					} else {
+						if(val.default) {
+							defaultNonActiveOla.push(val)
+						} else {
+							nonActiveOla.push(val)
+						}
+					}
+				} else {
+					deletedParentEntity = val.parent_entity;
+				}
+			})
+			policyList = activeOla.concat(defaultActiveOla, nonActiveOla, defaultNonActiveOla);
+			return { policyList: policyList, deletedParentEntity: deletedParentEntity }	
+		}
+
+		function bindPolicies(olaPolicyList, deletedPolicyId) {
+			var defaultOla = {},nonDefaultActiveOla = {}, parenEntity, initialPosition = 1, defaultActiveOla =[], defaultNonActiveOla = [], allPolicies =[],orderedPolicies;
+			
+			defaultOlaPositions = {};
+			nonDefaultActiveCount = 0;
+			orderedPolicies = orderPolicies(olaPolicyList, deletedPolicyId);
+			olaPolicies = orderedPolicies.policyList;
+			parentEntity =orderedPolicies.deletedParentEntity;
+			olaPolicies.forEach(function(val, index) {
+				if(val.is_default) {
+					defaultOla[val.parent_entity] = index;
+				} else if(val.active){
+					if(!nonDefaultActiveOla[val.parent_entity]){
+						nonDefaultActiveOla[val.parent_entity] = val.active
+					}
+					if(globalWorkspace || (val.workspace_id !== globalWorkspaceId)) {
+						++nonDefaultActiveCount;
+					}
+				}
+				defaultOlaPositions[val.id] = initialPosition++;
+			})
+			if(parenEntity && olaPolicies[defaultOla[parenEntity]]) olaPolicies[defaultOla[parenEntity]].disable = false;
+			for(var key in nonDefaultActiveOla) {
+				if(defaultOla[key]) {
+					olaPolicies[defaultOla[key]].disable = nonDefaultActiveOla[key];
+				}
+			}
+			if(globalOlaPolicies.length) {
+				var allWorkspaces = [];
+				if(olaPolicies.length) {
+					allWorkspaces.push(olaPolicies)
+				}
+				globalOlaPolicies = orderPolicies(globalOlaPolicies).policyList;
+				allWorkspaces.push(globalOlaPolicies);
+				taskOlaList.html(
+					HBSUtils.getTemplate('ola_policies/list-esm')({
+						allWorkspaces: allWorkspaces,
+						taskEnable: taskPolicyEnabled,
+						globalWorkspaceId: globalWorkspaceId,
+						isMspMode: <%= current_account.mode === 'msp'%>
+
+					})
+				);
+				if(localWorkspace) {
+					reorderOLAButton = $('.each-workspace .local-workspace .ola-esm-reorder-btn');
+					reorderBtnClickEvt();
+				}
+			} else {
+				taskOlaList.html(
+					HBSUtils.getTemplate('ola_policies/list')({
+						policies: olaPolicies,
+						taskEnable: taskPolicyEnabled,
+						isMspMode: <%= current_account.mode === 'msp'%>
+					})
+				);
+			}
+			reorderOLAButton.toggleClass('hide', nonDefaultActiveCount<2 );
+			listPageHeader.toggleClass('hide', nonDefaultActiveCount<2 );
+			generateTogglebutton('#ola_policies_list');
+			if(localWorkspace) {
+				jQuery('.toggle-workspace-list').off('click')
+				ESM_UTILS.toggleList('.toggle-workspace-list', '.each-workspace');
+			}
+		}
+
+		$('.sla-ola-menu .custom-tabs').on('click', 'a[data-toggle="tab"]', function (e) {
+			var dataModule = $(e.target).attr('data-module');
+			$('#sla_policies_list').toggleClass('hide', dataModule !== 'ticket');
+			taskOlaList.toggleClass('hide', dataModule !== 'tasks');			
+			changeSlaList.toggleClass('hide', dataModule !== 'change');
+			problemSlaList.toggleClass('hide', dataModule !== 'problem');
+			if(dataModule === 'tasks') {
+				$('#sla_policies_list, #sla_policies_sort, #sla_policies_reorder_button').removeAttr( 'style' );
+				reorderSLAButton.addClass('hide');
+				listPageHeader.toggleClass('hide', nonDefaultActiveCount<2 );
+				reorderOLAButton.toggleClass('hide', nonDefaultActiveCount<2 );
+				
+				if(!taskOlaList.hasClass('ola-response')) {
+					showOlaList();
+				}
+			}
+			else if(dataModule === 'change' || dataModule === 'problem') {
+				$('#sla_policies_list, #sla_policies_sort, #sla_policies_reorder_button').removeAttr( 'style' );
+				reorderList.addClass('hide');
+				reorderAction.addClass('hide');
+				reorderOLAButton.addClass('hide');
+				listPageHeader.addClass('hide');
+				var metaData = {};
+				metaData['current_workspace_name'] = "<%= Workspace.current.name %>"
+				metaData['is_multi_workspace_mode'] = <%= Workspace.multi_workspace_mode? %>
+				metaData['is_global_workspace'] = <%= Workspace.current.global_workspace? %>
+				metaData['global_workspace_name'] = "<%= Workspace.global_workspace_name %>"
+				metaData['current_workspace_id'] =  <%= Workspace.current.try(:display_id) || Workspace::PRIMARY_WORKSPACE_DISPLAY_ID %>;
+				metaData['sla_feature_enabled'] = dataModule === 'change' ? <%= current_account.change_sla_policy_enabled? %> : <%= current_account.problem_sla_policy_enabled? %>;
+				SLAPolicyList.init(dataModule, metaData);
+			} 
+			else {
+				reorderSLAButton.toggleClass('hide', slaActiveCount<2);
+				listPageHeader.toggleClass('hide', slaActiveCount<2 );
+				reorderOLAButton.addClass('hide');
+				reorderAction.addClass('hide');
+				reorderList.addClass('hide');
+			}
+		});
+
+		function getItemsPosition() {
+			var positionHash = {}, itemId, initialPosition = 1;
+			$.each($(".sortable-list li"), function(index, item){
+				itemId = $(item).data("item-id");
+				positionHash[itemId] = initialPosition++;
+			});
+			return positionHash;
+		}
+		function reorderBtnClickEvt() {
+			reorderOLAButton.off('click').on('click', function(ev) {
+				ev.stopPropagation();
+				taskOlaList.addClass('hide');
+				reorderList.removeClass('hide');
+				reorderAction.removeClass('hide');
+				reorderOLAButton.addClass('hide');
+				reorderedItems = [];
+				if(!reorderList.children().length)  {
+					reorderList.html(
+						HBSUtils.getTemplate('ola_policies/reorder')({
+							policies: olaPolicies,
+							localWorkspace: localWorkspace
+						})
+					)
+					$('.sortable-list').sortable({
+						containment: "parent", 
+						tolerance: "pointer",
+						items: "li:not(.disabled)"
+					})
+					$('.sortable-list').on('sortstop', function(event, ui) {
+						reorderedItems.push(ui.item.data('item-id'));
+					});
+					if(localWorkspace) {
+						reorderActClickEvt($('.esm-reorder-save'), $('.esm-reorder-cancel'))
+					}
+				}
+				
+			})
+		}
+		reorderBtnClickEvt();
+		function reorderActClickEvt(saveAct, clickAct){
+			saveAct.off('click').on('click', function() {
+				var reorderedPositions = getItemsPosition();
+
+				privateApiAjax({
+					url: API_V2_PATH + '/ola-policies/reorder',
+					type: 'PUT',
+					data: ItilUtil.jsonStringifyWrapper({ 'reorderlist' : reorderedPositions, 'reordered_items' : reorderedItems.uniq(), 'initial_items_position': defaultOlaPositions }),
+					success: $.proxy(function(response){
+						olaPolicies = response.ola_policies;
+						reorderAction.addClass('hide');
+						reorderList.addClass('hide');
+						reorderList.empty();
+						taskOlaList.removeClass('hide');
+						bindPolicies(olaPolicies);
+					}, this),
+					error: function(err) {
+						toastr.error(I18n.t('js_translations.common.something_went_wrong'))
+					}
+				});
+			})
+
+			clickAct.off('click').on('click', function() {
+				reorderAction.addClass('hide');
+				reorderList.empty();
+				taskOlaList.removeClass('hide');
+				reorderOLAButton.removeClass('hide');
+			})
+		}
+		reorderActClickEvt($('.reorder-save'),$('.reorder-cancel'));
+	
+		$(document).ready(function() {
+			newOlaModal.html(
+				HBSUtils.getTemplate('ola_policies/new')({
+					data_module: "tasks",
+					modules: parentEntities
+				})
+			);
+			if(window.location.hash === '#tasks') { 
+				jQuery('li .ficon-tasks').trigger('click');
+			}
+			if(window.location.hash === '#changes') { 
+				jQuery('li .ficon-changes').trigger('click');
+			}
+			if(window.location.hash === '#problems') {
+				jQuery('li .ficon-problems').trigger('click');
+			}
+			if(localWorkspace) {
+				$('.toggle-workspace-list.local-workspace td').append(jQuery('#reorder-btns'));
+				reorderBtnClickEvt();
+			}
+		});
+
+		$(document).on('click', '.modal-footer #new-ola-policy-modal-submit', function(event) {
+			event.preventDefault();
+			if($('.ola-service-form').valid()) {
+				var title = $('.ola-service-form input').val(),
+					parentEntity = $('.ola-service-form #ola-parent-entity').val();
+				window.location.href = olaRedirectUrl + '?name='+ title + '&parent_entity=' + parentEntity
+			}
+		})
+
+		function getTaskRowId(event) {
+			var currentRow = $(event.target).parents('tr'),
+				workspaceId = currentRow.data('workspace-id');
+
+			return {rowId: currentRow.data('row-id'), workspaceId: workspaceId };
+		}
+
+		$(document).on('click', '.item-actions .edit', function(event) {
+			var taskRow = getTaskRowId(event);
+			window.location.href = '/ws/' + taskRow.workspaceId + '/admin/ola_policies/' + taskRow.rowId +'/edit';
+		})
+		$(document).on('click', '.item-actions .clone', function(event) {
+			var taskRow = getTaskRowId(event);
+			window.location.href = '/ws/' + taskRow.workspaceId + '/admin/ola_policies/new?clone_id=' + taskRow.rowId;
+		})
+		$(document).on('click', '.item-actions .delete-btn', function(event) {
+			taskRowId = $(event.target).parents('tr').data('row-id');
+			ItilUtil.showFDPrompt($('#show-delete-warning'));
+			$('#confirmDeleteOlaTask [data-submit="modal"]').off('click').on('click', function() {
+				privateApiAjax({
+					url: API_V2_PATH + '/ola-policies/'+ taskRowId,
+					type: 'DELETE',
+					success: $.proxy(function(){
+						reorderList.empty();
+						bindPolicies(olaPolicies, taskRowId);
+						toastr.success(I18n.t('js_translations.ola_policy.delete'))
+					}),
+					error: function() {
+						toastr.error(I18n.t('js_translations.common.something_went_wrong'))
+					}
+				});
+			})
+		})
+	})(jQuery)
+<% end %>

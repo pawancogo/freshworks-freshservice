@@ -1,0 +1,167 @@
+<UiComponents::UiModal
+	@toggleModal        = {{@toggleModal}}
+	@defaultModal       = {{false}}
+	@modalClassBindings = "request-time-off-modal"
+	@showSubmit         = {{false}}
+	@showCancel         = {{false}}
+	@closeAction        = {{@closeModel}}
+	@sideModalDirection	 =	"right" as |modal|>
+	<modal.header @closeModel ={{@closeModel}}>
+		<h2 class="title">{{t this.modalTitle}}</h2>
+		{{#if this.showNewBtn}}
+			<button type="button" class="mt5 mb2 btn-link rto-btn" {{on "click" this.toggleForm}}>
+				{{svg-jar "plus-green" class="ember-svg size-16 mr8"}}
+				<span class="rto-btn-text">{{t "fs.request_time_off.add_entry"}}</span>
+			</button>
+		{{/if}}
+	</modal.header>
+	<modal.body>
+		{{#if this.showConfirmationModal}}
+			<UiComponents::UiModal::CancelConfirmation
+				@title={{t "fs.request_time_off.dlt_confirmation_title"}}
+				@message={{t "fs.request_time_off.dlt_confirmation_msg"}}
+				@submitBtnText={{t "fs.form.button.delete"}}
+				@cancelAction={{this.toggleDeleteModal}}
+				@submitAction={{this.onDeleteConfirm}}
+				@cancelConfirmClass="delete-confirmation-modal"
+			/>
+		{{/if}}
+		{{#if this.showForm}}
+			<FormFor
+				@object={{this.formModel}}
+				@update={{this.updateFields}}
+				@submit={{perform this.saveForm this.formModel}}
+				as |f|>
+				<div class="form-fields">
+					{{f.date-time-split-field
+						"from"
+						classNames     = "date-field"
+						renderInPlace  = true
+						fieldOptions   = this.dateTimeFieldOptions
+						labelClasses	= "date-field-label"
+						label= (t "fs.common.from")
+						disabled= this.fromFieldDisabled
+					}}
+					{{f.date-time-split-field
+						"to"
+						classNames     = "date-field"
+						renderInPlace  = true
+						fieldOptions   = this.dateTimeFieldOptions
+						labelClasses	= "date-field-label"
+						label= (t "fs.common.to")
+					}}
+					{{#unless this.hideReqFor}}
+						<div class="mb16 mt24">
+							{{f.checkbox-field
+								"isReqFor"
+								label=(t "fs.request_items.catalog_detail.request_for_someone")
+								fieldClasses="req-for-checkbox"
+							}}
+							{{#if this.formModel.isReqFor}}
+								{{f.power-select-field
+										"reqFor"
+										options			=	this.agentList
+										required		=	true
+										placeholder		=	(t "fs.common.placeholders.select_agent")
+										renderInPlace	=	true
+										optionLabelPath =	"name"
+										labelClasses= "hide"
+										fieldClasses= "req-for-select"
+										searchEnabled= true
+										update= this.updateReqFor
+								}}
+								{{#if this.reqTimeZone}}
+									<p class="agent-timezone-info">{{html-safe (t "fs.request_time_off.agent_timezone" timezone=this.reqTimeZone)}}</p>
+								{{/if}}
+							{{/if}}
+						</div>
+					{{/unless}}
+				</div>
+				<EmberWormhole @to="add-time-off-actions">
+					<button type="button" class="btn" data-test-id="cancel-btn" {{on "click" this.onCancelForm}}>
+						{{t "fs.form.button.cancel"}}
+					</button>
+					<f.submit disabled={{this.saveForm.isRunning}} class="btn btn-primary">
+						{{t (if this.editItem "fs.common.update" "fs.common.add")}}
+					</f.submit>
+				</EmberWormhole>
+			</FormFor>
+		{{else}}
+			{{#if this.listLoading}}
+				<AppComponents::LoadingSpinner />
+			{{else if this.formattedList.length}}
+				<div class="recent-entries-label">{{t "fs.request_time_off.recent_entries"}}</div>
+				<div class="list-section">
+					{{#each this.formattedList as |item|}}
+						<div class="rto-card">
+							<div>
+								<div class="details">
+									<div>{{t "fs.common.duration" start_time=item.startDate end_time=item.endDate}}</div>
+									<div class="ml8 ember-badge {{item.statusObj.class}}">{{t item.statusObj.name}}</div>
+								</div>
+								{{#if item.requested_by.name}}
+									<div class="added-by">
+										<span class="added-by-label">{{t "fs.request_time_off.added_by"}}:</span>
+										<span class="bold">{{item.requested_by.name}}</span>
+									</div>
+								{{/if}}
+							</div>
+							{{#if (compute this.showActionBtn item)}}
+								<div class="action-btn">
+									<BasicDropdown
+										@renderInPlace = {{true}}
+										@horizontalPosition = "right"
+										@verticalPosition	= "below" as |dropdown|>
+										<dropdown.trigger aria-label={{t "fs.common.more"}} data-test-task-item-more-trigger>
+											<span class="btn more-btn">
+												{{svg-jar "more-dots-filled"  class="ember-svg size-16 mt3"}}
+											</span>
+										</dropdown.trigger>
+										<dropdown.content @class="task-dropdown-menu">
+											<div role="menu">
+												<button
+													type="button"
+													class="task-option-item"
+													aria-haspopup="dialog"
+													role="menuitem"
+													data-test-id="edit-btn"
+													{{on "click" (fn this.onEditClick item)}}>
+													{{t "fs.common.edit"}}
+												</button>
+												{{#if (compute this.showDltBtn item)}}
+													<button
+														type="button"
+														class="task-option-item"
+														aria-haspopup="dialog"
+														role="menuitem"
+														data-test-id="delete-btn"
+														{{on "click" (fn this.toggleDeleteModal item)}}>
+														{{t "fs.common.delete"}}
+													</button>
+												{{/if}}
+											</div>
+										</dropdown.content>
+									</BasicDropdown>
+								</div>
+							{{/if}}
+						</div>
+					{{/each}}
+				</div>
+			{{else}}
+				<div class="no-data-container">
+					<div class="no-req-time-off-img"/>
+					<div class="no-req-time-off-text">{{t "fs.request_time_off.no_data_text"}}</div>
+					<button type="button" class="btn-link rto-btn mt16" {{on "click" this.toggleForm}}>
+						{{svg-jar "plus-green" class="ember-svg size-16 mr8"}}
+						<span class="rto-btn-text">{{t "fs.request_time_off.add_entry"}}</span>
+					</button>
+				</div>
+			{{/if}}
+		{{/if}}
+	</modal.body>
+	{{#if this.showForm}}
+		<modal.footer>
+			<div id="add-time-off-actions" />
+		</modal.footer>
+	{{/if}}
+</UiComponents::UiModal>

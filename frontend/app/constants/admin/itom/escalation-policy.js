@@ -1,0 +1,14 @@
+const EP_STATUS = {
+  ACTIVE: 'ACTIVE',
+  INACTIVE: 'INACTIVE'
+};
+
+const ESCALATION_POLICY_COUNT = {
+  MIN: 1,
+  MAX: 75
+}
+
+export {
+  EP_STATUS,
+  ESCALATION_POLICY_COUNT
+};

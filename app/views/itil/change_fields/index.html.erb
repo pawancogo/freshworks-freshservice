@@ -1,0 +1,159 @@
+<% content_for :sidebar do %>
+<%= render :partial => "helpnote" %>
+<% end %>
+<%
+  is_single_ws_mode = Account.current.workspaces.single_workspace_mode
+  disableCIAssociation = !Workspace.current.try(:global_workspace?) && !is_single_ws_mode
+  disableClass = disableCIAssociation ? 'disabled' : ''
+  enable_ws_reorder = Workspace.multi_workspace_mode?
+%>
+<%= form_for :update, :url => { :action => "update" }, :html => { :method => :put, :id => "changeCustomFields", "rel" => "custom_field_form" } do |f| %>
+    <div class="custom_form_outer">
+      <input type="hidden" name="jsonData" id="change_field_values" value="" />
+        <% if !is_single_ws_mode %>
+          <ul id="static_ws_change_form" class="form-horizontal static-ws-field-form" data-item-class='.custom-field'></ul>
+        <% end %>
+      <div>
+        <ul id="custom_change_form" class="form-horizontal custom-field-form" data-item-class='.custom-field'></ul>
+      </div>
+      <div>
+        <hr>
+        <ul id="static_change_form" class="form-horizontal static-field-form" data-item-class='.custom-field'></ul>
+      </div>
+      <div>
+        <hr>
+        <div class="itil-content-title">
+          <%= t("itil.release.planning.planning") %>
+        </div>
+        <div>
+          <ul id="custom_planning_form" class="form-horizontal custom-field-form" data-item-class='.custom-field'></ul>
+        </div>
+          <li class="field new-planning-field pb20 field-trigger" data-type="html_paragraph" data-field-type="planning_field" data-fresh="true">
+            <span class="rounded-add-icon"></span>
+            <span class="tooltip"> <%=I18n.t("change_planning_fields.fields.add_field")%> </span>
+          </li>
+      </div>
+    </div>
+    <div id="field_separator"></div>
+    <% if current_account.portal_config?(:request_for_change) && current_account.ham_enabled? %>
+      <% is_attach_CI_visible_in_portal = Itil::ChangeField.attach_assets?(current_account.id) %>
+      <% attach_ci_key_prefix = current_account.itam_powered_from_device42? ? 'd42_' : '' %>
+      <input type="hidden" name="cmdbJsonData" id="cmdb_field_values_change" value="" />
+      <div id="attach_ci_checkbox_div">
+         <label class="checkbox <%=disableClass%>">
+            <input class="<%=disableClass%>" type="checkbox" id="attach_ci_checkbox_change" <%= is_attach_CI_visible_in_portal ? "checked" : '' %> <%=disableClass%> />
+            <%= msp_content_change("change_fields.formfield_props.#{attach_ci_key_prefix}requester_attach_ci") %>
+         </label>
+         <div id="associate_asset_permission_section_change" class=<%= is_attach_CI_visible_in_portal ? '' : 'hide' %>>
+           <label class="checkbox <%=disableClass%>">
+            <input type="checkbox" value="" id="cmdb_my_assets" checked disabled="disabled">
+            <label for="my_assets_cb" class="my_assets_cb_label"><%= t("change_fields.formfield_props.#{attach_ci_key_prefix}requester_attach_my_ci") %> </label>
+          </label>
+          <label class="checkbox <%=disableClass%>">
+            <input type="checkbox" value="" id="cmdb_other_assets_change" <%= Itil::ChangeField.attach_all?(current_account.id) ? "checked" : ''%> />
+            <label for="other_assets_cb"><%= msp_content_change("change_fields.formfield_props.#{attach_ci_key_prefix}requester_attach_other_assets") %> </label>
+          </label>
+            <%= render :partial => "itil/shared/asset_display_fields", :locals => { :module_name => 'change_fields', :readOnly => disableCIAssociation } %>
+        </div>
+      </div>
+      <script type="text/javascript">
+        var attachCICheckBoxField = jQuery('#attach_ci_checkbox_change');
+        attachCICheckBoxField.itoggle({
+          checkedLabel: 'On',
+          uncheckedLabel: 'Off'
+        });
+
+        attachCICheckBoxField.on('change',function(){
+          jQuery('#associate_asset_permission_section_change').toggleClass('hide', !attachCICheckBoxField.prop("checked"));
+        });
+
+        jQuery('#changeCustomFields').on('submit', function(e){
+          var json_data = {
+              "attach_ci_visible" : attachCICheckBoxField.prop('checked'),
+              "portal_ci_search" : jQuery('#cmdb_other_assets_change').prop('checked')
+            }
+          jQuery('#cmdb_field_values_change').val(ItilUtil.protoJSONStringify(json_data));
+        });
+      </script>
+    <% end %>
+    <input type="hidden" name="public_attachment_json_data" id="public_attachment_value_change" value="" />
+    <div id="attach_ci_checkbox_div">
+      <label class="checkbox <%=disableClass%>">
+        <input class="<%=disableClass%>" type="checkbox" id="public_attachment_checkbox_change" <%= Itil::ChangeField.show_attachments_in_approvals_page? ? "checked" : '' %> <%=disableClass%> />
+         <%= t("itil.ticket_fields.formfield_props.attachments_in_public_page") %>
+         <div class="<%=disableClass%>" id="public_attachment_info">
+          <%= t("itil.ticket_fields.formfield_props.show_attachment_info") %>
+         </div>
+      </label>
+    </div>
+    <script type="text/javascript">
+        var attachmentsInPublicPage = jQuery('#public_attachment_checkbox_change');
+        attachmentsInPublicPage.itoggle({
+          checkedLabel: 'On',
+          uncheckedLabel: 'Off'
+        });
+        jQuery('#changeCustomFields').on('submit', function(e){
+          jQuery('#public_attachment_value_change').val(attachmentsInPublicPage.prop('checked'));
+        });
+      </script>
+<%end%>
+<%= javascript_tag do %>
+  // Localizing change fields js elements
+  changeFields = <%= json_escape(@form_field_json.to_json.html_safe) %>;
+  fieldsMaxCount = <%= (@field_types_count.to_json).html_safe %>;
+  show_field_limit = true;
+  staticFields = <%= (@static_field_json.to_json).html_safe %>;
+  planningFields = <%= (@planning_fields.to_json).html_safe %>;
+  workspaceFields = <%= (@ws_field_json.to_json).html_safe %>;
+  change_fields_rename_feature = <%= Account.current.change_fields_rename? %>;
+  customSection = null;
+  shared_ownership_enabled = null;
+  sharedGroups = null;
+  cf_lang = translation_keys;
+  multi_sections_enabled = <%= current_account.features_included?(:dynamic_sections) %>;
+  sectionLimit = <%= Helpdesk::TicketField::SECTION_LIMIT %>;
+  isRFCAllowedAccount = <%= rfc_allowed_account? %>;
+  isRFCFeatureEnabled = <%= current_account.portal_config?(:request_for_change) %>;
+  supportPortalPath = '<%= itil_multiple_portals_path %>';
+  global_workspace = <%= Workspace.current.try(:global_workspace?) || false %>;
+  is_single_ws_mode = <%= Account.current.workspaces.single_workspace_mode %>;
+  show_status_sla_timer = <%= Account.current.change_sla_policy_enabled? %>;
+  enableWsReorder = <%= enable_ws_reorder %>
+  supportedPortalsCount = <%= current_account.portals.count %>;
+  multiplePortalsItsmEnabled = <%= current_account.esm_multiple_portals_itsm? && current_account.features_included?(:multiple_portals_itsm) %>
+  window['translate'] = {}; 
+  translate.get = function(name){
+    return cf_lang[name] || "";
+  };
+
+  type_visible = <%= @type_visible ? @type_visible.to_bool : false%>;
+  attach_ci_visible = <%= @attach_ci_visible ? true : false %>;
+  agentEditorFroalaInstance = null;
+  is_business_agent = <%= User.current.business_agent? %>;
+
+  jQuery(document).ready(function(){
+    
+    setTimeout(function() {
+      var maxLimitPlanningFields = 9;
+      var $planningFieldBtn = jQuery(".field-trigger");
+      var customFieldsCounter = jQuery('#custom_planning_form .custom-field').length;
+        maxLimitPlanningFields = 5,
+        customFieldsCounter = jQuery('#custom_planning_form .custom-field[workspace-id="'+<%=Workspace.current.display_id%>+'"]').length;
+      if(customFieldsCounter === maxLimitPlanningFields) {
+        $planningFieldBtn.addClass("disabled");
+      }
+      jQuery(document).on('click.planning_field', '#CustomFieldsPropsDialog #ConfirmModal #confirmDeleteSubmit', function(e){
+        customFieldsCounter--;
+        $planningFieldBtn.removeClass("disabled");
+      });
+      jQuery(document).on('click.planning_field', '.planning_field #PropsSubmitBtn', function(e) {
+        customFieldsCounter++;
+        if(customFieldsCounter === maxLimitPlanningFields) {
+            $planningFieldBtn.addClass("disabled");
+        }
+      });
+    }, 1000);
+  });
+<% end %>
+<%= javascript_include_tag :'cdn/itil_change_settings' %>
+<% content_for :layoutType do -%>antipattern<%- end %>

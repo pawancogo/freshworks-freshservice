@@ -1,0 +1,220 @@
+<% content_for :sidebar do %> &nbsp;
+<% end %>
+<% content_for :layoutType do %>announcement-detail<% end %>
+<% @page_title = @announcement.title %>
+<% monitoring = @announcement.monitoring?(current_user) %>
+<div id="sticky_header" rel="sticky" data-scroll-top = "true" class="tkt-details-sticky" data-collapsed="true" data-sticky-bottom="true">
+  <div class="announcement_header">
+    <div class="pull-left">
+      <i class="ficon-arrow-left-0"></i>
+      <a href="/itil/announcements"><%= t('itil.announcements.back_to_announcements') %></a>
+    </div>
+  </div>
+  <div class="buttons_container pull-right action_icons">
+      <% if privilege?(:create_announcements) -%>
+        <%= link_to(t('announcement.comment'), "#", :class => "btn pull-right btn-primary ml10", "data-target" => "#reply", "data-submit-label" => t("general.save"),"data-close-label" => t("general.close") ,:rel => "freshdialog") if !@announcement.locked? %>
+      <%end%>
+      <% if edit_announcements?(@announcement)%>
+        <%= link_to(t('edit'), edit_itil_announcement_path(@announcement) , :class => "btn pull-right ml10" ) %>
+      <% end %>
+      <div class="floatr announcement_monitor"> 
+        <% if manage_announcements?(@announcement)%>
+          <%= link_to(font_icon("star-o", :size => 15), start_monitoring_itil_announcement_path(:id => @announcement), :class => "monitor tooltip btn #{'hide' if monitoring}", :title => t('announcement.monitor.start'), :id => "monitor" ) %>
+          <%= link_to(font_icon("star", :size => 15), stop_monitoring_itil_announcement_path(:id => @announcement), :class => "monitor_active tooltip btn btn-success #{'hide' unless monitoring}", :title => t('announcement.monitor.end'), :id => "monitor_active" ) %>
+        <%end%>
+      </div>
+  </div>
+  <div class="clear"></div>
+</div>
+
+<div class="request_details announcement_show">   
+  <div class="requestCnt request-cnt-first">  
+    <h3 class="admin-title pt5 pb10">
+      <%= h @announcement.title  %>
+    </h3>
+    <div class="header-meta m5">
+      <span>
+        <% if @announcement.planned_end_date %>
+          <%= t("announcement.visible_between", :start_date => formated_date(@announcement.planned_start_date, :format => :short_day), :end_date => formated_date(@announcement.planned_end_date)).html_safe %>
+        <% else %>
+          <%= t("announcement.visible_from", :start_date => formated_date(@announcement.planned_start_date, :format => :short_day_with_time)).html_safe %>
+        <% end %>
+      </span>
+    </div>
+    <% unless @announcement.public? %>
+      <div class="header-meta m5 mt10">
+        <span>
+          <%= t("itil.solutions.folder_form.visible_to") %>:
+        </span>
+        <div class="tags-container">
+          <%= show_visibility_tags(@announcement) %>
+        </div>
+      </div>
+    <% end %>
+    <div class="description mt10">
+      <div class="user_details">
+        <%= user_avatar( @announcement.user ) %>
+              <%=t('posted_by')%> <%= link_to_user( @announcement.user, :class => "user_name", "data-placement" => "topRight", :rel => "hover-popover", "data-widget-container" => "agent-hovercard" ) %>
+              <div class="info">
+                <%= formated_date(@announcement.created_at) %>
+              </div>
+      </div>
+      <div class="request-wrapper">      
+        <div class="details min_height">    
+          <span class="seperator"></span>
+          <div class="reset-colors-in-dark-theme">
+            <%= @announcement.first_post.body_html.html_safe %>
+          </div>
+        </div>
+        <div class="alignright">
+         <%= content_tag(:h4, t('topic.msg1'), :class => "title" ) if @announcement.locked? %>
+        </div>
+      </div> 
+      <span class="seperator"></span>  
+    </div>
+  </div>
+  <div id="posts-container" class="requestCnt request-conversation">
+    <%= render :partial => "posts" %>
+  </div>
+  <%= render :partial => "reply_to_post" if manage_announcements?(@announcement) %>
+  
+  <%#= dummy code for freshdialog %>
+  <button class='hide' id="dialog_delete_button" rel="freshdialog" data-target="#comment-delete-box" title="<%= t('announcement.delete_comment') %>" data-submit-label="<%= t('delete') %>" data-width="500px" data-close-label="<%= t('cancel') %>"></button>
+  <%= link_to(t('delete'), "#", :method => 'delete', :class => "hide", :id => "delete_comment_link") %>
+
+  <div class="hide" id="comment-delete-box">
+    <p class="margin-bottom"> <%= t("announcement.delete_comment_confirm") %> </p>
+  </div>
+</div>
+<%= javascript_tag do %>
+  (function($) {
+    $('.requestCnt').on('click', '.reset_button, .save_button', function(ev){
+      var id = $(this).data('id');
+      $('#post_' + id + '_body_html').destroyEditor();
+      $('#edit_post_' + id).hide();
+      $('#loading_' + id).removeClass('hide');
+      if($(this).hasClass('reset_button')) {
+        $('#post_details_' + id).html($(this).data('html'));
+        $('#loading_' + id).addClass('hide');
+      }
+    });
+  })(jQuery);
+
+  jQuery(document).off('submit', '.edit_post');
+  jQuery(document).on('submit', '.edit_post', function(e){
+    e.preventDefault();
+
+    var _this = jQuery(this);
+    var comment_id = _this.attr('id').split('_').last();
+    var submit_button = _this.parents(".modal-body").siblings(".modal-footer").find(".btn-primary");
+
+    _this.ajaxSubmit({
+      type: "POST",
+      url: _this.attr("action"),
+      dataType: 'text/html',
+      beforeSubmit: function(values, _this){
+        var format = jQuery('<input type="hidden" name="comment_id" value="'+comment_id+'" />');
+        _this.append(format);
+
+        submit_button.attr('disabled','disabled');
+      },
+      success: function(data){
+        jQuery("#post_details_"+comment_id).html(data);
+        _this.parents("div.modal").modal("hide");
+        submit_button.removeAttr('disabled');
+        _this.find(".redactor_editor").html(data);
+      }
+    });
+  });
+
+  jQuery(document).off('submit', '#new_post');
+  jQuery(document).on('submit', '#new_post', function(e){
+    e.preventDefault();
+
+    var _this = jQuery(this);
+    var submit_button = _this.parents(".modal-body").siblings(".modal-footer").find(".btn-primary");
+    submit_button.attr('disabled','disabled');
+
+    jQuery.ajax({
+      url: _this.attr("action"),
+      data: _this.serialize(),
+      type: "POST",
+      success: function() {
+        jQuery("#reply").modal("hide");
+        submit_button.removeAttr('disabled');
+        jQuery("#new_post .redactor_editor").html("");
+      }
+    });
+  });
+
+  jQuery(document).off("click", ".delete_comment");
+  jQuery(document).on("click", ".delete_comment", function(e){
+    e.preventDefault();
+    //copy link attrs and add to delete comment link
+    jQuery("#delete_comment_link").attr("href", jQuery(this).attr("href"));
+    jQuery("#delete_comment_link").data("post_id", jQuery(this).parents(".description").attr("id"));
+
+    //invoke freshdialog
+    jQuery("#dialog_delete_button").click();
+  });
+
+  jQuery(document).off("click", "#comment-delete-box-submit");
+  jQuery(document).on("click", "#comment-delete-box-submit", function(e){
+    e.preventDefault();
+    jQuery("#comment-delete-box").modal("hide");
+    
+    var post_id = jQuery("#delete_comment_link").data("post_id");
+    jQuery(".description#"+post_id).html("<div class='loading-box'><div>");
+
+    jQuery.ajax({
+      url: jQuery("#delete_comment_link").attr("href"),
+      type: "DELETE"
+    });
+  });
+
+  jQuery(document).off("click", ".announcement_monitor .btn");
+  jQuery(document).on("click", ".announcement_monitor .btn", function(e){
+    e.preventDefault();
+
+    var _this = jQuery(this);
+    _this.parent(".announcement_monitor").addClass("hide")
+      .after("<div id='monitor-loading-box' class='loading-box'></div>");
+
+    jQuery.ajax({
+      url: jQuery(this).attr('href'),
+      type: "PUT",
+      success: function() {
+        _this.addClass('hide');
+        _this.siblings("a.btn").removeClass('hide');
+        jQuery("#monitor-loading-box").remove();
+        jQuery('.announcement_monitor').removeClass('hide');
+      }
+    });
+  });
+
+  jQuery(document).off("click", ".toolbar_pagination_full a");
+  jQuery(document).on("click", ".toolbar_pagination_full a", function(e){
+    e.preventDefault();
+
+    jQuery("#posts-container").html("<div id='pagination-loading-box' class='loading-box'></div>");
+    jQuery.ajax({
+      url: jQuery(this).attr('href'),
+      type: "GET",
+      success: function(data) {
+        jQuery("#pagination-loading-box").remove();
+        jQuery("#posts-container").html(data);
+      }
+    });
+  });
+
+<% end %>
+<% if @announcement.archived? %>
+  <% content_for :pagetop do -%>
+    <div class="alert block-message" rel = "permanent">
+      <strong>
+        <%= t("announcement.archived_announcement") %>
+      </strong>
+    </div>
+  <% end %>
+<% end %>
+

@@ -1,0 +1,174 @@
+<UiComponents::UiModal
+	@toggleModal={{@isSliderOpen}}
+	@defaultModal = {{false}}
+	@dialogClass={{if (and this.canShowFilter (not this.assignmentToBeEdited)) "wlm-slider-modal-dialog" "wlm-slider-modal-dialog-hide"}}
+	@modalClassBindings="manage-assignment-slider {{unless this.assignmentToBeEdited 'hide-footer'}} {{@modalStyleClass}}"
+	@closeOnOutsideClick={{false}}
+	@sideModalDirection="right"
+	@closeAction = {{@closeSlider}} as |modal|>
+	{{#if this.assignmentToBeEdited}}
+		{{!-- Edit Assignment --}}
+	 <div class="edit-assigments-wrapper">
+		 <modal.header>
+		  <div class="back-wrapper {{if this.showBackLink 'hide'}}">
+		   <button  type="button" class="btn-link btn-link-copy" {{on "click" (fn this.onCancelEditAssignment false)}}>
+				  {{svg-jar "chevron-left" class="ember-svg size-14 back-arrow"}} {{t 'fs.common.back'}}
+				 </button>
+	   </div>
+		 </modal.header>
+		 <modal.body>
+			 <ModuleWorkloads::ManageAssignmentSlider::EditAssignment
+				@refreshMatrixData={{@refreshMatrixData}}
+				@assignment = {{this.assignmentToBeEdited}}
+				@updateModelSchema = {{this.updateModelSchema}}
+				@validationFailures = {{this.validationFailures}}
+				@closeSlider = {{@closeSlider}}
+				@cancelEditAssignment = {{this.onCancelEditAssignment}}/>
+		 </modal.body>
+		 <modal.footer
+			@submitText={{t 'fs.form.button.save'}}
+			@closeModel={{this.onCancelEditAssignment}}
+			@submitDisabled={{not this.assignmentToBeEdited.isEditable}}
+			@submitAction={{this.handleSubmit}}
+		 >
+		 </modal.footer>
+		</div>
+
+	{{/if}}
+	{{!-- Assignment list --}}
+	<div class="assignment-list-section {{if this.assignmentToBeEdited 'hide'}}">
+		<modal.header>
+			<ModuleWorkloads::ManageAssignmentSlider::AssignmentOverview
+			@userId = {{@userId}}
+			@selectedUser={{@selectedUser}}
+			@entityFilters={{@entityFilters}}
+			@planType={{this.entityPlanType}}
+			@reloadMetrics={{this.reloadMetrics}}
+			@cellClickData = {{@cellClickData}}/>
+			{{#if this.workloadService.hasEntities}}
+				<ul class="page-action-list">
+					<li class="search-box">
+						{{#if this.enabledSearch}}
+							<UiComponents::DebouncedSearchInput
+								@dataTestId   = "workload-search-agent-assignments"
+								@searchTerm   = {{this.searchTerm}}
+								@showIcons    = {{true}}
+								@searchTermMinLength = {{this.searchMinLength}}
+								@placeholder  = {{this.searchPlaceholder}}
+								@searchAction = {{perform this.fetchAssignments}}
+								@onClear      = {{this.clearSearch}} />
+						{{/if}}
+					</li>
+					{{#if (gt this.paginationCount 0)}}
+						<li>
+							<UiComponents::Pagination
+								@showPaginationDetails={{false}}
+								@noHintText={{true}}
+								@hideMany={{true}}
+								@count={{this.paginationCount}}
+								@perPage={{30}}
+								@page={{this.page}}
+								@onPageChange={{this.setPageNav}}>
+							</UiComponents::Pagination>
+						</li>
+					{{/if}}
+					{{#if this.sortOptions}}
+						<li>
+							<ModuleWorkloads::ManageAssignmentSlider::List::Sort
+								@sortBy = {{this.sortBy}}
+								@currentEntityType = {{this.currentEntityType}}
+								@sortOrder = {{this.sortOrder}}
+								@doSort = {{this.doSort}}
+								@sortOptions = {{this.sortOptions}}
+							/>
+						</li>
+						<li>
+							<button
+								id="view-query-form-trigger"
+								type="button"
+								class="btn btn-icon {{if this.canShowFilter "active" }} {{if this.isPageLevelFilterApplied "filter-active"}}"
+								{{on "click" this.toggleFilter}}>
+								{{svg-jar "filter-icon" class="ember-svg size-16"}}
+							</button>
+						</li>
+					{{/if}}
+				</ul>
+			{{/if}}
+		</modal.header>
+		<div class="slider-filter-wrapper-container">
+			<modal.body>
+				<div class="agent-assginment--list">
+					{{#if this.fetchAssignments.isRunning}}
+						{{#each (repeat 5)}}
+							<ModuleWorkloads::AssignmentCardLoader/>
+						{{/each}}
+					{{else}}
+						{{#each this.fetchAssignments.last.value as |assignment|}}
+							<ModuleWorkloads::AssignmentCard
+								@showPlanningAttributes = {{true}}
+								@clearSearch={{this.clearSearch}}
+								@refreshMatrixData={{@refreshMatrixData}}
+								@assignment = {{assignment}}
+								@editAssginment = {{this.loadEditForm}}
+								@appliedList = {{this.appliedList}}
+								@resetPagination = {{this.resetPagination}}
+								@highlightCard = {{this.highlightCard}}
+								/>
+						{{else}}
+							<ModuleWorkloads::ManageAssignmentSlider::EmptyState
+								@emptyMessage = {{this.emptyMessage}}/>
+						{{/each}}
+						<UiComponents::Pagination
+							@classNameSuffix="new"
+							@paginationClass={{"ember-pagination-new"}}
+							@pageBasedType={{true}}
+							@count={{or this.paginationCount}}
+							@page={{this.page}}
+							@perPage={{this.perPage}}
+							@updateCount={{false}}
+							@hideMany={{true}}
+							@onPageChange={{this.setPageNav}}
+							@showPaginationDetails={{false}}
+						>
+						</UiComponents::Pagination>
+					{{/if}}
+				</div>
+			</modal.body>
+			{{#if (and this.canShowFilter this.sliderFilterFormFields)}}
+				<modal.subsection>
+					{{!-- TODO [CLEANUP_CLASSIC_UI]: Remove the below block once classic ui is sunset --}}
+					{{#unless this.isModernPage}}
+						<button type="button" data-test="wlm-slider-reset" class="btn-link wlm-slider-reset {{unless this.resetStateFilter 'invisible'}}" {{on "click" this.resetFilter}}>
+							{{svg-jar "refresh" class="ember-svg size-14"}}
+							<span>{{t "fs.common.reset"}}</span>
+						</button>
+					{{/unless}}
+					<section {{did-update this.reloadForm this.sliderFilterFormFields}} class="workload-module-filter-form">
+						<UiComponents::CommonModule::ViewQueryForm
+							@formType				= {{this.formType}}
+							@config					= {{this.moduleConfig}}
+							@callback				= {{this.applyQueries}}
+							@modelParams		= {{this.modelSchema}}
+							@customFilteredFieldNames = {{this.filteredFields}}
+							@updateCallback = {{this.updateCallback}}
+							@customFormSchema = {{this.sliderFilterFormFields}}
+							@addLoadingClassWhen = {{this.isDataLoading}}
+							@selectedView		= {{this.selectedView}}
+							@renderSingleSelectWorkspaceField = {{true}}
+							@customResetButton = {{this.isModernPage}}
+						>
+							{{!-- TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset --}}
+							{{#if this.isModernPage}}
+								<button type="button" data-test="wlm-slider-reset" class="btn-link wlm-slider-reset {{unless this.resetStateFilter 'invisible'}}" {{on "click" this.resetFilter}}>
+									{{svg-jar "refresh" class="ember-svg size-14"}}
+									<span>{{t "fs.common.reset"}}</span>
+								</button>
+							{{/if}}
+						</UiComponents::CommonModule::ViewQueryForm>
+					</section>
+				</modal.subsection>
+			{{/if}}
+		</div>
+	</div>
+
+</UiComponents::UiModal>

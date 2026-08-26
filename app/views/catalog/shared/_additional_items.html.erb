@@ -1,0 +1,408 @@
+<% remaining_items = 0 %>
+<% unless bundle_size.zero? %>
+  <% search_enabled = bundle_size > Catalog::ItemConstants::BUNDLE_SEARCH_LIMIT %>
+  <% remaining_items  =  bundle_size - Catalog::ItemConstants.bundle_page_size if search_enabled %>
+	<div id='additional-items-section'>
+		<h4 class="section-heading-text"><%= t('catalog.category.item.additional_services')%></h4>
+		<div class="muted section-heading-text"><%= t('catalog.category.item.select_services') %> </div>
+    <% if search_enabled  %>
+	  <div id="additional-items-search-container">
+	      <div class ="additional-items-search">
+	        <span class="ficon ficon-search search-icon-inactive"></span>
+	        <input type="text" placeholder="<%= t('catalog.search.placeholder') %>" id ="catalog_bundle_search" />
+	        <i class='icon-close2 hide' id='take_to_bundles'></i>
+	      </div>
+	  </div>
+    <% end %>
+		<ul id="selected-items-container">
+		</ul>
+		<div class="selected-count hide"><%= t('catalog.service_request.selected_items').html_safe %></div>
+		<ul id="scrollable-container">
+  			<%= render :partial => "/catalog/shared/additional_items_list", :locals => {additional_items: additional_items, requester_portal: requester_portal}%>
+		</ul>
+		<div id="load_additional_items" class="hide"><%= t('catalog.service_request.view_more', count: remaining_items) %></div>
+	</div>
+<%end%>
+<script type="text/javascript">
+	var parent_labels=[];
+	var currency_symbol = "<%=@currency_symbol%>";
+	var exclude_ids = [];
+	var additional_items_url = "<%= requester_portal ? additional_items_support_catalog_item_path(@item.display_id) : additional_items_catalog_request_item_path(@item.display_id) %>"
+	var currentPage =  1;
+	var lazy_load_flag = <%= Account.current.bundle_item_lazy_load? %>;
+	var bundle_size = <%= bundle_size %>,
+	search_string = null,
+	loadMoreAjaxCall = null,
+	allSearchResultsLoaded = false;
+
+  var scAutoFillHelper = {};
+
+	function calculateItemTotal(){
+		var total = 0;
+		jQuery(".price-calc > div").each(function(index, item){
+			var qty_ele = jQuery(item).find(".requested_qty");
+			var qty = 1;
+			if(qty_ele.length)
+				qty = qty_ele.val();
+			if(jQuery(item).find(".price:visible").length != 0){
+				var price = jQuery(item).find(".price").text();
+				price = price.split(currency_symbol)[1].trim();
+				total+= price * qty;						
+			}					
+		});
+		jQuery("#total-cost").text(currency_symbol + " " + total.toFixed(2));
+		if(jQuery(".price-calc .price:visible").length != 0)
+			jQuery('.total').show();
+		else
+			jQuery('.total').hide();
+	}
+
+	function constructQuantity(item_id, item_name, item_price) {
+		var parentDiv = jQuery('<div />').addClass('quantity_section_item_' + item_id);
+		
+		var qtyDiv = jQuery('<div />').addClass('pull-left w73 mt10');
+		var titleSpan = jQuery('<span />').addClass('name text-ellipsis').attr('title', item_name).text(item_name);
+		jQuery(qtyDiv).append(titleSpan);
+		
+		if(jQuery('#scrollable-container > li input[data-id="item_' + item_id + '"]').data('qty')) {
+			var crossSpan = jQuery('<span />').addClass('cross').text('x');
+			var qtyInput = jQuery('<input type="text" value="1" size="3" />').attr('name','requested_item_values[' + item_id + '][quantity]').attr('id','requested_item_values_' + item_id + '_quantity')
+			jQuery(qtyInput).addClass('requested_qty required').attr('aria-required',true);
+
+			jQuery(qtyDiv).append(crossSpan);
+			jQuery(qtyDiv).append(qtyInput);			
+		}
+		
+		jQuery(parentDiv).append(qtyDiv);
+		var priceDiv = jQuery('<div />')
+		
+		if(item_price !=null)
+			jQuery(priceDiv).addClass('pull-left price mt10').text(currency_symbol + ' ' + item_price);
+		
+
+
+		jQuery(parentDiv).append(priceDiv);
+
+		jQuery(parentDiv).append(jQuery('<div />').addClass('clear'))
+
+		jQuery('.price-calc').append(parentDiv);
+	}
+
+	function attachEvents() {
+		
+		// UnBinding Events
+		 jQuery(".main ul.custom-fields:first li input[type=text]:not('.select2-input, .datepair') , .main ul.custom-fields:first li textarea").unbind('blur');
+		 jQuery(".main ul.custom-fields:first li select:not('.nested_field')").off('change');
+		// jQuery(".price-calc .requested_qty").unbind('blur');
+		// jQuery('.item-checkbox').unbind('change');
+		// jQuery(".ficon-arrow-up").unbind('click');
+		// jQuery(".ficon-arrow-down").unbind('click')
+		
+        //Initializing Select on New Additional Items
+        jQuery(".main li.fresh_item ul.custom-fields:first li select:not('.nested_field')").select2();
+
+
+		jQuery(".price-calc .requested_qty").bind('blur',function(ev){
+			var val = Math.abs(jQuery(this).val()) || 1;
+			jQuery(this).val(val);
+			calculateItemTotal();
+		});
+		jQuery('li.fresh_item .item-checkbox').bind('change',function(e){
+			var _this = jQuery(this);
+			var li = jQuery(this).parents("li");
+			if(jQuery(_this).is(':checked')){
+				jQuery('div.'+_this.data('id')+'_fields').show();
+				var curr_item_id = (_this.data('id')).replace("item_","");
+				if(!_.contains(exclude_ids, curr_item_id))
+					exclude_ids.push(curr_item_id);
+				// if(li.find(".item_fields").length != 0) {
+				// 	jQuery(_this).parent().siblings('.ficon-arrow-up').show();
+				// 	jQuery(_this).parent().siblings('.ficon-arrow-down').hide();
+				// }
+				
+				jQuery('div.quantity_section_'+_this.data('id')).show();
+				jQuery('div.quantity_section_'+_this.data('id')).find(".requested_qty").each(function() {
+					this.value = this.value || 1;
+				});
+				
+				calculateItemTotal();
+				li.addClass("validation_mandatory");
+				if(li.find(".item_fields").length != 0)
+					li.addClass("open");
+
+        // Accordion open - Autofill field values from parent form into this new expanding child form
+        var $childEl = jQuery(this).closest('li').find('ul.custom-fields> li');
+        scAutoFillHelper.copyValueFromAllParents({ childEl: $childEl });           // [ autofill direction :: all parents fields --> this child form ]
+			}
+			else{
+				//resetting values
+				var reset_li=jQuery(this).closest('li').find("ul.custom-fields li ");
+				var input_fields=reset_li.find("input.datepair, input[type=text]:not('.select2-input')");
+				var reset_dropdown=reset_li.find("select");
+				var reset_textarea=reset_li.find("textarea");
+				var uncheckbox =reset_li.find("input[type=checkbox]");
+				if(input_fields.length){
+					input_fields.each(function(index,item){
+						 item.value="";
+					});
+				}
+				if(uncheckbox.length)
+					uncheckbox.attr('checked',false);
+				if(reset_dropdown.length)
+					reset_dropdown.select2("val", "").trigger('change', "CHANGE_TYPE_PROGMATIC");
+				if(reset_textarea.length)
+					reset_textarea.val("");
+				//end of resetting values
+
+				jQuery('div.'+_this.data('id')+'_fields').hide();
+				jQuery(_this).parent().siblings('.ficon-arrow-up').hide();	
+				
+				if(li.find(".item_fields").length != 0)
+					jQuery(_this).parent().siblings('.ficon-arrow-down').show();	
+					
+				jQuery('div.quantity_section_'+_this.data('id')).hide();
+				li.removeClass("open validation_mandatory");
+			    exclude_ids = _.without(exclude_ids, jQuery(this).data("id").replace("item_",""));
+				calculateItemTotal();
+			}
+			e.stopPropagation();
+		});
+		jQuery('li.fresh_item .item-checkbox').change();
+		jQuery("li.fresh_item .ficon-arrow-up").bind('click',function(e){
+			var li = jQuery(this).parents("li");
+			li.find(".item_fields, .item_description").hide();
+			li.removeClass("open");
+			jQuery(this).hide();
+			jQuery(this).siblings("i").show();
+		});
+		jQuery("li.fresh_item .ficon-arrow-down").bind('click',function(e){
+			var li = jQuery(this).parents("li");
+			li.find(".item_fields, .item_description").show();
+			li.addClass("open");
+			jQuery(this).hide();
+			jQuery(this).siblings("i").show();
+		});
+		
+		jQuery("li.fresh_item").removeClass("fresh_item");
+		
+		//Lookup fields present in lazy loaded additional items are not initialized in requester portal.
+		initializeLookupFields();
+	}
+
+	function loadMoreItems(params){
+		
+		jQuery('#load_additional_items').empty().addClass('loading-box');
+		loadMoreAjaxCall = jQuery.ajax({
+			url: additional_items_url,
+			type: "get",
+			asyc: true,
+			data: params,
+			success: function (data) {
+				if(data){
+					jQuery('#scrollable-container').append(data);
+					loadAdditionItems(params);
+					if(!lazy_load_flag){
+						jQuery('#load_additional_items').hide();
+						jQuery('html, body').animate({ scrollTop: jQuery(document).height() }, 'slow');
+					}
+				}
+				else{
+					allSearchResultsLoaded = true;
+					loadAdditionItems(params);	
+				}
+			}
+     	});
+	}
+
+	function loadAdditionItems(params) {
+		
+		calculateItemTotal();
+
+		var parent_ul = jQuery(".main ul.custom-fields:first");
+		var parent_li= parent_ul.find("li");
+		for(var j=0;j<parent_li.length;j++)
+		{
+			 var li_name=parent_ul.find("li:eq(" + j +")");
+			 if(li_name.hasClass('text') || li_name.hasClass('number') || li_name.hasClass('decimal') || li_name.hasClass('paragraph') || li_name.hasClass('dropdown'))
+			 {
+				 parent_labels[j]=li_name.find("label:first").text().replace('*','').trim();
+			 }
+			 else
+				 parent_labels[j]=null;
+		}
+
+		jQuery('#scrollable-container > li.fresh_item').each(function() {
+			if(jQuery('div.quantity_section_'+jQuery(this).find('.item-checkbox').data('id')).length)
+				jQuery('div.quantity_section_'+jQuery(this).find('.item-checkbox').data('id')).show();
+			else {
+				var item_id = jQuery(this).find('.item-checkbox').data('id').replace('item_','');
+				var item_name = jQuery(this).find('.item_name').text().trim();
+				var item_price = jQuery(this).find('.item_price').data('price');
+				constructQuantity(item_id, item_name, item_price);
+			}
+		});
+		attachEvents();
+		if(lazy_load_flag){
+
+			var $submitButton = jQuery('#load_additional_items').closest('form').find("input[type='submit']");
+			if(jQuery('#scrollable-container > li').length < bundle_size && currentPage<=6 && allSearchResultsLoaded == false ){
+				$submitButton.prop('disabled', true);
+				jQuery(".additional_item_loader").removeClass("hide");
+				currentPage =  currentPage + 1;
+				if (search_string == null){
+		   			loadMoreItems({page: currentPage});
+				}
+				else{
+					params.page = currentPage;
+					loadMoreItems(params);
+				}
+				
+			}else{
+				jQuery('#load_additional_items').hide();
+				jQuery(".additional_item_loader").addClass("hide");
+				$submitButton.prop('disabled', false);
+			}
+		}
+
+		if(window.serviceRequestBRFormValidator) {
+			window.serviceRequestBRFormValidator.executeBusinessRules();
+		}
+	}
+
+	jQuery(document).ready(function(){
+
+    var initAutoFillHelper = function() {
+      // Init helper to autofill values from form section into additional items section
+      scAutoFillHelper = new AgentReqCommon.ParentChildAutoFillHelper({
+          parentContainerEl: jQuery(".main ul.custom-fields:first"),
+          childContainerEl: jQuery("#additional-items-section > ul"),
+          autoFillTriggerParent: jQuery(".main ul.custom-fields:first li"), // [ autofill direction :: value changing parent field --> all matching child fields ]
+          module: 'service-catalog',
+          autopopulateSectionField: true
+	  });
+      loadAdditionItems();
+    };
+
+    if(window.$LAB !== undefined) {
+        window.$LAB.script(window.LAB_URL_LIST["agent_requester_common"]).wait(initAutoFillHelper);
+    } else {
+        initAutoFillHelper();   // requester portal
+	}
+	if(!lazy_load_flag && search_string == null){
+		var pagelessOptions = {
+			totalPages: <%= search_enabled ? additional_items.total_pages : 1 %>,
+			url: additional_items_url,
+			params:{},
+			currentPage: 1,
+			complete: loadAdditionItems
+		}
+		jQuery('#scrollable-container').pageless(pagelessOptions);
+	}
+	
+ 		jQuery('.selected-count').bind('click', function() {
+ 			jQuery(this).hide();
+ 			jQuery('#selected-items-container').removeClass('collapsed');
+ 		});
+	});
+
+  jQuery("#catalog_bundle_search").on('keydown',function(e){
+    if(e.keyCode == 13){
+      e.preventDefault();
+      search_string = jQuery('#catalog_bundle_search').val();
+	  if(loadMoreAjaxCall){
+		loadMoreAjaxCall.abort()
+	  }
+	  // jQuery("#additional-items-search-container").stick_in_parent({offset_top: 69});
+	  jQuery(window).unbind(".pageless");
+      loadInitialAdditionalItems(search_string);
+    }
+  });
+  
+  function verifyAvailableItems(data) {
+	  if(data.trim().length == 0) {
+		jQuery(window).unbind(".pageless");
+		if(jQuery("#scrollable-container").text().trim().length == 0) {
+			jQuery("#scrollable-container").html("<div class='no-result'><%= t('no_results') %></div>")
+		}
+	}
+	loadAdditionItems();
+  }
+  
+  function loadInitialAdditionalItems(term) {
+	  jQuery(".main").css("minHeight","auto")
+	  jQuery("#scrollable-container li.validation_mandatory").each(function() {
+		  jQuery(this).addClass("fresh_item");
+		  jQuery("#selected-items-container").append(this);
+	  });
+	  
+	  jQuery("#selected-items-container > li:not(.validation_mandatory)").remove();
+	  
+	  if(exclude_ids.length > 3) {
+		  jQuery(".selected-count #exclude_ids").text(exclude_ids.length - 3);
+		  jQuery(".selected-count").show();
+		  jQuery("#selected-items-container").addClass("collapsed");
+	  }
+	  loading_box('#scrollable-container');
+	  var params = {exclude: exclude_ids.join(",")};
+	  if(term != undefined)
+	  	params.term = term;
+		
+      jQuery.ajax({
+        url: additional_items_url,
+        type: "get",
+        data: params,
+        success: function (data) {
+          	jQuery('#scrollable-container').html(data);
+		  	if(term != undefined)
+				jQuery("#take_to_bundles").show();
+		  	if(!lazy_load_flag){
+				jQuery(window).unbind(".pageless");
+				var pagelessOptions = {
+					totalPages: <%= search_enabled ? additional_items.total_pages : 1 %>,
+					url: additional_items_url,
+					params: params,
+					currentPage: 1,
+					complete: verifyAvailableItems
+				}
+				jQuery('#scrollable-container').pageless(pagelessOptions);
+			}
+			else{
+				currentPage = 1
+				loadAdditionItems(params);
+			}
+        }
+      });
+  }
+
+  function initializeLookupFields(){
+    if(handleLookUpAutoComplete){
+      /** 
+       * * Handling both single and multi drop autocomplete in a single `handleLookUpAutoComplete` method invokation will consider all the single autocomplete as multi drop autocomplete if atleast one multi drop autocomplete is present
+       * * Using `:not(.select2-offscreen)` selector to ignore already initialized lookup autocomplete fields
+      */
+      //Initializing auto-complete single drop fields on New Additional Items
+      var lookupAutocompleteDropdownFields= jQuery("#scrollable-container input.lookup-autocomplete:not(.select2-offscreen)");
+      if(lookupAutocompleteDropdownFields && lookupAutocompleteDropdownFields.length){
+        handleLookUpAutoComplete(lookupAutocompleteDropdownFields);
+      }
+      //Initializing auto-complete multi drop fields on New Additional Items
+      var lookupAutocompleteMultiDropFields= jQuery("#scrollable-container input.lookup-autocomplete-multiple:not(.select2-offscreen)");
+      if(lookupAutocompleteMultiDropFields && lookupAutocompleteMultiDropFields.length){
+        handleLookUpAutoComplete(lookupAutocompleteMultiDropFields);
+      }
+    }
+  }
+
+  jQuery("#take_to_bundles").bind('click', function(){
+    jQuery("#catalog_bundle_search").val('');
+    jQuery("#take_to_bundles").hide();
+	currentPage = 1;
+	allSearchResultsLoaded = false;
+	loadInitialAdditionalItems();
+  });
+  
+  jQuery("#request_catalog_item, #service_request_form").on("submit", function() {
+	  jQuery("#selected-items-container").removeClass("collapsed");
+      jQuery('.selected-count').hide();
+  })
+</script>

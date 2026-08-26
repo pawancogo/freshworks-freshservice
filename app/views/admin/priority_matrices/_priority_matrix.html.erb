@@ -1,0 +1,215 @@
+<% priority_array = TicketConstants::PRIORITY_OPTIONS %>
+<% is_feature_avail = @priority_matrix&.enabled %>
+<% is_global_priority_matrix_enabled = current_account.global_workspace_from_cache&.priority_matrix_values_from_cache&.enabled %>
+<% show_global_priority_matrix_info = current_account.msp? && !Workspace.current.global_workspace? %>
+<% content_for :header_title do %>
+   <%= generate_breadcrumbs(params, nil, :redirect_to_admin => true, :force_admin => true, :page_title => t('priority_matrix.title'), :show_button => false, :no_sticky_header => true, back_url: resource_locator('admin_priority_matrices', :index)) %>
+<% end %>
+<% return if is_feature_avail.nil? %>
+<div id = "priority_matrix">
+<%= form_for [:admin, @priority_matrix], html: { id: "priority_matrix_form" }, url: resource_locator('admin_priority_matrix', :index, id: @priority_matrix)  do |f| %>
+	<div class="save_priority_btn <%= 'not_active' unless is_feature_avail %>">
+	  <%= generate_breadcrumbs(params, f, :redirect_to_admin => true, :force_admin => true, :submit_text => "update", :submit_btn_additional_classes => "disabled", :ignore_path => true, :page_title => t('priority_matrix.title'), cancel_url: resource_locator('admin_home_index', :index)) %>
+	</div>
+	<% if !Workspace.current.incident_enabled? %>
+		<div class='pm-banner mb20 ml15 mr15'></div>
+	<% end %>
+	<% if show_global_priority_matrix_info %>
+		<div class="fs-banner info ml15 mr15">
+    	    <div class="banner-content"><%= t("priority_matrix.global_priority_matrix_info_#{is_global_priority_matrix_enabled ? 'enabled' :  'disabled'}", global_priority_matrix_path: '/ws/1/admin/priority_matrices').html_safe %></div>
+    	</div>
+	<% end %>
+	<%= content_tag( :div, t('priority_matrix.description', learn_more_link: Freshservice::Kbase.fetch_link(key: 'priority_matrix', modifiers: ['description'])).html_safe, :class => "lead-desc muted mt24") %>
+
+	<div class="link custom pull-left ml20">
+		<span class="pmx_toggle_cont">
+			<%= check_box_tag(:priority_matrix_toggle, 0, @priority_matrix.enabled, {:rel => "toggle"}) %>
+		</span>
+		<span class="pmx_toggle_cont_text"><%= t('priority_matrix.enable').html_safe %></span>
+		<span class="shorcuts-info description"></span>
+	</div>
+
+	<div class="priority_matrix_cont <%= is_feature_avail ? 'active' : '' %>">
+		<span class="shorcuts-info description">
+		</span>
+		<h3 class="heading urgency_heading text-center mb10"> <%= Helpdesk::TicketField.customised_labels_for_default_fields[:urgency] %> </h3>
+		<h3 class="heading impact_heading text-center"> <%= Helpdesk::TicketField.customised_labels_for_default_fields[:impact] %> </h3>
+		<div class="col_legend">
+		<% TicketConstants.impact_names.each do |field_key, _v| %>
+			<span>
+				<%= sanitize(field_key) %>
+			</span>
+		<% end %>
+			<span class="clear_span">
+			</span>
+		</div>
+		<table>
+			<thead>
+				<tr>
+				<% TicketConstants.urgency_names.reverse_each do |field_key, _v| %>
+					<th><%= sanitize(field_key) %></th>
+				<% end %>
+				</tr>
+			</thead>
+			<tbody>
+			<% @priority_matrix.priority_values.each_with_index do |priority,index| %>
+				<% if (index % 3 == 0) %>
+					<tr>
+				<% end %>
+					<td>
+						<i class='priority_<%= priority[1] %>'><%= sanitize(TicketConstants.translate_priority_name(priority[1].to_i)) %><span class="ficon-arrow-down"></span></i>
+
+						<%= f.hidden_field :priority_values, :id => "priority_mapping_#{index+1}" , :value => "#{priority[1]}", :name => "priority_matrix[#{priority[0]}]", :class => 'priority_val_field' %>
+					</td>
+				<% if (index % 3 == 2) %>
+					</tr>
+				<% end %>
+			<% end %>
+			</tbody>
+		</table>
+		<div class = "priority_options" id="priority_opt_cont">
+			<ul>
+			<% priority_array.reverse_each do |priority, priority_val| %>
+				<li>
+					<a href="javascript:void(0)" data-trans-key = "<%= sanitize(TicketConstants.translate_priority_name(priority_val.to_i)) %>" data-priority = "<%= priority_val %>" ><%= sanitize(TicketConstants.translate_priority_name(priority_val.to_i)) %><span class="priority_disp_<%= priority_val %>"></span></a>
+				</li>
+			<% end %>
+			</ul>
+		</div>
+		<% if current_account.has_features?([:cmdb, :priority_matrix]) && current_account.urgency_impact_present? && (!current_account.msp?)%>
+			<div class="asset_impact link custom pull-left">
+				<%= content_tag( :h3, t('priority_matrix.asset_impact'), :class => "lead") %>
+				<%= content_tag( :div, t('priority_matrix.asset_description').html_safe, :class => "lead-desc muted") %>
+
+				<span class="pmx_toggle_cont">
+					<%= check_box_tag(:auto_ticket_impact_toggle, 0, Workspace.current.auto_ticket_impact_switch_enabled?, {:rel => "toggle"}) %>
+				</span>
+				<span class="pmx_toggle_cont_text"><%= t('priority_matrix.asset_switch_text').html_safe %></span>
+			</div>
+		<% end %>
+	</div>
+<% end %>
+</div>
+
+<%= javascript_tag do %>
+var td_cont = jQuery(".priority_matrix_cont.active table td:eq(0)"),
+	priority_cont = jQuery(".priority_options");
+function attach_handlers(){
+	var cur_pr,
+		cur_pr_val,
+		cur_trans_key,
+		cls_td;
+	jQuery("body").on('click',".priority_matrix_cont.active table td",function(){
+		cur_pr = jQuery(this);
+		window.cur_pr=cur_pr;
+		jQuery(".selected,.pre_selected").removeClass('selected pre_selected');
+		cur_pr.addClass('selected');
+		jQuery(".col_legend span").eq(2 - cur_pr.parents('tr').index()).addClass('selected').prev().addClass('pre_selected');
+		jQuery(".priority_matrix_cont table th").eq(cur_pr.index()).addClass('selected').prev().addClass('pre_selected');
+		if(cur_pr.index() == 0)
+			jQuery(".col_legend span.clear_span").addClass('selected');
+		jQuery(".priority_options").appendTo(jQuery(this)).css({
+			'top': td_cont.outerHeight()/2 + 12,
+			'left': td_cont.outerWidth()/2 - priority_cont.width()/2
+		}).show();
+	});
+	jQuery("body").mouseup(function (e){
+	    var container = jQuery("#priority_opt_cont");
+	    if (!container.is(e.target) && container.has(e.target).length === 0) {
+	        container.hide();
+			jQuery(".selected,.pre_selected").removeClass('selected pre_selected');
+	    }
+	});
+	jQuery("body").on("click",".save_priority_btn input.btn",function(e){
+		e.preventDefault();
+		var _this = jQuery("#priority_matrix_form"),
+			_btn = jQuery(this);
+		_btn.addClass('disabled').val("<%= t('updating') %>");
+		_this.ajaxSubmit({
+			url: _this.attr('action'),
+			type: 'POST',
+			success: function(data){
+				_btn.removeClass('disabled').val("<%= t('update') %>");
+				jQuery('#priority_matrix_submit').addClass('disabled');
+			}
+		});
+	});
+	jQuery("body").on('click',".priority_options li a",function(e){
+		e.stopPropagation();
+		jQuery('#priority_matrix_submit').removeClass('disabled');
+		cur_pr_val = jQuery(this).data('priority'); 
+		cur_trans_key = jQuery(this).data('trans-key');
+		cls_td = jQuery(this).closest("td");
+		cls_td.find("input").val(cur_pr_val);
+		cls_td.find("i").removeClass().addClass("priority_" + cur_pr_val).text(cur_trans_key);
+		cls_td.find("i").append('<span class="ficon-arrow-down"></span>');
+		jQuery(this).parents(".priority_options").hide();
+		jQuery(".selected,.pre_selected").removeClass('selected pre_selected');
+		jQuery(".priority_matrix_cont").data('isDirty',true);
+	});
+	jQuery("#priority_matrix_toggle").on('change',function(){
+		is_active = jQuery("#priority_matrix_toggle").prop('checked');
+		jQuery.ajax({
+			type: "POST",
+			data: {
+				"is_active" : is_active
+			},
+			url: '<%=  resource_locator('admin_priority_matrices', :toggle_feature) %>',
+			success: function(data){
+				if(is_active){
+					jQuery(".priority_matrix_cont").addClass("active");
+					jQuery(".save_priority_btn div.buttons_container").show();
+				}else{
+					jQuery(".priority_matrix_cont").removeClass("active")
+					jQuery(".save_priority_btn div.buttons_container,.priority_options").hide();
+					jQuery(".selected,.pre_selected").removeClass('selected pre_selected');
+				}
+			}
+		});
+	}); 
+
+	// Auto ticket impact
+	jQuery("#auto_ticket_impact_toggle").on('change',function(){
+		is_active = jQuery("#auto_ticket_impact_toggle").prop('checked');
+		jQuery.ajax({
+			type: "POST",
+			data: {
+				"is_active" : is_active
+			},
+			url: '<%=  resource_locator('admin_priority_matrices', :toggle_auto_ticket_impact_feature) %>',
+			success: function(data, status, xhr){
+
+				xhr['handle_events_from_external_files'] = { 
+					eventName: "Asset Impact - Admin Toggle", 
+					payload: { toggleState: is_active ? 'ON' : 'OFF' } 
+				};
+
+				if(is_active){
+					jQuery(".auto_ticket_impact_cont").addClass("active");
+					toastr.success("<%= t('priority_matrix.asset_impact_enabled').html_safe %>");
+				}else{
+					jQuery(".auto_ticket_impact_cont").removeClass("active");
+				}
+			}
+		});
+	}); 
+}
+attach_handlers();
+
+	<% if !Workspace.current.incident_enabled? %>
+		jQuery(document).ready(function() {
+				jQuery("#priority_matrix_toggle").prop('disabled', true);
+				jQuery(".pmx_toggle_cont .toggle-button").addClass('toggle-disabled');
+
+				jQuery('.priority_matrix_cont').find('td').addClass('disabled');
+
+				jQuery("#auto_ticket_impact_toggle").prop('disabled', true);
+				jQuery(".asset_impact .toggle-button").addClass('toggle-disabled');
+				jQuery('.pm-banner').fsBanner({
+					content: "<%= I18n.t('priority_matrix.incident_info') %>",
+					canClose: false,
+					type: 'warning'
+				});
+		});
+	<% end %>
+<% end %>

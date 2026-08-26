@@ -1,0 +1,187 @@
+<div class="pull-left catalog-items <%= 'is_package' if item.package? %>" id = "catalog-show-<%= item.id %>" category="<%= item.category_id if item.category_id %>">
+	<%= view_icon(item, :medium, "profile_pic")%>
+	<div class="img-details">
+		<div class="item-name" title="<%=item.name%>"><%=item.name%></div>
+		<div class="item-desc" title="<%=item.short_description%>">
+			<%= truncate(item.short_description, :length => 70).to_s %><%#= item.description%>
+		</div>
+		<div class="item-price <%= 'no_border' unless item.is_cost_visible? && item.cost.present? %>">
+			<%= "#{@currency_symbol} #{item.cost_in_dollars}" if item.is_cost_visible? && item.cost.present? %>
+		</div>
+		
+	</div>
+	<div class="item-request btn btn-red">
+		<%=link_to t('catalog.category.item.request_now'), catalog_request_item_path(:id => item.display_id) %>
+	</div>
+</div>
+
+<%= javascript_tag do %>
+var sideModalServiceReqSubmitUtils={};
+	sideModalServiceReqSubmitUtils.sendToFreshcallerWindow=function(created_service_request){
+		const url = "<%= Ticket::PathHelper.ticket_show_path %>"
+		var addFcResourceObj={
+			detail:{
+					id:created_service_request.display_id,
+					subject:created_service_request.subject,
+					type:created_service_request.ticket_type,
+					createdAt:created_service_request.created_at,
+					link: window.location.origin + url + created_service_request.display_id
+					}
+				};
+ 			window.dispatchEvent(new CustomEvent('addFreshcallerResource',addFcResourceObj));
+			jQuery("#sidepanel-serivcereq-cancel").trigger('click')
+	}
+
+	sideModalServiceReqSubmitUtils.associate_call_service = function (callId,created_service_request) {
+	jQuery.ajax({
+		type: "POST",
+		url: "/api/_/channel/phone/settings/ticket_call_assoc",
+		data: ItilUtil.protoJSONStringify({
+			'associate': {
+				'fc_call_id': callId,
+				'tkt_id': created_service_request.id,
+				'tkt_display_id': created_service_request.display_id
+			}
+		}),
+		contentType: "application/json",
+		success: function (res) {
+				sideModalServiceReqSubmitUtils.sendToFreshcallerWindow(created_service_request);
+		},
+		error: function (err) {
+            var errMsg = I18n.t("js_translations.freshcaller.unknown_error")
+			jQuery("#sidepanel-serivcereq #fc-model-msg-error").html(errMsg).show();
+		}
+	});
+};
+
+	if(jQuery('body').hasClass('ticket_details')){
+		if(jQuery("#service-req-accordion").find("div.requested_catalog_item_<%= item.id%>").length > 0){
+			jQuery("div#item_<%= item.id%>").hide();
+		}
+
+		<!-- For child popup - display the bundled ones, which isn't configured to create child items -->
+		if(SERVICE_REQUEST.IS_CHILD_TICKET && '<%= item.package && !item.create_child %>' == 'true'){
+			jQuery("#catalog-show-<%= item.id %>").removeClass('is_package');
+		}
+		<!-- For related items SR popup - Do not display any bundled item -->
+		if(jQuery("#catalog-show-<%= item.id %>").hasClass('is_package')){
+			jQuery("#catalog-show-<%= item.id %>").remove();
+		}
+
+		if(jQuery("#paginate-items-sr .catalog-items").length == 0){
+			jQuery("#paginate-items-sr .clearfix").html(jQuery('<div>').addClass("no-catalog-items").text("No results found"));
+		}
+	}
+
+  	jQuery(function($){
+    	$('.ticket_details #catalog-show-<%= item.id %>').on('click', function(e){
+      		e.preventDefault();
+	      	$.ajax({
+		        url: "<%= catalog_request_item_path(:id => item.display_id, :restrict_loaner => false, :view => 'sidepanel') %>",
+		        type: "GET",
+		        beforeSend:function(e){
+					loading_box('#new_service_request-content')
+ 				},
+		        success: function(data){
+	         		jQuery('#new_service_request-content').html(data);
+ 	      		}
+	      })
+       })
+
+
+	   $('#sidepanel-serivcereq-content #catalog-container #catalog-show-<%= item.id %>').off('click').on('click', function(e){
+			e.preventDefault();
+			e.stopImmediatePropagation();
+	      	$.ajax({
+		        url: "<%= catalog_request_item_path(:id => item.display_id, :restrict_loaner => false) %>&view=sidepanel",
+		        type: "GET",
+		        beforeSend:function(e){
+ 					loading_box('#sidepanel-serivcereq-content')
+				},
+		        success: function(data){
+ 					jQuery('#sidepanel-serivcereq-content').html(data);
+					jQuery('.fc-sp-back,.service-err').remove();
+					jQuery('#sidepanel-serivcereq-content .fc-model-msg-error').remove();
+ 					jQuery('#sidepanel-serivcereq .modal-title').before('<i class="fc-sp-back ficon-arrow-left-2 mr5"></i>')
+					jQuery("#sidepanel-serivcereq-content #service_request_form.ui-form").prepend('<div id="fc-model-msg-error" class="service-err fc-model-msg-error"> </div>')
+					var itemTitle=jQuery("#sidepanel-serivcereq .content-div h3").text();
+						var catTitle=jQuery("#sidepanel-serivcereq .modal-title").text()
+					 		jQuery("#sidepanel-serivcereq .modal-title").text(itemTitle)
+							jQuery("#sidepanel-serivcereq .modal-footer").show();
+
+                    /* Back link click handler in item show page */
+                    jQuery('.fc-sp-back').off('click').on('click',function(){
+                        jQuery("#sidepanel-serivcereq .modal-footer").hide();
+                        jQuery(this).hide();
+                        jQuery("#sidepanel-serivcereq .modal-title").text(catTitle)
+
+                        /* Re populate items list on back click */
+                        jQuery.get("/catalog/request_items?view=sidepanel").done(function(data){
+                            jQuery("#sidepanel-serivcereq-content").html(data);
+                            loading_box('#sidepanel-serivcereq-content #catalog_items_container_sr');
+                            if(jQuery("#sidepanel-serivcereq-content #categories li").eq(0).find('a').length > 0){
+                                jQuery("#sidepanel-serivcereq-content #categories li").eq(0).find('a')[0].click();
+                            }
+                        });
+                    });
+
+					var catalogId = <%= item.id %>;
+					var serviceRequestFormSelector = '#sidepanel-serivcereq form#service_request_form';
+					var getFieldElementSelector = function(fieldName, itemId) {
+						return '[data-field-name="' + itemId + '~' + fieldName + '"]';
+					}
+					window.fcSidePanelValidationContext.fieldValidationDependencyMap[catalogId] = expressionValidationUtil.getFieldsDependencyMapping(window.fcSidePanelValidationContext.fields, function(field) {
+						return getFieldElementSelector(field.name, catalogId);
+					});
+
+					/* exclusive submit for side panel service request*/
+					jQuery("#sidepanel-serivcereq #service_request_form").off('submit').on('submit', function(e){
+ 								e.preventDefault();
+								 e.stopImmediatePropagation()
+ 									var serviceRequestObj = jQuery('#sidepanel-serivcereq #service_request_form').serializeJSON();
+ 									serviceRequestObj['internal_api_call'] = "true";
+									var itemKey=Object.keys(serviceRequestObj.requested_item_values)[0]
+									jQuery("#fc-model-msg-error").hide();
+									jQuery.ajax({
+										type: "POST",
+										url: " /catalog/request_items/"+itemKey+"/service_request.json",
+										data: ItilUtil.protoJSONStringify(serviceRequestObj),
+										contentType: "application/json",
+										success: function (res) {
+											sideModalServiceReqSubmitUtils.associate_call_service(jQuery("#sidepanel-serivcereq").attr('fc_call_id'),res.service_request)
+										},
+										error: function (err) {
+											var errMsg;
+											var responseJson = err.responseText && JSON.parse(err.responseText);
+											var hasInlineErrors = expressionValidationUtil.handleSiInlineErrors({
+												catalogId: catalogId,
+												formElement: jQuery(serviceRequestFormSelector),
+												errors: responseJson && responseJson.custom_validation_errors,
+												formElementSelector: getFieldElementSelector
+            								});
+
+											if(hasInlineErrors) {
+												expressionValidationUtil.registerFormChangeEvent(jQuery(serviceRequestFormSelector), expressionValidationUtil.getSIDependentFields.bind(window.fcSidePanelValidationContext));
+												// skip the other errors as inline error occurs
+												return;
+											}
+											if (responseJson && responseJson.business_rule_errors) {
+												errMsg = responseJson.errors[0];
+											} else if(responseJson && responseJson.req_item_errors){
+												errMsg = responseJson.errors;
+											} else {
+												errMsg = I18n.t("js_translations.freshcaller.unknown_error");
+											}
+										 	jQuery("#sidepanel-serivcereq #fc-model-msg-error").html(errMsg).show();
+										}
+									});
+									return false;
+						})	
+					  
+		
+	      		}
+	      })
+       })
+    })
+<% end %>
+ 

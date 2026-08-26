@@ -1,0 +1,116 @@
+<div class="span10">
+  <% if approval.approval_status == Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:requested] || approval.approval_status == Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:cancelled] %>
+  <div class="row-fluid">
+    <div class="span12">
+      <% if approval.approval_status == Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:cancelled] %>
+        <i class='icon-cancel-circle2 pull-left itil-icon-cancelled-requested'></i>
+        <% approval_stat_time = "#{I18n.t('itil.approvals.cancelled_on')}: #{formated_date(approval.updated_at,include_year: true)}" %>
+      <% else %>
+        <i class='ficon-request-sent pull-left itil-icon-cancelled-requested fsize-16'></i>
+        <% approval_stat_time = "#{I18n.t('itil.approvals.request_sent_on')}: #{formated_date(approval.updated_at,include_year: true)}" %>
+      <% end %>
+      <div class="itil-description">
+        <span><%= approval_stat_time%></span>
+        <% unless local_assigns[:print] || is_assumed_user? %>
+          <% if approval.can_be_approved_by?(current_user) && approval.approval_requested? && !(@ticket && @ticket.spam) %>
+            <div class="pull-right hide fixed-width-container">
+              <% force_authenticated = current_account.force_authn_for_public_url? &&  
+                !check_force_authenticated_redis_key?(@item)%>
+              <% if force_authenticated %>
+                <% request_details = @item.is_a?(Helpdesk::Ticket) ? helpdesk_ticket_path(@item.display_id) : itil_change_path(@item.display_id) %>
+                <%= link_to font_icon("approve", :size => 15) + t('itil.approvals.approve'), support_login_path(:request_details => request_details) , :class => "approval-action-link" %>
+                <%= link_to font_icon("reject", :size => 15) + t('itil.approvals.reject'), support_login_path(:request_details => request_details), :class => "approval-action-link"  %>
+              <% else %>
+                <%= link_to font_icon("approve", :size => 15) + t('itil.approvals.approve'), "javascript:void();", :class => "remark_toggle approval-action-link", :id => "approve_#{approval.id}", :before => "var _this = jQuery(this);_this.html(\"<div class='loading-small sloading'></div>\")", "data-status"=> Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:approved] %>
+                <%= link_to font_icon("reject", :size => 15) + t('itil.approvals.reject'), "javascript:void();", :class => "remark_toggle approval-action-link", :id => "reject_#{approval.id}", :before => "var _this = jQuery(this);_this.html(\"<div class='loading-small sloading'></div>\")", "data-status"=> Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:rejected] %>
+              <% end %>
+              <div class="posrel">
+                <div id="approval_form_container" class="tab_container hide">
+                  <!-- dropdown menu -->
+                  <%= form_tag(:multipart => true, :before => "if(!jQuery(this).valid()){return false}", :html => { :id => "approval_form", :class => "navbar-form"} ) do %>
+                    <div class="remark_form">
+                      <%= label_tag :remarks, required_star(t('itil.approvals.remarks.remark')) %>
+                      <%= text_area_tag :remarks, "", :id => "approval_remark", :placeholder => I18n.t('itil.approvals.remarks.placeholder'), 
+                      :class => "required" %>
+                      <%= hidden_field_tag :approve_status %>
+                      <div class="clearfix form_button">
+                        <%= submit_tag I18n.t('itil.approvals.send'), :id =>"submit_#{approval.id}", :class => "btn pull-right btn-primary" %>
+                        <%= link_to I18n.t('itil.approvals.cancel'), "javascript:void(0)", :class => "btn pull-right cancel_approve" %>
+                      </div>
+                    </div> 
+                  <% end %>
+                </div>
+              </div>
+            </div> 
+          <% else %>
+            <div class="pull-right hide fixed-width-container">
+              <% if current_user.try(:agent?) && approval.approval_requested? && edit_privilege?(approval.approvable)  %>
+                <%= link_to_remote (font_icon "send-reminder", :size => 22), :url => resend_approval_itil_approval_path(approval), :html => {:class => "approval-action-link tooltip", :title => t('itil.approvals.send_reminder')}, :before => "jQuery('.twipsy').hide(); var _this_parent = jQuery(this).closest('div.fixed-width-container'); _this_parent.html(\"<div class='loading-small sloading'></div>\").addClass('disabled');", :success => "_this_parent.html(\"<i class='icon-ok'></i>#{t('users.activations.sent')}\");",:method => :put%>
+                <% if current_user == approval.user || approval.cancelled_by?(current_user) %>
+                   <%= link_to_remote (font_icon "reject", :size => 15), :url => cancel_approval_itil_approval_path(approval), :html => {:class => "approval-action-link lastchild tooltip", :title => t('itil.approvals.cancel')}, :before => "jQuery('.twipsy').hide(); jQuery(this).closest('div.member-approval').html('<div class=\"loading-box\"></div>')", :after => "show_or_hide_approval_note();", :method => :put %>
+                <%end%>
+              <%end%>
+            </div>
+          <% end %>
+        <% end %>  
+      </div>
+    </div>
+  </div>
+  <% end %>
+<% if approval.approval_peer_responded? && !approval.remark %> 
+<!-- When 2 approvers are approving or rejecting at the same time, its possible for approver to approve while his status is in peer_responded. If remark is present we show the approver's response only.  -->
+  <div class="row-fluid">
+    <div class="span12">
+      <% approval_status = Itil::Approval::APPROVAL_TYPE_NAMES_BY_KEY[approval.approval_type].to_sym %>
+      <% if approval_status.eql?(:anyone) %>
+        <i class='ficon-checkmark-round pull-left itil-icon-already-approved fsize-18'></i>
+        <% approval_stat_time = I18n.t('itil.ticket.approvals.already_approved', user: @first_responder, response_time: @response_time) %>
+      <% elsif approval_status.eql?(:majority) || approval_status.eql?(:first_responder) %>
+        <% item = @item.is_a?(Itil::Approval) ? @parent : @item %>
+        <% if get_nth_level_approval_status(item, approval.level_id).eql?(Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:approved])%>
+          <i class='ficon-checkmark-round pull-left itil-icon-already-approved fsize-18'></i>
+          <% approved_key = approval_status.eql?(:majority) ? 'approved_by_majority' : 'already_approved' %>
+          <% approval_stat_time = I18n.t("itil.ticket.approvals.#{approved_key}", user: @first_responder, response_time: @response_time) %>
+        <% else %>
+          <i class='icon-cancel-circle2 pull-left itil-icon-already-rejected'></i>
+          <% rejected_key = approval_status.eql?(:majority) ? 'rejected_by_majority' : 'already_rejected' %>
+          <% approval_stat_time = I18n.t("itil.ticket.approvals.#{rejected_key}", user: @first_responder, response_time: @response_time) %>
+        <% end %>
+      <% elsif approval_status.eql?(:everyone) %>
+          <i class='icon-cancel-circle2 pull-left itil-icon-already-rejected'></i>
+          <% approval_stat_time = I18n.t('itil.ticket.approvals.already_rejected', user: @first_responder, response_time: @response_time) %>
+      <% end %>
+      <div class="itil-description">
+        <span><%= approval_stat_time%></span>
+      </div>
+    </div>
+  </div>
+<% end %> 
+  <%if approval.remark && approval.remark[0] %>
+    <% approval.remark.reverse_each do |remark|%>
+    <div class="row-fluid">
+      <div class="span12">
+        <% user = remark[3] ? current_account.all_users.find_by(id: remark[3][:delegatee_id]) : nil %>
+        <% delegator =  approval ? approval.member : nil %>
+        <% if remark[0] == Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:approved] %>
+          <i class='ficon-checkmark-round pull-left itil-icon-approved fsize-18'></i> 
+          <% approved = user ? 
+                            (local_assigns[:print] ? I18n.t('itil.ticket.approvals.approved_by_user',user: "#{user.name}") : I18n.t('itil.ticket.approvals.approved_by', delegatee: "#{link_to user.name, user, :title => I18n.t('itil.ticket.approvals.delegated_user'), :class => 'tooltip'}", delegator:  "#{link_to delegator.name, delegator, :title => I18n.t('itil.ticket.approvals.delegator_user'), :class => 'tooltip'}")) 
+                        : I18n.t('itil.approvals.approved_on') %>
+          <% approval_stat_time = remark[2] ? "#{approved}: #{formated_date(Time.zone.at(remark[2]),include_year: true)}".html_safe : "#{approved}" %>
+        <% else %>
+          <i class='icon-cancel-circle2 pull-left itil-icon-rejected'></i>
+          <% rejected = user ? 
+                            (local_assigns[:print] ? I18n.t('itil.ticket.approvals.rejected_by_user', user: "#{user.name}") : I18n.t('itil.ticket.approvals.rejected_by', delegatee: "#{link_to user.name, user, :title => I18n.t('itil.ticket.approvals.delegated_user'), :class => 'tooltip'}", delegator:  "#{link_to delegator.name, delegator, :title => I18n.t('itil.ticket.approvals.delegator_user'), :class => 'tooltip'}"))
+                        : I18n.t('itil.approvals.rejected_on') %>
+          <% approval_stat_time = remark[2] ? "#{rejected}: #{formated_date(Time.zone.at(remark[2]),include_year: true)}".html_safe : "#{rejected}" %>
+        <% end %>
+        <div class="itil-description">
+          <span><%= approval_stat_time%></span>
+          <p><%= remark[1] %></p>
+        </div>
+      </div>
+    </div>
+    <% end %>
+  <% end %>
+</div>

@@ -1,0 +1,183 @@
+{{#if this.showLoader}}
+	<AppComponents::LoadingSpinner />
+{{else}}
+	<EmberWormhole @to="header-page-title-container">
+		<div class="ember-breadcrumbs">
+			<UiComponents::Workspace::Breadcrumb />
+			{{svg-jar "chevron-right" }}
+			<UiComponents::LinkToPjax @class="ember-breadcrumb" @transitionTo={{hash name="admin.policies-rules.ticket-assignment-policy.index"}}>
+				{{t "fs.policies_rules.policies_title.ticket_assignment_policies"}}
+			</UiComponents::LinkToPjax>
+			{{svg-jar "chevron-right" }}
+			<h3 class="ellipsis ember-breadcrumb">{{this.policyTitle}}</h3>
+		</div>
+	</EmberWormhole>
+	<div class="assignment-policy-form-page {{if this.disabledEdit 'disabled-form'}}">
+		<div class="left-section">
+			<div class="header-section">
+				<div class="title">{{this.policyTitle}}</div>
+				{{#unless this.disabledEdit}}
+					<div>
+						<button type="button" class="btn-link bold" data-test-id="preview-policy-btn" {{on "click" this.showPolicyPreviewModal}}>{{t "fs.assignment_policies.preview_policy.title"}}</button>
+						<button type="button" class="btn" {{on "click" this.onCancel}}>{{t "fs.common.cancel" }}</button>
+						<button type="button" class="btn btn-primary {{if this.savePolicy.isRunning "disabled"}}" {{on "click" (perform this.savePolicy)}}>{{this.saveBtnText}}</button>
+					</div>
+				{{/unless}}
+			</div>
+			<div class="form-wrap">
+				{{#if this.disabledEdit}}
+					<div class="ember-alert ember-alert-info no-edit-msg">
+						{{svg-jar "circle-info" class="ember-svg alert-svg"}}
+						<p class="alert-content">
+							{{html-safe this.disabledPolicyTooltipMessage}}
+						</p>
+					</div>
+				{{/if}}
+				<FormFields::TextField
+					@label				  = {{t "fs.assignment_policies.name_of_policy"}}
+					@propertyName		= "name"
+					@placeholder		= {{t "collab_widget.channel_text_placeholder"}}
+					@object				  = {{this.formObj}}
+					@autocomplete		= "off"
+					@maxlength			= {{255}}
+					@labelClasses		= "field-label"
+					@inputClasses		= "policy-name-input"
+					@required 			= {{true}}
+					@disabled			= {{this.disabledEdit}}
+				/>
+				{{#if this.showNameFieldError}}
+					<div class="error-message">{{t "fs.blank"}}</div>
+				{{/if}}
+				{{#if this.showDescription}}
+					<FormFields::TextareaField
+						@propertyName 	= "description"
+						@placeholder	= {{t "fs.form.froala.placeholder"}}
+						@inputClasses 	= "desc-input"
+						@required 		= {{false}}
+						@object			= {{this.formObj}}
+						@labelClasses   = "field-label dec-label"
+						@disabled		= {{this.disabledEdit}}
+					/>
+				{{else if (not this.disabledEdit)}}
+					<button type="button" class="btn-link btn mt12 add-desc-btn" {{on "click" this.setDescription}}>
+						+  {{t "fs.oncall_schedule.schedule.add_description"}}
+					</button>
+				{{/if}}
+				<div class="filter-section {{if this.addDescFieldHidden 'with-no-desc'}}">
+					<div class="field-label mb12">{{t "fs.assignment_policies.filter_label"}}</div>
+					<UiComponents::ConditionFilter @object={{this.filterObj}} @choices={{this.filterChoices}} @module={{@module}} @isNested={{true}} @isDisabled={{this.disabledEdit}} />
+					{{#if this.showFilterFieldError}}
+						<div class="ember-alert ember-alert-error" data-test-id="empty-condition-error">
+							{{svg-jar "alert" class="ember-svg alert-svg"}}
+							<p class="alert-content">
+								{{t "fs.assignment_policies.empty_condition_error_msg"}}
+							</p>
+						</div>
+					{{/if}}
+				</div>
+				<div class="field-label">{{t "fs.assignment_policies.agent_assignment"}}</div>
+				<div class="agent-availability-section">
+					<div class="agent-availability-title bold">
+						<span>{{t "fs.assignment_policies.agent_availability"}}</span>
+						<div class="agent-availability-info">
+							{{svg-jar "info-circle" class="mt2 ember-svg info-icon size-16"}}
+							<ul class="agent-availability-tooltip">
+								<li class="mb8">{{t "fs.assignment_policies.agent_assign_info_1"}}</li>
+								<li>{{html-safe (t "fs.assignment_policies.agent_assign_info_2" name=this.currentWsName)}}</li>
+							</ul>
+						</div>
+					</div>
+					<div class="availability-options {{if this.assignToAllActive "available-agents-active" "all-agents-active"}}">
+						<FormFields::RadioField
+							@object					= {{this.formObj}}
+							@inputClasses		= "radio-field-with-description-input"
+							@labelClasses		= "radio-field-with-description-label"
+							@propertyName		= "agentAssign"
+							@label					= {{component
+																	"ui-components/radio-field-with-description/label"
+																	label=(t "fs.assignment_policies.assign_available_agents")
+																	description=(t "fs.assignment_policies.assign_available_agents_helpertext")
+																}}
+							@checkedValue		= {{true}}
+							@fieldClasses		= "availability-radio-field-container available-agents mr16"
+							@update				  = {{this.updateAgentAssign}}
+						/>
+						<FormFields::RadioField
+							@object={{this.formObj}}
+							@inputClasses		= "radio-field-with-description-input"
+							@labelClasses		= "radio-field-with-description-label"
+							@propertyName		= "agentAssign"
+							@label					= {{component
+																	"ui-components/radio-field-with-description/label"
+																	label=(t "fs.assignment_policies.assign_all_agents")
+																	description=(t "fs.assignment_policies.assign_all_agents_helpertext")
+																}}
+							@checkedValue		= {{false}}
+							@fieldClasses		= "availability-radio-field-container all-agents"
+							@update				  = {{this.updateAgentAssign}}
+						/>
+					</div>
+				</div>
+				<div class="settings-section">
+					<div class="settings-title bold">{{html-safe this.settingsHeadingKey}}</div>
+
+					<ul class="settings-list" {{sortable-group onChange=this.onSettingsReorder itemVisualClass="is-dragging"}} data-test-sortable-list>
+						{{#each this.agentAssignmentSettings as |settingConfig|}}
+							<li {{sortable-item model=settingConfig}} class="setting-wrp {{settingConfig.id}}-wrp {{if (eq settingConfig.id 'skill') "colorful-btn"}}">
+								{{component 
+									(or settingConfig.component "admin/assignment-policies/setting-components/default-setting")
+									config						=	settingConfig
+									onToggle					=	this.toggleSetting
+									disableDrag					=	this.disableDragHandle
+									showDragHandle				=	this.showDragHandle
+									disableToggle				=	this.disabledEdit
+									deactivatedPolicy			=	this.isDeactivated
+								}}
+							</li>
+						{{/each}}
+					</ul>
+				</div>
+			</div>
+		</div>
+		{{#unless this.disabledEdit}}
+			<div class="right-section">
+				<div class="info">{{t "fs.assignment_policies.form_sidepanel_heading"}}</div>
+				{{#if this.manageSettings.length}}
+					<div class="manage-section">
+						{{#each this.manageSettings as |setting|}}
+							<div class="setting-box">
+								<div class="name-section">
+									<i class="{{setting.iconClass}}-icon manage-icon" />
+									<span class="name">{{t setting.name}}</span>
+								</div>
+								<button type="button" class="btn-link manage-btn" {{on "click" (fn this.onManageSettingClick setting)}}>{{t "fs.assignment_policies.manage"}}</button>
+							</div>
+						{{/each}}
+					</div>
+				{{/if}}
+			</div>
+		{{/unless}}
+	</div>
+{{/if}}
+{{#if this.showManageSettings}}
+	<Admin::AssignmentPolicies::ManageSettings
+		@toggleModal={{this.showManageSettings}}
+		@selectedSetting={{this.selectedSetting}}
+		@module={{@module}}
+	/>
+{{/if}}
+
+{{#if this.showManageSkillsSlider}}
+	<Admin::ManageSkills 
+		@toggleModal = {{this.showManageSkillsSlider}}
+	/>
+{{/if}}
+
+{{!-- policy preview slider--}}
+{{#if this.showPolicyPreview}}
+	<Admin::AssignmentPolicies::Preview
+		@toggleModal={{this.showPolicyPreview}}
+		@previewConfig= {{this.previewPolicyConfig}}
+		@closePreview = {{this.closePreview}}
+	/>
+{{/if}}

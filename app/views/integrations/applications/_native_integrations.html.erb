@@ -1,0 +1,72 @@
+
+<div class="native-apps-list tab-pane" id="native-apps">
+  <ul class="table-list" id="table-list">
+    <% disp_header = 0
+      crm_apps = [:sugarcrm, :batchbook, :highrise, :nimble, :zohocrm, :capsule_crm]
+      hidden_app = [:yammer]
+      applications.each do |application| %>
+      <% next if (!feature?(:timesheets) && (application.name == 'freshbooks' or application.name == 'harvest' or application.name == 'workflow_max' or application.name == 'quickbooks')) || (crm_apps.include?(application.name.to_sym) && !msp_enabled?) || (hidden_app.include?(application.name.to_sym) && !yammer_enabled?) || (application.name == 'cti' && !current_account.features_included?(:cti))%>
+      <% if application.system_app? %>
+      <li class="app-native">
+        <div class="application">
+        <span class="logo application-logo-<%= application.name %>"></span>
+          <div class="actions">
+            <% i_app_index=installed_applications.index { |i_app| true if(i_app.application == application) }
+            if i_app_index.nil?
+              #use direct_install option in applications to install the application directly from the "Enable" in applications menu.
+              if application[:options][:direct_install].blank? %>
+                <%= link_to "<strong> #{t('application.disabled')} </strong><span></span>".html_safe, integrations_application_path(application), :class => "uiButton special iphone-inactive custom-tip-bottom", :title => t("application.click_to_enable") %>
+                <% else
+                if application[:options][:oauth_url].blank? %>
+                  <!-- Custom logic to call the installed_applications "Enable" directly from applications list when direct_install is provided and oauth_url is empty -->
+                  <% if application[:options][:auth_url].present? %>
+                    <%= render :partial => "slack_v2_enable",:locals => { :url => application[:options][:auth_url] } %>
+                  <% elsif application.name.eql? Integrations::Constants::APP_NAMES[:quickbooks] %>
+                    <%= render :partial => "quickbooks_c2qb" %>
+                  <% else %>  
+                    <%= link_to "<strong> #{t('application.disabled')} </strong><span></span>".html_safe, application[:options][:uri] , :class => "uiButton special iphone-inactive custom-tip-bottom", :title => t("application.click_to_enable") %>
+                  <% end %> 
+                <% else
+                   auth_url = application.oauth_url({:application_name => application.name ,:account_id => current_account.id, :portal_id => current_portal.id,:user_id => current_user.id, :full_domain => current_portal.host,:protocol => current_portal.ssl_enabled? ? "https" : "http"},application[:name]) %>
+                   <%= link_to "<strong> #{t('application.disabled')} </strong><span></span>".html_safe, auth_url , :class => "uiButton special iphone-inactive custom-tip-bottom", :title => t("application.click_to_enable") %>
+                <% end %>
+              <% end %>
+
+            <% else
+            if (application[:options][:direct_install].blank? or application[:options][:configurable]) and
+              application[:options][:no_settings].blank?  %>
+                  <%= link_to t('edit'),
+                      edit_integrations_installed_application_path(@installed_applications[i_app_index]),
+                      :class => "btn tooltip", :title => t("application.configure_addon") %>
+
+                <%elsif application[:options][:pre_install]%>
+                
+                      <% auth_url="/integrations/applications/oauth_install/#{application.name}" %>
+                   <%= link_to t('edit'), auth_url , :class => "btn tooltip", :title => t("application.configure_addon") %>
+
+                      <%elsif application[:options][:edit_url].present?%>
+                        <%=link_to "Edit", application[:options][:edit_url], :class => "btn tooltip", :title => t("application.configure_addon") %>
+                      <% end %>
+                <%= link_to (t('application.enabled') + "<span></span>").html_safe, uninstall_integrations_installed_application_path(@installed_applications[i_app_index]), :class => "uiButton special iphone-active custom-tip-bottom", :method => :delete, :data => {:confirm => t("application.confirm_disable").html_safe}, :title => t("application.click_to_disable") %>
+            <%end%>
+        </div>
+        <div class="col-center">
+          <% if i_app_index.nil? or !application[:options][:direct_install].blank? %>
+            <%= content_tag(:h2, t(application.display_name)) %>
+          <%else%>
+            <%= content_tag(:h2, link_to(t(application.display_name),edit_integrations_installed_application_path(@installed_applications[i_app_index]), :title => t("application.configure_addon") )) %>
+          <%end%>
+          <% desc = application.description %>
+          <div class="info-data"><%= t(desc) %></div>
+        </div>
+      </div>
+    </li>
+    <% end %>
+  <% end %>
+  </ul>
+</div>
+<script>
+  jQuery('.application-logo-yammer').parent().find('a').click(function(evt){
+    jQuery.cookie('return_uri', location.host, {path: '/'});
+  });
+</script>

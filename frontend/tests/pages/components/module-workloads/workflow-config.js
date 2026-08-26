@@ -1,0 +1,31 @@
+import { clickable, property, text, create, isPresent } from 'ember-cli-page-object';
+
+export default create({
+  addTaskWorkflowPresence: isPresent('[data-test-id="add-workflows-task"]'),
+  addTicketWorkflowPresence: isPresent('[data-test-id="add-workflows-ticket"]'),
+  addProblemWorkflowPresence: isPresent('[data-test-id="add-workflows-problem"]'),
+  addChangeWorkflowPresence: isPresent('[data-test-id="add-workflows-change"]'),
+  addReleaseWorkflowPresence: isPresent('[data-test-id="add-workflows-release"]'),
+  taskWorkflowPopup: clickable('[data-test-id="show-task-workflow-popup"]'),
+  modalTitle: text('#modal-title'),
+  modalSubtitle: text('[data-test-id="modal-sub-heading"]'),
+  changeTaskCheckboxPresence: isPresent('#wlm-task-workflow-type-change'),
+  releaseTaskCheckboxPresence: isPresent('#wlm-task-workflow-type-release'),
+  problemTaskCheckboxPresence: isPresent('#wlm-task-workflow-type-problem'),
+  ticketTaskCheckboxPresence: isPresent('#wlm-task-workflow-type-ticket'),
+  cancelPopupModal: clickable('[data-test-id="modal-cancel"]'),
+  releaseCheckbox: clickable('#wlm-task-workflow-type-release'),
+  problemCheckbox: clickable('#wlm-task-workflow-type-problem'),
+  taskPopupSubmitBtn: text('[data-test-id="modal-submit"]'),
+  taskPopupSubmit: clickable('[data-test-id="modal-submit"]'),
+  problemCheckboxStatus: property('checked', '#wlm-task-workflow-type-problem'),
+  releaseCheckboxStatus: property('checked', '#wlm-task-workflow-type-release'),
+  openTaskWorkflow: clickable('[data-test-id="view-workflow-task"]'),
+  openTicketWorkflow: clickable('[data-test-id="view-workflow-ticket"]'),
+  taskToggle: clickable('#toggle-switch-module-task-toggle'),
+  ticketToggle: clickable('#toggle-switch-module-ticket-toggle'),
+  taskSubtext: text('[data-test-id="wlm-workflow-action-text-task"]'),
+  ticketSubtext: text('[data-test-id="wlm-workflow-action-text-ticket"]'),
+  problemSubtext: text('[data-test-id="wlm-workflow-action-text-problem"]'),
+  addProblemWorkflow: clickable('[data-test-id="add-workflows-problem"]')
+})

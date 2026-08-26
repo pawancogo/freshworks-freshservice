@@ -1,0 +1,110 @@
+<% content_for :layoutType do -%>analytics_reports<%- end %>
+<%= stylesheet_link_tag_with_rtl :'cdn/itil_reports' %>
+
+<% content_for :header_title do-%>
+  <h1 class="page-heading"><%= t(@page_heading_key || 'header.tabs.analytics') %></h1>
+<%- end %>
+
+<div class="containerFull freshvisuals">
+	<div class="itil-tab-header">
+		<div class="clear"></div>
+	</div>
+	<div id="default-state" class="hide">
+		<div class="fs-animation"></div>
+		<div class="header-text"><%= I18n.t('analytic_reports.default_state.header-text') %></div>	
+		<div class="content-text"><%= I18n.t('analytic_reports.default_state.content-text') %></div>
+	</div>
+	<div id="analytics-iframe" class="hide">
+	  <iframe id='fv-frame' src="<%= @freshvisuals_url%>"  height="100%" width="100%" allowfullscreen = "true">
+	  </iframe>
+	</div>
+</div>
+
+<script type="application/javascript">
+	
+	jQuery(function($) {
+
+		var isMigrationComplete = <%= current_account.analytic_reports_migrated? %>; 
+
+		var $analyticsIframe = $('#analytics-iframe');
+		var $defaultState = $('#default-state');
+		var _animationData = null;
+		var migrationCheckerInterval;
+		
+		<%= render 'shared/analytics_theme_event', origin: FRESHVISUALS_CONFIG["base_url"], iframe_selector: '#fv-frame' %>
+
+		jQuery(window).on('bannerLoaded', function onBannerLoaded() {
+			var isBannerPresent = document.querySelector(".dynamic-banner-container.has-content");
+			if(isBannerPresent) {
+				jQuery('body').addClass('has-banner');
+			}
+		});
+
+		// Fetches migration progress and flips ui based on the response
+		var checkMigrationProgress = function() {
+		 	if(!(window.location.pathname.indexOf('analytic_reports') != -1)){
+				clearInterval(migrationCheckerInterval);
+			}
+		 	$.ajax({
+				url: '<%= itil_analytic_reports_get_migration_progress_path %>',
+				type: 'GET',
+				success: function(response){
+					var migration_complete = response.migration_complete;
+					if(migration_complete === true){ 
+						onMigrationComplete(); 
+					}
+					else {
+						onMigrationInProgress();
+					}
+				}
+			});
+		};
+
+		// Hide default state, show FreshVisuals iFrame 
+		var onMigrationComplete = function() {
+			migrationCheckerInterval && clearInterval(migrationCheckerInterval);
+			$defaultState.addClass('hide');
+		 	$analyticsIframe.removeClass('hide');
+		 	setupAnalyticsThemeEventListeners();
+		};
+
+		// Show/retain default state, hide FreshVisuals iFrame
+		var onMigrationInProgress = function() {
+			$defaultState.removeClass('hide');
+		 	$analyticsIframe.addClass('hide');
+		 	removeAnalyticsThemeEventListeners();
+		};
+		
+		// Starts poll for migration progress check
+		var beginMigrationCheckPoll = function() {
+			// show loading animation until the first progress poll response is received
+			onMigrationInProgress();
+
+			checkMigrationProgress();
+			migrationCheckerInterval = setInterval(checkMigrationProgress, 5 * 60 * 1000); // 5 minutes
+		};
+
+
+		// Check current account's migration status on load
+		isMigrationComplete ? onMigrationComplete() : beginMigrationCheckPoll();		
+		
+		jQuery(window).off("message.freshvisuals");
+		jQuery(window).on("message.freshvisuals", function(event){						
+			var event = event.originalEvent,
+			iframe = document.getElementById('fv-frame'),
+			data = event.data;
+			if(data.fs_isJSON()){
+				data = JSON.parse(data);
+				if(event.origin == iframe.src.split("/?")[0] && event.source == iframe.contentWindow){				
+					if(data.type == "command" && data.method == "refresh")
+						window.location.reload();
+				}
+			}
+		});
+
+		jQuery(window).on('beforeunload unload', function() {
+			removeAnalyticsThemeEventListeners();
+		});
+	});
+
+</script>	

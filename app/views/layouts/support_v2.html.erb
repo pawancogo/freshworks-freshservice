@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<%= open_html_tag %>
+<head>
+  <%
+    page_data = local_assigns[:page_data]
+    status = local_assigns[:status]
+  %>
+  <%= head %>
+  <%= render 'layouts/portal_v2_head', page_data: defined?(page_data) ? page_data : "{}",
+                                       home_data: defined?(home_data) ? home_data : "{}",
+                                       http_status: defined?(status) ? status : :ok,
+                                       asset_path_list: defined?(asset_path_list) ? asset_path_list : "{}",
+                                       skinned_page: false
+                                        %>
+  <% if sentry_enabled? %>
+		<%= render :partial => "layouts/shared/sentry" %>
+	<% end %>
+  <%= render :partial => "layouts/shared/analytics_collector" %>
+  <%= render :partial => "layouts/support/google_analytics_integration",  :locals => { :support_v2_page => true } %>
+
+  <script>
+    var href = window.location.href;
+    var pathname = window.location.pathname;
+    window.debugMode = window.location.search.includes('debug=true') || window.localStorage.getItem('debug') === 'true';
+    window.FW_RUM_SSR_ADAPTER.resolveFirstTransition(href, pathname);
+    window.FW_RUM.setContext({
+      type: 'portal',
+      appVersion: "<%= ENV['APP_VERSION'] %>",
+      podRegion: "<%= PodConfig['CURRENT_REGION'] %>",
+    });
+  </script>
+</head>
+<body class="<%= 'd42-mfe-vars' if itam_powered_from_d42? %>">
+  <div id="message-banner">
+    <% if current_user and preview? %>
+      <%= render 'layouts/preview_banner', portal_version: "v2" %>
+    <% end %>
+    <% if current_user.present? and session.has_key?(:assumed_user)  %>
+      <section class="assume-identity-banner" role='banner'>
+        <%= image_tag asset_path("portal_v2/alert-circle.svg"), class: "assume-identity-alert"%>
+        <%= t('portal.viewing_as', assumed_user_name: current_user.name).html_safe %> -
+        <a href="<%= revert_identity_users_path %>"><%= t('portal.revert_identity') %></a>
+      </section>
+    <% end %>
+    <% if show_delegation_banner? %>
+      <section class="delegation-approval-banner" role='banner'>
+        <%
+          delegationData = current_user.delegation.as_blueprint
+          delegate_eob_eof = !current_account.skip_delegate_eob_eof?
+        %>
+        <span class="delegation-msg">
+          <% if delegate_eob_eof %>
+            <%= t('portal.requests_delegated_to') %> 
+          <% else %>
+            <%= t('portal.approval_delegation_msg') %> 
+          <% end %>
+        </span>
+        <span class="delegatee-name">
+          <%= delegationData['delegatee']['name'] %>
+        </span>
+        <span class="delegation-date">
+          <%= t('portal.approval_delegation_start_date', 
+            from_date: formated_date(Time.parse(delegationData['start_date']), 
+              format: :short_day_with_time_separated)).html_safe %>
+          <%= t('portal.approval_delegation_end_date', end_date: formated_date(Time.parse(delegationData['end_date']), format: :short_day_with_time_separated) ).html_safe if current_user.delegation.end_date.present? %> 
+        </span> - 
+        <a href="javascript:void(0)" id="remove-delegation-header" role='button'><%= t('portal.turn_off_delegation') %></a>
+      </section>
+    <% end %>  
+  </div>
+
+  <% # Any changes inside the layout-container should also be made in public/hbs-templates/support_v2/layout/page_layout.hbs %>
+  <div id="layout-container">
+    <section id="toast-container"
+        class="toast-top-right"
+        aria-live="assertive"
+        aria-atomic="true">
+    </section>
+    <header id="header-main"></header>
+    <main id="page-main">
+      <noscript>
+        <%= t('enable_javascript').html_safe %>
+        <div id="crawler-support-content">
+          <%= render :partial => "layouts/shared/v2_portal_crawler_support", :locals => { page_data: page_data } %>
+        </div>
+      </noscript>
+    </main>
+    <div id="freddy-agent-container"></div>
+    <footer id="footer-main"></footer>
+    <section id="search-layout-container" class="hide"></section>
+    <section id="wormhole" aria-hidden="true"></section>
+  </div>
+
+  <!-- Customise Portal CTA -->
+  <customise-cta id="customise-button"></customise-cta>
+
+  <%= render 'layouts/portal_v2_foot', page_data: defined?(page_data) ? page_data : "{}" %>
+  <% if current_account.freshid_org_v2_enabled? && current_user %>
+    <!-- Freshwork Omnibar Placeholders -->
+    <div id="freshworks-overlay-background"></div>
+    <div id="freshworks-product-promote-container"></div>
+    <div id="freshworks-products-sidebar-container"></div>
+    <!--  End Freshworks Omnibar Placeholders -->
+    <a href="javascript:void(0)" id="omnibar-container" role="menuitem">
+	    <div class="omnibar-placeholder" id="omnibar-placeholder">
+	      <%= t('portal.freshworks_apps')%>
+	    </div>
+
+	    <%= render :partial => 'shared/freshid_v2_omnibar', :locals => { is_support_v2: true } %>
+  	</a>
+  <% end %>
+
+ <% if itam_powered_from_d42? %>
+    <div class="d42-vue-app dew-light-theme" id="vue-rc-overlay-container"></div>
+  <% end %> 
+
+  <%= render(:partial => '/layouts/shared/day-pass-config', :locals => { is_support_v1: false }) if current_user %>
+
+  <!-- Virtual Agent Integration Start -->
+  <% if current_user && current_user.active? && current_portal.va_enabled? %>
+    <%= render :partial => "layouts/support_v2/virtual_agent" %>
+  <% end %>
+  <!-- Virtual Agent Intergration End -->
+</body>
+</html>

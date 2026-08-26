@@ -1,0 +1,82 @@
+<%
+    is_msp_onboarding_banner_enabled = current_account.msp? && admin_trial_user?
+%>
+<% content_for :sidebar do %>
+    <div class="customize-info sidepanel">
+        <h3 class="title">
+            <%= t('itil.field_template.client_fields_sidebar.title') %>
+        </h3>
+        <p>
+            <%= t('itil.field_template.client_fields_sidebar.description') %>
+        </p>
+    </div>
+<% end %>
+
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :page_title => t('itil.field_template.client_fields'), :show_button => false, :no_sticky_header => true, :back_text => t('itil.field_template.field_manager'), :back_url => resource_locator('field_templates', :index) ) %>
+<% end %>
+<% content_for :layoutType do %> client_fields <% end %>
+
+
+<div id="admin-client-fields" class="client-fields-page field-group-client-fields">
+    <div class="client-fields-main">
+        <% extra_buttons_html = "<a class='btn' href='#{resource_locator('field_templates', :index)}'>#{t('general.cancel')}</a>
+          <button type='submit' name='commit' class='btn btn-primary save-custom-form' data-commit='#{ I18n.t("general.saving")}'>#{I18n.t("general.save")}</button>" %>
+
+        <%=  generate_breadcrumbs(params, nil, :ignore_path => true, page_title: t("itil.field_template.client_fields"), show_button: false, action: "index", extra_buttons_html: extra_buttons_html) %>
+        <div id="initiator-client-form" class="client-fields-content eof-form-container">
+            <%= render :partial => "client_fields/generic_form_builder" %>
+        </div>
+        <div class="loading-box" id="client-fields-loader"></div>
+    </div>
+</div>
+<%= javascript_include_tag :"cdn/itil_client_settings#{script_params}", script_attrs %>
+
+<script type="text/javascript">
+    jQuery(function($) {
+        setTimeout(function() {
+            var headerHeight = jQuery('#header-page-title-container').outerHeight();
+            var fieldManagerHeaderHeight = jQuery('.client-fields-main #sticky_header').outerHeight();
+            <% if personalized_onboarding_enabled? || is_msp_onboarding_banner_enabled %>
+                headerHeight += jQuery('#personalisation-header').outerHeight();
+            <% end %>
+            /* TODO [CLEANUP_CLASSIC_UI]: The dew_migration_banner height calculation is added for the DEW migration banner displayed prior to enforcing DEW globally. This entire block can be removed once DEW is rolled out to all users. */
+            <% if dew_migration_banner_enabled? && !dew_migration_info_dismissed? %>
+                headerHeight += jQuery('#dew_migration_banner').outerHeight();
+            <% end %>
+            jQuery('#custom_fields_wrapper').
+            css({
+                'top': headerHeight + fieldManagerHeaderHeight
+            })
+        }, 1000);
+        var API_V2_PATH = "<%= API_V2_PATH %>";
+        privateApiAjax({
+            url: API_V2_PATH + "/workspace_form_fields",
+            type: 'get',
+            dataType: 'json',
+            contentType: 'application/json',
+            success: function(data) {
+                var fieldsMaxCount = data.meta.field_limit_by_type;
+                jQuery('#admin-client-fields #client-fields-loader').hide();
+                var options = {
+                    saveButton: '#admin-client-fields .save-custom-form',
+                    saveApiUrl: API_V2_PATH + '/workspace_form_fields',
+                    formContainer: jQuery('#updateform_clients'),
+                    fieldsMaxCount: fieldsMaxCount,
+                    show_field_limit: true,
+                    // used to construct the PUT request
+                    getRequestData: data,
+                    custom_field_type_map : <%= WorkspaceForm::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe  %>,
+                    custom_field_type_map_inverse : <%= WorkspaceForm::LEGACY_FIELD_TYPE_KEYS_BY_TOKEN.to_json.html_safe %>,
+                }
+                jQuery('#admin-client-fields-page #client-custom-item-field-form').show();
+                var clientFieldsForm = new ClientFieldsForm(options);
+                clientFieldsForm.init();
+            },
+            error: function(data) {
+                err_msg = JSON.parse(data.responseText).message.error_msg;
+                toastr.error(err_msg);
+            }
+        })
+    })
+</script>

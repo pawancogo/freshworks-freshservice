@@ -1,0 +1,120 @@
+<div class="probe-email-alert-toggle <%= class_name %> <% if !check_probe_version(probe) || !probe.active? %>probe-warning<%end%>">
+    <% send_scan_report = probe.reports_configuration['send_scan_report'] || {}
+        send_error_report = probe.reports_configuration['send_error_report'] || {}
+        send_inactive_report = probe.reports_configuration['send_inactive_report'] || {}
+        primary_email = probe.reports_users.size > 0 ? probe.reports_users[0][:email] : ''
+        other_emails = probe.reports_users.size > 1 ? probe.reports_users.slice(1, probe.reports_users.size).map{ |u| u[:email] } : []
+        repory_day_str = send_scan_report['report_day'] ? t('date.day_names')[send_scan_report['report_day'].to_i] : ''
+        report_at = send_scan_report['report_at'] 
+        is_reports_enabled = send_scan_report['is_enabled'] || send_inactive_report['is_enabled'] || send_error_report['is_enabled']
+        enabled_reports = send_scan_report['is_enabled'] && send_inactive_report['is_enabled'] ? ', '.concat(t('itil.probe.inactivity_alerts'), ' ', t('and').downcase, ' ', t('itil.probe.scheduled_scan_summaries')) : ''
+        enabled_reports = send_scan_report['is_enabled'] && !send_inactive_report['is_enabled'] ? ', '.concat(t('itil.probe.scheduled_scan_summaries')) : enabled_reports
+        enabled_reports = !send_scan_report['is_enabled'] && send_inactive_report['is_enabled'] ? ', '.concat(t('itil.probe.inactivity_alerts')) : enabled_reports %>
+    <% if !check_probe_version(probe) %>
+        <i class="ficon-circle-cross" aria-hidden="true"></i>
+    <% elsif !probe.active? %>
+        <i class="ficon-warning-circle" aria-hidden="true"></i>
+    <% else %>
+        <%= check_box('probe_email_alert', "report_enabled", options = { checked: is_reports_enabled && probe.active?, disabled: toggle_disabled }, checked_value = "1", unchecked_value = "0" ) %>
+    <% end %>
+    <div class="email-alert-msg pl8">
+        <span><%= t('itil.probe.email_alert') %></span>
+        <div class="email-alert-info">
+            <% if !check_probe_version(probe) %>
+                <%= t('itil.probe.report_sharing_version_msg', version: 4.14) %>
+            <% elsif !probe.active? %>
+                <%= t('itil.probe.report_sharing_probe_disabled_msg') %>
+            <% elsif is_reports_enabled %>
+                <% if primary_email %>
+                    <%= t('itil.probe.report_sharing_enabled_msg', enabled_reports: enabled_reports, primary_email: primary_email, report_day: repory_day_str, report_at: report_at).html_safe %>
+                <% end %>
+                <% if other_emails.size > 0 %>
+                    <%= t('itil.probe.report_sharing_enabled_other_msg', otherEmails: other_emails.join(','), extra_email_count: other_emails.size).html_safe %>
+                <% end %>
+            <% else %>
+                <%= t('itil.probe.report_sharing_disabled_msg') %>
+            <% end %>
+        </div>
+    </div>
+</div>
+
+<% if show_report_sharing_config %>
+    <div class="report-sharing hide">
+        <% send_inactive_report = probe.reports_configuration['send_inactive_report'] || {} %>
+        <div class="mb16">
+            <label class="edit-label"><%= t('cmdb.contract.recipients') %></label>
+            <input class="recipient-search-list" type="text" id="recipient-search-list" placeholder="<%=t('itil.departments.search_users')%>">
+            <div class="recipient-min-required pt8 hide"><%= t('itil.email_notifications.to_empty_alert') %></div>
+        </div>
+        <div class="mb12">
+            <%= check_box('probe_email_alert', "send_crash_report", options = { checked: true, disabled: true }, checked_value = "1", unchecked_value = "0") %>
+            <label class="checkbox-label" for="probe_email_alert_send_crash_report"> <%= t('itil.probe.receive_error_report') %> </label>
+        </div>
+        <div class="mb8">
+            <%= check_box('probe_email_alert', "inactivity_report", options = { checked: send_inactive_report['is_enabled'] }, checked_value = "1", unchecked_value = "0") %>
+            <label class="checkbox-label">
+                <span><%= t('itil.probe.inactivity_report') %></span>
+                <input type="text" class="inactivity-report-days" id="inactivity-report-days" value="<%= send_inactive_report['report_days'] %>">
+                <span><%=t('js_translations.datetimepicker.days')%></span>
+                <i class="ficon-info-small tooltip" aria-hidden="true" id="receive-inactive-report"></i>
+            </label>
+        </div>
+        <div class="inactivity-report-days-info pb8 pl24"><%=t('itil.probe.inactivity_report_restriction', min: 1, max: 99)%></div>
+        <% unless advanced_itam_ad_user_sync? %>
+            <div class="mb12">
+                <% send_scan_report = probe.reports_configuration['send_scan_report'] || {} %>
+                <% if Account.current.itam_advanced? %>
+                    <div class='tooltip itam-advanced-tooltip' id="itam_advanced_msg" aria-hidden="true">
+                        <%= check_box('probe_email_alert', "scheduled_report", options = { checked: send_scan_report['is_enabled'], disabled: true}, checked_value = "1", unchecked_value = "0") %>
+                        <label class="checkbox-label disabled-text" for="probe_email_alert_scheduled_report">
+                            <%= t('itil.probe.scheduled_report') %>
+                        </label>
+                    </div>
+                    <i class="ficon-info-small tooltip" aria-hidden="true" id="sync_summary_report"></i>
+                    <div class="schedule-wrapper mt12 pl24 disabled-text disabled itam-advanced">
+                        <%= select_tag("probe_schedule_frequency", options_for_select(
+                        [[t("itil.schedule.weekly"), 'weekly'], [t("js_translations.schedule_node.type.daily"), 'daily']], selected: send_scan_report['reports_frequency']
+                    ), :class => "probe-schedule-freq disabled-text", "data-minimum-results-for-search" => 10)%>
+                        <span class="on-freq"><%= t('on') %></span>
+                        <select type="text" class="schedule-week-day" id="probe_report_day">
+                            <% (0..6).each do |i| %>
+                                <option value=<%=i%>><%=t('date.day_names')[i]%></option>
+                            <% end %>
+                        </select>
+                        <span class="at-freq"><%= t('at') %></span>  
+                        <select type="text" class="schedule-time" id="schedule_time">
+                        </select>
+                        <select type="text" class="schedule-time-period hide" id="schedule_time_period">
+                        </select>
+                    </div>
+                <% else %>
+                    <%= check_box('probe_email_alert', "scheduled_report", options = { checked: send_scan_report['is_enabled']}, checked_value = "1", unchecked_value = "0") %>
+                    <label class="checkbox-label" for="probe_email_alert_scheduled_report">
+                        <%= t('itil.probe.scheduled_report') %>
+                    </label>
+                    <i class="ficon-info-small tooltip" aria-hidden="true" id="sync_summary_report"></i>
+                    <div class="schedule-wrapper mt12 pl24">
+                        <%= select_tag("probe_schedule_frequency", options_for_select(
+                        [[t("itil.schedule.weekly"), 'weekly'], [t("js_translations.schedule_node.type.daily"), 'daily']], selected: send_scan_report['reports_frequency']
+                    ), :class => "probe-schedule-freq", "data-minimum-results-for-search" => 10)%>
+                        <span class="on-freq"><%= t('on') %></span>
+                        <select type="text" class="schedule-week-day" id="probe_report_day">
+                            <% (0..6).each do |i| %>
+                                <option value=<%=i%>><%=t('date.day_names')[i]%></option>
+                            <% end %>
+                        </select>
+                        <span class="at-freq"><%= t('at') %></span>  
+                        <select type="text" class="schedule-time" id="schedule_time">
+                        </select>
+                        <select type="text" class="schedule-time-period hide" id="schedule_time_period">
+                        </select>
+                    </div>
+                <% end %>
+                <p class="schedule-warning-msg fsize-12 pt8 pl24 hide">
+                    <i class="ficon-alert pr2" aria-hidden="true"></i>
+                    <%= t('itil.probe.report_configured_future') %>
+                </p>
+            </div>
+        <% end %>
+    </div>
+<% end %>

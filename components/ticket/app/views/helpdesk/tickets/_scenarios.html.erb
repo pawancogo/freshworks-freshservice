@@ -1,0 +1,105 @@
+<% 
+	ticket_present = ticket.present?
+	scenario_submit_url = ticket_present ? execute_scenario_helpdesk_ticket_path(ticket) : execute_scenario_helpdesk_bulk_ticket_actions_path
+%>
+<div class="execute_scenario">
+	<div class="scenario-search">
+		<input type="text" id="search_scenarios" class="hide" placeholder="<%= t('ticket.search_scenario') %>">
+		<i class="ficon-search muted"></i>
+	</div>
+	<div data-menu-hover-in='tr' data-menu-trigger="[type='submit']" class="dialog-well links menuselector">
+		<table class="table table-striped selected_to_yellow scenarios_table">
+			<% accessible_scenarios(ticket.workspace_id).each do |scenario| %>
+		  		<tr><td class='sa-item'>
+				<div class="actions">
+					<%= form_tag scenario_submit_url, :method => (ticket_present ? :post : :put), 
+								:remote => true, :class => "execute_scenario_form",
+								:loading => "jQuery('.scenario-search').hide();",
+								:loaded => "toggleSearchBox()",
+								:after => "
+					jQuery('#execute_scenario .dialog-well').hide();
+					jQuery('#execute_scenario .modal-body .sloading').remove();
+					jQuery('#execute_scenario .modal-body').append('<div class=\"sloading loading-block\" />');" do %>
+						<input type="hidden" name="scenario_id" value="<%= scenario.id %>" />
+						<input type="submit" class="btn" value="<%= I18n.t("ticket.execute") %>"  placement = "below"/>
+					<% end %>
+				</div>
+				<div class='info-wrapper'>
+					<div>
+						<% font_class = (Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:users] == @access_types[scenario.id]) ? 
+								font_class('user', nil, 'visibility-icon tooltip') : 
+								font_class('shared', nil, 'visibility-icon tooltip') %>
+						<% tooltip_text = (Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:users] == @access_types[scenario.id]) ? 'Personal' : 'Shared' %>
+						<span class='<%= font_class %>' title='<%= tooltip_text %>'></span>
+						<strong> <%= h scenario.name %> </strong> 
+					</div>
+					<div><span class="sub_title"> <%= h scenario.description %> </span> </div>
+				</div>
+		  </td></tr>
+		  <% end %>
+		</table>
+	</div>
+</div>
+<%= javascript_tag do%>
+
+	jQuery(document).ready(function(){
+		jQuery('#execute_scenario').on('shown', function() {
+        	jQuery('.dialog-well').focus();
+			jQuery("#search_scenarios").val("").trigger("keyup");
+
+    	})
+    	jQuery('.execute_scenario_form').on('ajax:send', function(xhr, status, success) {
+		  	jQuery('#execute_scenario .dialog-well').hide();
+			jQuery('#execute_scenario .modal-body .sloading').remove();
+			jQuery('#execute_scenario .modal-body').append('<div class=\"sloading loading-block\" />');
+		});
+		jQuery(".execute_scenario_form").on("submit", function(e){
+			e.preventDefault();
+			var _form = jQuery(this);
+			if(jQuery('#tickets-expanded').length){
+				_form.find(".sc_ticket_ids").remove();
+				var $selectedTickets = jQuery('#tickets-expanded .selector:checked');
+				$selectedTickets.each(function(idx, checkboxEle){
+					var item = $(checkboxEle);
+					var field = new FS_Element('input', {
+									type: 'hidden',
+									class: 'sc_ticket_ids'
+								});
+					field.name = item.name;
+					field.value = item.value;
+					_form.append(field);
+				});
+				$selectedTickets.prop("checked", false).trigger("change");
+			}
+			return true;
+		});
+	});
+
+	jQuery('.scenario-search').hide();
+
+	function toggleSearchBox() {
+		if(jQuery(".selected_to_yellow .sa-item").length > 10){
+			jQuery('.scenario-search').show();
+			jQuery('#search_scenarios').focus();
+		}
+	}
+
+	function bindSearchEvents() {
+		if(jQuery(".selected_to_yellow .sa-item").length > 10){
+			var search_elements = jQuery(".scenarios_table .sa-item");
+			var search_elements_text = [];
+			search_elements.each(function(){
+				search_elements_text.push(jQuery(this).text().toLowerCase());
+			})
+			jQuery("#search_scenarios").on("keyup",function(){
+				var input_value = jQuery(this).val();
+				search_elements.each(function(index){
+					jQuery(this).toggle(window.lookups.scenario_execution_search(input_value,search_elements_text[index]))
+				});
+			});
+		}
+	}
+
+	toggleSearchBox();
+	bindSearchEvents();
+<% end %>

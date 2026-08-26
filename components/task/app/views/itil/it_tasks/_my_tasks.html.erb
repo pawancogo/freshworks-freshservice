@@ -1,0 +1,114 @@
+<div id="mytasks_dashboard_header">
+	<h3 class="title" id="my_tasks_title"><%= t("itil.task.my_tasks") %></h3>
+	<%= link_to(t("itil.task.see_all"), tasks_dashboard_path, :id => "task_dashboard_link", :class => "title-view-all") %>
+</div>
+
+<div id="mytasks_dashboard_content">
+	<ul id="tasklist">
+		<li id="empty_tasks" class="<%= "hide" unless tasks.size.zero? %>">
+			<span class="muted"><%= t("itil.task.my_tasks_empty") %></span>
+		</li>
+		<% tasks.map do |task| %>
+				<%= render :partial => "/itil/it_tasks/my_task", :locals => {:task => task} %>
+		<% end %>
+	</ul>
+</div>
+
+<script type="text/javascript">
+	
+	// Tooltip for 'mark-as-complete' checkbox
+	jQuery('#mytasks_dashboard_content .task_input input').qtip({
+		style: {
+			position: {
+				my: 'bottom center',
+				at: 'top center'
+			},
+			classes: 'ui-tooltip-rounded ui-tooltip-ticket dash-tooltip'
+		},
+		hide: { fixed: true, delay: 250, solo: true }
+	});
+	
+	// Live listener for 'open-task-sidepane' class from the activity links to open side pane only for project tasks
+	jQuery(document).on('click', 'a.open-task-sidepane', function (e) {
+		e.preventDefault();
+		fetch_my_task_sidepane(jQuery(this).attr('link') + '?my_task=true');
+		return false;
+	});
+	
+	function fetch_my_task_sidepane(url) {
+		jQuery("#modal_task_container").addClass('active');
+		fetchSidePaneDataWithUrl('modal_task_container', url,    
+			function success(){
+				initCalender('.task_detail_calender .ficon-calendar');
+			},
+			function error(){
+				ItilUtil.showToastr('<%= t("itil.task.errors.something_went_wrong") %>','error');
+			}
+		);
+	}
+	
+	jQuery(function ($) {
+		var flag = true;
+		$(document).off("mouseover mouseout click", "[rel=my_task]");
+		$(document).on("mouseover", "[rel=my_task]", function (e) {
+			var _this = $(this);
+			_this.find(".task_icon").css('display', 'none');
+			_this.find(".task_input").css('display', 'inline-block').attr('')
+		}).on("mouseout", "[rel=my_task]", function (e) {
+			var _this = $(this);
+			_this.find(".task_icon").css('display', 'inline-block');
+			_this.find(".task_input").css('display', 'none');
+		}).on("click", "[rel=my_task]", function (e) {
+			e.preventDefault();
+			if(jQuery(this).data('type') != "project") {
+				var tid = jQuery(this).data('tid');
+				var url = createURL('itil', 'it_tasks', tid, 'edit_my_task', '?').concat(jQuery.param({
+					my_task: true
+				}));
+				fetch_my_task_sidepane(url);
+			} else {
+				var tid = jQuery(this).data('tid');
+				var pid = jQuery(this).data('pid');
+				var url = createURL('projects', pid, 'tasks', tid, '?').concat(jQuery.param({
+					my_task: true
+				}));
+				fetch_my_task_sidepane(url);
+			}
+		});
+		
+		$(document).off("change", ".task_input").on("click", ".task_input", function (e) {
+			e.stopPropagation();
+		});
+		
+		$(document).off("change", "[rel=task_complete]").on("change", "[rel=task_complete]", function (e) {
+			var $this = $(this);
+			$.ajax({
+				url: $this.data("remoteLoad"),
+				type: $this.data("method"),
+				success: function (res) { // res : rjs template for non-project task | {Object} for project task
+					if(res && res.status && res.item) {
+						res = res.item;
+						$this.prop("checked", true);
+						if(res['taskable_display_id'] && res['id']) {
+							jQuery('#mytasks_dashboard_content #tasklist [data-pid=' + res['taskable_display_id'] + '][data-tid=' + res['id'] + ']').delay(500).animate({
+								height: 0,
+								opacity: 0
+							}, 'slow', function () {
+								$(this).remove();
+							});
+						}
+					} else if(res && res.status === false) {
+						$this.prop("checked", false);
+						ItilUtil.showToastr(res.errors[0], 'error');
+					}
+				},
+				error: function () {
+					$this.prop("checked", false);
+					ItilUtil.showToastr('<%= t("itil.task.errors.something_went_wrong") %>', 'error');
+				}
+			});
+		});
+		
+	});
+	
+</script>

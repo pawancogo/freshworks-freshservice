@@ -1,0 +1,226 @@
+<div id="import-csv-status-section">
+  <%= form_for :cmdb_location,:url => { :controller => "cmdb/locations_import", :action => "create" }, :html => {:multipart => true, id: "import-locations-form"} do |f| %>
+    <%= f.error_messages %>
+    <ul class="ui-form"> 
+
+      <input type="hidden" name="type" value="locations" />
+      <li>
+        <label class="import-items-step">
+          <%=t('step1')%>: <%= t('cmdb.ci_import_step2_info') %>
+        </label>
+        <div class="csv-import-help csv-import-help pr15 pb10 pt10">
+          <span><%= t('cmdb.import_step2_note1')%></span>
+          <ul class="import-items-note">
+            <li><%= t('cmdb.location_import.import_step1_note1')%></li>
+            <li><%= t('cmdb.location_import.import_step1_note2')%></li>
+            <li><%= t('cmdb.location_import.import_step1_note3').html_safe%></li>
+          </ul>
+          <a target="blank" href="https://support.freshservice.com/support/solutions/articles/50000001176-adding-importing-asset-locations"><%= t('cmdb.location_import.learn_to_import') %></a>
+          <a class="pull-right" href="/csv/location_import_sample.csv" download><%= t('cmdb.location_import.download_sample_csv')%></a>
+        </div>
+        <div class="drag_drop drop-files-container" id="drop-area">
+          <div class="upload-container attach_file">
+            <div class='upload-icon'><i class='ficon-upload'></i></div>
+            <div class="file-upload-input-container">
+              <a href="javascript:void(0)"><%= t('cmdb.upload_file_text')%></a>
+            </div>
+            <div class='upload-alt-text'><%= t('cmdb.drag_and_drop') %></div>
+            <div class="csv-file-error hide"><%=t('cmdb.import.file_error')%></div>
+          </div>
+          <div class="uploaded-files-list hide">
+             <span class="file-name">
+                <i class="ficon-csv"></i>
+                <span class="file-name-text"></span>
+                <i class="ficon-close"></i>
+             </span>
+             <div id="error-from-server-csv" class="hide items-import-err"></div>
+          </div>
+          <input name="file" type="file" accept=".csv" class="input-file" id="importcsvfile"/>
+        </div>
+      </li>
+    </ul>
+  <% end %>
+</div>
+<div class='hide' id="field-mapping">
+  <div class="map-fields"></div>
+</div>
+
+
+<script type="text/javascript">
+  
+  jQuery(function($){
+
+    var importLocationsFn = (function(){
+      var methods = {};
+
+      methods.attachEvents = function(){
+        jQuery('#locations_submit_csv').off().on('click', function(e){
+          e.preventDefault();
+          var fileEmptyCheck = (jQuery('#importcsvfile').val()) === '' ? true : false;
+          if(!fileEmptyCheck) {
+            if(jQuery('#import-locations-form').valid()){
+              jQuery('#import-load').show();
+              jQuery('#locations_submit_csv').text('<%= t('import_agents.uploading') %>');
+              jQuery('#locations_submit_csv, .close-sideModal-btn, #import-locations-form .uploaded-files-list .ficon-close, #cmdb_config_item_match_by_field, #importcsvfile').addClass('disabled');
+              
+              var formData = new FormData(jQuery('#import-locations-form')[0]);
+              
+              jQuery.ajax({
+                  url: '/cmdb/locations_import',
+                  type: 'POST',
+                  data: formData,
+                  cache: false,
+                  contentType: false,
+                  processData: false,
+                  dataType: 'json',
+                  success: function(result){
+                    if(result.success){
+                      jQuery('.map-fields').html(result.content);
+                      jQuery('.close-sideModal-btn').removeClass('disabled');
+                      jQuery('#import-csv-status-section, #locations_submit_csv, #import-load').hide();
+                      jQuery('#field-mapping, #locations_submit_map_fields').show();
+                    }
+                    else{
+                      window.location.href = "/cmdb/locations";
+                    }
+                  },
+                  error: function(err){
+                    if(err.status == 400){
+                      jQuery('#error-from-server-csv').text(err.responseText).show();
+                      jQuery('#import-load').hide();
+                      jQuery('#locations_submit_csv').text('<%= t('cmdb.ci_type.next') %>');
+                      jQuery('#locations_submit_csv, .close-sideModal-btn, #import-locations-form .uploaded-files-list .ficon-close, #cmdb_config_item_match_by_field, #importcsvfile').removeClass('disabled');
+                    }else{
+                      jQuery('.import-locations-modal .sideModal-content, .import-locations-modal .footer-sideModal').hide();
+                      jQuery('#ajax-error-list').show();
+                    }
+                  }
+              });
+            }
+            else{
+              importLocationsFn.scrollToFirstError('#import-locations-form');
+            }
+          } else {
+            jQuery('.csv-file-error').show();
+          }
+        });
+
+        jQuery('#locations_submit_map_fields').off().on('click', function(e){
+          e.preventDefault();
+          if(jQuery('#map-fields-form').valid()){
+            jQuery('#locations_submit_map_fields').text('<%= t('cmdb.import_page.status') %>');
+            jQuery("#map-fields-form :input").attr("readonly", "readonly");
+            jQuery('#import-load').show();
+            jQuery('#locations_submit_map_fields, .close-sideModal-btn').addClass('disabled');
+            var mapFieldsForm = jQuery('#map-fields-form');
+            jQuery.ajax({
+                url: '/cmdb/locations_import',
+                type: 'POST',
+                dataType: 'json',
+                data: mapFieldsForm.serialize(),
+                success: function(result){
+                  if(result.success){
+                    jQuery('#field-mapping, .import-locations-modal .footer-sideModal').hide();
+                    jQuery('#import-csv-status-section').html(result.content).show();
+                  }
+                  else{
+                    window.location.href = "/cmdb/locations";
+                  }
+                },
+                error: function(err){
+                  jQuery('.import-locations-modal .sideModal-content, .import-locations-modal .footer-sideModal').hide();
+                  jQuery('#ajax-error-list').show();
+                }
+            });
+          }
+          else{
+            importLocationsFn.scrollToFirstError('#field-mapping');
+          }
+        });
+
+        jQuery('body').off('click', '.close-sideModal, .close-sideModal-btn');
+        jQuery('body').on('click', '.close-sideModal, .close-sideModal-btn', function(){
+          jQuery('#importcsvfile').val('');
+          jQuery('#locations_submit_csv').text('<%= t('cmdb.ci_type.next') %>');
+          jQuery('#import-load').hide();
+          jQuery('#locations_submit_map_fields').text('<%= t('cmdb.items.import') %>').hide().removeClass('disabled');
+        });
+
+        // Drag and Drop file 
+        var drop_area = jQuery("#importcsvfile");
+        drop_area.on('dragenter', function (e) {
+          jQuery("#drop-area").addClass('drop-active');
+        }).on('dragleave dragend mouseout drop', function (e) {
+          jQuery("#drop-area").removeClass('drop-active');
+        });
+
+        jQuery('#import-locations-form .uploaded-files-list .ficon-close').off('click').on('click',function(e){
+          e.stopPropagation();
+          importLocationsFn.showUploadSection();
+        });
+
+        jQuery('#importcsvfile').off('change').on('change', function(e){
+          jQuery('.csv-file-error, #error-from-server-csv').hide();
+          if(jQuery(this).val()){
+            var fileExtenstion = jQuery(this).val().split('.').pop();
+            if(fileExtenstion === 'csv') {
+              jQuery('.csv-file-error').hide();
+              importLocationsFn.handleFileSelect(e);
+            } else {
+              jQuery('.csv-file-error').show();
+              importLocationsFn.showUploadSection();
+            }
+          }
+          else{
+            importLocationsFn.showUploadSection();
+            jQuery('.csv-file-error').show();
+          }
+        });
+
+      };
+
+      methods.showUploadSection = function(){
+        jQuery('#importcsvfile').val('');
+        jQuery('.upload-container').show();
+        jQuery('.uploaded-files-list').addClass('hide').find('.file-name-text').text('');
+      };
+
+      methods.handleFileSelect = function(evt) {
+        var files = evt.target.files || '';
+        for (var i = 0, f; f = files[i]; i++) {
+          if(files.length <= 1 ) {
+            var reader = new FileReader();
+            reader.onload = (function(theFile) {
+              return function(e) {
+                jQuery('.upload-container').hide();
+                jQuery('.uploaded-files-list').removeClass('hide').find('.file-name-text').text(theFile.name);
+              };
+            })(f);
+            reader.readAsDataURL(f);
+          } else {
+            jQuery('.csv-file-error').show();
+            importLocationsFn.showUploadSection();
+          }
+        }
+      };
+
+      methods.scrollToFirstError = function(parentElement){
+        var contElem = jQuery(".import-locations-modal .sideModal");
+        var errorElem = $(parentElement+" label[class='error'][style!='display: none;']").parent().first();
+        contElem.scrollTop(contElem.scrollTop()+(errorElem.offset().top)-70);
+      };
+
+      methods.init = function(){
+        jQuery('#locations_submit_csv, .close-sideModal-btn, .footer-sideModal').show().removeClass('disabled');
+        jQuery('#locations_submit_map_fields').hide().text('<%= t('cmdb.items.import') %>');
+
+        this.attachEvents();
+      };
+
+      return methods;
+    })();
+
+    importLocationsFn.init();
+    
+  });
+</script>

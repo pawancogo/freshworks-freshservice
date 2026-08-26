@@ -1,0 +1,235 @@
+name: CI
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths-ignore:
+      - '.github/**/**'
+      - 'config/csp_urls.yml'
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  CONTRIBUTE_GEM: ${{ secrets.CONTRIBUTE_GEM }}
+
+jobs:
+  CSP_Violation:
+    runs-on: [fs-backend]
+    env:
+      ImageOS: ubuntu20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Get all modified files
+        id: set_files
+        run: |
+          git fetch --no-tags --prune --depth=1 origin prestaging
+
+          # List only relevant file types
+          files=$(git diff --name-only origin/prestaging --diff-filter=ACMR |
+            grep -E '\.(rb|erb|js|yml|css|html|hbs|json|scss|svg|js.erb|html.erb|ejs)$' |
+            grep -vE '^\.github/|^config/csp_urls\.yml$') || true
+
+          echo "files<<EOF" >> $GITHUB_OUTPUT
+          printf "%s\n" "$files" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Extract URLs from changed lines
+        if: ${{ steps.set_files.outputs.files != '' }}
+        id: extract_urls
+        run: |
+          output=""
+
+          while IFS= read -r file; do
+
+            if ! diff_output=$(git diff origin/prestaging --unified=0 -- "$file"); then
+              continue
+            fi
+
+            current_line=0
+            file_output=""
+
+            # Get original file content
+            original_content=$(git show origin/prestaging:"$file" || true)
+
+            while IFS= read -r line; do
+
+              if [[ $line == @@* ]]; then
+                if [[ $line =~ \+([0-9]+) ]]; then
+                  current_line=${BASH_REMATCH[1]}
+                fi
+                continue
+              fi
+
+              if [[ $line == +* && $line != "+++"* ]]; then
+                line_content="${line:1}"
+
+                # Skip comments
+                if [[ $line_content =~ ^[[:space:]]*# || $line_content =~ ^[[:space:]]*// ]]; then
+                  continue
+                fi
+
+                # Extract URLs from added line
+                new_urls=$(echo "$line_content" | grep -oE 'https?://[a-zA-Z0-9._~:/?#@!$&'"'"'()*+,;=%-]+' || true)
+
+                # Extract corresponding original line
+                orig_line_content=$(echo "$original_content" | sed -n "${current_line}p")
+                old_urls=$(echo "$orig_line_content" | grep -oE 'https?://[a-zA-Z0-9._~:/?#@!$&'"'"'()*+,;=%-]+' || true)
+
+                # Compare new vs old, keep only new ones
+                if [ -n "$new_urls" ]; then
+                  while IFS= read -r new_url; do
+                    if ! echo "$old_urls" | grep -Fq "$new_url"; then
+                      if [ -z "$file_output" ]; then
+                        file_output="${current_line}: ${new_url}"
+                      else
+                        file_output="${file_output}, ${current_line}: ${new_url}"
+                      fi
+                    fi
+                  done <<< "$new_urls"
+                fi
+
+                current_line=$((current_line + 1))
+              fi
+            done <<< "$diff_output"
+
+            if [ -n "$file_output" ]; then
+              output+="${file}: ${file_output}"$'\n'
+            fi
+
+          done <<< "$(printf "%s\n" "${{ steps.set_files.outputs.files }}")"
+
+          echo "foundUrls<<EOF" >> $GITHUB_OUTPUT
+          echo -e "$output" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Create Review Comments
+        uses: actions/github-script@v6
+        with:
+          script: |
+            // Parse the URLs and lines from the previous step output (format: file: line: url, ...)
+            const urlLinesStr = `\n${{ steps.extract_urls.outputs.foundUrls }}`.trim();
+            if (!urlLinesStr) {
+              console.log("No URLs found, skipping comments.");
+              return;
+            }
+            // Helper: Get pull request number
+            const pullRequestNumber = context.payload.pull_request.number;
+            // Function to get diff patch for a file in the PR
+            async function getPatchForFile(file) {
+              const filesResp = await github.rest.pulls.listFiles({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pullRequestNumber,
+                per_page: 100,
+              });
+              const fileData = filesResp.data.find(f => f.filename === file);
+              return fileData ? fileData.patch : null;
+            }
+            // Function to map real line number to diff position
+            // Returns diff position (1-based) or null if not found
+            function getDiffPosition(patch, targetLine) {
+              if (!patch) return null;
+              const lines = patch.split('\n');
+              let diffPosition = 0;
+              let currentLineNum = null;
+              let startLine = null;
+              let lineIndexInHunk = 0;
+              for (const line of lines) {
+                if (line.startsWith('@@')) {
+                  // Parse hunk header: @@ -oldStart,oldCount +newStart,newCount @@
+                  const m = /@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+                  if (m) {
+                    startLine = parseInt(m[1], 10);
+                    lineIndexInHunk = 0;
+                    currentLineNum = startLine;
+                  }
+                  continue;
+                }
+                diffPosition++;
+                if (line.startsWith('+') && !line.startsWith('+++')) {
+                  // This line is added in PR
+                  if (currentLineNum === targetLine) {
+                    return diffPosition; // found diff position
+                  }
+                  currentLineNum++;
+                } else if (!line.startsWith('-')) {
+                  // Context line (not removed)
+                  if (currentLineNum !== null) currentLineNum++;
+                }
+                // Ignore removed lines (-)
+              }
+              return null; // not found
+            }
+            // Parse the extracted URLs output
+            const fileUrlMap = {};
+            for (const line of urlLinesStr.split('\n')) {
+              const colonFirst = line.indexOf(':');
+              if (colonFirst === -1) continue;
+              const file = line.substring(0, colonFirst).trim();
+              const rest = line.substring(colonFirst + 1).trim();
+              const entries = rest.split(',').map(s => s.trim());
+              if (!fileUrlMap[file]) fileUrlMap[file] = [];
+              for (const entry of entries) {
+                const parts = entry.match(/^(\d+):\s*(.+)$/);
+                if (!parts) continue;
+                const lineNum = parseInt(parts[1], 10);
+                const url = parts[2];
+                fileUrlMap[file].push({ lineNum, url });
+              }
+            }
+            // Get all existing review comments for the PR
+            const allCommentsResponse = await github.rest.pulls.listReviewComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pullRequestNumber,
+              per_page: 100,
+            });
+            const allComments = allCommentsResponse.data;
+            // Loop over files and URLs, create/update comments with correct diff position
+            let fullComment = '❌ CSP violation detected across the following files:\n\n';
+            let fileIndex = 1;
+
+            for (const [file, urlInfos] of Object.entries(fileUrlMap)) {
+              fullComment += `${fileIndex}. \`${file}\``;
+              for (const { lineNum, url } of urlInfos) {
+                fullComment += `- ${url} (at line ${lineNum})\n`;
+              }
+              fullComment += '\n';
+              fileIndex++;
+            }
+
+            fullComment +=
+              '---\n' +
+              '### 🚧 To resolve this:\n\n' +
+              '1. If the URL is required and initiated from frontend code, ensure it is added to the appropriate CSP allowlist in the Docker configuration:\n' +
+              '   - For URLs common to all environments, add them to:\n' +
+              '     `app/app_config/erb/csp_urls.yml.erb`\n' +
+              '   - For environment-specific URLs, update the respective POD configuration files.\n\n' +
+              '**Example:**\n' +
+              '- **staging** → `admin.freshchat-staging.com`\n' +
+              '  Add the URL in the following config files:\n' +
+              '  `/fs-docker/app/configs/staging_eu-central-1.json`\n' +
+              '  `/fs-docker/app/configs/staging_us-east-1.json`\n\n' +
+              '- **ind** → `freshchat-ind.com`\n' +
+              '  Add the URL in the following config file:\n' +
+              '  `/fs-docker/app/configs/production_ap-south-1.json`\n\n' +
+              '2. Check with @Kanimozhi-Elumalai / MEE theme owners for any clarifications.\n';
+            fullComment += '\nConfluence Link: https://confluence.freshworks.com/display/FRES/CSP+Violation'
+            // Post as a single PR comment (not inline)
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pullRequestNumber,
+              body: fullComment
+            });
+            
+      - name: Fail the workflow if CSP URLs found
+        if: steps.extract_urls.outputs.foundUrls != ''
+        run: |
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "Mandatory CI. Can't be bypassed. If irrelevant failure, reach out to MEE Theme owners. Kindly check with Kanimozhi Elumalai / Gnanasuriyan Gnanaoli \n"
+          echo -e "Rerun intake bot after getting exception: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/CSP+Violation\033[0m\n"
+          exit 1

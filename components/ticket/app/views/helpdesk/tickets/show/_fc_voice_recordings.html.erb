@@ -1,0 +1,82 @@
+<div class='fc_recordings_wrapper'>
+		<% if ticket_or_note_obj.class.eql?("Helpdesk::Note") || ticket_or_note_obj.phone_call.config_data[:type].eql?("completed") %>
+			<div><%= I18n.t('admin.freshcaller.description.completed') %>:<br><%=ticket_or_note_obj.phone_call.config_data[:from] %> <%= I18n.t('admin.freshcaller.description.and') %> <%=ticket_or_note_obj.phone_call.config_data[:to] %></div>
+		<% elsif ticket_or_note_obj.phone_call.config_data[:type].eql?("voicemail") || ticket_or_note_obj.phone_call.config_data[:type].eql?("voicemail_inprogress")  %>
+			<div><%= I18n.t('admin.freshcaller.description.voicemail') %>:<br><%=ticket_or_note_obj.phone_call.config_data[:from] %> <%= I18n.t('admin.freshcaller.description.to') %> <%=ticket_or_note_obj.phone_call.config_data[:to] %></div>
+		<% end %>
+	<% if ticket_or_note_obj.phone_call.config_data.present? %><br>
+		<div>
+			<%=t("admin.freshcaller.recordings.call_duration")%>:<br>
+			<% duration = ticket_or_note_obj.phone_call.config_data[:duration] %>
+			<% if ticket_or_note_obj.phone_call.config_data[:duration_in_seconds].present? %>
+				<% 
+					seconds = ticket_or_note_obj.phone_call.config_data[:duration_in_seconds]
+  				hours = seconds / 3600
+					remaining_minutes = (seconds % 3600) / 60
+  				remaining_seconds = seconds % 60
+  				duration = "#{hours}:#{remaining_minutes}:#{remaining_seconds}"
+  			%>
+			<% end %>
+			<%=duration%>
+		</div>
+		<% if ticket_or_note_obj.phone_call.config_data[:transcription_status].present? %><br>
+			<div><%= I18n.t('admin.freshcaller.voicemail.transcription_label') %>:<br>
+			<% if ticket_or_note_obj.phone_call.config_data[:transcription_status].eql?(Phone::Constants::VOICEMAIL_TRANSCRIPTION_STATUS[:in_progress]) %>
+				<%= I18n.t('admin.freshcaller.voicemail.transcription_inprogress') %>
+			<% else %>
+				<p><%=ticket_or_note_obj.phone_call.config_data[:transcription]%></p>
+			<% end %>
+		    </div><br>
+		<% end %>
+		<% if ticket_or_note_obj.phone_call.config_data[:recording_status].eql?("completed") %>
+			<div  class="fc_audio_play_trigger" fc_call_id="<%= ticket_or_note_obj.phone_call.remote_integratable_id %>" >
+		<% else %>
+			<div title="<%= I18n.t('admin.freshcaller.recording_process_msg') %>" class="tooltip fc_audio_play_trigger disabled">
+		<% end %>
+		<span class="ficon-right_arrow"></span><%=t("admin.freshcaller.recordings.play_call")%></div>
+		<audio  class="fc_audio_play" controlsList="nodownload"   id="fc-audio<%= ticket_or_note_obj.phone_call.remote_integratable_id %>"    controls>
+			<source type="audio/mpeg">
+		</audio>
+	<% end %>
+</div>
+
+<script>
+	fcGenericAudioUtils = window.fcGenericAudioUtils || {};
+		
+			/*pass the all aduios by class and allowplay by id*/
+			fcGenericAudioUtils.pauseAll=function(audiosToBeStopped,currentPlayableElement){
+				jQuery(audiosToBeStopped).each(function( index ) {	
+				if(!jQuery(this)[0].paused && jQuery(this).attr('id')!=jQuery(currentPlayableElement).attr('id'))
+					jQuery( this )[0].pause() 
+			});
+			}
+
+			jQuery('.fc_audio_play').on('play',function(){
+				fcGenericAudioUtils.pauseAll(".fc_audio_play",jQuery(this));
+			})
+
+			fcGenericAudioUtils.addSourceAndPlay=function(audioElem,_this){
+						jQuery.ajax({
+								type: "GET",
+								url: "/api/_/channel/phone/settings/play_recording",
+								data: {
+									'recording': {'fc_call_id':  jQuery(_this).attr('fc_call_id')}
+									},
+								success: function (res) {
+										jQuery(audioElem).attr('src',res.recording.url).trigger('play');
+										jQuery(audioElem).on('play',function(){
+										fcGenericAudioUtils.pauseAll(".fc_audio_play",jQuery(audioElem));
+									})
+								},
+							});
+					
+			}
+			
+			jQuery(".fc_audio_play_trigger:not(.disabled)").off('click').on('click',function(){
+				var audioElem=jQuery("#fc-audio"+jQuery(this).attr('fc_call_id'));
+					jQuery(audioElem).addClass('fc_audio_play_show');
+					jQuery(this).hide();
+					fcGenericAudioUtils.addSourceAndPlay(audioElem,jQuery(this));
+			});
+	</script>
+	

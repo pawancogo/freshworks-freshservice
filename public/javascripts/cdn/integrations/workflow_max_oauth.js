@@ -1,0 +1,1 @@
+//=require integrations/workflow_max_oauth.js

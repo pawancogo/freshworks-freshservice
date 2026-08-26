@@ -1,0 +1,168 @@
+<% is_personal = (@current_folder.personal? && @current_folder.is_default) || false %>
+
+<% unless is_personal %>
+	<div id="canned_response_sidebar_nav" class="vertical-tab-nav new-canned-response-folder-nav">
+		<%workspace = Workspace.current %>
+		<%priv_workspaces = User.current.privileged_workspaces_cache(:manage_canned_responses)%>
+
+		<% if Workspace.multi_workspace_mode? %>
+			<div class="canned-response-workspace-dropdown-wrapper">
+				<label class="canned-response-workspace-dropdown-title"> 
+					<%= CustomTranslate.by_strategy('js_translations.common.workspace') %>
+				</label>
+				<div class="canned-response-workspace-dropdown" id="canned-response-workspace-dropdown"></div>
+			</div>
+		<% end %>
+		<ul class="custom-tabs pt10" data-tabs="tabs">
+			<%if priv_workspaces.include?(workspace.display_id) || priv_workspaces.include?(Workspace::GLOBAL_WORKSPACE_DISPLAY_ID) %>
+				<% workspace.canned_response_folders.each do |folder| %>
+					<% if folder.id.present? && (!folder.personal? || !folder.is_default) %>
+						<div>
+							<a
+							id="folder<%= folder.id %>" 
+								href= "<%= resource_locator('folder', :index, id: folder.id, workspace_id: folder.workspace_id)%>" data-folder="<%= folder.id %>" 
+								data-pjax="#body-container"
+								data-name="<%= folder.display_name %>"
+								class="catch js-pjax <%= "default-folder" unless !(folder.is_default)%>"><%= folder.display_name %>
+									<div class="canned-response-count"><%= folder.canned_responses.count > 99 ? "99+" : folder.canned_responses.count %></div>
+							</a>
+						</div>
+					<% end %>
+				<%end%>
+			<%else%>
+				<% folder = workspace.canned_response_folders.detect { |f| f.folder_type.eql?(Admin::CannedResponses::Folder::FOLDER_TYPE_KEYS_BY_TOKEN[:personal])} %>
+				<div>
+					<a id="folder<%= folder.id %>" href= "<%= resource_locator('folder', :index, id: folder.id, workspace_id: folder.workspace_id)%>" data-folder="<%= folder.id %>" data-pjax="#body-container"
+					data-name="<%= folder.display_name %>"
+					class="catch js-pjax <%= "default-folder" unless !(folder.is_default)%>">
+						<%= folder.display_name %>
+						<div class="canned-response-count"><%= folder.canned_responses.count > 99 ? "99+" : folder.canned_responses.count %></div>
+					</a>
+				</div>
+			<% end %>
+		</ul>
+	</div>
+<% else %>
+	<div class="horizontal-tab-nav new-canned-response-folder-nav">
+		<% if Workspace.multi_workspace_mode? %>
+			<div class="canned-response-workspace-dropdown-wrapper">
+				<label class="canned-response-workspace-dropdown-title"> 
+					<%= CustomTranslate.by_strategy('js_translations.common.workspace') %>
+				</label>
+				<div class="canned-response-workspace-dropdown" id="canned-response-workspace-dropdown"></div>
+			</div>
+		<% end %>
+		</div>
+	</div>
+<% end %>
+	
+<%= javascript_tag do %>
+		jQuery(function() {
+			var GLOBAL_WORKSPACE = {
+				id: 1,
+				name: "<%= t('js_translations.global') %>",
+				logo_url: "<%= asset_path('admin/canned-responses/global_icon.svg') %>",
+			};
+			<%
+				def get_workspace_with_logo(ws)
+					logo_data = Account.current.ws_logo_from_cache[ws.display_id]
+					workspace_hash = ws.as_json
+					workspace_hash['workspace'] ||= {}
+					if logo_data
+						workspace_hash['workspace']['logo_url'] = logo_data[:logo_url] || logo_data[:workspace_logo]
+					end
+					workspace_hash
+				end
+			%>
+
+			var current_workspace = (<%= get_workspace_with_logo(Workspace.current).to_json.html_safe || {} %>).workspace;
+
+			function cannedResponseOption(workspace) {
+				if (workspace.display_id === GLOBAL_WORKSPACE.id) {
+					 workspace.logo_url = GLOBAL_WORKSPACE.logo_url;
+				}
+				return (HBSUtils.getTemplate('workspace_dropdown_option')({
+						workspace: workspace,
+						classname: 'canned-response-workspace-option',
+						logo: workspace.logo_url || workspace.workspace_logo,
+						current_workspace: current_workspace,
+					})
+				);
+			}
+			var CR_WORKSPACE_DROPDOWN_OPTIONS = {};
+			<% is_msp_enabled = current_account.msp? || false %>
+			<% if is_msp_enabled %>
+				CR_WORKSPACE_DROPDOWN_OPTIONS.ajax = {
+					url: '/search/autocomplete/workspaces',
+					dataType: 'json',
+					data: function (term) {
+						return { q: term };
+					},
+					results: function (data, dataArr, {term}) {
+						var values = [];
+						if (!term || GLOBAL_WORKSPACE.name.toLowerCase().includes(term.toLowerCase())) {
+							values.push(GLOBAL_WORKSPACE)
+						}
+						return {
+							results: values.concat(data.results || [])
+								// Remove any null, undefined, or other falsy values from the array	
+								.filter(Boolean)
+								.map(function(workspaceItem){
+									return Object.assign(workspaceItem, { 
+										preferences: workspaceItem.preferences || { logo_icon: workspaceItem.logo_icon },
+										display_id: workspaceItem.id
+									})
+								})
+							};
+					}
+				};
+				CR_WORKSPACE_DROPDOWN_OPTIONS.minimumInputLength = 2;
+			<% else %>
+				<% 
+					workspaces_list = (User.current.user_workspaces_exclude_global(:manage_tickets) + User.current.user_workspaces_exclude_global(:manage_canned_responses)).uniq || []
+					workspaces = workspaces_list.map do |workspace| 
+						get_workspace_with_logo(workspace)
+					end
+				%>
+				var workspaces = <%= workspaces.to_json.html_safe || [] %>;
+				CR_WORKSPACE_DROPDOWN_OPTIONS.data = workspaces.map(function(ws) {
+					return ws.workspace;
+				});
+			<% end %>
+			
+			
+			jQuery('#canned-response-workspace-dropdown').select2(Object.assign({
+				placeholder: 	"<%= t('js_translations.workspace.placeholder') || '' %>",
+				closeOnSelect: false,
+				multiple: false,
+				allowClear: false,
+				initSelection: function(element, callback) {
+					if (current_workspace != null) {
+						callback(current_workspace);
+					}
+				},
+				dropdownCssClass: "canned-response-options-dropdown",
+				formatResult: cannedResponseOption,
+				formatSelection: cannedResponseOption,
+				specialFormatting: true,
+				matcher: function(term, text, option) {
+					term = term.toLowerCase();
+					text = option.name.toLowerCase();
+					return text.indexOf(term) > -1;
+				}
+			}, CR_WORKSPACE_DROPDOWN_OPTIONS)).on('change', function(e) {
+				var selectedWorkspace = jQuery(this).select2('data');
+				if (selectedWorkspace && selectedWorkspace.display_id) {
+					var isPersonal = <%= is_personal || false %>;
+					var query = isPersonal ? '?tab=personal' : '?tab=shared';
+					jQuery.pjax({
+						url: '/ws/' + selectedWorkspace.display_id + '/admin/canned_responses/folders' + query,
+						container: '#body-container'
+					});
+				}
+			});
+			if(current_workspace) {
+				jQuery('#canned-response-workspace-dropdown').select2('val', current_workspace.id);
+			}
+		});
+<% end %>

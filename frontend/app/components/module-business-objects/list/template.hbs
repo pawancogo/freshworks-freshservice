@@ -1,0 +1,181 @@
+<EmberWormhole @to="create-bo-grp">
+	
+	{{#unless this.editDisabled}}
+		<button
+			type="button"
+			data-test-id="add-new-button"
+			class="btn btn-primary"
+			{{action "openCreateBOModal"}}>
+			{{t "fs.business_objects.new_business_object"}}
+		</button>
+	{{/unless}}
+</EmberWormhole>
+
+{{#if this.loadBusinessObjectModel.lastPerformed.isFinished}}
+	{{#if this.model.length}}
+		
+		{{!-- NEW Layout without UX Enhancments --}}
+		{{#if (or this.model.meta.downgrade_banner this.editDisabled)}}
+			<div class="ember-alert ember-alert-warning" data-test-id="downgrade-banner">
+				{{svg-jar "circle-warning" class="ember-svg size-16"}}
+				<span class="alert-content">
+					{{#if this.subflowEnabled}}
+						{{t "fs.business_objects.bo_downgrade_msg_with_subflows"}}
+					{{else}}
+						{{t "fs.business_objects.bo_downgrade_msg"}}
+					{{/if}}
+				</span>
+			</div>
+		{{/if}}
+
+		<ul class="bo-list-container">
+			{{#each this.model as |bo|}}
+				<li class="bo-list-item flex f-align-center f-justify-space-between p16">
+					<div>
+						<h4 data-test-id="bo-title">
+							{{#if (and @isGlobal @isCurrentWSLocal)}}
+								<a href="{{this.globalCOBaseUrl}}{{bo.id}}" class="title" data-test-id="title">
+									{{html-safe bo.title}}
+								</a>
+							{{else}}
+								<LinkTo class="title"
+									@route="admin.business_objects.show"
+									@model={{bo.id}}>
+									{{html-safe bo.title}}
+								</LinkTo>
+							{{/if}}
+						</h4>
+						{{#if bo.description}}
+							<p data-test-id="bo-description">{{html-safe bo.description}}</p>
+						{{/if}}
+					</div>
+					{{#if (or (not @isGlobal) this.hasGlobalBOEditAccess)}}
+						<BasicDropdown @renderInPlace={{true}} @horizontalPosition="right" as |dropdown|>
+							<dropdown.trigger>
+								<button type="button" class="btn btn-small mr0 p7">
+									{{svg-jar "more-dots-filled"  class="ember-svg size-16"}}
+								</button>
+							</dropdown.trigger>
+							<dropdown.content @role="menu" @class="animate-dropdown-below">
+								<div role="menu">
+									{{#if (and @isGlobal @isCurrentWSLocal)}}
+										<a href="{{this.globalCOBaseUrl}}{{bo.id}}" class="basic-dropdown-item btn-link text-left" data-test-id="edit-link">
+											{{t 'fs.common.edit'}}
+										</a>
+									{{else}}
+										<LinkTo
+											class="basic-dropdown-item"
+											data-test-id="edit-bo"
+											@route="admin.business_objects.show"
+											@model={{bo.id}}>
+											{{t 'fs.common.edit'}}
+										</LinkTo>
+									{{/if}}
+									{{#unless this.disableDelete}}
+										<button
+											type="button" role="menuitem"
+											data-test-id="delete-bo"
+											class="basic-dropdown-item btn-link btn-block text-left"
+											{{on "click" (action "openDeleteBOModal" bo)}}>
+											{{t 'fs.common.delete'}}
+										</button>
+									{{/unless}}
+								</div>
+							</dropdown.content>
+						</BasicDropdown>
+					{{/if}}
+				</li>
+			{{/each}}
+		</ul>
+
+		<InfinityLoader
+			@infinityModel={{this.model}}
+			@infinityLoad={{action "loadMoreObjects"}}
+			@hideOnInfinity={{true}}>
+			<AppComponents::LoadingSpinner/>
+		</InfinityLoader>
+		
+	{{else}}
+		<div class="bo-wrapper no-bo-container empty-state" data-test-id="no-data-container">
+			<div class="empty-bo-img placeholder-img">
+				<img src='/a/assets/images/empty-states/no-business-objects.svg' data-test-id="no-data-image" alt={{t "fs.business_objects.no_data.no_business_objects"}}>
+			</div>
+			<p class="description" data-test-id="no-data-title">
+				{{concat (t "fs.business_objects.no_data.title") (t "fs.business_objects.alias_name")}}
+			</p>
+			{{#if (and (not this.editDisabled) (not this.globalBoFromLocalWS))}}
+				<button
+					type="button"
+					data-test-id="no-data-add-new-button"
+					class="btn-link bold create-bo"
+					{{action "openCreateBOModal"}}
+					>
+					{{t "fs.business_objects.create_business_object"}}
+				</button>
+			{{/if}}
+		</div>
+	{{/if}}
+{{/if}}
+
+<UiComponents::UiModal
+	class="create-business-object-modal"
+	data-test-id="create-business-object-modal"
+	@renderInPlace				=	{{true}}
+	@triggerType				=	"anchor"
+	@toggleModal				=	{{this.createBOToggle}}
+	@submitAction				=	{{action "saveBusinessObject"}}
+	@defaultModal				=	{{false}}
+	@submitText					=	{{t "fs.common.save"}}
+	@cancelText					=	{{t "fs.form.button.cancel"}}
+	@closeOnOutsideClick 		= {{false}}
+	@modalClassBindings	=	"business-object-modal" as |modal|>
+
+	<modal.header>
+		<h3 class="title" data-test-id="modal-title">{{t "fs.business_objects.new_business_object"}}</h3>
+	</modal.header>
+
+	<modal.body>
+		<div class="ember-form">
+			<div class="form-wrapper form-fields {{if this.hasErrors "error"}}" data-test-id="bo-form">
+				<FormFields::TextField
+					@propertyName= "title"
+					@object = {{this.currentModel}}
+					@label = {{t "fs.common.title"}}
+					@inputClasses = {{if this.hasErrors "error"}}
+					@maxlength = {{255}}
+					@required = {{true}} />
+				{{#if (and this.showErrors this.currentModel.validations.attrs.title.messages.length)}}
+					<div class="error" data-test-id="title-error">
+						{{#each this.currentModel.validations.attrs.title.messages as |msg|}}
+							<span>{{msg}}</span>
+						{{/each}}
+					</div>
+				{{/if}}
+				<FormFields::TextareaField
+					@propertyName= "description"
+					@object = {{this.currentModel}}
+					@label = {{t "fs.common.description"}}
+					@required = {{false}} />
+			</div>
+			<button type="submit"
+					class="hide"
+					{{action "saveBusinessObject"}}>
+				{{t "fs.form.button.save"}}
+			</button>
+		</div>
+
+	</modal.body>
+	<modal.footer>
+	</modal.footer>
+</UiComponents::UiModal>
+
+{{#if this.showDeleteModal}}
+	<ModuleBusinessObjects::Delete
+		@showDeleteModal={{this.showDeleteModal}}
+		@closeDeleteModal={{action "closeDeleteModal"}}
+		@modalTitle={{t 'fs.business_objects.delete_bo_title'}}
+		@entity={{this.boToDelete}}
+		@confirmMsg={{html-safe (t "fs.business_objects.delete.object.confirm_msg" name = this.boToDelete.title)}}
+		@note={{html-safe (t "fs.business_objects.delete.object.note")}}
+	/>
+{{/if}}

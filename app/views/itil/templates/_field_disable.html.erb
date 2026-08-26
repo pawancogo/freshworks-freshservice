@@ -1,0 +1,69 @@
+function disable_fields() {
+  var fieldsToDisable = '';
+    <% curr_freeze_prop = @item.instance_variable_get("@curr_state_freeze_fields")
+       field_list_info = @item.workspace.change_fields_from_cache
+       disable_field_list = []
+       ms_field_list = []
+       internal_fields = Itil::StateTransitionUtils::TRANSLATION_KEY_MAPPING_BY_KEY
+       sidebar_fields = Itil::StateTransitionUtils::SIDE_BAR_FIELDS
+       field_list_info.each do |field_info| %>
+        <% if curr_freeze_prop.include?(field_info.id) %>
+            <% name = field_info.name %>
+            <% if sidebar_fields.key?(name.to_sym)%>
+                <% disable_field_list << "##{sidebar_fields[name.to_sym]}" %>
+            <% else %>
+              <% name = internal_fields[name.to_sym].to_s if internal_fields.key?(name.to_sym) %>
+              <% ele_text = "#itil_change_"
+                 ele_text += "custom_field_attributes_" unless field_info.is_default_field?
+                 ele_text += "update_" if name.eql?("change_window_id")
+                 ele_text += name %>
+              <% if field_info.dom_type == "date".freeze %>
+                <% disable_field_list << ele_text+"_date" << ele_text+"_time" %>
+                jQuery("<%= ele_text+"_date" %>").parent().find('span').removeClass('active');
+              <% elsif field_info.multi_select_field? %>
+                <% name_attribute = "[name='itil_change[custom_field_attributes][#{name}][]']" %>  
+                <% disable_field_list << ele_text %>
+                <% ms_field_list << name_attribute %>
+              <% else %>
+                <% disable_field_list << ele_text %>
+              <% end %>
+              <% if Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field_info.field_type) %>
+                jQuery("<%= ele_text %>").parent().find('.level_2, .level_3').find('select').attr('disabled', true).addClass("disabled");
+              <% end %>
+            <% end %>
+
+          <% end %>
+        <% end %>
+
+        <% @item.workspace.change_planning_fields_from_cache.each do |a| %>
+          <% disbale_text = "#itil_planning_#{a[0]}" %>
+          <% if curr_freeze_prop.include?(a.lock_field_id) %>
+            jQuery("<%=disbale_text%>").find('.itil-sub-title').addClass('hide');
+            jQuery("#<%=a.name%>").addClass("disabled");
+            jQuery("#<%=a.name%> .attach-wrapper").addClass('hide');
+            <% disable_field_list << "##{a.name} textarea"%>
+          <% else %>
+            jQuery("<%=disbale_text%>").find('.itil-sub-title').removeClass('hide');
+          <% end %>
+        <% end %>
+        
+        var isChangeWindowDisabled = <%= disable_field_list.include?('#itil_change_update_change_window_id') %>;
+        if(window.maintenanceWindowData && isChangeWindowDisabled) {
+          maintenanceWindowData.isLockedField = true;
+        }
+        
+
+        fieldsToDisable = jQuery("<%=disable_field_list.join(',')%>");
+        fieldsToDisable.attr('disabled', true)
+        fieldsToDisable.filter(':not(textarea.paragraph,input.text)').addClass("disabled");
+       
+        jQuery(unescapeHtml('<%=ms_field_list.join(',')%>')).attr('disabled', true).addClass("disabled");
+        jQuery(document).on('shown', '.change-details #edit_sidebar_container', function(){
+          jQuery('#edit_sidebar_container .disabled .redactor_editor').attr('contenteditable', false);
+        });
+
+}
+
+jQuery(document).ready(function () {
+    disable_fields();
+});

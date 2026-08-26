@@ -1,0 +1,208 @@
+<div class="contacts-details-container">
+	<ModuleClients::Details::SubHeaderAction @class="contacts-subheader" @deleteCallback={{@deleteCallback}} @model={{this.contact}}
+		@clientModel={{@clientModel}} @module="contact" @backCallback={{@backCallback}} @canShowMoreOptions={{or this.canManageContacts this.clientsService.canDeleteContact}} @canDelete={{this.clientsService.canDeleteContact}} @moreOptionsConfig={{this.moreButtonConfig}} />
+
+	{{#if this.isInitDataLoading}}
+		<UiComponents::Shimmer @type="form" @isLoading={{this.isInitDataLoading}} />
+	{{else}}
+		{{#if (or this.contact.blocked this.contact.spam)}}
+			<UiComponents::InlineMessage @icon="warning-circle" @type="warning" @cssClass="mb20 mt0 blocked-contact-inline-message">
+				{{t "fs.clients.contact.blocked_contact_warning"}}
+				<span><a class="title-case unblock-btn" href="javascript:void(0)" {{on "click" (perform this.unblockContact)}} disabled={{this.unblockContact.isRunning}}>{{t "fs.clients.contact.unblock"}}</a></span>
+			</UiComponents::InlineMessage>
+		{{else if this.canShowSendActivation}}
+			<UiComponents::InlineMessage @icon="circle-warning" @type="warning" @cssClass="mb20 mt0">
+				{{t "fs.clients.contact.not_verified_contact_warning"}}
+				<span><a class="title-case" href="javascript:void(0)" {{on "click" (perform this.sendVerificationEmail)}} disabled={{this.sendVerificationEmail.isRunning}}>{{t "fs.common.verify_email"}}</a></span>
+			</UiComponents::InlineMessage>
+		{{/if}}
+		<div class="contact-details flex">
+			<AppComponents::AvatarUser class="contact-avatar" @user={{this.contact}} @name={{this.contact.name}} @imageUrl={{this.contact.avatarUrl}} />
+			<div class="basic-details">
+				<div class="contact-name mb7">{{this.contact.name}}</div>
+				<div class="flex field-gap">
+					{{#each this.detailsMap.basic as |field|}}
+						<div class="field flex">
+							<label>{{field.label}}:</label>
+							<div class="value ml5">{{add-default-dash (get this.contact field.valueKey)}}</div>
+						</div>
+					{{/each}}
+				</div>
+			</div>
+		</div>
+		<UiComponents::Tabs
+			data-test-id="tabs-contact-details"
+			@hashLinkNavigation={{false}}
+			class="associated-tabs"
+			@tabClass="associated-tabs-list"
+			as |tab|>
+			<tab.pane
+				@tabIcon="dew-person"
+				@title={{t "fs.clients.contact.profile"}}
+			>
+				<div class="default-fields flex">
+					{{#each this.detailsMap.default as |field|}}
+						<div class="field">
+							<label>{{field.label}}</label>
+							<div class="value">
+								{{#if (eq field.valueKey "language")}}
+									{{add-default-dash this.languageName}}
+								{{else}}
+									{{add-default-dash (get this.contact field.valueKey)}}
+								{{/if}}
+							</div>
+						</div>
+					{{/each}}
+				</div>
+				<UiComponents::UiAccordion class="additional-contact-info" @animation={{true}} as |accordion|>
+					<accordion.item @expandOnInit={{true}} @isDisabled={{false}} @name="contact-additional-info" as |item|>
+						<item.header>
+							<div class="accordion-header flex f-align-center">
+								<UiComponents::UiCollapsible::ToggleChevron
+									@isItemExpanded={{item.isExpanded}}
+									@className="chevron-icon mt1 ember-svg size-16 {{if item.isExpanded " is-expanded"}}"
+								/>
+								<span class="item-title ellipsis">{{t "fs.ams.attrs.additional_information"}}</span>
+							</div>
+						</item.header>
+						<div class="accordion-panel">
+							<item.panel>
+								{{#each this.detailsMap.additional as |field|}}
+									<div class="field">
+										<label>{{field.label}}</label>
+										{{#if (eq field.valueKey 'secondaryEmails')}}
+											{{#if this.contact.secondaryEmails.length}}
+												{{#each this.contact.secondaryEmails as |val|}}
+													<div class="value flex mb10">
+														{{val}}
+														<ModuleClients::Details::EmailActivation 
+															@class="ml10"
+															@contact={{this.contact}}
+															@emailId={{val}}
+															@sendEmailLabel={{t "fs.common.verify_email"}}
+															/>
+													</div>
+												{{/each}}
+											{{else}}
+												<div class="value">-</div>
+											{{/if}}
+										{{else if (or (eq field.valueKey "vipUser") (eq field.valueKey "canSeeAllTicketsFromAssociatedWorkspaces") (eq field.valueKey "canSeeAllTicketsFromAssociatedDepartments"))}}
+											<div class="value"> {{t (concat "fs.common." (if (get this.contact field.valueKey) "yes" "no"))}} </div>
+										{{else if (eq field.valueKey "timeFormat")}}
+											<div class="value">{{add-default-dash this.timeFormatName}}</div>
+										{{else if (and field.type (includes-string field.type "custom_"))}}
+											<div class="value">{{get this.customFieldValues field.name}}</div>
+										{{else}}
+											<div class="value">{{add-default-dash (get this.contact field.valueKey)}}</div>
+										{{/if}}
+									</div>
+								{{/each}}
+							</item.panel>
+						</div>
+					</accordion.item>
+				</UiComponents::UiAccordion>
+			</tab.pane>
+			{{#if this.canShowTickets}}
+				<tab.pane
+					@tabIcon="dew-ticket"
+					@title={{html-safe this.ticketsPaneTitle}}
+				>
+					<ModuleClients::Details::Contacts::ContactDetails::TicketsSection
+						@contactId={{this.contact.id}}
+						@clientId={{@clientId}}
+					/>
+				</tab.pane>
+			{{/if}}
+		</UiComponents::Tabs>
+	{{/if}}
+</div>
+
+{{#unless this.isInitDataLoading}}
+	<EmberWormhole @to="sub-header-action-right">
+		{{#if this.canManageContacts}}
+			<button
+				class="btn edit-contact-btn "
+				data-test-id="edit-contact" type="button"
+				disabled={{this.contact.blocked}}
+				{{on "click" this.showEditContactModal}}>
+				{{ t "fs.common.edit" }}
+			</button>
+		{{/if}}
+		<div>
+			{{#if this.canShowConvertToAgent}}
+				<ModuleClients::Details::Contacts::ContactDetails::ConvertToAgent
+					@requesterId={{this.contact.id}}
+				/>
+			{{/if}}
+		</div>
+	</EmberWormhole>
+{{/unless}}
+
+{{#if this.showEditModal}}
+	<ModuleClients::Details::Contacts::Form
+		@mode="edit"
+		@toggleModal={{this.showEditModal}}
+		@model={{this.contact}}
+		@onModelClose={{this.onModelClose}}
+		@clientId={{@clientId}} />
+{{/if}}
+
+{{#if this.showMergeContactModal}}
+	<ModuleClients::Details::Contacts::Merge
+		@toggleModal={{this.showMergeContactModal}}
+		@model={{this.contact}}
+		@onModelClose={{this.onModelClose}}
+		@clientId={{@clientId}} />
+{{/if}}
+
+{{#if this.showConfirmDeactivationModal}}
+	<ModuleClients::Details::Contacts::ConfirmDeactivationModal
+		@closeModel={{this.closeDeactivationModel}}
+		@subject={{this.contact.name}}
+		@toggleModal={{this.showConfirmDeactivationModal}}
+		@submitAction={{this.confirmDeactivation}} />
+{{/if}}
+
+{{#if this.showOptOutconfirmationModal}}
+	<UiComponents::UiModal @toggleModal={{this.showOptOutconfirmationModal}} @defaultModal={{false}} @confirmModal={{true}}
+		@submitText={{t "fs.clients.contact.opt_out" }}
+		@closeModel={{fn (mut this.showOptOutconfirmationModal) false}} @submitAction={{perform this.toggleOptOutAnalytics}}
+		@modalClassBindings="opt-out-confirm-modal" as |modal|>
+		<modal.header>
+			<h3 class="title whitespace-pre-line">{{t "fs.clients.contact.opt_out_of_analytics"}}</h3>
+		</modal.header>
+		<modal.body>
+			<p>{{html-safe (t "fs.clients.contact.opt_out_confirmation" user=this.contact.fullName)}}</p>
+		</modal.body>
+		<modal.footer @closeModel={{fn (mut this.showOptOutconfirmationModal) false}} @submitAction={{perform this.toggleOptOutAnalytics}}
+			@submitDisabled={{this.toggleOptOutAnalytics.isRunning}} />
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.showForgetUserConfirmationModal}}
+	<UiComponents::UiModal @toggleModal={{this.showForgetUserConfirmationModal}} @defaultModal={{false}} @confirmModal={{true}}
+		@cancelText={{t "fs.common.close" }} @closeModel={{fn (mut this.showForgetUserConfirmationModal) false}}
+		@submitText={{t "fs.clients.contact.confirm_forget_modal.forget" }}
+		@submitAction={{perform this.forgetUser}} @modalClassBindings="forget-user-confirm-modal" as |modal|>
+		<modal.header/>
+		<modal.body>
+			<UiComponents::InlineMessage @type="error" @cssClass="inline-error-message mb20">
+				{{t "fs.clients.contact.confirm_forget_modal.alert_msg"}}
+			</UiComponents::InlineMessage>
+			<p>{{html-safe (t "fs.clients.contact.confirm_forget_modal.message_1" user=this.contact.fullName)}}</p>
+			<p class="mb0 mt5"><strong>{{t "fs.clients.contact.confirm_forget_modal.exception"}}</strong></p>
+			<p>{{html-safe (t "fs.clients.contact.confirm_forget_modal.message_2" user=this.contact.fullName)}}</p>
+		</modal.body>
+		<modal.footer @closeModel={{fn (mut this.showForgetUserConfirmationModal) false}} @submitAction={{perform
+			this.forgetUser}} @submitDisabled={{this.forgetUser.isRunning}} />
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.showClientChangeModal}}
+	<ModuleClients::Details::Contacts::ChangeClientModal
+		@toggleModal={{this.showClientChangeModal}}
+		@onModelClose={{fn this.toggleChangeClientModal false}}
+		@model={{this.contact}}
+		@clientModel={{@clientModel}}
+		@clientId={{@clientId}} />
+{{/if}}

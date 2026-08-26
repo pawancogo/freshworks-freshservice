@@ -1,0 +1,209 @@
+<% content_for :layoutType do -%>nohelp-img agent_layout agent_view_page esm_ux <%- end %>
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :page_title => @user.display_name.html_safe,:back_text => msp_content_change('itil.requesters.requester_header.requesters'), :no_sticky_header => true, :show_button => false) %>
+<% end %>
+
+<div class="contact-show-wrapper display-flex">
+  <%= render partial: "itil/users/profile_page", locals: {user: @user} %>
+</div>
+
+	<% content_for :sidebar do %>
+		<div class="sidepanel wordwrap">
+				<h3 class="title"> <%= t('contacts.add_tags') %> </h3>
+				<p><%= t('contacts.add_tags_desc') %></p>
+				<div class="row-fluid req-tags mg-tp-10" id="helpdesk_ticket_tags">
+					<%= form_for @user,
+							:url => update_description_and_tags_itil_requester_path(@user.id),
+							:html => {
+								:class => 'edit_user',
+								:method => :put
+							} do |f| %>
+							
+						<%= f.hidden_field :id, :value => @user.id, :id => 'userid' %>
+
+						<% if privilege?(:manage_contacts) %>
+							<div class="add-tags clearfix hide">
+								<a href="javascript:void(0)" class="btn add_btn main_btn<%= ' disabled' if @user.guest_user? %>"> <i class="ficon-plus"></i> <%= t('contacts.add_tags')%> </a>
+							</div>	
+						<%end%>
+
+						<div class='tags-wrapper clearfix hide'>
+							<% if privilege?(:manage_contacts) %>
+								<div class="add-tag-div hide">
+								<%= f.text_field :tag_names, :class=> "clear-left-margin", :placeholder => t("contacts.form_placeholder.enter_tags")%>
+									<div class="mg-tp-10">
+										<input class="btn btn-primary pull-right" id="tag_submit" name="tag-submit" type="button" value="<%= t('contacts.save') %>">
+										<input class="btn pull-right" id="cancel_tag" value="<%= t('contacts.cancel') %>" data-opt="restore" name="tag-cancel"  type="button">
+									</div>
+								</div>
+								
+							<%end%>
+							<div id="tag-list">
+								
+							</div>
+						</div>		
+					<%end%>
+				</div>
+		</div>
+
+		<div class="tkt-sidebar">
+			<div class="widget">
+				<div class="tkt-tabs-wrap">
+					<div class="dropdown tkt-tabs mt20">
+						<a class="dropdown-toggle" data-toggle="dropdown" href="#">
+						<span class="requester-info-sprite requester-info-default"></span>
+						<span class="caret"></span>
+						</a>
+						<ul class="dropdown-menu" role="menu">
+							<%= render_crm_widgets %>
+						</ul>
+					</div>
+				</div>
+			</div>
+			<div class="content">
+				<%= render_crm_apps_in_requester_page %>
+			</div>
+		</div>
+		<%= render :partial => "/integrations/widgets/contacts_show_side_bar_widget", :locals => {:user => @user}%>
+
+	<% end %>
+<%= render :partial => "/helpdesk/tickets/tag_scripts", :locals => {:tag_item => @user, item: @user} %>
+
+<%= javascript_tag do %>
+	jQuery(document).ready(function(){
+		var tags_options= <%= @user.tags.to_json.html_safe %>,
+			isManagePermAvail=<%= privilege?(:manage_contacts) %>,
+			tagList;
+	    curUsr=<%=  @user.id %>;
+	    if(tags_options.length==0){
+	    	jQuery(".tags-wrapper").hide();
+	    	jQuery(".add-tags").show();
+	    }else{
+	    	jQuery(".add-tags").hide();
+	    	jQuery(".tags-wrapper").show();
+	    }
+
+		function loadSelectData(data){
+			var selectData=[],
+				tagsHtml="<div class='tag_list'>";
+			jQuery.each(data,function(index,entry){
+				var tagName=entry.tag!=undefined?entry.tag.name:entry.name;
+				selectData.push({id:tagName,text:tagName});
+				tagsHtml +="<a class='btn btn-flat tag-btn' href='javascript:void(0)'>"+tagName;
+				if(isManagePermAvail)
+					tagsHtml+="<i class='ficon-cross mg-lt-4'></i></a>"
+				else
+					tagsHtml+="</a>"
+			});
+			if(isManagePermAvail)
+				tagsHtml+= "<a class='btn btn-flat tag-btn add_btn' href='javascript:void(0)'><i class='ficon-plus'></i></a>"
+			jQuery('#tag-list').html(tagsHtml)
+
+			<% if @user.forgotten? || @user.deleted? %>
+				jQuery('.btn.add_btn, .btn.tag-btn').addClass('disabled');
+			<% end %>
+
+		}
+
+		function getTagList(){
+			var formData=jQuery(".edit_user").serializeArray();
+			jQuery.ajax({
+				type: "PUT",
+				url: "<%= update_description_and_tags_itil_requester_path(@user.id) %>",
+				data:formData,
+				dataType: "json",
+				success: function(result, status, xhr){
+					loadSelectData(result);
+					jQuery("#tag-list").show();
+					jQuery(".add-tag-div").hide();
+					if(jQuery(".tag_list .tag-btn").length==1){
+						jQuery(".tags-wrapper").hide();
+						jQuery(".add-tags").show();
+					}
+				}
+			});
+		}
+
+		function removeTags(tagName){
+			var isExec=false;
+			jQuery('.add-tag-div .select2-choices li').each(function(index,domele){
+				if(jQuery(domele).text().trim()==tagName && !isExec){
+				  isExec=true;
+				  jQuery(domele).find('a').trigger('click');
+				}
+			});
+			setTimeout(getTagList,500);
+		}
+		function attachEvents(){
+		  jQuery("body").off('.add_btn');
+			jQuery("body").on('click.add_btn',".add_btn",function(){
+				jQuery(".add-tags,#tag-list").hide();
+				jQuery(".tags-wrapper,.add-tag-div").show();
+				tagList=jQuery("#user_tag_names").val();
+			});
+
+			jQuery("body").on('click','.tag-btn .ficon-cross',function(){
+				removeTags(jQuery(this).parent().text().trim());
+				jQuery(this).parent().remove();
+			});
+
+			jQuery("#tag_submit,#cancel_tag").click(function(e){
+				e.preventDefault();
+				e.stopPropagation();
+				if(jQuery(this).data('opt')=="restore")
+					jQuery("#user_tag_names").val(tagList);
+				getTagList();
+			});
+		}
+		loadSelectData(tags_options);
+		attachEvents();
+	});
+
+	(function($){
+		if (jQuery('.tkt-tabs ul .requester-info-sprite').length < 1) {
+			jQuery('.requester-info-sprite').parents('.tkt-tabs').hide();
+		}
+		$('body.ticket_details div.tkt-tabs ul.dropdown-menu, body.agent_view_page div.tkt-tabs ul.dropdown-menu').each(function(){
+			// For each set of tabs, we want to keep track of
+			// which tab is active and it's associated content
+			var $active, $content, $links = $(this).find('a');
+
+			$active = $($links.filter('[href="'+location.hash+'"]')[0] || $links[0]);
+			$active.parent().addClass('active');
+			$content = $($active.attr('href'));
+
+			// Hide the remaining content
+			$links.not($active).each(function () {
+				$($(this).attr('href')).hide();
+			});
+
+			// Bind the click event handler
+			$(this).on('click.ticket_details', 'a', function(e){
+
+				// Prevent the anchor's default click action
+				e.preventDefault();
+
+				// Make the old tab inactive.
+				$active.parent().removeClass('active');
+				$content.hide();
+
+				// Update the variables with the new link and content
+				$active = $(this);
+				$content = $($(this).attr('href'));
+				$active.parents("ul.dropdown-menu").siblings("a.dropdown-toggle").find("span.requester-info-sprite").removeClass().addClass($active.attr("class"));
+
+				// Make the tab active.
+				$active.parent().addClass('active');
+				var widget_code = $content.find('textarea');
+				$content.append(widget_code.val());
+				widget_code.remove();
+				$content.show();
+
+			});
+
+			$active.click();
+		});
+	})(jQuery)
+<%end%>
+
+

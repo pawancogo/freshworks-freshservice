@@ -1,0 +1,190 @@
+{{!-- INLINE PARTIAL : Renders from-to string conditionally --}}
+{{#*inline "conditionalRender"}}
+    {{#unless (eq C1 C2 )}}
+        <div class="value">{{ I18n "js_translations.downgrade_policy.from_to" from=C1 to=C2 }}</div>
+    {{else}}
+        <div class="value">{{C1}}</div>
+    {{/unless}}
+{{/inline}}
+
+{{!-- INLINE PARTIAL : Single row to show the diff. in details b/w the given src & target requests --}}
+{{#*inline "detailsRow"}}
+    <div class="changes-row">
+        {{#unless (eq source.subscription_plan target.subscription_plan)}}
+            <div class="col plan">
+                <div>
+                    {{ I18n "js_translations.downgrade_policy.plan" }}
+                    {{#unless (eq source.subscription_plan target.subscription_plan) }}
+                        <div class="required_star">*</div>
+                    {{/unless}}
+                </div>
+                {{> conditionalRender C1=source.subscription_plan C2=target.subscription_plan }}
+            </div>
+        {{/unless}}
+        {{#unless (eq target.type "plan_downgrade")}}
+            <div class="col bcycle-col">
+                <div>
+                    {{ I18n "js_translations.downgrade_policy.billing_cycle" }}
+                    {{#unless (eq source.billing_cycle_name target.billing_cycle_name) }}
+                        <div class="required_star">*</div>
+                    {{/unless}}
+                </div>
+                {{> conditionalRender C1=source.billing_cycle_name C2=target.billing_cycle_name }}
+            </div>
+            <div class="col agents-col">
+                <div>
+                    {{ I18n "js_translations.downgrade_policy.agents" }}
+                    {{#unless (eq source.agent_limit target.agent_limit) }}
+                        <div class="required_star">*</div>
+                    {{/unless}}
+                </div>
+                {{> conditionalRender C1=source.agent_limit C2=target.agent_limit }}
+            </div>
+            <div class="col assets-cols">
+                <div>
+                    {{ I18n "js_translations.downgrade_policy.assets" }}
+                    {{#unless (eq source.asset_size target.asset_size) }}
+                        <div class="required_star">*</div>
+                    {{/unless}}
+                </div>
+                {{> conditionalRender C1=source.asset_size C2=target.asset_size }}
+            </div>
+        {{/unless}}
+        <div class="col">
+            <div>{{ I18n "js_translations.downgrade_policy.effective_on_next_renewal" }}</div>
+            <div class="value">{{next_renewal}}</div>
+        </div>
+    </div>
+    {{!-- Separate change list for addons --}}
+    {{#if (and show_addon_changes (isnt target.type "plan_downgrade")) }}
+        <div class="addon-change-info">
+            {{ I18n "js_translations.downgrade_policy.add_ons" }}
+        </div>
+        {{!-- SaaS Management --}}
+        <div class="changes-row addon-changes">
+            {{!-- Plan and active checks --}}
+            {{#if eligible_for_saas}}
+                <div class="col saas-user-cols">
+                    <div class="item-label">
+                        {{ I18n "js_translations.downgrade_policy.saas_management" }}
+                    </div>
+                    <div class="item-sub-label">
+                        {{ I18n "js_translations.downgrade_policy.saas_user_count" }}
+                        {{#unless (eq source.saas_user_limit target.saas_user_limit) }}
+                            <div class="required_star">*</div>
+                        {{/unless}}
+                    </div>
+                    {{> conditionalRender C1=source.saas_user_limit C2=target.saas_user_limit }}
+                </div>
+            {{/if}}
+            {{!-- Project Management --}}
+            {{#if (eq fr_v3_enabled "true")}}
+                <div class="col project-licenses-cols">
+                    <div class="item-label">
+                        {{ I18n "js_translations.downgrade_policy.project_management" }}
+                    </div>
+                    <div class="item-sub-label">
+                        {{ I18n "js_translations.downgrade_policy.non_agents" }}
+                        {{#unless (eq source.project_licenses target.project_licenses) }}
+                            <div class="required_star">*</div>
+                        {{/unless}}
+                    </div>
+                    {{> conditionalRender C1=source.project_licenses C2=target.project_licenses }}
+                </div>
+            {{/if}}
+        </div>
+
+        {{#if (and eligible_for_saas (gt source.saas_user_limit target.saas_user_limit)) }}
+            {{#if (eq target.saas_user_limit 0) }}
+                <div class="saas-disable-warning"></div>
+            {{/if}}
+            <div class="saas-notice-wrapper">
+                <span class="alert-pill">
+                    {{ I18n "js_translations.downgrade_policy.important" }}
+                </span>
+                <span class="saas-warning-message">
+                    {{#if (eq target.saas_user_limit 0) }}
+                        {{ I18n "js_translations.downgrade_policy.disable_warning" }}
+                    {{else}}
+                        {{ I18n "js_translations.downgrade_policy.downgrade_warning" }}
+                    {{/if}}
+                </span>
+            </div>
+        {{/if}}
+        
+    {{/if}}
+{{/inline}}
+
+<section id="cur-changes-list">
+    {{#if conflict}}  {{!-- CONFLICT --}}
+        <div class="conflict-container">
+
+            {{!-- CONFLICT -- COUNT DOWNGRADE --}}
+            {{#if (eq new_request.type "count_downgrade")}}
+
+                <h3>{{ I18n "js_translations.downgrade_policy.apply_change_confirmation" }}</h3>
+
+            {{!-- CONFLICT -- PLAN DOWNGRADE --}}
+            {{else if (eq new_request.type "plan_downgrade")}}
+
+            {{/if}}
+
+            {{!-- Existing request row --}}
+            <div class="row1">
+                {{{ I18n "js_translations.downgrade_policy.existing_request" date=existing_request.created_at }}}
+            </div>
+            {{> detailsRow source=current target=existing_request }}
+
+            <div class="separator mt20"></div>
+
+            {{!-- New request row --}}
+            <div class="row2 mt16">
+                {{{ I18n "js_translations.downgrade_policy.new_change" date=new_request.created_at }}}
+            </div>
+            {{> detailsRow source=current target=new_request }}
+
+            <div class="mt10">
+                <i class="ficon error ficon-product_updates"></i>
+                {{ I18n "js_translations.downgrade_policy.replace_downgrade_warning" }}
+            </div>
+        </div>
+    {{else}} {{!-- NO CONFLICT --}}
+
+        {{!-- NO CONFLICT -- COUNT DOWNGRADE --}}
+        {{#if (eq new_request.type "count_downgrade")}}
+
+            {{!-- New request row --}}
+            <div>
+                {{ I18n "js_translations.downgrade_policy.changes_list" list=(toSentence new_request.changes_list) }}
+            </div>
+            {{> detailsRow source=current target=new_request }}
+            <div class="info-section">
+                <div class="note">{{ I18n "js_translations.downgrade_policy.note" }} :</div>
+                <p>{{{ I18n "js_translations.downgrade_policy.billing_policy_info" next_renewal_at=next_renewal current_plan=current.subscription_plan }}}</p>
+            </div>
+
+        {{!-- NO CONFLICT -- PLAN DOWNGRADE --}}
+        {{else if (eq new_request.type "plan_downgrade")}}
+            <div class="new-policy-info">
+                <p class="note">
+                    {{ I18n "js_translations.downgrade_policy.note" }} :
+                </p>
+                <ul>
+                    <li>
+                        {{{ I18n "js_translations.downgrade_policy.new_billing_policy_info1"
+                                 new_plan=new_request.subscription_plan
+                                 next_renewal_at=next_renewal
+                                 current_plan=current.subscription_plan }}}
+                    </li>
+                    <li>
+                        {{{ I18n "js_translations.downgrade_policy.new_billing_policy_info2"
+                                 next_renewal_at=next_renewal
+                                 current_plan=current.subscription_plan }}}
+                    </li>
+                </ul>
+            </div>
+        {{/if}}
+
+    {{/if}}
+
+</section>

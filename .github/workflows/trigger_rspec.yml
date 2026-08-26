@@ -1,0 +1,54 @@
+name: Rspec
+on:
+  pull_request:
+
+env:
+  GIT_REPO: ${{ github.repository }}
+  JENKINS_TOKEN_CI: ${{ secrets.JENKINS_TOKEN_CI}}
+  SQUADS_REGEX: ${{ vars.SQUAD_TO_RUN_PREDICTED_RSPEC }}
+  GIT_EVENT: ${{ github.event_name }}
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  PR_NO: ${{ github.event.pull_request.number }}
+  BACKEND_FILES_AND_FOLDERS: '^(.*\.rb$)'
+
+jobs:
+  Check-Rspec-Trigger:
+    if: github.event.pull_request.draft == false
+    runs-on: [fs-shared]
+    steps:
+      # Step 1: Checkout code
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+
+      # Fetch target and base branches
+      - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+      - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+
+      - name: Check for backend file changes
+        id: backend_file_changes
+        run: |
+          all_files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH...)
+          # Get files that do not match the frontend folders or files
+          backend_files=$(echo "$all_files" | grep -E "$BACKEND_FILES_AND_FOLDERS" || true)
+          echo $backend_files
+          if [ -n "$backend_files" ]; then
+            echo "backend_files_present=true" >> $GITHUB_OUTPUT
+            echo "Jobs will be scheduled from BackendReview job"
+          else
+            echo "backend_files_present=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Trigger rspec job if there are any changes other than .rb files
+        if: steps.backend_file_changes.outputs.backend_files_present == 'false'
+        uses: ./.github/actions/rspec-run-trigger
+        with:
+          squad_list: "${{ env.SQUADS_REGEX }}"
+          state: "failure"
+          latest_commit: "${{ github.event.pull_request.head.sha }}"
+          caller_job: "${{ github.job }}"

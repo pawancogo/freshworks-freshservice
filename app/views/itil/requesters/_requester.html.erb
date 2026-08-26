@@ -1,0 +1,129 @@
+<%
+	isSandbox = (current_account.is_sandbox? || current_account.current_instance&.cloned?)
+	canViewToolbar = @view_toolbar && (!isSandbox || (@sort_state == 'unverified'))
+%>
+
+<div class="loading-box" id="contacts-table-loader"></div>
+<table class="table contacts-tbl" id = "contacts-table">
+	<thead>
+		<% if canViewToolbar %>
+			<th data-col='0'><input type="checkbox" id="customers-select-all" /></th>
+		<% end %>
+		<th id="name">
+			<div class="column-container"> 
+				<div class="column-name"><%= t('itil.requesters.name') %></div>
+				<div class="sort-icon"></div>
+			</div>
+		</th>
+		<th id="email">
+			<div class="column-container"> 
+				<div class="column-name"><%= t('itil.requesters.email') %></div>
+				<div class="sort-icon"></div>
+			</div>
+		</th>
+		<th></th>
+	</thead>
+	<tbody>
+		<% @items.each do |requester| %>
+			<tr>	
+				<% if from_path.eql?(:itil_requester)%>
+					<% if canViewToolbar %>
+						<td class="selector-box">
+							<%= check_box_tag('ids[]', requester.to_param, false, :class => 'customers_selector', :disabled => requester.parent) %>
+						</td>
+					<%end%>
+				<%end%>
+				<td class="name <%= requester.forgotten? ? 'forgot_user': '' %>">
+					<div class="text-info <%= requester.job_title.blank? ? 'no_title_name' : '' %>">
+					<strong>
+						<%= link_to(
+							h(requester.display_name_with_crown.html_safe),
+							itil_requester_path(requester),
+							class: [
+							  "item_info",
+							  "custom-tip-bottom",
+							  "requester-name",
+							  ("w275" unless requester.guest_user?)
+							].compact.join(" "),
+							"data-ellipsis" => true,
+							data: { pjax: "#body-container" }
+							) %>
+						<% if requester.guest_user?%>
+							<span class='requester_pill'><%= t('itil.requesters.guest_user') %></span>
+						<%end%>
+					</strong>
+						<% unless requester.job_title.blank? %>
+							<p class="muted"><%= h requester.job_title %></p>
+						<% end %>
+					</div>
+					<a href="#" class="cust-list-avatar">
+						<%= user_avatar(requester)%>
+					</a>
+				</td>
+				<td class="email">
+					<div><%= content_tag(:span, h("#{(requester.email)} "), "data-ellipsis" => true, :class=>"w275") unless requester.email.blank? %></div>
+					<div>
+						<%= content_tag(:span, "#{I18n.t('phone')} : #{h(requester.phone)} ") unless requester.phone.blank? %>
+					</div>
+				</td>
+				<td>
+					<div class="user_actions" align="right">
+						<% if privilege?(:delete_contact) %>
+						<%= link_to(t('unblock'), {:controller => "requesters", :action => "unblock", :id => requester} , :method => 'put', :class => "pull-left") if requester.spam? || requester.blocked?%>
+
+						<%end%>
+
+						<%= activation_link(requester)%>
+
+						<% unless requester.guest_user?%>
+							<%= edit_link(requester)%>
+						<% end %>
+
+						
+					</div>
+				</td>
+			</tr>
+		<% end %>
+	</tbody>
+</table>  
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+<%= will_paginate @contacts_renderer, :renderer => BootstrapPaginationRenderer,
+						  :previous_label => (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+						  :next_label => (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+						  :class => "pagination pagination-centered" %>
+
+<script type="text/javascript">
+
+	<% if canViewToolbar %>
+	   sortDisableColumns = [{aTargets: [0], bSortable: false}, {aTargets: [3],bSortable: false}];
+	<% else %>
+	   sortDisableColumns = [{aTargets: [2],bSortable: false}];
+	<% end %>
+	
+$LAB.script(LAB_URL_LIST.data_table).wait()
+	.script(LAB_URL_LIST.data_table_plugins).wait(function(){
+
+	var table = jQuery("table.contacts-tbl").dataTable({
+		"bPaginate": false,
+		"bInfo": false,
+		"bFilter": false,
+		"aoColumnDefs"  : sortDisableColumns,
+		"aaSorting": []
+	});
+	jQuery("#contacts-table-loader").hide();
+	jQuery("#contacts-table").show();
+	jQuery(function($){
+    	var $table = jQuery('table.contacts-tbl');
+  		var tableSortOrder = <%= @order_type.to_json.html_safe %> || 'ASC' ;   // Current Sorting Order, defaults to ASC
+  		var tableSortColumn = <%= @order_by.to_json.html_safe %> || '' ; // Current Sorting column
+
+		// Initializing custom sorting action to the datatable
+		ItilUtil.dataTableColumnSortAction({
+			tableSortOrder: tableSortOrder, 
+			$table: $table, 
+			module: 'requester',  
+			tableSortCol: tableSortColumn  // To keep track of which column is being selected for sorting
+		});
+	});
+});
+</script>

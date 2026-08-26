@@ -1,0 +1,435 @@
+<% 
+	// Store the original arguments to avoid javascript 'with' keyword scope pollution
+	var templateData = arguments[0] || {};
+	var fieldData = templateData.obj || {};
+	
+	var isContactEmail = (fieldData.field_type=='default_email' && fieldData.custom_form_type == 'contact'),
+		isCompany = (fieldData.custom_form_type == 'company'),
+		isArchived = fieldData.state === 2,
+		jstDefaults = {
+			isDefault: 	/^default/.test(fieldData.field_type) ? true : false,
+			isContactEmail: 	isContactEmail,
+			spanClass: 	(isContactEmail || isCompany) ? 'span12' : 'span6',
+			hideIfEmail: isContactEmail ? 'hide' : '',
+			isGlobal: fieldData.disabled_global_field,
+			defaultSectionVisible: fieldData.field_type === 'default_ticket_type' && templateData.is_major_incident_enabled
+		};
+	// Extend the field data with defaults
+	var obj = _.extend({}, fieldData, jstDefaults);
+	var groupUrl = ESM_UTILS.url_generator(currentWorkspace.id, "/admin/agent_groups");
+	var defaultLinkHash = {
+		"default_agent" : {url: "/agents", label: translate.get("manage_agent")}
+	};
+	
+	function addManageLink(defaultId, moduleName, workspaceId, label) {
+		var options = {
+			strategy: templateData.accountMode,
+			module: moduleName,
+			workspaceId: workspaceId
+		};
+		var showLink = WorkspaceStrategiesUtils.elementVisibility(options);
+		if (showLink) {
+			defaultLinkHash[defaultId] = {
+				url: WorkspaceStrategiesUtils.getModuleURL(options), 
+				label: label
+			}
+		}
+	}
+	
+	function setFooterLinks() {
+		addManageLink("default_department", "field_prop_department_link", currentWorkspace.id, translate.get("manage_department"));
+		addManageLink("default_group", "field_prop_group_link", currentWorkspace.id, translate.get("manage_group"));
+	}
+	
+	setFooterLinks();
+	
+	var isSourceField = (obj.custom_form_type == 'ticket') && (obj.field_type == 'default_source');
+  var iSMultiSelectField =  (['ticket','change'].indexOf(obj.custom_form_type) !== -1 && (obj.field_type == 'custom_multi_select_dropdown' || obj.field_type == 'custom_multi_lookup'));
+  var changeFieldsForAgentsOnly = ['default_requester', 'default_change_reason', 'default_change_impact', 'default_backout_plan', 'default_change_plan', 'default_change_window', 'default_status'];
+
+  var fieldTypeInfos = {
+	  'ticket': 'createTicketReorderInfo',
+	  'problem': 'createProblemReorderInfo',
+	  'release': 'createReleasesReorderInfo',
+	  'change': 'createChangesReorderInfo'
+  };
+  	var isSupportedPortalsGreaterThanOne = supportedPortalsCount >= 2;
+	var workspaceRequesterWarningBannerHtml = `<div class="fields-banner workspace-requester-warning" style="background-color: #FEECD5; border:none; color: #663C00; ${obj.visible_in_portal ? 'display: none;' : ''}"><span class="ficon-info-small" style="color:#AC5000;"></span><span class="banner-seperator" style="background-color: #FBC88C;"></span><p style="color: #000;">${translate.get('multiPortalNotDisplayedToRequesterInfo')} <a href="https://support.freshservice.com/en/support/solutions/articles/50000012795-understanding-form-behavior-when-displayed-to-requester-is-off" target="_blank" rel="noopener noreferrer" class="learn-how-link">${translate.get('learn_how_it_works')} <i class="ficon-new_window1" style="vertical-align: middle; margin-left: 4px;"></i></a></p></div>`;
+%>
+
+<%
+
+	obj.custom_field_hash = {
+		"text" :"sr_text",
+		"requester" :"sr_text",
+		"email" : "sr_text",
+		"requester":"sr_text",
+		"para" : "sr_paragraph",
+		"paragraph" : "sr_paragraph",
+		"number" : "sr_numbers",
+		"dropdown" : "sr_dropdown",
+		"multi_select_dropdown" : "sr_multi_select_dropdown",
+		"auto_complete" : "sr_dropdown",
+		"checkbox" : "sr_checkbox",
+		"dependent": "sr_nested_fields",
+		"decimal" : "sr_decimal",
+		"date" :"sr_calendar",
+		"dropdown_blank":"sr_dropdown",
+		"nested_field" :"sr_nested_fields",
+		"html_paragraph":"sr_paragraph",
+		"content" : "sr_content",
+		"lookup" : "sr_dropdown",
+		"multi_lookup" : "sr_multi_select_dropdown"
+	}
+	
+	if(obj.dom_type =='dropdown_blank' &&  obj.field_type == 'nested_field') { 
+		obj.dom_type = 'nested_field'  
+	}else if((obj.dom_type =='dropdown' || obj.dom_type =='dropdown_blank') && (obj.field_type == 'custom_multi_select_dropdown' || obj.field_type == 'custom_multi_lookup')){
+		obj.dom_type = "multi_select_dropdown";
+	}
+	
+
+%>
+
+<% isCustomizableField = ["default_impact", "default_priority", "default_urgency"].indexOf(obj.field_type) > -1 %>
+<% isTicketCustomizableField = isCustomizableField && obj.custom_form_type == 'ticket' && ticket_field_custom_label == true %>
+
+<%
+	var modalClass = '',
+		add_source_option = true,
+		esmTicketTypeEnabled = false,
+		ticket_type_article_link = window.Kbase.fetchLink('ticket_field_manager', ['ticket_type', 'learn_more']);
+
+		modalClass = 'side-modal';
+		add_source_option = templateData.global_workspace || templateData.is_single_ws_mode;
+		esmTicketTypeEnabled = obj.field_type === 'default_ticket_type';
+		if(window.account_attributes.mode !== 'msp') {
+			<!-- for msp donot have link -->
+			defaultLinkHash['default_ticket_type'] = {url: ticket_type_article_link, label: translate.get("ticket_type_learn_more")};			
+		}
+
+	if(isArchived) {
+		modalClass += ' archived';
+	}
+%>
+
+<div class="custom-fields-props-dialog  newTicketFieldsDialog modal hide fade <%= modalClass %> <%= (isTicketCustomizableField || obj.field_type == 'custom_dropdown') ? 'custom-customizable-field' : '' %><%= (obj.isContactEmail || obj.custom_form_type == 'company') ? 'single-column' : '' %> <%= obj.field_type %>" data-backdrop="static" data-field-type="<%= obj.field_type %>" id='CustomPropsModal' data-reset-on-close="false">
+	<div class='dialog_heading_wrapper clearfix' id="<%=obj.dom_type%>_title">
+	<span class="pull-right ficon-close1"></span>
+	 <span class="transparent_icon">
+          <div class="ficon-<%=obj.custom_field_hash[obj.dom_type]%> ticket_field_shadow"></div>
+    </span>
+ 		<%=JST['itil/custom-form/template/custom_modal_header'](obj)%>
+	</div>
+	<% if(!df_status && obj.default_field_type){ %>
+		<div class="alert alert-info default_category_info"><%= translate.get('default_category_info') %></div>
+	<% } %>
+	<% if(obj.default_field_type){ %>
+		<input id="default_field_type_check" type="hidden">
+	<% } %>
+	<div class="modal-body custom-itil-modal">
+		<form id="CustomProperties" action="#" class = "<%=obj.custom_form_type%>-fields">
+				<% if((obj.custom_form_type === 'ticket' || obj.custom_form_type === 'change') && obj.field_type === 'custom_content'){ %>
+                        <div class="row_fluid">
+                            <%= JST['itil/custom-form/template/custom_content'](obj)%>
+                           
+					    </div>
+	    <% } else { %>
+					<input type="hidden" 
+					name="custom-type" 
+					value="<%= obj.field_type %>" />
+			<div class='sections-wrapper <%= isTicketCustomizableField ? 'custom-field_container' : '' %>'>
+			<% if (esmTicketTypeEnabled) { %>
+				<div class="form-visibility-info"></div>
+			<% } %>
+			<% if (obj.field_type != 'planning_field'){ %>
+				<div class="section <%= esmTicketTypeEnabled ? 'hide' : '' %>">
+					<% if(obj.custom_form_type ==='ticket' || (obj.custom_form_type != 'ticket' && obj.field_type != 'default_requester') ||
+							obj.custom_form_type == 'change' && obj.field_type == 'default_requester') { %>
+						<h3 class="title"><%= translate.get('behavior') %>
+						<!-- If the show_field_limit is present, limit info will be shown for nested fields. The Change Lifecycle info will only be shown for default fields, disabled global fields, and custom fields that are not nested. -->
+
+							<% if(obj.custom_form_type == 'change' && obj.field_type != 'default_workspace' && (!show_field_limit || obj.field_type != 'nested_field' || obj.default_field_type || obj.disabled_global_field)){ %>
+
+								<div class="change-form-fields-lifecycle-info" id="app_reminder_helptext_div"><span><i id="app_reminder_helptext_icon" class="ficon-info_icon"></i></span><div class="hide" id="app_reminder_helptext"><span><%=I18n.t('js_translations.change_lifecycle.form_fields_info_msg')%></span></div></div>
+								<script>
+									jQuery("#app_reminder_helptext_div i").off('click.reminder_icon').on('click.reminder_icon',function(){
+										  jQuery("#app_reminder_helptext").toggle();
+									  });
+									  jQuery("body").off('click.reminder_helptext').on('click.reminder_helptext',function(ev){
+										  if(jQuery(ev.target).attr('id') != "app_reminder_helptext_icon" && !(jQuery(ev.target).parents("#app_reminder_helptext").length || jQuery(ev.target).attr('id') == "app_reminder_helptext")){
+											  jQuery("#app_reminder_helptext").hide();
+										  }
+									  });
+								</script>
+							<% } %>
+							<% if(show_field_limit && !(obj.default_field_type || obj.disabled_global_field) && obj.field_type === 'nested_field'){ %>
+								<span class="ficon-info_icon tooltip nested-count-info" data-original-title="<%= I18n.t('js_translations.nested_field_info') %>"></span>
+							<% } %>
+						</h3>
+					<% } %>
+					<% if(isSourceField) { %>
+                        <div class="row_fluid">
+                            <div class="source_behavior">
+                                <%= JST['itil/custom-form/template/source_behavior'](obj)%>
+                            </div>
+					    </div>
+					<% } else { %>
+                        <div class="row-fluid">
+                            <% if(!obj.isContactEmail) { %>
+								<% change_requester_field_flag = obj.custom_form_type == 'change' && obj.field_type == 'default_requester' %>
+                                <% if(obj.custom_form_type == 'ticket' || (obj.custom_form_type != 'ticket' && ((obj.field_type != 'default_requester' &&
+												obj.field_type != 'default_change_reason' && obj.field_type != 'default_change_impact'
+												&& obj.field_type != 'default_backout_plan' && obj.field_type != 'default_change_plan') ||
+													change_requester_field_flag))) { %>
+                                <div class="agent_behavior <%= change_requester_field_flag ? 'span10 change-requester-field-margin' : obj.spanClass %>"> <!-- new class for change requester field to handle margin and text position -->
+                                <%=JST['itil/custom-form/template/agent_behavior'](obj)%>
+                                </div>
+                                <% } %>
+                            <% } %>
+							<% if(obj.custom_form_type == 'ticket') { %>
+                                <% if(obj.field_type == 'default_requester' && obj.field_type != 'default_internal_group' && obj.field_type != 'default_internal_agent' && obj.field_type != 'default_planned_start_date' && obj.field_type != 'default_planned_end_date' && obj.field_type != 'default_planned_effort') { %>
+                                    <div class='<%= obj.spanClass %>'>
+                                    <%=JST['itil/custom-form/template/customer_behavior_requester'](obj)%>
+                                    </div>
+                                <% } else if(obj.custom_form_type != 'company' && obj.field_type != 'default_internal_group' && obj.field_type != 'default_internal_agent' && obj.field_type != 'default_planned_start_date' && obj.field_type != 'default_planned_end_date' && obj.field_type != 'default_planned_effort') { %>
+                                    <div class='<%= obj.spanClass %>'>
+                                    <%=JST['itil/custom-form/template/customer_behavior'](obj)%>
+                                    </div>
+                                <% } %>
+                            <% } %>
+
+						<% if(obj.custom_form_type == 'ticket' && obj.field_type == 'custom_date') { %>
+							<% date_only = obj.field_options && obj.field_options.date_only %>
+							<div class="row-fluid date_time_configuration">
+									<label class="checkbox">
+										<input type="checkbox" name="time_info_field" <%= date_only ? '' : 'checked' %> <%= templateData.newField ? "" : "disabled"%>/> 
+										<span><%= translate.get("request_time") %> </span>
+										<p><%= translate.get("request_time_info") %></p>
+									</label>
+							</div>
+						<% } %>
+
+                            <% if(templateData.isRFCAllowedAccount && obj.custom_form_type == 'change' && changeFieldsForAgentsOnly.indexOf(obj.field_type) == -1) { %>
+                             	<div class="span6">
+                                    <%=JST['itil/custom-form/template/customer_behavior'](obj)%>
+                                </div>
+                            <% } %>
+
+                        </div>
+					<% } %>
+				</div>
+				<% } %>
+				<% var hideLabelSection = esmTicketTypeEnabled || (obj.field_type == 'default_internal_agent') || (obj.field_type == 'default_internal_group' || (isSourceField && !ticket_field_custom_label)) %>
+				<div class="section <%= hideLabelSection ? 'hide' : '' %>">
+					<% if (obj.field_type == 'nested_field' && obj.custom_form_type == 'change') { %>
+                    	<%=JST['itil/custom-form/template/nested_field_with_meta'](obj)%>
+					<% } else if (obj.field_type == 'nested_field') { %>
+						<%=JST['itil/custom-form/template/nested_field_label'](obj)%>
+				    <% }else { %>
+				    	<%=JST['itil/custom-form/template/custom_field_label'](obj)%>
+					<% } %>
+
+					<% if(obj.custom_form_type == 'change' && obj.field_type != 'nested_field' && obj.field_type != 'custom_checkbox') { %>
+                    	<%=JST['itil/custom-form/template/field_meta_info'](obj)%>
+					<% } %>
+				</div>
+
+				<%/* if (obj.field_type == 'custom_text') { %>
+					<%=JST['itil/custom-form/template/custom_text'](obj)%>
+				<% } */ %>
+
+				<% if (obj.field_type == 'default_workspace' && enableWsReorder) { %>
+					<% if(obj.custom_form_type == 'ticket') { %>
+						<h4>
+							<%= translate.get('dropdownChoice') %>
+							<% if(multiplePortalsItsmEnabled ) { %>
+								<span class="ficon-info_icon tooltip workspace-dropdown-info" data-force-placement="right" data-original-title="<%= translate.get(fieldTypeInfos[obj.custom_form_type]) %>"></span>
+							<% } %>
+						</h4>
+						<% if(multiplePortalsItsmEnabled ) { %>
+							<% if(isSupportedPortalsGreaterThanOne) { %>
+								<%= workspaceRequesterWarningBannerHtml %>
+							<% } %>
+						<% } else { %>
+							<div class="fields-banner">
+								<span class="ficon-info-small"></span>
+								<span class="banner-seperator"></span>
+								<p><%= translate.get(fieldTypeInfos[obj.custom_form_type]) %></p>
+							</div>
+						<% } %>
+
+						<%= JST['itil/custom-form/template/workspace_reorder']({
+							workspaces: obj.workspaces,
+							disableReorder: !templateData.global_workspace
+						}) %>
+					<% } else { %>
+						<% if(!multiplePortalsItsmEnabled) { %>
+						<div class="fields-banner no-margin">
+							<span class="ficon-info-small"></span>
+							<span class="banner-seperator"></span>
+							<p><%= translate.get(fieldTypeInfos[obj.custom_form_type]) %></p>
+						</div>
+						<% } %>
+						<% if(obj.custom_form_type == 'change' && multiplePortalsItsmEnabled && isSupportedPortalsGreaterThanOne) { %>
+							<%= workspaceRequesterWarningBannerHtml %>
+						<% } %>
+					<% } %>
+				<% } %>
+
+                <div id="no-visible-src-warning" class="" style="color: #F65050; font-size: 14px;	font-weight: 600; visibility: hidden;">
+                    <%= translate.get("no_visible_source_warning") %>
+                </div>
+
+                <%
+                	var choices_visible_fields = ['default_change_type'];
+                	if(obj.custom_form_type == 'change' && change_fields_rename_feature == true){
+                		choices_visible_fields = choices_visible_fields.concat(['default_risk', 'default_priority', 'default_impact'])
+                	}
+                %>
+                <% if(obj.custom_form_type == 'change' && choices_visible_fields.indexOf(obj.field_type) != -1) { %>
+                	<%= JST['itil/custom-form/template/change_type_info']({obj:obj, picklistIds:templateData.picklistIds, shared_groups: templateData.shared_groups, shared_ownership_enabled: templateData.shared_ownership_enabled, global_workspace: templateData.global_workspace, is_single_ws_mode: templateData.is_single_ws_mode})%>
+                <% } %>
+				<%
+				    if(['custom_dropdown', 'default_status', 'default_source', 'default_ticket_type', 'custom_lookup', 'default_ticket_type'].indexOf(obj.field_type) > -1) {
+				        title = isSourceField ? translate.get("source_choices_header") : translate.get("dropdownChoice");
+				%>
+				<%= JST['itil/custom-form/template/custom_dropdown']({ 
+						title: title,
+						obj: obj,
+						picklistIds: templateData.picklistIds,
+						shared_groups: templateData.shared_groups,
+						shared_ownership_enabled: templateData.shared_ownership_enabled,
+						isSourceField: isSourceField,
+						type: obj.type,
+						learnMoreLink: defaultLinkHash[obj.field_type] && defaultLinkHash[obj.field_type]['url'],
+						'modalSelector': '.newTicketFieldsDialog'
+					})%>
+				<% } %>
+				<%
+					if(isTicketCustomizableField) {
+				        title = translate.get('dropdownChoice');
+				%>
+					<%= JST['itil/custom-form/template/custom_dropdown']({ title: title, obj: obj, picklistIds: templateData.picklistIds, shared_groups: templateData.shared_groups, shared_ownership_enabled: templateData.shared_ownership_enabled,isSourceField: isSourceField, type: obj.type, 'modalSelector': '.newTicketFieldsDialog' })%>
+				<% } %>
+				<% if(obj.field_type == 'custom_multi_select_dropdown' || obj.field_type == 'custom_multi_lookup') { %>
+					<%= JST['itil/custom-form/template/custom_multi_select_dropdown']({ title: translate.get("multiDropdownText"), obj: obj,
+						picklistIds: templateData.picklistIds, isSourceField: false, type: "custom_multi_select_dropdown", 'modalSelector': '.newTicketFieldsDialog'})%>
+				<% } %>
+				<% if (obj.field_type == 'nested_field') { %>
+					<div>
+						<% if(typeof obj.admin_choices !== 'string'){ %>
+							<%=JST['itil/custom-form/template/nested_field_column']({'obj': obj, 'modalSelector': '.newTicketFieldsDialog', 'modalClass': 'customFormFieldsDialog'})%>
+						<% } %>
+						<% if(typeof obj.admin_choices === 'string'){ %>
+							<%=JST['itil/custom-form/template/nested_field_edit'](obj)%>
+						<% } %>
+						<%=JST['itil/custom-form/template/nested_field'](obj)%>						
+					</div>
+				<% } %>
+			</div>
+                        
+         <% } %>
+         
+		</form>
+	</div>
+	<span class="seperator"></span> 
+	<div class="alignright modal-footer">
+		<% if(defaultLinkHash[obj.field_type]){ %>
+            <a class="pull-left ml16 btn-hyperlink" target="_blank" href='<%=defaultLinkHash[obj.field_type]["url"]%>'>
+                <%= defaultLinkHash[obj.field_type]["label"] %>
+                <i class="ficon-new_window1"></i>
+            </a>
+		<% } %>
+
+		<a class="btn" id="cancel-btn"><%= translate.get('cancel') %></a> 
+		<% if (isArchived && obj.can_unarchive && !obj.disabled_global_field) { %>
+			<!-- Archived field can be restored when can_unarchive is true and is not disabled_global_field  -->
+			<button class="btn btn-primary restore-field"><%= translate.get('restore') %> </button>
+		<% } else if (isArchived && (!obj.can_unarchive || obj.disabled_global_field)) { %>
+			<!-- Disabled Restore shown for Archived when can_unarchive is false or is a disabled_global_field  -->
+			<input type="submit" value="<%= translate.get('restore') %>" class="btn btn-primary" id="PropsDisabledRestoreBtn" /> 
+		<% } else { %>
+			<input type="submit" value="<%= translate.get('done') %>" class="btn btn-primary" id="PropsSubmitBtn" /> 
+		<% } %>
+		
+	</div>
+</div>
+</script>
+<script type="text/javascript">
+	jQuery(document).ready(function($) {
+		customisable_change_fields = ["Status", "Change Type", "Priority", "Impact", "Risk", "Planned Start Date", "Planned End Date", "Maintenance Window"];
+		jQuery('.default-customisable-change-field').on('blur', function() {
+			var text = escapeHtml($(this).val());
+			var html = "<span id='tmpCustomField'>" + text + "</span>";
+			$("body").append(html);
+			if($(this).width() < $('#tmpCustomField').width()) {
+				$(this).attr({ 'title' : text, 'data-original-title': text });
+			} else {
+				$(this).attr({ 'title' : '', 'data-original-title': '' });
+			}
+			$('#tmpCustomField').remove();
+		}).on('keyup', function() {
+			var element = $(this);
+			var val = element.val();
+			var nextEle = element.next();
+			if(nextEle){
+				(nextEle).toggleClass("hide", customisable_change_fields.includes(val));
+			}
+		});
+	});
+</script>
+
+<script type="text/javascript">
+	jQuery(document).ready(function($) {	// Adding elipsis and tooltip for long input
+		jQuery('.default-ticket-field .customizable-ticket-field').on('blur', function() {
+			var text = escapeHtml($(this).val());
+			var html = "<span id='tmpCustomFieldSpan'>" + text + "</span>";
+			$("body").append(html);
+	
+			if($(this).width() < $('#tmpCustomFieldSpan').width()) {
+				$(this).attr({ 'title' : text, 'data-original-title': text });
+			} else {
+				$(this).attr({ 'title' : '', 'data-original-title': '' });
+			}
+			$('#tmpCustomFieldSpan').remove();
+	  }).on('keyup', function() {		//Displaying default value if field label and options are renamed
+		var element = $(this);
+			var val = element.val();	
+		    var defaultVal = element.attr('data-default-val');
+			var prevEle = element.prev();
+			if(prevEle){
+			    (prevEle).toggleClass("hide", val === defaultVal);
+			}
+		});
+
+	  	<% if (esmTicketTypeEnabled) { %>
+		  	var formVisibilityInfo = $('.form-visibility-info');
+		  	formVisibilityInfo.fsBanner({
+	  			content: '<%= translate.get("invisible_in_new_ticket") %>',
+ 	  			type: 'info',
+ 	  			multiple: false,
+ 	  			canClose: false,
+ 	  			timeout: false
+ 	  		});
+	  	<% } %>
+
+		<% if(multiplePortalsItsmEnabled && isSupportedPortalsGreaterThanOne) { %>
+			// Toggle workspace dropdown banner based on "Displayed to requester" checkbox
+			$('#customer-visible').on('change', function() {
+				var isChecked = $(this).is(':checked');
+				var workspaceBanner = $('.workspace-requester-warning');
+				if (isChecked) {
+					workspaceBanner.css('display', 'none');
+				} else {
+					workspaceBanner.css('display', '');
+				}
+			});
+		<% } %>
+	});
+</script>
+<script>
+	jQuery(".newTicketFieldsDialog .ficon-close1").off('click').on('click',function(){
+		jQuery("#cancel-btn").get(0).click();
+	})
+</script>

@@ -1,0 +1,214 @@
+<% esm_flag = Workspace.multi_workspace_mode? %>
+<div id="problem-info" class="ticket-subject">
+
+  <div class="ticket-actions <%= 'hide' if @item.deleted %>">
+      <ul class="pull-right">
+        <%if edit_privilege?(@item)%>
+          <li class="ticket-btns">
+            <div class="btn-group">
+              <a class="btn dropdown-toggle" data-toggle="dropdown">
+                <%= t('update') %>
+                <span class="caret"></span>
+              </a>
+              <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel">
+                <div id = "analysis_menu_problems">
+                     <%= render :partial => "itil/shared/update_menu" , :locals => { :mod => "problems".freeze} %>
+                </div>
+                <div id = "solutions_menu_problems">
+                  <%= render :partial => "itil/problems/resolution/solution_update_menu" %>
+                </div>
+              </ul>
+            </div>
+          </li>
+        <%end%>
+        
+        <!-- Associate Header Menu -->
+        <% if edit_privilege?(@item) %>
+          <li class="ticket-btns itil-association-container <% if is_freshrelease_enabled %> freshrelease-enabled <% end %>">
+            <div class="btn-group">
+              <a class="btn dropdown-toggle" data-toggle="dropdown">
+                <%= t('itil.ticket.associate') %>
+                <span class="caret"></span>
+              </a>
+              <%= render :partial => "problem_associate_menu", :locals => {:location => "top_nav" } %>
+            </div>
+          </li>
+        <% end %>
+
+        <% if edit_privilege?(@item) || privilege?(:delete_problems, @item)%>
+          <% workspace_options = Workspace.dropdown_choices_by_privilege(:create_problems) %>
+          <% if esm_flag && workspace_options.length > 1 %>
+            <%= render partial: "itil/shared/move_workspace", locals: {module_type: 'problem', move_ws_path: move_workspace_itil_problem_path({id: @item.display_id}), workspace_options: workspace_options } %>
+          <% end %>
+           <li class="ticket-btns">
+              <div class="btn-group">
+                <a class="btn dropdown-toggle" data-toggle="dropdown">
+                  <%= t("itil.more") %>
+                  <span class="caret"></span>
+                </a>
+                <ul class="dropdown-menu" role="menu" aria-labelledby="dLabel">
+                  <%= content_tag(:li, link_to(t('ticket.delete_btn'), itil_problem_path({:id => @item.display_id, :page => params[:page]}), :method => :delete)) if privilege?(:delete_problems, @item) %>
+                  <%= content_tag(:li, link_to(t('ticket.close_btn'), "#", :"data-href" => close_itil_problem_path({:id => @item.display_id, :page => params[:page]}), :id => "close_ticket_btn"), :class => "status_check") if edit_privilege?(@item) && !@item.closed?%>
+                  <% if esm_flag && edit_privilege?(@item) && Workspace.multi_workspace_mode? %>
+                    <% workspace_edit_options = Workspace.dropdown_choices_by_privilege(:edit_problems) %>
+                    <% check_edit_create_options = workspace_options.length >= 2 && workspace_edit_options.length >= 2 %>
+                    <% move_ws_cls = check_edit_create_options ? '' : 'disabled' %>
+                    <% move_ws_tooltip = check_edit_create_options ? '' : I18n.t('js_translations.workspace.move_disable_msg') %>
+                    <%= content_tag(:li, link_to(I18n.t('js_translations.workspace.move'), "#", 
+                        id: "moveProblem", 
+                        "data-title": "#{I18n.t("js_translations.workspace.move_ws_mod", module: I18n.t("js_translations.workflow_apps.problem"))}", 
+                        rel: "freshdialog", "data-target" => "#move_workspaces", 
+                        "data-submit-label" => "#{t('js_translations.workspace.move')}", 
+                        "data-close-label" => "#{t('general.cancel')}", 
+                        "data-classes" => "side-modal associate-modal", 
+                        "data-submit-class" => "btn btn-primary", 
+                        :class => "#{move_ws_cls}"), 
+                      :class => "#{move_ws_cls} tooltip", :title => "#{move_ws_tooltip}") %>
+                  <% end %>
+                </ul>
+              </div>
+            </li>
+        <%end%>
+      </ul>
+  </div>
+</div>
+<% content_for :onload_script do %>
+  
+  jQuery('#close_ticket_btn').live('click', function(ev){
+    ev.preventDefault();
+      jQuery('#itil_problem_status option').prop('selected', false);
+      jQuery('#itil_problem_status option[value=3]').prop('selected', true);
+      jQuery('#itil_problem_status').trigger('change');
+        if(jQuery('#custom_ticket_form').valid())
+      {
+        var action_attr = jQuery('#custom_ticket_form').attr("action");
+        jQuery('#custom_ticket_form').attr("action", action_attr +"?disable_notification=" + ev.shiftKey + "&redirect=true" );
+        jQuery('#custom_ticket_form').submit();
+      }
+      else
+      {
+        var errorLabel = jQuery("label[class='error'][style!='display: none;']");
+        var elem = errorLabel.parent().children().first();
+        setTimeout(function() { jQuery.scrollTo(elem); }, 100 );      
+      }
+      return false;
+  });
+ 
+  jQuery('body').on('submit.ticket_details', '#custom_ticket_form', function(ev) {
+    ev.preventDefault(); 
+    ev.stopPropagation();
+
+    if(jQuery('#itil_problem_status option[value=3]').prop('selected'))
+    {
+      jQuery('.status_check').hide();
+    }
+    else
+    {
+      jQuery('.status_check').show();
+      jQuery('.status_check').html("<%= escape_javascript(render :partial => '/itil/problems/problem_close') %>");
+    }
+
+    var tkt_form = jQuery('#custom_ticket_form');
+    if (tkt_form.valid()) {
+      submitTicketProperties();
+    }else {
+      var errorLabel = jQuery("label[class='error'][style!='display: none;']");
+      var elem = errorLabel.parent().children().first();
+      setTimeout(function() { jQuery.scrollTo(elem); }, 100 );   
+    }
+      
+  });
+ 
+  var submitTicketProperties = function(callback) {
+    var tkt_form = jQuery('#custom_ticket_form');
+    var submit = jQuery('#custom_ticket_form .btn-primary');
+    submit.button('loading');
+    submit.attr('disabled','disabled');
+ 
+    callback = callback || function(){};
+ 
+    jQuery.ajax({
+      type: 'POST',
+      url: tkt_form.attr('action'),
+      data: tkt_form.serialize(),
+      dataType: 'json',
+      success: function(response) {
+          if(response.closure_rules_errors) {
+              error_message = response.closure_rules_errors;
+              toastr.error(error_message, "", {extendedTimeOut : 0, timeOut : 0 });
+          }
+          if (!response.status) {
+            var errorContent = '';
+
+            if(!_.isEmpty(response.errors)){
+              for (error in response.errors){
+                if (error !== "closure_rules") {
+                  errorContent += '<li>'+error.fs_gsub("_"," ").fs_capitalize() + " " + response.errors[error]+'</li>';
+                }
+              }
+            }
+            if(errorContent.length !== 0) {
+              toastr.error("<ul>"+errorContent+"</ul>", "", { extendedTimeOut : 0, timeOut : 0 });
+            }
+          }
+        submit.val(submit.data('saved-text')).addClass('done');
+        setTimeout( function() {
+          submit.button('reset').removeClass('done');
+        }, 2000);
+ 
+        callback();
+ 
+
+        /* if problem is reopened & it assigned to deactivated agent in that case we are nullifying owner id in 
+         the backend */
+        if(typeof response.item !== "undefined" && response.item.itil_problem.owner_id === null){
+          tkt_form.find("#itil_problem_owner_id").val(response.item.itil_problem.owner_id).trigger('change');
+        }
+        if(typeof response.item !== "undefined" && response.item.itil_problem.planned_effort !== null) {
+          tkt_form.find("#itil_problem_planned_effort").val(response.item.itil_problem.planned_effort);
+        }
+        if(response.redirect || response.closure_rules_errors)
+        {
+          jQuery('[rel=link_problem_list]').click();
+        } else {
+        afterTktPropertiesUpdate();
+        }
+      },
+      error: function(jqXHR, textStatus, errorThrown) {
+        submit.text(submit.data('default-text')).prop('disabled',false);
+      }
+    });
+  }
+ 
+  var afterTktPropertiesUpdate = function() {
+    var postProcess = false,
+    tkt_form = jQuery('#custom_ticket_form');
+    //Priority, Status, Group, Type, Product
+    var fields_to_check = ['priority', 'status'];
+    for(i in fields_to_check) {
+      if (typeof(fields_to_check[i]) == 'string') {
+        postProcess = true; 
+        break;
+      }
+    }
+    tkt_form.find('input, select, textarea').each(function() {
+      jQuery(this).data('updated', false);
+    });
+ 
+    if(postProcess) {
+      jQuery('.ticket_details .source-badge-wrap .source')
+          .attr('class','')
+          .addClass('source')
+          .addClass('priority_color_' + jQuery('.ticket_details #itil_problem_priority').val());
+ 
+      refreshStatusBox();
+    }
+    current_department =  jQuery("#ticket_details_sidebar #itil_problem_department_id").select2("data");
+  }
+ 
+  refreshStatusBox = function() {
+    jQuery.ajax({
+      url: "<%= problem_summary_itil_problem_path(@item) %>"
+    });
+  }
+<% end %>

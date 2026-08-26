@@ -1,0 +1,232 @@
+<%= javascript_include_tag :'cdn/sandbox.js' %>
+
+<% content_for :sidebar do %>
+  <div class="sidepanel">
+    <%= render :partial => "sidebar" %>
+  </div>
+<% end %>
+<% current_account.add_feature(:sandbox) if (current_account.subscription_from_cache.active? && !current_account.sandbox_feature_enabled?)%>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :page_title => t('admin.home.index.sandbox'), :show_button => false, :no_sticky_header => true) %>
+<% end %>
+
+<script>
+    var sb_new_arch = <%= Account.current.v2_sandbox? || Account.current.v2_prod? %>,
+    current_workspace_id  = <%= Workspace.current.try(:display_id) || Workspace::PRIMARY_WORKSPACE_DISPLAY_ID %>;
+</script>
+
+<div class="list-page admin-wrapper">
+  <%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t('admin.home.index.sandbox'), :show_button => false) %>
+  <% if current_account.is_prod? && (exp_msg = sandbox_expiry_header_message).present? %>
+    <div class='alert-assume-agent alert-solid sandbox-expiry-header'>
+    <%= exp_msg[:message].html_safe%>
+    </div>
+  <%end%>
+  <% if current_account.is_prod? && (exp_msg = new_sandbox_feature_header_message).present? %>
+    <div class="clearfix pl20 pr20">
+      <div class="fs-banner error">
+        <div class="banner-content"><%= exp_msg.html_safe %></div>
+      </div>
+    </div>
+  <%end%>
+ <ul id="groups" class="tabs sandbox-tabs mt20" data-tabs="tabs">
+    <li class="active"><a id="create-sandbox-tab" href="#create-sandbox"><%=I18n.t("sandbox.sandbox_details")%></a></li>
+    <li><a id="sync-history-tab" href="#sync-history"><%= I18n.t("sandbox.sync_history")%></a></li>
+  </ul>
+
+  <div class="tab-content">
+    <div id="create-sandbox" class="active">
+
+      <ul class="sandbox-state-flow pt20 mt10 clearfix">
+        <li>
+          <span>1</span>
+          <p><%= I18n.t("sandbox.state_flow.create") %></p>
+        </li>
+        <li>
+          <span>2</span>
+          <p><%= I18n.t("sandbox.state_flow.configure") %></p>
+          <div class="fill"></div>
+        </li>
+        <li>
+          <span>3</span>
+          <p><%= I18n.t("sandbox.state_flow.generate") %></p>
+          <div class="fill"></div>
+        </li>
+        <li>
+          <span>4</span>
+          <p><%= I18n.t("sandbox.state_flow.sync") %></p>
+          <div class="fill"></div>
+        </li>
+      </ul>
+
+      <div class="sandbox-info-container pt20 text-center">
+        <% workspace = Workspace.current  %>
+        <% workspace_id = workspace.try(:display_id) %>
+        <h2 class="mb20"><b><%= workspace.try(:name) %></b></h2>
+        <% prod_account_id = (current_account.is_prod? || current_account.get_sandbox_config.nil?) ? current_account.id : current_account.prod_account_id %>
+        <% sandbox_account_id = current_account.is_prod? ? current_account.sandbox_account_id : current_account.id %>
+        <% sync_sandbox_job = SandboxJob.where({account_id: prod_account_id,job_type: SandboxJob::JOB_TYPES[:sync_sandbox], workspace_id: workspace_id}).last
+           sync_in_progress = (sync_sandbox_job && sync_sandbox_job.status == SandboxJob::STATUSES[:in_progress])
+        %>
+        <% sync_error = (sync_sandbox_job && sync_sandbox_job.status == SandboxJob::STATUSES[:error]) %>
+
+        <% if sync_in_progress %>
+
+          <%= render :partial => "sandbox_progress_bar", :locals => { :title => I18n.t("sandbox.sandbox_progess_sync").html_safe, :width => '0', :classes => '' } %>
+
+          <p id="sync_already_started" class="hide"><%= I18n.t("sandbox.duplicate_sync_message").html_safe %></p>
+          <p id="test_sync_already_started" class="hide"><%= I18n.t("sandbox.duplicate_validation_message").html_safe %></p>
+
+          <script>
+              var url = ESM_UTILS.url_generator(current_workspace_id, SANDBOX_CONSTANTS.URL_LIST.SYNC_STATUS_API_URL, true);
+              sandboxMethods.updateStateFlow(['done','done','done','active']);
+              sandboxMethods.checkStatus('sync', url);
+              sandboxMethods.isTestSyncStarted();
+              sandboxMethods.isSyncStarted();
+          </script>
+
+        <% elsif sync_error %>
+
+          <%= image_tag "sandbox/sync_error.svg", width: "295", height: "229" %>
+          <h4><%= I18n.t("sandbox.sync_error_msg_mod").html_safe %></h4>
+          <script>sandboxMethods.updateStateFlow(['done','done','done','active'])</script>
+
+        <% elsif current_account.is_sandbox? %>
+
+          <% if current_account.ws_prod? %>
+            <%= image_tag "sandbox/view_changes.svg", width: "295", height: "229" %>
+            <h4 class="mb20"><%= I18n.t("sandbox.view_change_message") %></h4>
+            <%= link_to I18n.t("sandbox.view_changes"), resource_locator('admin_sandbox_index', :diff), :class => "btn btn-primary" %>
+            <script>sandboxMethods.updateStateFlow(['done','done','active',''])</script>
+          <% else %>
+            <div><%= sanitize(I18n.t("sandbox.create_msg").html_safe) %></div>
+          <% end %>
+
+        <% else %>
+          <% account_creation_job = SandboxJob.where({account_id: prod_account_id,job_type: SandboxJob::JOB_TYPES[:account_creation], workspace_id: workspace_id}).last
+             data_transfer_job = SandboxJob.where({account_id: prod_account_id,job_type: SandboxJob::JOB_TYPES[:data_migration], workspace_id: workspace_id}).last
+             create_in_progress = (account_creation_job && account_creation_job.status == SandboxJob::STATUSES[:in_progress])
+             account_destroy_job = SandboxJob.where({account_id: prod_account_id,sandbox_account_id: sandbox_account_id,job_type: SandboxJob::JOB_TYPES[:destroy_sandbox], workspace_id: workspace_id}).last
+             destroy_in_progress = (account_destroy_job && account_destroy_job.status == SandboxJob::STATUSES[:in_progress])
+             creation_error = (!account_creation_job.nil? && account_creation_job.status == SandboxJob::STATUSES[:error]) || ( !data_transfer_job.nil? && data_transfer_job.status == SandboxJob::STATUSES[:error])
+             destroy_error = account_destroy_job.present? && account_destroy_job.status == SandboxJob::STATUSES[:error]
+             org_acc_mapping = @org_acc_mapping_present
+             other_sandbox_exists = @any_other_sandbox_present
+             if account_creation_job.nil? && sandbox_account_id.present?
+              cr_jobs = SandboxJob.where({account_id: prod_account_id, sandbox_account_id: sandbox_account_id, job_type: SandboxJob::JOB_TYPES[:account_creation]})
+              creation_error = creation_error || (cr_jobs.count == 1 && cr_jobs.last.status == SandboxJob::STATUSES[:error])
+             end
+            has_sandbox = current_account.ws_sandbox?
+            if !destroy_error
+              destroy_jobs = SandboxJob.where(account_id: prod_account_id, sandbox_account_id: sandbox_account_id, job_type: SandboxJob::JOB_TYPES[:destroy_sandbox])
+              if destroy_jobs.count.eql?(1) && destroy_jobs.last.status == SandboxJob::STATUSES[:error]
+                workspace_ids = current_account.workspaces.where.not(display_id: destroy_jobs.last.workspace_id).pluck(:display_id)
+                create_job = SandboxJob.where(job_type: SandboxJob::JOB_TYPES[:account_creation], sandbox_account_id: sandbox_account_id, status: SandboxJob::STATUSES[:completed], account_id: prod_account_id, workspace_id: workspace_ids).last
+                data_mig_job = SandboxJob.where(job_type: SandboxJob::JOB_TYPES[:data_migration], sandbox_account_id: sandbox_account_id, status: SandboxJob::STATUSES[:completed], account_id: prod_account_id, workspace_id: workspace_ids).last
+                destroy_error = !(create_job.present? && data_mig_job.present?)
+              end
+            end
+          %>
+          <% if creation_error || destroy_error %>
+
+            <%= image_tag "sandbox/error.svg", width: "295", height: "229" %>
+            <h4><%= I18n.t("sandbox.create_error_msg_mod").html_safe %></h4>
+            <script>sandboxMethods.updateStateFlow(['active','','',''])</script>
+
+          <% elsif has_sandbox.blank? && !create_in_progress && !creation_error && (other_sandbox_exists || !org_acc_mapping.present?) %>
+
+            <div id="create_sandbox_div">
+              <%= image_tag "sandbox/create.svg", width: "294", height: "210" %>
+              <h4 class="mb20"><%= I18n.t('sandbox.create_description')%></h4>
+              <% if !current_account.sandbox_feature_enabled? %>
+                <div><%= I18n.t("sandbox.trial_msg").html_safe %></div>
+              <% else %>
+                <% if Workspace.multi_workspace_mode? && current_account.sandbox_url.blank? %>
+                  <div id="banner"><div class="fs-banner info no-active-ws-sb-msg"><div class="banner-content"><%= sanitize(I18n.t("sandbox.no_other_active_sandbox").html_safe) %></div></div></div>
+                <% end %>
+                <button id="create_sandbox" class="btn btn-primary"> <%= I18n.t('sandbox.create_sandbox') %></button>
+              <% end %>
+            </div>
+
+            <%= render :partial => "sandbox_progress_bar", :locals => { :title => I18n.t("sandbox.sandbox_progress_creating").html_safe, :width => '0', :classes => 'hide' } %>
+
+            <script>sandboxMethods.updateStateFlow(['active','','',''])</script>
+
+          <% elsif create_in_progress %>
+
+            <%= render :partial => "sandbox_progress_bar", :locals => { :title => I18n.t("sandbox.sandbox_progress_creating").html_safe, :width => account_creation_job.additional_data[:progress], :classes => '' } %>
+
+            <script>
+                var url = ESM_UTILS.url_generator(current_workspace_id, SANDBOX_CONSTANTS.URL_LIST.CREATION_STATUS_API_URL, true);
+                sandboxMethods.updateStateFlow(['active','','','']);
+                sandboxMethods.checkStatus('create', url);
+            </script>
+          <% elsif ((org_acc_mapping.present? && !other_sandbox_exists) && has_sandbox.blank? ) || (has_sandbox.present? && destroy_in_progress)%>
+
+            <div id="create_sandbox_loading_div">
+              <div class="fs-animation"></div>
+              <p><%= I18n.t("sandbox.being_destroyed").html_safe %></p>
+            </div>
+            <script>
+                var url = ESM_UTILS.url_generator(current_workspace_id, SANDBOX_CONSTANTS.URL_LIST.DESTROY_STATUS_API_URL, true);
+                sandboxMethods.updateStateFlow(['active','','','']);
+                sandboxMethods.checkStatus('destroy', url);
+            </script>
+
+          <% else %>
+
+            <%= image_tag "sandbox/ready.svg", width: "295", height: "225" %>
+            <h4 class="mb20"><%= I18n.t("sandbox.sandbox_page_message").html_safe %></h4>
+
+            <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+            <button class="btn" data-width="550px" title="<%= I18n.t('sandbox.destroy_sandbox') %>" data-close-label="<%= I18n.t("cancel") %>" data-submit-label="<%= I18n.t("sandbox.destroy") %>" data-close-on-submit="true" data-backdrop="static" data-target="#destroy_sandbox_modal" rel="freshdialog" data-classes="auto-height modal-medium"><%= I18n.t('sandbox.destroy_sandbox') %></button>
+
+            <% open_sandbox_url = "#{current_account.get_sandbox_full_url}/ws/#{Workspace.current.display_id}/admin/home" %>
+            <%= link_to "#{I18n.t("sandbox.open_sandbox")} <span class='ficon-new_window1 ml5'></span>".html_safe, open_sandbox_url, target: :_blank, :class => "btn btn-primary" %>
+
+            <div class="hide">
+              <div id="destroy_sandbox_modal">
+                <p><%= I18n.t("sandbox.destroy_sandbox_msg").html_safe %></p>
+              </div>
+            </div>
+            <script>sandboxMethods.updateStateFlow(['done','active','',''])</script>
+
+          <% end %>
+        <% end %>
+      </div>
+
+    </div>
+
+    <div id="sync-history">
+        <div id="diff_container" class="list-page-body clearfix">
+          <div class="diff-details pl20 table">
+            <table class="table table-striped">
+              <thead><th></thead>
+              <tbody class="diff-history">
+              </tbody>
+            </table>
+
+            <div id="no_sync_logs" class="sandbox-info-container pt20 text-center hide">
+              <%= image_tag "sandbox/no_sync_logs.svg", width: "295", height: "229" %>
+              <h4><%= I18n.t("sandbox.no_sync_logs_msg") %></h4>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+</div>
+
+<script>
+    var sb_new_arch = <%= Account.current.v2_sandbox? || Account.current.v2_prod? %>,
+    current_workspace_id  = <%= Workspace.current.try(:display_id) || Workspace::PRIMARY_WORKSPACE_DISPLAY_ID %>;
+    var is_sandbox_creation_cutoff_exceeded = <%= !Sandbox::Helper::AccountHelper.legacy_sandbox_creation_allowed_for_datetime?(current_account.id) %>;
+    var sandbox_account_expiry_date = "<%= Account.current.get_esm_final_expiry_date ? Account.current.get_esm_final_expiry_date.strftime('%B %d, %Y') : 'November 5, 2024' %>";
+    var is_test_env = <%= Rails.env.test? || Rails.env.staging? %>;
+    
+    <% if current_account.is_sandbox? %>
+      jQuery(".sandbox-tabs").hide();
+    <% else %>
+      sandboxMethods.getSyncLog();
+    <% end %>
+</script>

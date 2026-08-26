@@ -1,0 +1,189 @@
+<% content_for :sidebar do -%>&nbsp;<%- end %>
+<%= javascript_include_tag :'cdn/redactor.js' %>
+
+<%= javascript_tag do %>
+
+jQuery(document).ready(function(){  
+  var errorMessage = "<%= I18n.t('activerecord.errors.template.body')%>";
+
+  ItilUtil.highlightCannedResponsePlaceholders();
+  
+  var needAjaxResponse = <%= local_assigns[:ajx_resp] || false %>;
+
+  if(needAjaxResponse){ 
+     jQuery.ajax({                                  
+          url: "/helpdesk/canned_responses/folders/"+'<%= ca_response.folder.id%>'+"/responses/"+"<%= ca_response.id%>",
+          type: "put",
+          data: jQuery("#edit_canned_response").serialize(),
+          dataType: "json",
+          success: function(result){
+            jQuery(".canned-response-errors").append("<div id ='errorExplanation'><p>"+errorMessage+"</p><ul><li>"+result.msg+"</li></ul></div>");
+            ItilUtil.highlightCannedResponsePlaceholders();
+           }  
+        });
+  }
+
+  if ('<%=@ca_response.helpdesk_accessible.access_type%>' == '<%=Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups]%>'){
+		jQuery('#accessible_group').show();	
+		jQuery('#admin_canned_response_visibility_group_id').removeAttr('disabled');
+	}
+	else{
+		jQuery('#admin_canned_response_visibility_group_id').attr('disabled','disabled');
+	}
+	
+	jQuery('.l_placeholder').bind("click", function(ev){
+			jQuery('#place-dialog').stick_in_parent({offset_top: this.getBoundingClientRect().top});
+			active_email_body = jQuery("#ca-content");
+			jQuery('#place-dialog').slideDown('fast', function(){
+        		jQuery(this).groupPlaceholders({'truncateItems': false});
+			});			
+	});
+
+	jQuery("#admin_canned_responses_response_submit").on("click", function(){
+      jQuery(".show-red").contents().unwrap();
+    });
+
+    if (<%=@folder.id == @pfolder.id%>){
+      jQuery('#select_folder').hide();
+      jQuery('#admin_canned_responses_response_visibility_group_id').removeClass('required');
+    }
+
+	if (!<%=privilege?(:manage_canned_responses)%>){ 
+	  jQuery('#all_agent,#group_agent,#only_me').children().attr('disabled','disabled');
+	  jQuery('#all_agent,#group_agent').addClass("muted");
+    }else{
+      jQuery('#only_me').on("click", function(){
+        jQuery('#select_folder').hide();
+        jQuery('#admin_canned_responses_response_visibility_group_id').removeClass('required');
+      });
+      jQuery('#all_agent,#group_agent').on("click", function(){
+        jQuery('#select_folder').show();
+      });
+      jQuery('#group_agent').on("click", function(){
+        jQuery('#admin_canned_responses_response_visibility_group_id').addClass('required');
+      });
+    }
+});
+
+function toggleGroup(access_id)
+{	
+	if (access_id == '<%=Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups]%>')
+	{
+		jQuery('#accessible_group').show();
+		jQuery('#accessible_group select').addClass('required').select2();
+	}
+	else
+	{
+		jQuery('#accessible_group').hide();
+		jQuery('#accessible_group select').removeClass('required').select2('val', '')
+	}
+}
+<% end %> 
+
+
+<div class="canned-response-errors">
+<%= f.error_messages :object_name => 'canned_response_response' %>
+</div>
+<ul class="cnt">
+	<li>
+		<label>
+			<span class="floatl pt15"><%= required_star(t('.response_name')) %></span>
+			<div class="clear"></div>
+		</label>
+		<%= f.text_field :title, :class => "text required insert-placeholder-target", "minlength" => "3" %>
+	</li>
+	<li>
+		<label for="ca-content">
+			<span class="floatl pt15"><%= required_star(t('message')) %></span>
+			<a class='l_placeholder slim-button pull-right' href='javascript:void(0)'><%= t('canned_folders.insert_placeholder') %>&raquo;</a>
+			<div class="clear"></div>
+		</label>
+   		<%= f.text_area :content_html, :cols => "40", :rows => "20", :class => "ca_content_body required_redactor", :id => 'ca-content' %>		
+	</li>
+	<li>
+      <div class="control-group wrapper-attach-file"><%= render "helpdesk/canned_responses/responses/attachment_form" %></div>
+    </li>
+	<li>
+        <div class="control-group">
+
+			 <%= attachment_container(@item.attachments_sharable, true, "remove_shared_attachment", nil) %>
+        </div>
+	</li>
+
+	<li class="inline-field  form-horizontal">
+		<div class="control-group">
+		<%= f.fields_for :visibility do |access| %>	
+			<label class="control-label"><%= t('.available_for').html_safe %><%= " : " if classic_ui_enabled? %></label>
+			<div class="controls">
+				<label class="radio" id="only_me">
+					<%= access.radio_button  :visibility, Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:users], {:onclick =>"toggleGroup(this.value)", :class => "radio", :checked => Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:users] == @ca_response.helpdesk_accessible.access_type } %> 
+					<%= t('.me_only') %>
+					<%= access.hidden_field :user_id, :value =>current_user.id %>	
+				</label>
+			</div>
+			<div class="controls">
+				<label class="radio" id="all_agent">
+					<%= access.radio_button  :visibility, Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:all], {:onclick =>"toggleGroup(this.value)",:class => "radio" ,:checked => Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:all] == @ca_response.helpdesk_accessible.access_type } %> 
+					<%= t('.all_agents') %>
+				</label>
+			</div>
+			<div class="controls">
+				<label class="radio" id="group_agent">
+					<%= access.radio_button  :visibility, Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups],{:onclick =>"toggleGroup(this.value)" , :class => "radio" , :checked => Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups] == @ca_response.helpdesk_accessible.access_type} %> 
+					<%= t('.groups') %>
+				</label>
+				<div id="accessible_group" style="display:none;" <%= 'class="tabbed"' if classic_ui_enabled? %>>
+						<%= access.select_tag("admin_canned_responses_response[visibility][group_id]", options_for_select(WorkspaceStrategies::Scoper::Base.new(mod: :groups_from_cache, workspace: Workspace.current).call.collect{ |group| [CGI.unescapeHTML(group['name']), group['id']] }), {:multiple => true, :class => "select2 input-xxlarge", :size => 4, :placeholder => t('.select_groups')}) %>
+				</div>
+			</div>
+		<%end%>
+		</div>
+	</li>
+	<li class="folder-pane form-horizontal" id="select_folder">
+		<div class="control-group">
+              <%= label_tag(:new_folder_id, t('canned_folders.folder') + (classic_ui_enabled? ? " : " : ""), :class => "control-label") %>
+              <div class="controls">
+                <%= select_tag(:new_folder_id, options_from_collection_for_select(@response_folders, 'id', 'name', 
+    			@folder.id), :class => 'select2') %>	
+              </div>
+    	</div>
+	</li>
+</ul>
+<div class="button-container itil-hide">
+	<%= f.submit t('save'), :class => "btn btn-primary" %>	      	
+	<%= link_to(t('cancel'), resource_locator('folder', :index, id: params[:folder_id]) , :class => "btn" ) %>
+</div>
+
+<%# content_for :pagefixed do %>
+	<%= render :partial => "/shared/placeholder_help", :locals => {:placeholders => ticket_placeholders(is_canned_response_module: true)} %>
+<%# end %>
+
+<script>
+
+		invokeRedactor('ca-content', 'canned-respones');
+
+    jQuery(document).ready(function(){
+        jQuery(".remove_shared_attachment").on("click", function(){
+	       	id=jQuery(this).attr("id");
+	       	jQuery(this).parent().append('<input type="hidden" value="'+id+'" name="remove_attachments[]">');
+	      	jQuery("#helpdesk_attachment_"+id).addClass("hide");
+	    });
+
+	 <%
+	 	init_selected = []
+	 	accessibles = @ca_response.helpdesk_accessible
+	 	if accessibles
+		 	accessibles.groups.each do |group|
+		 		init_selected << "{id: '#{group.id}',
+	                  value: '#{escape_javascript(group.name)}',
+	                  text: '#{escape_javascript(group.name)}'}"
+		 	end
+		end
+	 %>
+	 jQuery("#admin_canned_responses_response_visibility_group_id").select2('data', [<%=init_selected.join(",").html_safe%>]);
+
+	 jQuery('.modern-ui .wrapper-attach-file .attach_file label').on('click', function(){
+		jQuery('.wrapper-attach-file .attach_file .uploader input[name="emptyfile"]').click();
+	});
+    });
+</script>

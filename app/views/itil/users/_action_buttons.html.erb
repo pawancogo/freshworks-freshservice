@@ -1,0 +1,235 @@
+<%
+	if helpdesk_agent?
+		only_leader_groups = only_leader_groups_across_workspaces(user.agent)
+		show_restricted_info = current_account.secret_groups_enabled? && only_leader_groups.present? 
+		show_restricted_ws_info = restricted_workspaces_hash(user.agent).present? 
+		has_resticted_groups_or_ws = show_restricted_info || show_restricted_ws_info
+	else
+		convert_fulltime, convert_occasional = convert_requester_label
+		has_resticted_groups_or_ws = false 
+	end
+
+  is_guest_user = user.guest_user?
+  can_assume_identity = user.email.present? && is_allowed_to_assume?(user) && !user.deleted?
+	can_change_password = !current_account.freshid_org_v2_enabled? && privilege?(:admin_tasks) && user.allow_password_update?
+  can_convert_to_req = helpdesk_agent? && user != current_user && !is_user_deactivated && privilege?(:manage_contacts)
+  can_convert_to_agent = !helpdesk_agent? && current_user.privilege?(:manage_agents) && !user.deleted? && user.has_email? && !user.blocked? && privilege?(:manage_contacts)
+  can_deactivate_user = helpdesk_agent? ? (user != current_user && !is_user_deactivated && !user.forgotten? && current_user.privilege?(:delete_agent, options: { ignore_if_splitup_disabled: true })) : (privilege?(:delete_contact) && user != current_user && !user.deleted? && !user.spam? && !user.blocked?)
+  allow_actions_on_agents = current_user.user_workspaces(:manage_agents).present?
+  not_old_sandbox = !current_account.old_sandbox?
+  can_access_more_menu_actions = !(user == current_user && current_account.analytics_disabled?) && !(user != current_user && user.forgotten? && current_account.analytics_disabled?)
+  can_edit_requester = can_access_more_menu_actions && !helpdesk_agent? && privilege?(:manage_contacts) && !is_guest_user
+  show_edit_agent_action = not_old_sandbox && (helpdesk_agent? && current_user.privilege?(:manage_agents) && can_edit?(user.agent) || agent_profile?) && !user.blocked?
+  is_client_msp = Account.current.msp?
+%>
+
+<div class="buttons_container">
+  <div class="action_buttons">
+    <% if show_edit_agent_action %>
+      <%# TODO [CLEANUP_CLASSIC_UI]: Remove width-970 class from rel="freshdialog" below %>
+      <a id = "agent_basic_details_edit"
+        class="btn tooltip"
+        data-backdrop="static"
+        data-keyboard="false"
+        data-original-title="<%= t('edit')%>"
+        data-offset="-7"
+        href="<%= agent_profile? ? edit_profile_path(user.agent, version: 'sidemodal') : edit_agent_path(user.agent, version: 'sidemodal') %>"
+        data-target="#agent-form-modal"
+        data-classes="side-modal slider-large width-970"
+        data-submit-label="<%= t('update') %>"
+        data-close-label="<%= t('cancel') %>"
+        data-destroy-on-close="true"
+        rel="freshdialog">
+        <%= t('edit')%>
+      </a>
+    <% end %>
+    <% if not_old_sandbox && can_edit_requester %>
+      <%= link_to(t('edit'), !user.blocked? ? send("edit_#{from_path}_path", user) : "", {:class => "btn", :"data-pjax"=> "#body-container" }) %>
+    <% end%>
+    <% if can_assume_identity %>
+      <%= link_to t('assume_identity_button'), assume_identity_user_path(user), :class=>"btn" %>
+    <% end%>
+    <% if !helpdesk_agent? || allow_actions_on_agents %>  
+      <% if can_change_password %>
+        <%= link_to(t('change_password').html_safe, send("change_password_#{from_path}_path", user), {:class => "btn", :'data-pjax' => "#body-container"}) %>
+      <% end %>	
+
+      <% if can_convert_to_req %>
+
+        <a class="btn" id="convert_to_requester" href="#" data-width="600px" data-backdrop="static" rel="freshdialog"
+          data-target="#convert_to_requester_sidebar_container"
+          data-submit-label="<%=CustomTranslate.by_strategy('user.convert_to_requester.modal_confirm')%>" 
+          data-submit-class="<%= has_resticted_groups_or_ws ? 'btn btn-primary disabled' : 'btn btn-primary' %>"
+          data-close-label="<%= is_client_msp ? t('cancel') : t('plain_no') %>" data-classes="side-modal agent-actions-modal"
+          data-title="<%=  is_client_msp ? CustomTranslate.by_strategy("user.convert_to_requester.modal_title", username: user.name) : msp_content_change("user.convert_to_requester.modal_title", username: user.name)  %>">
+             <%= is_client_msp ? CustomTranslate.by_strategy('agent.info4') : msp_content_change('agent.info4') %>
+        </a>
+
+      <%elsif can_convert_to_agent %>
+
+        <span class="converAgentCont">
+          <a class="drop-toggle btn" data-toggle="dropdown" href="#" role="button">
+            <%= t('contacts.info2') %>
+          </a>
+          <ul class="dropdown-menu pull-right" role="menu">
+            <li><%= link_to(convert_fulltime, { :action => :make_agent, :id => user.id},:method => :put)%></li>
+            <% if current_account.business_agent_type_addon? %>
+              <li><a href="javascript:void(0)" id="convertBusinessAgent"><%= t('contacts.convert_business_agent') %></a></li>
+            <% end %>
+            <li><%= link_to(convert_occasional, { :action => :make_occasional_agent, :id => user.id}, :method => :put)%></li>
+          </ul>
+        </span>
+
+      <%end%>
+
+      <% if  is_user_deactivated && !(current_account.is_sandbox? || current_account.cloned_account?) %>
+        <%# IF REQUESTER PAGE IS OPEN AND USER HAS RESTORE REQUESTER PREVILEGE OR AGENT PAGE IS OPEN %>
+        <%if (!helpdesk_agent? && privilege?(:delete_contact)) || helpdesk_agent?%>
+          <% if is_client_msp && helpdesk_agent?%>
+            <a class="btn" id="reactivate-user" href="#" data-width="600px" data-backdrop="static" rel="freshdialog"
+                  data-target="#reactivate_user_container"
+                  data-submit-label="<%= CustomTranslate.by_strategy('user.requester_deactivation.reactivate.modal_confirm')%>" 
+                  data-submit-class="<%= 'btn btn-primary' %>"
+                  data-close-label="<%= t('cancel') %>" data-classes="side-modal agent-actions-modal"
+                  data-title="<%= helpdesk_agent? ? CustomTranslate.by_strategy("user.agent_deactivation.reactivate.modal_title") : msp_content_change('user.requester_deactivation.reactivate.modal_title') %>">
+                <%= t('user.agent_deactivation.activate') %>
+            </a>
+          <% else %>
+           <%= link_to(content_tag(:span, t('user.agent_deactivation.activate')), 
+              helpdesk_agent? ? reactivate_agent_path(user.agent) : restore_itil_requester_path(user),
+              :"data-submit_label" => t("user.requester_deactivation.reactivate.modal_confirm"),
+              :method => 'put',
+              :"freshdialog-confirm" => t("user.agent_deactivation.reactivate.modal_message",username: user.name).html_safe,
+              :"data-title" => helpdesk_agent? ? t("user.agent_deactivation.reactivate.modal_title") : msp_content_change('user.requester_deactivation.reactivate.modal_title'),
+              :"data-cancel_label" => t("cancel"), 
+              :class => 'btn', :"data-targetid" => "deactivate-warning") %>
+          <% end %>    
+        <%end%>
+      <%end%>
+    <% end %>
+    <%# more ... menu %>
+    <% if can_access_more_menu_actions %>
+      <a href="#" class="btn ficon-more w32 fs_dropdown_menu" data-id="#forgot_user_dropdown_menu"></a>
+      <ul id="forgot_user_dropdown_menu" class="dropdown-menu">
+
+        <% if !helpdesk_agent? %>
+          <%= content_tag('li', link_to(msp_content_change('itil.requesters.requester_header.edit'), !user.blocked? ? send("edit_#{from_path}_path", user) : "", :class => "requester-edit", :"data-pjax"=> "#body-container")) if privilege?(:manage_contacts) && !not_old_sandbox %>
+
+          <%= content_tag('li', link_to(t('ticket.merge_btn'), 
+                new_contact_merge_path({:parent_user => user.id }), 
+                :title => msp_content_change('merge_contacts.merge_contact'), 
+                "data-width" => "800", 
+                :rel => "freshdialog", 
+                "data-target" => "#contact-mergebox", 
+                "data-template-footer" => "")) if privilege?(:manage_contacts) && !@merged_user && !user.deleted? && !(current_account.is_sandbox? || current_account.cloned_account?) && !is_guest_user %>
+        <% end %>
+
+					<%= link_to_function t('reset_password_title'), "confirm_password()" if user.active? && !user.blocked? && !current_account.freshid_integration_enabled? %>
+
+          <% if can_deactivate_user and !(current_account.is_sandbox? || current_account.cloned_account?) %>
+            <% deactivate_container_id = helpdesk_agent? ? 'agent_others_sidebar' : 'requesters_sidebar' %>
+            <li>
+              <a id=<%= deactivate_container_id %> href="#" data-width="600px" data-backdrop="static" rel="freshdialog"
+              data-target="#<%= deactivate_container_id %>_container"
+              data-submit-label="<%= helpdesk_agent? ? CustomTranslate.by_strategy('user.agent_deactivation.modal_confirm') : t('user.requester_deactivation.modal_confirm')%>" 
+              data-submit-class="<%= has_resticted_groups_or_ws ? 'btn btn-primary disabled' : 'btn btn-primary' %>"
+              data-close-label="<%= is_client_msp && helpdesk_agent? ? t('cancel') : t('plain_no') %>" data-classes="side-modal agent-actions-modal"
+              data-title="<%= helpdesk_agent? ? CustomTranslate.by_strategy("user.agent_deactivation.modal_title", username: user.name) : t('user.agent_deactivation.modal_title', username: user.name) %>">
+                <%= helpdesk_agent? ? t("user.agent_deactivation.title") : msp_content_change('contacts.deactivate_contact') %>
+              </a>
+            </li>
+            <li class="divider"></li>
+          <%end%>
+        
+        <% if !(current_account.is_sandbox? || current_account.cloned_account?) %>
+          <li class="disabled"><a tabindex="-1" href="#"><%= t("user.privacy.title") %></a></li>
+          <% unless user.deleted? || current_account.analytics_disabled? %>
+            <% if user.analytics_disabled? %>
+              <li>
+                <form id="opt_in_for_analytics" action="<%= helpdesk_agent? ? toggle_opt_out_of_analytics_agent_path(user.agent) : toggle_opt_out_of_analytics_itil_requester_path(user) %>" method="post">
+                  <a href="#" onclick="document.getElementById('opt_in_for_analytics').submit();"><%= t('user.privacy.opt_in_for_analytics') %></a>
+                </form>
+              </li>
+            <% else  %>
+              <li><%= link_to(content_tag(:span, t("user.privacy.opt_out_modal.title")), 
+                      helpdesk_agent? ? toggle_opt_out_of_analytics_agent_path(user.agent) : toggle_opt_out_of_analytics_itil_requester_path(user),
+                      :"data-submit_label" => t("user.privacy.opt_out_modal.confirm"),
+                      :method => 'post', 
+                      :"freshdialog-confirm" => (t("user.privacy.opt_out_modal.message", user_name: user.name)).html_safe,
+                      :"data-title" => t("user.privacy.opt_out_modal.modal_title"), 
+                      :"data-cancel_label" => t("close"), 
+                      :"data-targetid" => "optout-warning") %>
+              </li>
+            <% end %>
+          <% end %>
+          <% if user != current_user && !user.forgotten? %>
+            <li>
+              <% if helpdesk_agent? %>
+                <% if current_user.privilege?(:delete_agent, options: { ignore_if_splitup_disabled: true }) %>
+                  <a id="forget_user_sidebar" href="#" data-width="600px" data-backdrop="static" rel="freshdialog"
+                    data-target="#forget_user_sidebar_container"
+                    data-submit-label="<%=CustomTranslate.by_strategy('user.forget_user.modal_confirm')%>"
+                    data-submit-class="btn btn-primary <%= 'disabled' if has_resticted_groups_or_ws %>"
+                    data-close-label="<%= is_client_msp ? t('cancel') : t('plain_no') %>" data-classes="side-modal agent-actions-modal"
+                    data-title="<%= CustomTranslate.by_strategy("user.forget_user.modal_title", username: user.name) %>">
+                  <%= t("user.privacy.forget_label") %>
+                  </a> 
+                <% end %>
+              <% elsif privilege?(:delete_contact) %>
+                <%= link_to t("user.privacy.forget_label"), '#',
+                  :"data-target" => "#forget-warning", 
+                  :"data-backdrop" => "static",
+                  :"data-reset-on-close" => "false", 
+                  :"data-submit-label" => t("user.privacy.forget_modal.confirm"),
+                  :"data-close-label" => t("close"),
+                  :"data-classes" => "itil_new_dialog",
+                  :"data-submit-class" => has_resticted_groups_or_ws ? 'btn btn-primary disabled' : 'btn btn-primary',
+                  :rel => "freshdialog" %>
+              <% end %>
+            </li>
+          <% end %>
+        <% end %>
+      </ul>
+      
+      <% if helpdesk_agent? %>
+        <%= render :partial => "itil/privacy/forget_user", :locals => {
+          forget_user_path: forget_agent_path(user.agent),
+          forgot_user: user,
+          for_agent: false,
+          show_restricted_info: show_restricted_info,
+          show_restricted_ws_info: show_restricted_ws_info,
+          only_leader_groups: only_leader_groups } %>
+      <% else %>
+        <%= render :partial => "itil/privacy/forget_user", :locals => {
+          forget_user_path: forget_itil_requester_path(user),
+          forgot_user: user,
+          for_agent: false } %>
+      <% end %>
+    <% end %>
+  </div>
+</div>
+<div class="clear"></div>
+
+<% if requester? %>
+<script type="text/javascript">
+  jQuery(document).ready(function($){
+		var convertToBusinessAgent = function() {
+			var trigger = $('#hiddenTrigger');
+			trigger && hiddenTrigger.click();
+		};
+
+		jQuery('#convertBusinessAgent').on('click', function() {
+      <%# TODO [CLEANUP_CLASSIC_UI]: Remove width from the modal config below %>
+			ItilUtil.createConfirmModal({
+				"title": "<%= t('contacts.convert_business_agent_title') %>",
+				"submit_label"  : "<%= t('js_translations.proceed') %>",
+				"close_label"   : "<%= t('js_translations.cancel') %>",
+				"content"       : "<%= t('contacts.convert_business_agent_warning', user_name: @user.name).html_safe %><a id='hiddenTrigger' rel='nofollow' data-method='put' href='<%= make_agent_itil_requester_path(id: @user.id, license_type: :business_agent) %>'> </a>",
+				"width"     	  : "515px",
+        "classes": 'modal-medium',
+				"confirmCallback": convertToBusinessAgent
+			});
+		});
+	})
+</script>
+<% end %>

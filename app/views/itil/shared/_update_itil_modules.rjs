@@ -1,0 +1,32 @@
+page.replace_html "due-by-element-parent", :partial => "#{mod}_summary", :locals => {:item => @item}
+page << "jQuery('#due-by-element-parent').show('highlight',3000);"
+statuses = mod.eql?("change".freeze) ? @item.get_status_list(mod) : Itil::Status.fetch_itil_statuses(current_account, mod, @item)
+analysis_partial = "analysis_options"
+if mod.eql?("change".freeze)
+  types = Itil::ChangeTypeUtils.type_list(@item)
+  analysis_partial = "change_analysis_options" 
+  show_chevron = @item.state_flow_id.present?
+  page << "jQuery('#change-chevron').attr('class', #{show_chevron} ? 'show' : 'hide')"
+  page.replace_html "change-chevron", :partial => "/itil/templates/change_chevron", :locals => {:isUpdate => true} if show_chevron
+  page << "jQuery('#custom_ticket_form .disabled,#edit_sideBarForm .disabled,#custom_ticket_form :disabled').prop('disabled', false).removeClass('disabled')"
+  page << "jQuery('#edit_sidebar_container .disabled .redactor_editor').attr('contenteditable', true);"
+  page << "jQuery('span.clear_date_time').addClass('active');"
+  page << "jQuery('#itil_add_cab').hide();" if @item.approval_locked? or !edit_privilege?(@item)
+  page << "delete window.mandatory_planning_fields"
+  page << (render :partial => "/itil/templates/field_disable") if @item.freeze_enabled?
+  page << "jQuery('#itil_change_change_type').html('#{ escape_javascript options_for_select(types, @item.change_type).html_safe }').select2({minimumResultsForSearch: 10});"
+  page << "jQuery('#add_review').addClass('hide')" unless edit_privilege?(@item)
+end
+# to handle cases where an item in a group with edit privileges is updated by changing a group to a group with only view privileges
+unless edit_privilege?(@item)
+  page << "jQuery('#custom_ticket_form').find(':input').attr('disabled', 'disabled');jQuery('.clear_date_time.active').removeClass('active');jQuery('.button-container').addClass('hide');"
+  page << "jQuery('.edit_sidebar_icon').addClass('hide')"
+  page.replace_html "solutions", :partial => "itil/problems/resolution/solution" if mod.eql?("problem")
+  page.replace_html "#{mod}-info", :partial => "#{mod}_info", :locals => { item: @item }
+  page.replace_html "itil_analysis_options", :partial => "itil/shared/analysis/#{analysis_partial}", :locals => { :mod => mod.pluralize }
+  page.replace_html "#{mod}-tab-list", :partial => "#{mod}_tab_list"
+end
+page << "jQuery('#itil_#{mod}_status').html('#{ escape_javascript options_for_select(statuses, @item.send("#{mod}_status").status_id).html_safe }').select2({minimumResultsForSearch: 10});"
+show_close = (mod.eql?("change") && !@item.closed? && (!@item.state_flow_id.present? || (@item.state_flow_id.present? && @item.possible_states.include?(Itil::ChangeConstants::CLOSED))))
+page << "jQuery('.status_check').attr('class', 'status_check '+(#{show_close} ? 'show' : 'hide'))" if mod.eql?("change")
+show_ajax_flash(page)

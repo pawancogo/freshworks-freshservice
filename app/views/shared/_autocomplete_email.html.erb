@@ -1,0 +1,112 @@
+<% cannot_add_requester = current_account.agent_cannot_add_requester? %>
+
+<script type="text/javascript" charset="utf-8">
+  var _default_departments = null;
+  function lookup(searchString, callback) { 
+    new Ajax.Request('<%= url %>?q='+encodeURIComponent(getSearchText(searchString).trim()),
+                        {
+                          method:'GET',
+                          onSuccess:  function(response) {
+                                        var choices = $A();
+                                        var action = "<%= params[:action]%>";
+                                        response.responseJSON.results
+                                          .each(function(item){
+                                            choices.push(item.details);
+                                          });
+                                          if(<%= cannot_add_requester %>){
+                                            jQuery("#<%=object_name%>_email").data('suggestedRequester', response.responseJSON.results);
+                                            if(choices.length === 0) {
+                                              choices.push("<%= t('no_results') %>");
+                                            }
+                                          }
+                                        if (_default_departments === null)
+                                          _default_departments = jQuery("#<%=object_name%>_department_id").html();
+
+                                        _partial_list = jQuery("#<%=object_name%>_email").data("partialRequesterList") || []
+
+                                        jQuery("#<%=object_name%>_email")
+                                          .data("partialRequesterList",
+                                              _partial_list.concat(response.responseJSON.results))
+                                        
+                                        if (<%= !department_search %>){
+                                          jQuery("#<%=object_name%>_department_id").select2("val", 0);
+                                          if (_default_departments !== null){
+                                            jQuery("#<%=object_name%>_department_id").html(_default_departments);
+                                            jQuery("#<%=object_name%>_department_id").select2({minimumResultsForSearch: 10})
+                                          }
+                                        }
+                                        else if(/^(new|create)/.test(action)){
+                                          jQuery("#<%=object_name%>_department_id").select2("data", {id: "", name: ""});
+                                        }
+                                        callback(choices);
+                                      }
+                               });
+
+  }
+  function getSearchText(searchText) {
+    if(searchText.indexOf('<') >= 0) {
+      return searchText.match(/\<(.*)\>/) ? searchText.match(/\<(.*)\>/)[1] : searchText;
+    } else {
+      return searchText;
+    }
+  }
+  var cachedBackend = new Autocompleter.Cache(lookup, {choices: 20});
+  var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+</script>
+<% if @item.not_editable? %>
+  <%= text_field object_name, :email, :value => (@item.requester_info), :disabled => true %> <!-- changed :twitter_id to :email for ITIL. In case of child SR, requester will be system-->
+  <%= hidden_field object_name, :requester_id, :value => (@item.requester_id) %>
+<% else %>
+  <%= text_field object_name, :email, :value => (@item.requester_info), placeholder: placeholder, :class => "required #{ cannot_add_requester ? 'onlySuggestedRequester' : 'requester' }", "data-requester-check" => false, "data-current-user" => "", "data-initial-requester" => @item.requester_info, "data-initial-requesterid" => @item.requester_id, "data-domhelper-name" => field && field.field_name%>
+<% end %>
+<div id="<%=object_name%>_email_choices" class="autocomplete"></div>
+<script type="text/javascript" charset="utf-8">
+  var action = "<%= params[:action]%>"; // Added for Freshservice
+  window.req_email_auto = new Autocompleter.Json("<%=object_name%>_email", "<%=object_name%>_email_choices", cachedLookup, {
+    afterUpdateElement: function(element, choice){
+      if(<%= cannot_add_requester %>) {
+        var selectedChoiceText = jQuery(choice).text();
+        if(ItilUtil.REGEX_REQUESTER_EMAIL.test(selectedChoiceText)) {
+          jQuery("#<%=object_name%>_email").val(selectedChoiceText);
+        }
+        jQuery("#<%=object_name%>_email-error").remove();
+        jQuery("form").validate().element("#<%=object_name%>_email");
+      }
+      _partial_list = jQuery("#<%=object_name%>_email").data("partialRequesterList")
+      _partial_list.each(function(item){
+        if(element.value == item.details){
+          jQuery("#<%=object_name%>_requester_id").val(item.id).trigger("change");
+          jQuery("#<%=object_name%>_email").blur().focus();
+          if(jQuery("#<%=object_name%>_department_id").length > 0 && !window.isRequestType(jQuery("#<%=object_name%>_ticket_type").val())){
+            if(/^(new|create|apply_template)/.test(action)){
+              if(<%= department_search %>) {
+                populate_department_autocomplete(item.id, "<%= object_name %>")
+              }
+              else {
+                populate_department(item.id, "<%=object_name%>"); 
+              }
+            }
+          } // Added for department field in Freshservice
+        }
+      });
+    }
+  });
+  if(<%= cannot_add_requester %>) {
+    jQuery("#<%=object_name%>_email").data({
+      "requester": "<%= @item.requester_info %>",
+      "cachedRequester": cachedBackend.cache._object,
+      "suggestedRequester": [],
+      "mspEnabled": <%= msp_enabled? %>,
+      "canNotAddRequester": <%= cannot_add_requester %>
+    });
+  }
+  jQuery("#<%=object_name%>_email").bind("keyup", function(){
+    jQuery(this).data("requesterCheck", false);
+  });
+
+  jQuery(document).on("click","#add_requester_btn_proxy", function(ev){
+    ev.preventDefault();
+    jQuery('#add_requester_btn').trigger("click");
+});
+
+</script>

@@ -1,0 +1,1 @@
+//= require frameworks/jquery.ghost.js

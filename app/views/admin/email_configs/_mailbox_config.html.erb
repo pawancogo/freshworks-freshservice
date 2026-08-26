@@ -1,0 +1,183 @@
+<%= javascript_tag do %>
+  jQuery(document).ready(function(){
+
+    if(jQuery("#errorExplanation").is(":visible")){
+        jQuery("#Sidebar").css("margin-top", (jQuery(".email-config").offset().top/3) + 8);
+    }
+
+    jQuery(window).bind("mousewheel",function(event){
+      var ele = jQuery("div#sticky_header.tkt-details-sticky.collapsed + div:empty");
+      if(ele.length){
+        ele.css("height", "10px");
+      }
+      if (event.originalEvent.wheelDelta <= 0){
+        jQuery("#Sidebar .lead.about").css("padding-top", "40px")
+      }else{
+        jQuery("#Sidebar .lead.about").css("padding-top", "48px")
+      }
+    });
+
+    jQuery("#EnableMailbox")
+      .bind("change", function(ev){
+        if(this.checked){
+          jQuery("#CustomMailbox").slideDown(200);
+          jQuery("#FreshdeskMailbox").slideUp(200);
+          if(jQuery(".domain-icon.disabled").length == 0){
+            jQuery("#email_config_submit").addClass("disabled");
+          }  
+        }else{
+          jQuery("#CustomMailbox").slideUp(200);
+        }
+      })
+      .trigger("change");
+
+    jQuery("#DisableMailbox")
+      .bind("change", function(ev){
+        if(this.checked){
+          jQuery("#FreshdeskMailbox").slideDown(200);
+          jQuery("#CustomMailbox").slideUp(200);
+          jQuery("#email_config_submit").removeClass("disabled");
+        }else{
+          jQuery("#FreshdeskMailbox").slideUp(200);
+        }
+      })
+      .trigger("change");
+
+    jQuery("#CustomMailbox input[name*='email_config[imap_mailbox_attributes][_destroy]']").on("change", function(ev){
+      email_config.mailbox_class_name = "#CustomMailbox";
+      var oauth_element = jQuery(email_config.getElementQueryData(" .domain-icon.disabled"));
+      if(oauth_element.length > 0 && oauth_element.attr("id") != "other"){
+        email_config.initiateOauth(oauth_element[0]);
+      }
+      email_config.hideIncomingMailBoxSettings();
+      if(jQuery("#CustomMailbox #EnableOutgoing").is(":checked")){
+        jQuery("#CustomMailbox #deleteFromServer, #CustomMailbox #warning_for_reading_old_email").hide();
+      }else{
+        jQuery("#CustomMailbox #deleteFromServer, #CustomMailbox #warning_for_reading_old_email").show();
+      }
+    });
+
+    jQuery("#reply_to_id")
+      .bind("change keyup", 
+        function(ev){
+          reply_email = this.value;
+          if(this.value != ''){
+            reply_email = construct_reply_url(this.value, "<%= current_account.full_domain %>");
+          }
+          jQuery("#div_reply_email").text(reply_email);
+          jQuery("#hidden_reply_to").val(reply_email);
+          jQuery("input[rel=username]").val(this.value);
+          jQuery("#email_config_smtp_mailbox_attributes_user_name").trigger("change");
+      })        
+
+      if(<%= @smtp_mailbox.present? && @smtp_mailbox.new_record? %>) jQuery("#reply_to_id").trigger("change");
+
+  });
+
+  mailbox_form = jQuery('<%= mailbox_form_id %>');
+  
+  mailbox_form.bind('submit', function(){
+    if(jQuery("#DisableMailbox").is(':checked')) {
+      var input = jQuery("<input>")
+                     .attr("type", "hidden")
+                     .attr("name", "email_config[imap_mailbox_attributes][_destroy]").val("1");
+      mailbox_form.append(jQuery(input));
+    }
+
+    requireDomain();
+  });
+
+  mailbox_form.validate({
+    submitHandler: function(form){
+      if (jQuery("#EnableMailbox").is(':checked')){
+
+        if(mailbox_form.attr('id') === "editEmailConfigForm"){
+          mailbox_form.find("[name=_method]").val("post");
+        }
+
+        jQuery.ajax({
+          url: '/admin/email_configs/validate_mailbox_details',
+          type: 'POST',
+          data: mailbox_form.serialize(),
+          beforeSend: function(){
+            mailbox_form.find("input[type=submit]").attr("disabled", "disabled");
+            mailbox_form.find("input[type=submit]").val("<%= t('mailbox.verifying_mailbox_input') %>");
+          },
+          success: function(data){
+            if(data.success){
+              mailbox_form.find("input[type=submit]").val("<%= t('saving_draft') %>");
+              if(typeof data.imap_user_name !== 'undefined') {
+                mailbox_form.find("input#email_config_imap_mailbox_attributes_user_name").val(data.imap_user_name);
+              }
+              if(typeof data.smtp_user_name !== 'undefined') {
+                mailbox_form.find("input#email_config_smtp_mailbox_attributes_user_name").val(data.smtp_user_name);
+              }
+              
+              // Add is_shared_mailbox parameter if conditions are met
+              // Remove existing input if present to avoid duplicates
+              mailbox_form.find("input[name='is_shared_mailbox']").remove();
+              var serverName = mailbox_form.find("[name='email_config[smtp_mailbox_attributes][server_name]']").val()
+              if(data.is_shared_mailbox === true && serverName === '<%= MailboxConstants::MS_GRAPH_URL %>') {
+                var sharedMailboxInput = jQuery("<input>")
+                  .attr("type", "hidden")
+                  .attr("name", "is_shared_mailbox")
+                  .val("true");
+                mailbox_form.append(sharedMailboxInput);
+              }
+              
+              form.submit();
+            }
+            else{
+              mailbox_form.find("input[type=submit]").removeAttr("disabled");
+              mailbox_form.find("input[type=submit]").val("<%= t('save') %>");
+               
+              //remove if already exists
+              jQuery('#smtp-mailbox-error-alert, #imap-mailbox-error-alert').hide();
+
+              if(<%= current_account.custom_mailbox_enhancements? %>) {
+                if(data.smtp_error) {
+                  email_config.smtp_error = data.smtp_error;
+                  jQuery("#smtp-mailbox-error-alert .alert-error-text").html(I18n.t(`js_translations.mailbox.mailbox_errors.${data.smtp_error}.title`, {serverType: 'SMTP'}));
+                  jQuery('#smtp-mailbox-error-alert').show();
+                }
+                if(data.imap_error) {
+                  email_config.imap_error = data.imap_error;
+                  jQuery("#imap-mailbox-error-alert .alert-error-text").html(I18n.t(`js_translations.mailbox.mailbox_errors.${data.imap_error}.title`, {serverType: 'IMAP'}));
+                  jQuery('#imap-mailbox-error-alert').show();
+                }
+              }else{
+                toastr.error(data.msg);
+                jQuery(document).scrollTop(0);
+              }
+            }
+          }
+        });
+        if(mailbox_form.attr('id') === "editEmailConfigForm"){
+          mailbox_form.find("[name=_method]").val("put");
+        }
+      }
+      else{
+        form.submit();
+      }
+    }
+  });
+
+	jQuery('#CustomMailbox input:text, #CustomMailbox input:password').each(function(e) {
+    jQuery(this).rules('add', {
+        required: {
+            depends: function(element) {
+                return (jQuery("#CustomMailbox").css("display") != "none")
+            }
+        }
+    });
+	});
+
+  function requireDomain(){
+    smtp_domain = jQuery("#email_config_smtp_mailbox_attributes_domain");
+    if(smtp_domain.val() == "") {
+      smtp_domain.addClass("required");
+      smtp_domain.parent().parent().slideDown(300);
+    }
+  }
+
+<% end %>

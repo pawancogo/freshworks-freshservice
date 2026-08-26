@@ -1,0 +1,64 @@
+name: Non-en pirate lang module_names presence validator
+# Author: "Seetharaman Chandramouli <seetharaman.chandramouli@freshworks.com>"
+# Description: "The pirate language feature is only supported in English, 
+# hence the presence of the module names key at the root level (for example, fr.module_names, de.module_names) 
+# in non-en yml files will cause problems with translation. The same will be verified by this GH action."
+# Confluence link: https://confluence.freshworks.com/display/FRES/Non-en+pirate+lang+module_names+presence+validator#
+
+on:
+  pull_request:
+    paths:
+      - "config/locales/*.yml"
+      - "!config/locales/en.yml"
+      - "!config/locales/alpha.yml"
+    branches:
+      - prestaging
+
+jobs:
+  validate:
+    runs-on: [self-hosted, Linux]
+
+    steps:
+    - uses: actions/checkout@v3.5.0
+      with: 
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Collect non-en locale file changes
+      id: validate_lang_files
+      run: |
+        git fetch --no-tags --prune --depth=1 origin prestaging
+        files=$(git diff origin/prestaging --name-only --diff-filter='ACMR' | grep 'config/locales/.*\.yml$')
+        languages_files=("")
+        for file in $files; do 
+          echo $file
+          lang="$(echo $file | grep -P '(?<=config\/locales\/).*(?=\.yml)' -o)"
+          if [ "$lang" != "en" ] && [ "$lang" != "alpha" ]
+          then
+            languages_files+=($file)
+          fi
+        done
+        echo ::set-output name=non_en_locale_files::${languages_files[@]}
+
+    - name: Get root-level '*.module_names'
+      uses: freshactions/yq@master
+      id: module_names
+      with:
+        cmd: cat ${{ steps.validate_lang_files.outputs.non_en_locale_files }} | yq e '.*.module_names'
+
+    - name: Validate '*.module_names' presence
+      run: |
+        module_names=(${{ steps.module_names.outputs.result }})
+        files=(${{ steps.validate_lang_files.outputs.non_en_locale_files }})
+        null_count="$(echo ${module_names[@]} | grep  -o -i null | wc -l)"
+        file_count="$(echo ${files[@]} | grep  -o -i yml | wc -l)"
+        if [ $file_count -gt 0 ] && [ $null_count != $file_count ]
+        then
+          echo "Please remove the '*.module_names' root level key, from these suspected files :"
+          for i in "${!files[@]}"; do 
+            echo "${files[$i]}"
+          done
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Seetharaman Chandramouli for queries.\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/pages/viewpage.action?pageId=525400039\033[0m\n"
+          exit 1
+        fi

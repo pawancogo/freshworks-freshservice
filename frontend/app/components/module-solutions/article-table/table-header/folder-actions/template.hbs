@@ -1,0 +1,169 @@
+<div class="articles-relationship-actions">
+	<ModuleSolutions::ArticleTable::TableHeader::ArticleStatusFilter />
+	<BasicDropdown
+		@class="folder-actions {{if this.isFolderReorderVisible "wide"}}"
+		@horizontalPosition = "right"
+		@renderInPlace      = {{true}}
+		data-test-id        = "folder-options" as |dropdown|>
+
+		<dropdown.trigger>
+			<button class="btn btn-icon" aria-label={{t "fs.common.more"}} type="button" {{did-update this.udpateDeletFolderProperties @this.model.name}}>
+				{{svg-jar "more-dots-filled" class="dropdown-more-vertical" }}
+			</button>
+		</dropdown.trigger>
+
+		<dropdown.content>
+			{{! template-lint-disable link-href-attributes no-invalid-interactive}}
+			<ul>
+				{{#unless @model.defaultFolder}}
+					{{#if (and this.solutions.agentHasPermission (hasabilities "manage_solutions"))}}
+						<li>
+							<a
+								class        = "basic-dropdown-item"
+								role         = "button"
+								data-test-id = "folder-edit-button"
+								{{on "click" (fn (mut this.editFolderModal) true) }}>
+								{{ t "fs.solutions.actions.update.folder" }}
+							</a>
+						</li>
+						{{#if this.solutions.isDefaultLanguage}}
+							<li class="nowrap">
+								{{#if this.hasDataRecovery}}
+									<a
+										class        = "basic-dropdown-item"
+										role         = "button"
+										data-test-id = "folder-move-to-trash-button"
+										{{on "click" (fn (mut this.moveFolderToTrashModal) true)}}>
+										{{ t "fs.solutions.trash.move_to_trash.folder_title" }}
+									</a>
+								{{else}}
+									<a
+										class        = "basic-dropdown-item"
+										role         = "button"
+										data-test-id = "folder-delete-button"
+										{{on "click" (fn (mut this.deleteFolderModal) true)}}>
+										{{ t "fs.solutions.actions.delete.folder" }}
+									</a>
+								{{/if}}
+							</li>
+						{{/if}}
+						{{#if this.isFolderReorderVisible}}
+							<li>
+								<a
+									class        = "basic-dropdown-item"
+									role         = "button"
+									data-test-id = "folder-reorder-link"
+									{{on "click" (fn this.openReorderModal "folder")}}>
+									{{t "fs.solutions.folder.reorder"}}
+								</a>
+							</li>
+						{{/if}}
+						{{#if this.isArticleReorderVisible}}
+							<li>
+								<a
+									class        = "basic-dropdown-item"
+									role         = "button"
+									data-test-id = "article-reorder-link"
+									{{on "click" (fn this.openReorderModal "article")}}>
+									{{ t "fs.solutions.article.reorder" }}
+								</a>
+							</li>
+						{{/if}}
+					{{/if}}
+				{{/unless}}
+				<li>
+					<UiComponents::TippyTooltip @text={{t "fs.solutions.view_on_portal_disabled"}} @disabled={{not this.disablePortalLink}}>
+						{{#if this.disablePortalLink}}
+							<span class="basic-dropdown-item disabled" aria-label={{t "fs.solutions.view_on_portal_disabled"}}>
+								{{t "fs.solutions.view_on_portal"}}
+							</span>
+						{{else}}
+							<a class = "basic-dropdown-item"
+								role = "button"
+								data-test-id = "portal-folder-link"
+								href = {{this.folderLink}}
+								rel = "noopener noreferrer"
+								target = "_blank">
+								{{ t "fs.solutions.view_on_portal" }}
+							</a>
+						{{/if}}
+					</UiComponents::TippyTooltip>
+				</li>
+			</ul>
+		</dropdown.content>
+
+	</BasicDropdown>
+</div>
+
+{{#if this.editFolderModal}}
+	<ModuleSolutions::FolderForm
+		@editAction  = {{true}}
+		@editFolder  = {{this.model}}
+		@workspaceListItems = {{@workspaceListItems}}
+		@toggleModal = {{this.editFolderModal}}
+		@updateModal = {{this.updateModal}} />
+{{/if}}
+
+{{#if this.deleteFolderModal}}
+	<UiComponents::UiModal
+		@toggleModal               = {{this.deleteFolderModal}}
+		@submitAction              = {{ perform this.deleteFolder @model this.deleteFolderModel }}
+		@defaultModal              = {{false}}
+		@submitText                = {{t "fs.form.button.delete"}}
+		@closeAction               = {{fn this.cancelAction this.deleteFolderModel true}}
+		@submitButtonClassBindings = "btn-danger"
+		@modalClassBindings        = "folder-delete-confirm-modal" as |modal|>
+
+		<modal.header>
+			<h3 class="title">{{t "fs.common.delete_confirmation" module=(t "fs.common.folder")}}</h3>
+		</modal.header>
+
+		<modal.body>
+
+			<div class="ember-alert ember-alert-warning">
+				{{svg-jar "alert"}}
+				<p>{{t "fs.form.delete_warning"}}</p>
+			</div>
+
+			<p>{{t "fs.solutions.actions.delete.confirm" module=(t "fs.common.folder")}}</p>
+
+			<div class="ember-form">
+				<div class="folder-name-validation form-wrapper">
+					<div data-test-field-name="delete-folder-confirm-input" class="form-field {{ if this.deleteFolderModel.hasErrors "form-field--has-errors" "" }}">
+						<Input
+							id           = "delete-folder-text"
+							@type        = "text"
+							name         = "confirmFolderName"
+							placeholder  = {{this.deleteFolderModel.folderName}}
+							autocomplete = "off"
+							@value       = {{this.deleteFolderModel.confirmFolderName}} />
+
+						{{#if this.deleteFolderModel.hasErrors}}
+							<p class="form-field--errors">{{this.deleteFolderModel.validations.attrs.confirmFolderName.messages}}</p>
+						{{/if}}
+					</div>
+				</div>
+			</div>
+
+		</modal.body>
+		<modal.footer />
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.moveFolderToTrashModal}}
+	<ModuleSolutions::ArticleTable::TableHeader::MoveToTrashConfirmModal
+		@type="folder"
+		@model={{@model}}
+		@toggleModal={{this.moveFolderToTrashModal}}
+		@afterTrash={{this.afterMoveToTrash}}
+	/>
+{{/if}}
+
+{{#if this.reorderModal}}
+	<ModuleSolutions::ArticleFolderReorder
+		@toggleModal      = {{this.reorderModal}}
+		@folderModel      = {{@model}}
+		@reorderModelName = {{this.reorderModelName}}
+		@isArticleModal   = {{this.isArticleModal}}
+		@updateModal      = {{this.updateModal}} />
+{{/if}}

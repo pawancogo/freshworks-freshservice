@@ -1,0 +1,142 @@
+name: Pricing
+on: 
+    pull_request:
+        paths:
+            - "app/models/subscription.rb" 
+            - "app/models/itil/itil_subscription.rb"
+            - "app/models/account/constants.rb"
+            - "app/models/subscription/itil_subscription.rb"
+            - "lib/audit_log/transformers/subscription.rb"
+            - "app/controllers/subsciptions_controller.rb"
+            - "app/controllers/itil/subscriptions_controller.rb"
+            - "app/controllers/concerns/subscription_addon_concern.rb"
+            - "lib/account_cancel_methods.rb"
+            - "lib/drop_feature_data_methods.rb"
+            - "app/workers/destroy_feature_data.rb"
+            - "app/models/helpdesk/subscription.rb"       
+            - "app/mailers/subscription_notifier.rb"        
+            - "app/workers/account/downgrade_request_validator.rb"
+            - "app/controllers/billing/**"
+            - "components/billing/**"
+            - "lib/billing/**"
+            - "lib/saas/**"
+            - "app/models/features/**"
+            - "app/views/subscriptions/**"
+            - "app/models/subscription/**"
+            - "app/workers/subscription/**"
+    workflow_call:
+    
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+  LATEST_COMMIT: ${{ github.event.pull_request.head.sha }}
+  OWNER: ${{ github.repository_owner }}
+  REPO: ${{ github.event.repository.name }}
+  PR_NO: ${{ github.event.pull_request.number }}
+  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+  PRICING_REVIEWERS: '["bpadmanaban_fwinc", "srraju_fwinc", "asubbarayan_fwinc"]'
+  PRICING_FILES_AND_FOLDERS: app/controllers/billing components/billing lib/billing lib/saas app/models/features app/views/subscriptions app/models/subscription app/workers/subscription app/models/subscription.rb app/models/itil/itil_subscription.rb app/models/account/constants.rb app/models/subscription/itil_subscription.rb lib/audit_log/transformers/subscription.rb app/controllers/subsciptions_controller.rb app/controllers/itil/subscriptions_controller.rb app/controllers/concerns/subscription_addon_concern.rb lib/account_cancel_methods.rb lib/drop_feature_data_methods.rb app/workers/destroy_feature_data.rb app/models/helpdesk/subscription.rb app/mailers/subscription_notifier.rb app/workers/account/downgrade_request_validator.rb
+
+concurrency:
+  group: Pricing-Review-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+    Request-Review:
+        if: github.event.pull_request.draft == false
+        runs-on: [fs-shared]
+        steps:
+            # Checkout the code from the repository
+            - name: Checkout code
+              uses: actions/checkout@v3.5.0
+              with:
+                ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+                fetch-depth: 200
+
+            # Fetch the target branch
+            - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+            # Fetch the base branch
+            - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+            # Check for non-synchronized actions if event is pull_request
+            - name: Check for non-synchronized actions
+              if: ${{ github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review' || github.event.action == 'unlocked' }}
+              id: verify_total_file_changes
+              run: |
+                files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH... -- $PRICING_FILES_AND_FOLDERS)
+                if [ -n "$files" ]; then
+                    echo "pricing_files_present=$pricing_files_present" >> $GITHUB_OUTPUT
+                fi 
+
+            # Check for synchronized actions if event is pull_request
+            - name: Check for synchronized actions
+              if: ${{ github.event.action == 'synchronize' }}
+              id: verify_commit_changes
+              run: |
+                files=$(git --no-pager show --name-only --pretty="" --diff-filter='ACMDR' --diff-merges=r $LATEST_COMMIT -- $PRICING_FILES_AND_FOLDERS)
+                echo $files
+                if [ -n "$files" ]; then
+                    echo "pricing_files_present=true" >> $GITHUB_OUTPUT
+                fi 
+
+            # Set output for pricing
+            - name: Set Pricing Output
+              id: set_output_for_pricing
+              run: |
+                echo "${{ steps.verify_total_file_changes.outputs.pricing_files_present }}"
+                echo "${{ steps.verify_commit_changes.outputs.pricing_files_present }}"
+                if [[ -n "${{ steps.verify_total_file_changes.outputs.pricing_files_present }}" || -n "${{ steps.verify_commit_changes.outputs.pricing_files_present }}" ]]; then
+                    echo "pricing_files_present=true" >> $GITHUB_OUTPUT
+                fi
+
+            # Check whether PR Author is also a lead reviewer, if event is pull_request
+            - name: Check whether PR Author is also a lead reviewer
+              if: ${{ steps.set_output_for_pricing.outputs.pricing_files_present == 'true' }}
+              id: reviewers_to_request
+              uses: actions/github-script@v7
+              with:
+                script: |
+                    const leadReviewers = ${{ env.PRICING_REVIEWERS }};
+                    const isLeadReviewer = leadReviewers.includes("${{ env.PR_AUTHOR }}");
+                    console.log(isLeadReviewer);
+                    let reviewersList = leadReviewers;
+                    if (isLeadReviewer) {
+                    reviewersList = reviewers.filter(reviewer => reviewer !== '${{ env.PR_AUTHOR }}');
+                    }
+                    return JSON.stringify(reviewersList);
+
+            # Request pricing reviewers if event is pull_request
+            - name: Request Pricing Reviewers
+              if: ${{ steps.set_output_for_pricing.outputs.pricing_files_present == 'true' }}
+              uses: freshdesk/fs_git_workflows_helper/.github/actions/request_reviewers@main
+              with:
+                github_token: ${{ env.GITHUB_TOKEN }} 
+                reviewers: ${{ steps.reviewers_to_request.outputs.result }}
+                github_owner: ${{ env.OWNER }} 
+                github_repo:  ${{ env.REPO }}
+                pr_no:        ${{ env.PR_NO }}
+
+            # Get the list of approvers
+            - name: Get Approvers List
+              id: approvers_list
+              uses: freshdesk/fs_git_workflows_helper/.github/actions/get_approvers@main
+              with:
+                github_token: ${{ env.GITHUB_TOKEN }} 
+                github_owner: ${{ env.OWNER }} 
+                github_repo:  ${{ env.REPO }}
+                pr_no:        ${{ env.PR_NO }}
+
+            # Verify Required reviewers have approved
+            - name: Verify Required reviewers have approved.
+              id: approval_status
+              uses: ./.github/actions/approval-validation
+              with:
+                module: "Pricing"
+                latest_commit: ${{ env.LATEST_COMMIT }}
+                run_id: ${{ github.run_id }}
+                owner: ${{ env.OWNER }}
+                repo: ${{ env.REPO }}
+                github_token: ${{ env.GITHUB_TOKEN }}
+                required_reviewers: ${{ toJson(env.PRICING_REVIEWERS) }}
+                current_approvers: ${{ steps.approvers_list.outputs.current_approvers }}

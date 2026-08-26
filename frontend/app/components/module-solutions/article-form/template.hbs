@@ -1,0 +1,221 @@
+<div
+	class="module-solutions
+		{{if @editAction 'edit-article-form-page' 'new-article-form-page'}}
+		{{if this.isSAGenerationAllowed 'sa-generation-enabled'}}
+		{{if this.isEmptyArticle 'empty-article'}}
+		{{if this.isEditorDisabled 'disable-editor'}}"
+>
+	{{#if @editAction}}
+		<ModuleSolutions::Shared::WsSetupProgress />
+	{{/if}}
+	<AppLayout::PageWrapper data-test-id="article-form" as |section|>
+		<section.title>
+			<EmberWormhole @to="header-page-title-container">
+				{{#if this.currentAccount.isSolutionFolderHierarchyAllowed}}
+					<UiComponents::LongBreadcrumbs
+						@breadcrumbs         = {{this.breadcrumbs}}
+						@showFirstBreadcrumb = {{true}}
+						@breadcrumbClass     = "breadcrumb"
+						@allPathsLoaded      = {{false}}
+						@forceShow           = {{true}}
+					/>
+				{{else}}
+					<UiComponents::LongBreadcrumbs
+						@breadcrumbs         = {{this.normalBreadcrumbs}}
+						@showFirstBreadcrumb = {{true}}
+						@breadcrumbClass     = "breadcrumb"
+						@allPathsLoaded      = {{false}}
+						@forceShow           = {{false}}
+					/>
+				{{/if}}
+			</EmberWormhole>
+
+			{{#if (has-temp-feature "mee_kbase_author_collab")}}
+				<ModuleSolutions::AuthorCollaboration @articleId={{@model.article.id}} />
+			{{/if}}
+
+			<div class="form-buttons-wrapper">
+				<div id="article-form-buttons"></div>
+			</div>
+			{{#if this.isSAGenerationAllowed}}
+				<ModuleSolutions::ArticleGenerator
+					@isEditArticle                = {{@editAction}}
+					@isArticleEmpty               = {{this.isEmptyArticle}}
+					@articleModel                 = {{@model.article}}
+					@updateFreddyGeneratedArticle = {{this.fillFreddyGeneratedArticle}}
+					@disableEditorActions         = {{this.disableEditorActions}}
+					@promptFromQuery              = {{@prompt}}
+				/>
+			{{/if}}
+		</section.title>
+		<section.content class="page-content-with-sidebar">
+			{{#if (and this.solutions.hasMultiLingual this.showParent)}}
+				<ModuleSolutions::Shared::ShowParent
+					@model      = {{@model.parentArticle}}
+					@hideParent = {{fn this.toggleShowParent false}}
+				/>
+			{{/if}}
+
+			{{#if (or @editAction this.solutions.hasMultiLingual)}}
+				<div class="ember-alert article-status">
+					{{#if this.solutions.hasMultiLingual}}
+						<div class="current-language">
+							<div class="language-flags {{this.solutions.currentLang}}"></div>
+							<span class="language-code">{{uppercase this.solutions.currentLang}}</span>
+						</div>
+					{{/if}}
+					{{#if @editAction}}
+						<p class="{{unless this.solutions.hasMultiLingual 'remove-alert-divider'}}">
+							{{if this.isPublished (t "fs.solutions.viewing_published_article") (t "fs.solutions.viewing_draft_article")}}
+						</p>
+					{{/if}}
+
+					{{#if (and this.solutions.hasMultiLingual this.hasParent)}}
+						<button
+							type="button"
+							class="btn-link show-parent-block"
+							{{on "click" this.toggleShowParent}}
+						>
+							{{if this.showParent (t 'fs.solutions.article.hide_parent') (t 'fs.solutions.article.show_parent')}}
+						</button>
+					{{/if}}
+				</div>
+			{{/if}}
+
+			<div class="ember-form">
+				<div class="article-form form-wrapper">
+
+					<div class="text-field form-field" data-test-field-name="title">
+						<Input
+							id           = "article-title"
+							@type        = "text"
+							name         = "article[title]"
+							placeholder  = {{t "fs.solutions.article.form.title_placeholder"}}
+							autocomplete = "off"
+							disabled     = {{this.isEditorDisabled}}
+							@value       = {{@model.article.title}}
+							{{on "focusin" this.toggleBorder}}
+							{{on "focusout" this.toggleBorder}}
+						/>
+						{{#if @model.article.hasErrors}}
+							<p class="form-field--errors">{{@model.article.validations.attrs.title.messages}}</p>
+						{{/if}}
+					</div>
+
+					{{#if this.isModernEditorEnabled}}
+						<div
+							class="textarea-field form-field {{if (and @model.article.hasErrors @model.article.validations.attrs.description.isInvalid) 'form-field--has-errors'}}"
+							data-test-field-name="description"
+						>
+							<AppComponents::TinymceEditorExtended
+								@config={{this.tinyMceEditorConfig}}
+								@content={{this.tinyMceContent}}
+								@onContentChange={{this.onContentChange}}
+								@disabled={{this.isEditorDisabled}}
+								@name="description"
+								@language={{hash code=this.solutions.currentLang}}
+								@model={{@model.article}}
+								@onEditorReady={{this.onTinymceEditorInitialized}}
+							/>
+							{{#if (and @model.article.hasErrors @model.article.validations.attrs.description.isInvalid)}}
+								<p class="form-field--errors">{{@model.article.validations.attrs.description.messages}}</p>
+							{{/if}}
+						</div>
+					{{else}}
+						<FormFields::TextareaField
+							aria-disabled   = {{true}}
+							@propertyName   = "description"
+							@object         = {{@model.article}}
+							@fieldOptions   = {{this.froalaFieldOptions.fieldOptions}}
+							@onEditorInsert = {{this.onFroalaEditorInsert}}
+						/>
+					{{/if}}
+				</div>
+			</div>
+
+			<UiComponents::AttachFiles
+				data-test-id="article-form-attached-files"
+				@enableFileTypeCheck          = {{true}}
+				@cloudAttachments             = {{this.cloudAttachments}}
+				@attachments                  = {{this.attachments}}
+				@allowUpload                  = {{not this.isEditorDisabled}}
+				@onUpdate                     = {{fn this.updateAttachments @model}}
+				@onFileSelected               = {{this.onFileSelected}}
+				@onCloudFileSelected          = {{this.onCloudAttachmentSelected}}
+				@deleteCloudFile              = {{this.deleteCloudAttachment}}
+				@deleteAttachment             = {{this.deleteAttachment}}
+				@skipAttachmentDeletionFromDB = {{this.skipAttachmentDeletionFromDB}}
+				@skipCloudFileDeletionFromDB  = {{this.skipCloudAttachmentDeletionFromDB}}
+			/>
+
+		</section.content>
+		{{#if this.isEditorReady}}
+			<InteractivityBeacon />
+		{{/if}}
+		<section.sidebar>
+			{{#if (or this.loadFoldersForCategory.lastPerformed.isFinished this.loadForm)}}
+				<DynamicFormFor
+					@schema           = {{this.populatedFormSchema}}
+					@class            = "ember-form"
+					@submitButtonName = {{t "fs.form.button.save"}}
+					@cancelRoutePath  = "solutions.articles.show"
+					@model            = {{@model.article}}
+					@onFieldChange    = {{this.onFieldChange}}
+					@save             = {{perform this.dispatchAction @model.article}}
+					as |f|
+				>
+
+					{{f.drawForm}}
+
+					<EmberWormhole @to="article-form-buttons">
+
+						{{#if this.isEditOrClone}}
+							<LinkTo class="btn" data-test-id="goto-article-show-page" @route="solutions.articles.show" @model={{this.cancelLinkModelId}}>
+								{{t "fs.form.button.cancel"}}
+							</LinkTo>
+						{{else}}
+							<LinkTo
+								data-test-id = "cancel-article-create"
+								class        = "btn article-cancel-create"
+								@route       = "solutions.index.all_articles"
+								@model       = "all_articles"
+							>
+								{{t "fs.form.button.cancel"}}
+							</LinkTo>
+						{{/if}}
+
+						{{f.submit class="article-action btn btn-primary" data-test-id="article-save-button" disabled=false}}
+
+					</EmberWormhole>
+
+				</DynamicFormFor>
+			{{/if}}
+		</section.sidebar>
+
+	</AppLayout::PageWrapper>
+
+	{{#if this.versionMismatchError}}
+		<UiComponents::UiModal
+			@toggleModal               = {{this.versionMismatchError}}
+			@modalTitle                = {{t "fs.solutions.article.form.version_mismatch_title"}}
+			@submitText                = {{t "fs.common.save"}}
+			@submitAction              = {{fn this.toggleSkipVersionValidation true}}
+			@closeAction               = {{fn this.toggleSkipVersionValidation false}}
+			@confirmModal              = {{true}}
+			@closeOnOutsideClick       = {{false}}
+			@closeOnEscape             = {{false}}
+			@modalTriggerId            = "#version-mismatch-modal">
+			{{!-- template-lint-disable no-triple-curlies --}}
+			{{{this.versionMismatchMessage}}}
+			<LinkTo
+				data-test-id="goto-version-history"
+				@route="solutions.articles.versions"
+				@model={{@model.article.id}}
+				class="article-version-history"
+				target="_blank"
+				rel="noopener noreferrer">
+				{{svg-jar "open-new-tab" class="ember-svg size-12 fill-col-link"}}
+			</LinkTo>
+		</UiComponents::UiModal>
+	{{/if}}
+</div>

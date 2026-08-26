@@ -1,0 +1,182 @@
+<div {{did-update (fn this.onBoardChange @selectedBoard.id) @selectedBoard.id}}>
+	<EmberWormhole @to="header-page-title-container">
+		<div class="view-action-items kanban-view-actions-items">
+			{{#if this.isBoardModified}}
+				<ul class="view-modified-action-items" aria-label={{t "fs.kanban_board.board_actions"}}>
+					{{#if @config.boardAction.permissions.canCreateAndUpdateBoard}}
+						{{!-- update board for queryHash--}}
+						{{#if (and (compute this.showSaveBtn) this.selectedBoard.editable)}}
+							<li>
+								<UiComponents::TippyTooltip @text={{t "fs.form.button.save"}}>
+									<button
+										type					= "button"
+										aria-label		= {{t "fs.form.button.save"}}
+										class					= "btn btn-icon btn-no-bg"
+										data-test-id	=	"save-board-changes"
+										{{on "click" (perform this.updateBoard "queryHashUpdate")}}>
+										{{svg-jar "checkmark" class="ember-svg size-16"}}
+									</button>
+								</UiComponents::TippyTooltip>
+							</li>
+						{{/if}}
+
+						{{!-- save As board --}}
+						{{#unless @isModuleFieldFirstTaskRunning}}
+							<li>
+								<UiComponents::TippyTooltip @text={{t "fs.form.button.save_as"}}>
+									<button
+										type					= "button"
+										aria-haspopup	=	"dialog"
+										aria-label		= {{t "fs.form.button.save_as"}}
+										class					= "btn btn-icon btn-no-bg"
+										data-test-id	= "save-as-board"
+										{{on "click" (fn this.openModal "saveAsBoardModal")}}>
+										{{svg-jar "checkmark-dots" class="ember-svg size-14"}}
+									</button>
+								</UiComponents::TippyTooltip>
+
+								{{#if this.saveAsBoardModal}}
+									<UiComponents::UiModal
+										@closeOnOutsideClick	=	{{false}}
+										@closeOnEscape				= {{true}}
+										@toggleModal					= {{this.saveAsBoardModal}}
+										@modalTitle						= {{t "fs.form.button.save_as"}}
+										@submitText						= {{t "fs.common.save"}}
+										@showSubmit						= {{false}}
+										@defaultModal					= {{false}} 
+										@modalClassBindings		= "kanban-board-modal view-create-modal save-as-board-modal" 
+										@closeAction					= {{this.boardModalHidden}} 
+										{{did-insert (fn this.boardModalShown "saveAs")}} as |modal|>
+
+										<modal.header/>
+										<modal.body>
+											<DynamicFormFor
+												class							= "ember-form"
+												@model						= {{this.selectedBoard}}
+												@schema						= {{this.formSchema}}
+												@submitButtonName	= {{t "fs.common.save"}}
+												@save							= {{perform this.saveAsBoard}} as |f|>
+												<f.drawForm />
+												<EmberWormhole @to="save-as-board-form-footer">
+													<f.submit class="btn btn-primary save-as-board-submit" />
+												</EmberWormhole>
+
+											</DynamicFormFor>
+										</modal.body>
+										<modal.footer>
+											<div id="save-as-board-form-footer"></div>
+										</modal.footer>
+									</UiComponents::UiModal>
+								{{/if}}
+							</li>
+						{{/unless}}
+					{{/if}}
+
+					{{!-- Discard board queryHash changes --}}
+					<li>
+						<UiComponents::TippyTooltip @text={{t "fs.common.discard_changes"}}>
+							<button
+								type					=	"button"
+								aria-label		= {{t "fs.common.discard_changes"}}
+								class					= "btn btn-icon btn-no-bg cancel-view"
+								data-test-id	= "discard-board-changes"
+								id						=	"view-action-discard"
+								{{on "click" this.discardBoardChanges}}>
+								{{svg-jar "cross" class="ember-svg size-24" role="presentation"}}
+							</button>
+						</UiComponents::TippyTooltip>
+					</li>
+				</ul>
+			{{/if}}
+
+			{{!-- Edit and Delete options dropdown --}}
+			{{#if (and (not this.isBoardModified) (not (get @selectedBoard "default")) this.selectedBoard.editable )}}
+				<BasicDropdown
+					@class					=	"view-actions-dropdown kanban-actions-dropdown"
+					data-test-id		=	"board-options"
+					@onClose				=	{{this.onClose}}
+					@renderInPlace	=	{{true}} as |dropdown|>
+					<dropdown.trigger @class="btn btn-icon kanban-more-options" @ariaLabel={{t "fs.kanban_board.board_actions"}}>
+						{{svg-jar "more-dots-filled" class="ember-svg size-15" }}
+					</dropdown.trigger>
+					<dropdown.content>
+						<ul class="kanban-basic-dropdown" aria-label={{t "fs.kanban_board.board_actions"}}>
+							<li class="basic-dropdown-item">
+								<button
+									type					= "button"
+									class					= "btn-no-bg"
+									aria-haspopup	=	"dialog"
+									aria-label		= {{t "fs.common.edit"}}
+									{{on "click" (fn this.openModal "updateBoardModal")}}>
+									{{svg-jar "edit" class="ember-svg size-12"}}
+									<span class="ellipsis" title="{{t "fs.common.edit"}}">{{t "fs.common.edit"}}</span>
+								</button>
+							</li>
+							<li class="basic-dropdown-item">
+								<button
+									type					= "button"
+									class					= "btn-no-bg"
+									aria-label		= {{t "fs.common.delete"}}
+									aria-haspopup	=	"dialog"
+									{{on "click" (fn this.openModal "deleteBoardModal")}}>
+									{{svg-jar "delete"class="ember-svg size-12" }}
+									<span class="ellipsis" title="{{t "fs.common.delete"}}">{{t "fs.common.delete"}}</span>
+								</button>
+							</li>
+						</ul>
+					</dropdown.content>
+				</BasicDropdown>
+
+				{{!-- Edit board properties modal --}}
+				{{#if this.updateBoardModal}}
+					<UiComponents::UiModal
+						@closeOnEscape			= {{true}}
+						@modalClassBindings	= "kanban-board-modal view-update-modal edit-board-modal"
+						@toggleModal				= {{this.updateBoardModal}}
+						@modalTitle					= {{t "fs.kanban_board.edit_board"}}
+						@submitText					= {{t "fs.common.update"}}
+						@showSubmit					= {{false}}
+						@closeAction				= {{this.boardModalHidden}}
+						@defaultModal				= {{false}}
+						{{did-insert (fn this.boardModalShown "update")}} as |modal|>
+
+						<modal.header/>
+						<modal.body>
+							<DynamicFormFor
+								class							= "ember-form"
+								@model						= {{this.selectedBoard}}
+								@schema						= {{this.formSchema}}
+								@submitButtonName	= {{t "fs.common.update"}}
+								@save							= {{perform this.updateBoard "propertiesUpdate"}} as |f|>
+
+								<f.drawForm />
+								<EmberWormhole @to="update-board-form-footer">
+									<f.submit class="btn btn-primary board-modal-submit"/>
+								</EmberWormhole>
+
+							</DynamicFormFor>
+						</modal.body>
+						<modal.footer>
+							<div id="update-board-form-footer"></div>
+						</modal.footer>
+					</UiComponents::UiModal>
+				{{/if}}
+
+				{{!-- Delete Board Modal --}}
+
+				{{#if this.deleteBoardModal}}
+					<UiComponents::UiModal
+						@closeOnEscape							= {{true}}
+						@toggleModal								= {{this.deleteBoardModal}}
+						@submitButtonClassBindings	= "btn-danger"
+						@modalTitle									= {{t "fs.kanban_board.delete_board"}}
+						@modalClassBindings					= "kanban-board-modal delete-board-modal"
+						@submitAction								= {{perform this.deleteBoard}}
+						@submitText									= {{t "fs.common.delete"}}>
+						<p class="delete-board-warning" data-test-id="delete-board-warning">{{t (or this.deleteModalDescription "fs.common.module_views.delete.confirm")}}</p>
+					</UiComponents::UiModal>
+				{{/if}}
+			{{/if}}
+		</div>
+	</EmberWormhole>
+</div>

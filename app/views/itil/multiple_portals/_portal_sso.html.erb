@@ -1,0 +1,157 @@
+<% 
+  portal_object.set_default_sso_options unless portal_object.sso_enabled?
+  sso_type = SsoUtil::SSO_TYPE_BY_VAL[portal_object.sso_options[:sso_type]]
+  freshid_migration_in_progress = current_account.freshid_migration_in_progress? || current_account.freshid_v2_sso_migration? || current_account.freshid_v2_silent_migration_in_progress?
+  auth_details_from_org = portal_object&.authentication_details_from_org(portal_object.new_record?)
+  auth_configs = @auth_configs
+  default_sso = @current_selection
+%>
+<div class="fields">
+  <span class="seperator"></span>
+  <h4 class="heading caption tabbed lead rebranding-header"><%= t("admin.security.index.security_title") %></h4>
+  <% if current_account.freshid_org_v2_enabled? %>
+    <%= render :partial => "/shared/freshworks_security_banner", :locals => {:auth_configs => auth_details_from_org} %>
+  <% end %>
+  <ul class="security-form">
+    <% if current_account.freshid_org_v2_enabled? && !auth_configs.blank? && !current_account.features_included?(:multiple_portals) %>
+      <li class="inline-field top-space-none sso-redirect-toggle">
+        <%= render :partial => "/shared/sso_redirect_page", :locals => {:is_main_portal => false, :auth_configs => auth_configs, :default_sso => default_sso, :is_service_settings_page => false }%>
+      </li>
+    <% end %>
+    <% unless current_account.freshid_org_v2_enabled? && current_account.freshid_phase3_enabled? || current_account.features_included?(:multiple_portals) %>
+    <li class="inline-field">
+      <%= portal.check_box :sso_enabled, { disabled: freshid_migration_in_progress } %> <span class="enable_heading"> <%=t("admin.security.index.enable_sso")%> </span>
+      <div class="extra_tabbed lead" id="sso_enabled_content" style="display:<%= portal_object.sso_enabled? ? "block": "none" %>;">
+        <!-- SSO BEGIN -->
+        <ul>
+          <li class="inline-field">
+            <%= radio_button_tag("product[portal_attributes][sso_options][sso_type]", SsoUtil::SSO_TYPE_BY_KEY[:saml], (sso_type == :saml), { id: :sso_type_saml, disabled: freshid_migration_in_progress }) %>
+            <span class="enable_heading"> <%=t("admin.security.index.enable_saml")%> </span>
+            <%= content_tag( :div, t("admin.security.index.enable_saml_info"), :class => "info-data mt5" ) %>
+            <div class="info-data"  id="saml_sso_form" style="display:<%= sso_type == :saml ? "block": "none" %>;">
+              <ul class="ui-form-inline">
+                <%= portal.fields_for :sso_options, portal_object.sso_options do |p| %>
+                  <li>
+                    <%= p.label :login_url, t('admin.security.index.saml_login_url') %>
+                    <%= content_tag( :div, t("admin.security.index.saml_login_url_info"), :class => "info-data" ) %>
+                    <%= p.text_field :login_url, :size => 50, :class => "text", value: portal_object.sso_options[:login_url], disabled: freshid_migration_in_progress %>
+                  </li>
+                  <li>
+                    <%= p.label :logout_url, t('admin.security.index.saml_logout_url') %>
+                    <%= content_tag( :div, t("admin.security.index.saml_logout_url_info"), :class => "info-data" ) %>
+                    <%= p.text_field :logout_url, :size => 50, :class => "text", value: portal_object.sso_options[:logout_url], disabled: freshid_migration_in_progress %>
+                  </li>
+                  <li>
+                    <%= p.label :cert_fingerprint, t('admin.security.index.saml_cert_fingerprint') %>
+                    <%= content_tag( :div, t("admin.security.index.saml_cert_fingerprint_info_sha256"), :class => "info-data" ) %>
+                    <%= p.text_field :cert_fingerprint, :size => 50, :class => "text", value: portal_object.sso_options[:cert_fingerprint], disabled: freshid_migration_in_progress %>
+                  </li>
+                <% end %>
+              </ul>
+            </div>
+          </li>
+          <li>
+            <%= radio_button_tag("product[portal_attributes][sso_options][sso_type]", SsoUtil::SSO_TYPE_BY_KEY[:simple], (sso_type == :simple), { id: :sso_type_simple, disabled: freshid_migration_in_progress }) %>
+            <span class="enable_heading"> <%=t("admin.security.index.enable_simple_sso")%> </span>
+            <%= content_tag( :div, t("admin.security.index.enable_sso_info"), :class => "info-data mt5" ) %>
+            <div class="info-data"  id="simple_sso_form" style="display:<%= sso_type == :simple ? "block": "none" %>;">
+              <ul class="ui-form-inline">
+                <li>
+                  <%= portal.label :shared_secret, t('admin.security.index.shared_secret') %>
+                  <%= content_tag(:div, :class => "info-data") do %>
+                    <%= t("admin.security.index.shared_secret_info") %>
+                    <%= t("admin.security.index.shared_secret_info1") if portal_object.new_record? %>
+                  <% end %>
+                  <%= content_tag( :div, portal_object.shared_secret, :class => "highlight-textbox-info" ) %>
+                </li>
+                <%= portal.fields_for :sso_options, portal_object.sso_options do |p| %>
+                  <li>
+                    <%= p.label :login_url, t('admin.security.index.remote_login_url') %>
+                    <%= content_tag( :div, t("admin.security.index.remote_login_url_info"), :class => "info-data" ) %>
+                    <%= p.text_field :login_url, :size => 50, :class => "text", value: portal_object.sso_options[:login_url], disabled: freshid_migration_in_progress %>
+                  </li>
+                  <li>
+                    <%= p.label :logout_url, t('admin.security.index.remote_logout_url') %>
+                    <%= content_tag( :div, t("admin.security.index.remote_logout_url_info"), :class => "info-data" ) %>
+                    <%= p.text_field :logout_url, :size => 50, :class => "text", value: portal_object.sso_options[:logout_url], disabled: freshid_migration_in_progress %>
+                  </li>
+                <% end %>
+              </ul>
+            </div>
+          </li>
+        </ul>
+        <!-- SSO END -->
+      </div>
+    </li>
+    <% end %>
+    <% if Rails.env.staging? && current_account.skip_portal_cname_chk? %>
+      <li class="inline-field ssl-connection">
+        <%= portal.check_box :ssl_enabled %> <span class="enable_heading"> <%= t('admin.security.index.enable_SSL') %> </span>
+        <%= content_tag( :div, :class => "info-data extra_tabbed" ) do %>
+          <p>
+            <%= t("admin.security.index.enable_SSL_anon") %>
+          </p>
+          <span class="warning">
+
+          </span>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+</div>
+
+<%= javascript_tag do %>
+  (function($){
+    var simpleSsoFields = $('#simple_sso_form').find('#product_portal_attributes_sso_options_login_url,#product_portal_attributes_sso_options_logout_url');
+    var samlSsoFields = $('#saml_sso_form').find('#product_portal_attributes_sso_options_login_url,#product_portal_attributes_sso_options_logout_url,#product_portal_attributes_sso_options_cert_fingerprint');
+
+    $("#product_portal_attributes_sso_enabled, #product_portal_attributes_ssl_enabled").itoggle();
+    
+    if($("#product_portal_attributes_sso_enabled").prop("checked")) {
+      resetSSOFields();
+    }
+
+    $("#PortalUrl").change(function(){
+      $("#domain_name").val($(this).val());
+    })
+
+    $("#product_portal_attributes_sso_enabled").bind("change",function(e){
+      slide($("#sso_enabled_content"), this.checked);
+      $("#sso_enabled_content").find(":text").not(":disabled").val("");
+    });
+
+    function slide($slideObj, condition){
+      if(condition) 
+        $slideObj.slideDown();
+      else
+        $slideObj.slideUp();
+    }
+
+    function ssoFormSlideHandler(){
+      slide($('#simple_sso_form'), $('#sso_type_simple').is(':checked'));
+      slide($('#saml_sso_form'), $('#sso_type_saml').is(':checked'));
+      resetSSOFields();
+    }
+    
+    function resetSSOFields(){
+      if($('#sso_type_saml').is(':checked')) {
+        simpleSsoFields.val("").prop('disabled',true);
+        samlSsoFields.prop('disabled',false);
+      }else{
+        samlSsoFields.val("").prop('disabled',true);
+        simpleSsoFields.prop('disabled',false);
+      }
+    }
+    $("#sso_type_saml, #sso_type_simple").bind("change", ssoFormSlideHandler );
+
+    $("#product_portal_attributes_ssl_enabled").bind("change", function(){
+      $(".ssl_options").slideToggle(this.checked);
+      if(!(this.checked)) $("#ssl_type_1").val("0");
+    });
+
+    $("#custom_ssl_link").click(function() {
+      $(".custom_ssl_form").slideToggle();
+    });
+
+  })(jQuery)
+<% end %>

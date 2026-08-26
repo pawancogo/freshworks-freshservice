@@ -1,0 +1,57 @@
+if @item.can_be_approved_by?(current_user) && !current_user.customer? && 
+        (!params[:current_view] || (params[:current_view] && !params[:current_view].eql?("public_view".freeze)))     
+  page << "jQuery('span#item_approval_status').html(jQuery('<span />').addClass('itil-status-#{Itil::Approval.translate_status_by_key(@parent.approval_status).downcase}').text('#{Itil::Approval.translate_status_by_key(@parent.approval_status)}'))"
+  page << "jQuery('.approval_notification_count').addClass('hide')"
+  page << "jQuery('#approval_action_container').remove()"
+  if Itil::ApprovalHelperMethods::check_approval_status_for_ticket(@parent).eql?(:everyone)
+    page << "if(jQuery('#approval_#{@item.id}').length){"
+    page.replace_html "approval_#{@item.id}", :partial => "itil/shared/member_approval", :locals => {:approval => @item}
+    page << '}'
+  else
+    if @parent.is_a?(Helpdesk::Ticket)
+      approvals = @parent.latest_approvals
+      approve = approvals.first
+      approval_type = approve.approval_type.nil? ? Itil::Approval::APPROVAL_TYPES_BY_KEY.key(:everyone) : approve.approval_type
+      approvals.each do |approval|
+        approval.approval_type = approval_type
+        find_approver_details_for_approval(approval, @parent)
+        page << "if(jQuery('#approval_#{approval.id}').length){"
+          page.replace_html "approval_#{approval.id}", :partial => "itil/shared/member_approval", :locals => {:approval => approval}
+        page << '}'
+      end
+    end
+    if @parent.is_a?(Itil::Change)
+      page.replace_html "cab_sent", :partial => "/itil/changes/cab/sent_members_approval", :locals => { :item => @parent }
+    end
+  end
+  if @parent.is_a?(Helpdesk::Ticket)
+    hide_action = @parent.approval_requested_or_approved? ? "add" : "remove"
+    page << "jQuery('.add-iteam-border').#{hide_action}Class('hide'); jQuery('.add-iteam-border .ficon-plus-0 lightgrey ').#{hide_action}Class('hide');"
+    page << "jQuery('#service-req-accordion').find('.icon-trash').#{hide_action}Class('hide');"
+  end
+  page << "jQuery('.approval_posrel').hide();"
+  page << "var current_collab_view = jQuery('#current_view').val();
+            if(current_collab_view == 'portal_view')
+              jQuery('#approval_div.approval_#{@item.id}').remove();
+            else
+              jQuery('#sticky_header.tkt-details-sticky .approval_#{@item.id}').remove();"
+  page.replace_html "approval_container", :partial => "itil/shared/approval_status", :locals => {:item => @parent} if current_user.agent?
+  page << "jQuery('input#approval_status').val(#{@parent.approval_status})"
+  page << "jQuery('input#triggerable_level').val(#{triggerable_approval_level(@parent)})"
+  if @parent.is_a?(Helpdesk::Ticket)
+    page << "window.businessRulesFormValidator && window.businessRulesFormValidator.executeBusinessRulesOnApprovalStatusChange();"
+  end
+else
+  # public approval page update
+  if (!@is_purchase_order && !@item.approvable.is_a?(ApprovalModuleMapping))
+	page.replace_html "enhance_approval_status", :partial => "approval_status", :locals => {:item => @item}
+	page.replace_html "enhance_approval_remark", :partial => "enhance_approval_remark"
+  else 
+	page << "jQuery('#approval_status').show()"
+	page.replace_html "approval_status", :partial => "approval_status", :locals => {:item => @item}
+	page.replace_html "approval_remark", :partial => "approval_remark"
+  end
+	page << "jQuery('.buttons_container .approval_btn').remove()"
+	page << "jQuery('.twipsy').remove();"
+
+end

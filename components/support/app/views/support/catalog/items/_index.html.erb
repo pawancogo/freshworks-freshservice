@@ -1,0 +1,161 @@
+<div id="catalog-container">
+		<div class="pull-left catalog-sidebar" id="servicecatalog-index-web" >
+			<div class="search-div">
+				<i class="icon-search"></i>
+				<input placeholder="<%=t('catalog.search.placeholder')%>" type="text" class="special" id="catalog_search"/>
+				<%= link_to_remote "", form: true, :url => send("fetch_catalog_items_#{namespace}_catalog_items_path"), :update => "catalog_items_container", :before => "loading_box('#catalog_items_container')", :method => :get, :html => {:class => "hide", :id => "take_to_index"} %>
+			</div>
+			<div class="title">
+				<%= t('catalog.categories_title') %>
+			</div>
+			<% if @categories.blank? %>
+		        <div class='no-category'>
+	              <div class='category-icon'><i class="icon-folder-open"></i></div>
+	              <div class='category-text'>
+	                <span><%= t('catalog.category.no_category') %></span>
+	              </div>
+		        </div>
+			<% else %>
+			    <ul id="categories">
+					<%@categories.each do |category|%>
+					<li data-id="<%= category.id%>" class="<%= (params[:category_id] == category.id.to_s) ? 'active' : ''%>">
+						<span>
+							<%= link_to "<i class='icon-folder-open'></i>#{category.name}".html_safe, fetch_catalog_items_support_catalog_items_path(:category_id => category.id,:restrict_loaner => params[:restrict_loaner], :trace_id => params[:trace_id]), :remote => true, :method => :get, data: {type: :html, 'ignore-portal': :true} %>
+						</span>
+					</li>
+					<%end%>
+			    </ul>
+			<%end%>
+		</div>
+		<div class="show-in-mobile pos-rel" id="servicecatalog-index-mobile">
+				<div class="mtitle-head">
+				 	<span class="icon-arrow-down2"></span>
+				 	<span class="mtitle"><%= t('catalog.category.item.all_items') %></span>
+				 	<span class="icon-search"></span> 
+				</div>
+				<ul id="m-categories" class="hide">
+					<%@categories.each do |category|%>
+					<li data-id="<%= category.id%>" class="<%= (params[:category_id] == category.id.to_s) ? 'active' : ''%>">
+						<span class="icon-checkmark hide"></span>
+						<span>					
+							<%= link_to_remote category.name.html_safe, form: true, :update => "catalog_items_container", :url => send("fetch_catalog_items_#{namespace}_catalog_items_path", :category_id => category.id), :method => :get, :before => "jQuery('#catalog_search_mobile').val('')",:loading => "loading_box('#catalog_items_container')", :complete => "changeCatalogImages();"
+							 	%>
+						</span>
+					</li>
+					<%end%>
+				</ul>
+				<div class="search-div-mobile hide">
+					<i class="icon-arrow-left2"></i>
+					<input placeholder="<%=t('catalog.search.placeholder')%>" type="text" class="special" id="catalog_search_mobile"/>
+					<%= link_to_remote "", form: true, :url => send("fetch_catalog_items_#{namespace}_catalog_items_path"), :update => "catalog_items_container", :before => "loading_box('#catalog_items_container')", :method => :get, :html => {:class => "hide", :id => "take_to_index"}, :complete => "changeCatalogImages();" %>
+				</div>
+		</div>
+		<div class="pull-left catalog-mainpage" id="catalog_items_container">
+			<%= render :partial => "/catalog/shared/category_items", :locals => { :container => nil, :source => "main"}%>
+		</div>
+</div>
+
+<%= javascript_tag do %>
+	jQuery(document).ready(function(){
+		if (typeof Modernizr !== 'undefined' && Modernizr.mq('only screen and (min-width:0px) and (max-width: 1024px)')) {
+			jQuery('#servicecatalog-index-web').remove();
+		}
+		else{
+			jQuery('#servicecatalog-show-mobile').remove();
+		}
+		jQuery('#categories li a, #m-categories li a').click(function(event){
+			jQuery(this).parents("li").siblings().removeClass('active');
+        	jQuery(this).parents("li").addClass('active');
+			category_id=jQuery(this).parents("li").data('id');
+		});
+
+		jQuery('#m-categories li').click(function(){
+			jQuery('#m-categories').hide();
+			jQuery(this).find('.icon-checkmark').show();
+			jQuery(this).siblings().find('.icon-checkmark').hide();
+			jQuery('.mtitle').text(jQuery(this).find('a').text());
+		});
+
+		jQuery('#categories li a').on('ajax:beforeSend', function(){
+			jQuery('#catalog_search').val('');
+			loading_box('#catalog_items_container');
+		}).on('ajax:success', function(evt, data, status, xhr){
+				jQuery('#catalog_items_container').html(data);
+		});
+
+		jQuery(document).on('click', function(e){
+	    	jQuery('#m-categories').hide();
+	    });
+
+		jQuery('div#catalog_items_container div.pagination a').live('click', function(e){
+				e.preventDefault();
+				var _this = jQuery(this);
+				jQuery.ajax({
+					url : _this.attr('href'),
+					success: function(data){
+						jQuery('#catalog_items_container').html(data);
+					}
+				})
+			})
+
+		jQuery("#catalog_search, #catalog_search_mobile").on('keyup', function(e){
+			var self = this;
+		    if(e.keyCode == 13){
+			search_string = jQuery(this).val();
+			if(search_string.length > 0){
+			  jQuery.ajax({
+			        url: "<%= send("search_catalog_items_#{namespace}_catalog_items_path", :trace_id => params[:trace_id])%>",
+			        type: "get",
+			        dataType:"html",
+			        data: { "search_term": search_string },
+			        beforeSend: function(e){
+			        	loading_box("#catalog_items_container");
+			        	jQuery("ul#categories>li.active").removeClass("active");
+			      	},
+			        success: function (data) {
+			          jQuery('#catalog_items_container').html(data);
+			          if(jQuery('#take_to_index_crs').length == 0){
+			          	jQuery(self).after("<i class='icon-close2' id='take_to_index_crs'></i>");
+			      	  }
+			      	  changeCatalogImages();
+			          }
+			      });
+				}
+			}
+		});
+
+		//Request now btn adjustment and link clicks
+		jQuery('.catalog-items').live('click', function(){
+			document.location.href = jQuery(this).find('a').attr('href');
+		});
+
+		jQuery(".search-div-mobile, .search-div").on("click", "#take_to_index_crs", function(){
+			jQuery("#catalog_search").val('');
+			jQuery('#catalog_search_mobile').val('');
+			jQuery("#take_to_index_crs").remove();
+			jQuery("#take_to_index").trigger('click');
+		});
+
+		jQuery('.search-div-mobile .icon-arrow-left2').live('click', function(){
+			jQuery('.mtitle-head').show();
+			jQuery('.search-div-mobile').hide();
+			jQuery('.mtitle').text('All Items');
+			jQuery("#take_to_index").trigger('click');
+		});
+
+		jQuery('.mtitle-head .icon-search').click(function(){
+			jQuery('.mtitle-head').hide();
+			jQuery('.search-div-mobile').show();
+		});
+		changeCatalogImages();
+		jQuery( window ).resize(function(){
+			changeCatalogImages();
+		});
+	});
+  function checkPagelessData() {
+    if(jQuery("#categories li.active").length > 0) {
+      jQuery("#catalog_items_container .catalog-items").hide();
+      jQuery("#catalog_items_container .catalog-items[category=" + jQuery("#categories li.active").data("id") + "]").show();
+    }
+  }
+<% end %>

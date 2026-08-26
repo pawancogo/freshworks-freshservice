@@ -1,0 +1,40 @@
+export default [
+  {
+    id: 1,
+    created_at: "2019-10-18T22:26:59+05:30",
+    updated_at: "2019-10-18T22:26:59+05:30",
+    name: "Default Category",
+    description:
+      "All emails sent to kbase@localhost.freshservice-dev.com will be stored here as drafts",
+    default_category: true,
+    position: 1,
+  },
+  {
+    id: 2,
+    created_at: "2020-04-27T14:07:35+05:30",
+    updated_at: "2020-04-27T14:07:35+05:30",
+    name: "Test Category",
+    description: "Test Category",
+    default_category: false,
+    position: 2,
+    folderIds: [1, 3, 4, 5, 6],
+  },
+  {
+    id: 3,
+    created_at: "2020-04-27T14:07:35+05:30",
+    updated_at: "2020-04-27T14:07:35+05:30",
+    name: "malware",
+    description: "malware",
+    default_category: false,
+    position: 3,
+  },
+  {
+    id: 4,
+    created_at: "2020-04-27T14:07:35+05:30",
+    updated_at: "2020-04-27T14:07:35+05:30",
+    name: "External Articles Category",
+    description: "External Articles Category",
+    default_category: false,
+    position: 4,
+  },
+];

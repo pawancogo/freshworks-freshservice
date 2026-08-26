@@ -1,0 +1,429 @@
+<%
+	freddy_copilot_enabled = current_account.freddy_copilot_addon? && current_account.co_pilot_lic_count > 0
+	sandbox_account = current_account.is_sandbox? || current_account.im_sandbox?
+	freddy_copilot_all_used_licenses_text = sandbox_account ? t('user.esm.freddy_copilot_ai_all_used_licenses', total_license_count: current_account.co_pilot_lic_count) : t('user.esm.freddy_ai_all_used_licenses', total_license_count: current_account.co_pilot_lic_count, subscription_url: current_account.subscription_url)
+	has_manage_agents_privilege = !!current_user.privilege?(:manage_agents)
+%>
+<% is_access_control_feature_added = current_account.advanced_access_control_enabled? %>
+<% is_agent_assignability_enabled = current_account.agent_assignability_enabled? %>
+<%
+  roles_list = []
+  excludedRoles = []
+  admin_roles = @roles.select { |role| role.privilege?(:manage_account) || role.privilege?(:admin_tasks) || role.name == Itil::RolesConstants::EXECUTIVE_INSIGHTS_ROLE_NAME }.map(&:id)
+  freddy_ai_privileges = freddy_copilot_enabled ? Itil::RolesConstants::CO_PILOT_ONLY_PRIVILEGES : []
+  freddy_ai_role_ids = []
+  has_existing_freddy_ai_role = false
+
+  if @roles
+    @roles.each do |role|
+      excludedRoles << role.id if role.privilege?(:admin_tasks) && show_ws_sections
+
+      # Used by elevationProcessor to check for elevation/demotion of roles
+      internal_name = role[:name].parameterize.underscore # IT Supervisor -> it_supervisor
+      role_obj = get_translated_role_attributes(role)
+      roles_list << "{name: '#{role.id}', label: '#{escape_javascript(role_obj[:name])}', internal_name: '#{internal_name}'}"
+
+      freddy_ai_privileges.each do |privilege|
+        if role.privilege?(privilege)
+          freddy_ai_role_ids << role.id.to_s
+          break
+        end
+      end
+    end
+  end
+
+  agent_roles = []
+  user_roles_with_scope = @agent.user.user_roles_with_scope
+  user_roles_with_scope.each do |user_role|
+    agent_roles <<  "{name: '#{user_role[:role_id]}',
+                    operator: '#{user_role[:scope]}',
+                    value: #{user_role[:group_id].map(&:to_s) }}"
+    if freddy_ai_role_ids.present? && !has_existing_freddy_ai_role && freddy_ai_role_ids.include?(user_role[:role_id].to_s) && !excludedRoles.include?(user_role[:role_id])
+      has_existing_freddy_ai_role = true
+    end
+  end
+  all_leader_groups = []
+%>
+
+<% if hide_workspace_info %>
+  <div id="client-groups-roles-container">
+    <!-- Will be populated by _client_specific_groups_and_roles.hbs via JavaScript -->
+  </div>
+  
+  <script type="text/javascript">
+    jQuery(document).ready(function() {
+      var clientContainer = jQuery('#client-groups-roles-container');
+      if (clientContainer.length) {
+        clientContainer.html(
+          HBSUtils.getPartials('agents')['_client_specific_groups_and_roles']({
+            has_manage_agents_privilege: <%= has_manage_agents_privilege %>,
+            workspace: {display_id: <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>},
+            is_same_agent: <%= defined?(@agent) && @agent.user == current_user %>
+          })
+        );
+      }
+    });
+  </script>
+
+  <%# Workspace Groups modal markup (groups-only for MSP) %>
+  <%= render 'agents/workspace_groups_modal',
+    multi_ws: false,
+    show_workspace_selector: false,
+    show_roles_header: false,
+    show_roles_condition_builder: false,
+    is_agent_assignability_enabled: is_agent_assignability_enabled,
+    hide_workspace_info: hide_workspace_info %>
+
+<% else %>
+  <script type="text/javascript">
+    var elevationConfig = {
+      agentName: "<%= @agent %>",
+      isEsmCloudType: <%= Account.current.esm_cloud_type? %>
+    };
+    var freddyCopilotConfig = {
+      enabled: <%= freddy_copilot_enabled %>,
+      availableLicCount: <%= current_account.available_co_pilot_count %>,
+      licWarningText: '<%= freddy_copilot_all_used_licenses_text.html_safe %>'
+    };
+    var reportManageAccessEnabled = <%= Account.current.er_report_manage_access? %>;
+  </script>
+  <%if show_ws_sections && !@agent.business_agent?%>
+<div class="roles-list-wrap pb20">
+	<div class="title-text"><%= t('user.esm.account_wide_permissions') %>
+	<% if !self_user? && current_user.privilege?(:manage_agents, options: { account_level_access: true, ignore_if_splitup_disabled: true }) %>
+		<span id="edit-account-wide-roles" class="btn-link hide">
+			<span class="sep-dot"></span>
+			<span id="roles-edit-btn">
+				<span class="ficon-edit mr5"></span>
+				<%= t('edit')%>
+			</span>
+		</span>
+	<% end %>
+	</div>
+	<ul id="roles-list"></ul>
+	<div id="no-roles-block" class="muted hide">
+		<%= I18n.t("js_translations.workspace.agents.no_roles", agent_name:  @user.name) %>
+	</div>
+	<div id="roles-loading">
+		<div class="sloading loading-small loading-block"></div>
+	</div>
+	<% if @agent.user != current_user && has_manage_agents_privilege%>
+		<div class="mt16">
+			<a href="javascript:void(0)"
+				id="edit-roles-trigger"
+				class="add-text" 
+				data-backdrop="static" rel="freshdialog"
+				data-target="#edit_account_roles"
+				data-title="<%= t('user.esm.account_wide_permissions') %>"
+				data-close-label="<%= t('cancel')%>"
+				data-submit-label="<%= t('save')%>"
+				data-classes="side-modal adjust-content">
+				<span class="ficon-plus-0 mr5"></span><%= I18n.t("js_translations.workspace.header.add_admin_role") %>
+			</a>
+		</div>
+	<% end %>
+</div>
+<%end %>
+<div id="edit_account_roles" class="hide">
+	<ul class="roles-list mt20"></ul>
+	<%if @agent.user != current_user && has_manage_agents_privilege%>
+	<div class="mt20">
+		<a id="add-roles" class="semi-bold" href="javascript:void(0)"><span class="ficon-plus-0 mr5"></span><%= t('user.esm.add_roles') %></a>
+	</div>
+	<input id="select-roles" type="hidden" class="w200px hidden">
+	<%end%>
+</div>
+
+<br>
+
+<!-- Workspace Groups modal -->
+<%
+	all_groups, non_selected_groups_name = [], []
+
+	@agent.excluded_groups.each do |group|
+		escaped_name = escape_javascript(CGI.unescapeHTML(group.name))
+		all_groups << "{id: '#{group.id}', value: '#{escaped_name}', text: '#{escaped_name}', restricted: #{group.restricted}, approval_required: #{group.approval_required}}"
+		non_selected_groups_name << "{id: '#{group.id}', name:'#{escaped_name}'}"
+	end
+
+	selected_groups, selected_groups_for_roles = [], []
+	member_groups, observer_groups, pending_leader_groups = get_awaiting_approval_groups(@agent, true)
+
+	# MEMBER_GROUPS & OBSERVER GROUPS CONTAIN GROUPS WITH PENDING APPROVALS
+	selected_groups = member_groups + observer_groups
+	all_leader_groups = @agent.leader_groups.map(&:id) + pending_leader_groups
+	groups = @agent.groups.select("`groups`.id,`groups`.name,`groups`.restricted,agent_groups.observer, `groups`.approval_required")
+	if groups
+		groups.each do |group|
+		next if pending_leader_groups.include?(group.id)
+			escaped_name = escape_javascript(CGI.unescapeHTML(group.name))
+			group_entry = {id: "#{group.id}", value: "#{escaped_name}", text: "#{escaped_name}", restricted: "#{group.restricted}", approval_required: "#{group.approval_required}" }
+			selected_groups << group_entry
+			selected_groups_for_roles << "{id: '#{group[:id]}', name:'#{escaped_name}'}"
+			group.observer? ? observer_groups << group_entry : member_groups << group_entry 
+		end
+	end
+%>
+
+<%# Workspace Groups modal %>
+<%= render 'agents/workspace_groups_modal',
+  multi_ws: show_ws_sections,
+  show_workspace_selector: true,
+  show_roles_header: true,
+  show_roles_condition_builder: true,
+  is_agent_assignability_enabled: is_agent_assignability_enabled %>
+
+<% end %>
+
+<a id="agent-roles-elevated-trigger" href="javascript:void(0)"
+  class="hide" 
+  data-backdrop="static" rel="freshdialog"
+  data-target="#roles-elevated-permissions"
+  data-title="<%= t('user.esm.modified_permissions') %>"
+  data-submit-class="hide"
+  data-classes="side-modal hide-modal-footer"></a>
+
+<div id="roles-elevated-permissions" class="mt22 hide">
+  <ul></ul>
+</div>
+
+<script>
+  // Ensure freddy config object exists
+  if (typeof freddyCopilotConfig === 'undefined') { window.freddyCopilotConfig = {}; }
+
+  var agent_id = <%= @agent.user_id %>,
+    global_workspace_id = <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>,
+    assigned_roles = [],
+    selected_roles = [],
+    unselected_roles = [],
+    all_roles = [],
+    roles_tab_opened = false,
+    agent_name = <%= @user.name.to_json.html_safe %>;
+
+  var is_agent_assignability_enabled = <%= is_agent_assignability_enabled %>;
+  var userscope = <%= @agent.user.user_roles_with_scope.to_json.html_safe %>;
+  var roles_list = [<%= roles_list.join(',').html_safe %>];
+  var selGroupsObj = [];
+  var allGroupsObj = [];
+  var rolesObj = [<%= roles_list.join(',').html_safe %>];
+  var agentRoles = [<%= agent_roles.join(',').html_safe %>];
+  var adminRoles = <%= admin_roles %>;
+  var excludedRoles = <%= excludedRoles %>;
+  var can_edit_account_wide_roles = <%= @agent.user != current_user && has_manage_agents_privilege %>;
+  var USER_ROLES_SCOPES = {};
+  var show_ws_sections = <%= show_ws_sections%>;
+  var agent_permissions_global = account_attributes.mode === "itsm" ? false : WorkspaceStrategiesUtils.getVisibility({ strategy: account_attributes.mode, module: 'agent_permissions' }) === MODULE_VISIBILITY.GLOBAL;
+  var primary_workspace_id = null;
+  var primary_workspace_name = null;
+  var primary_workspace;
+  var is_same_agent = <%= @agent.user == current_user %>;
+  var is_business_agent = <%= @agent.user.business_team_addon_agent? %>;
+  var secret_groups_enabled = <%= current_account.secret_groups_enabled? %>;
+  var is_new_gen_pm_enabled = <%= Account.current.new_gen_pm_enabled? %>;
+  var is_msp_client_acl = <%= current_account.msp_client_acl? %>;
+  var is_itam_powered_from_device42 = <%= current_account.itam_powered_from_device42? %>;
+  var fr_projects_privileges = [
+    "view_projects",
+    "work_on_projects",
+    "manage_own_projects",
+    "manage_all_projects"
+  ];
+  var has_agent_edit_access = <%= current_user.privilege?(:manage_agents, options: { ignore_if_splitup_disabled: true }) %>;
+  var hide_workspace_info = <%= hide_workspace_info %>;
+
+  // React component action constants
+  var AGENT_MFE_EVENTS_ACTION = 'agent';
+
+  if (!show_ws_sections) {
+    primary_workspace = <%=raw current_user.user_workspaces(:view_agents).to_json %>.filter(function(item){
+      return item.workspace.primary;
+    });
+    primary_workspace_id = primary_workspace[0].workspace.display_id;
+    primary_workspace_name = primary_workspace[0].workspace.name;
+  }
+
+  // Use *_ws variants only in normal multi-workspace UI, fall back to non-ws in MSP and single-ws flows
+  if (show_ws_sections && !hide_workspace_info) {
+    USER_ROLES_SCOPES = {
+      "0": I18n.t('js_translations.filter_component.agent_operators.all_groups_ws'),
+      "1": I18n.t('js_translations.filter_component.agent_operators.' + (is_agent_assignability_enabled ? 'member_of_groups_observer_enabled_ws' : 'member_of_groups_ws')),
+      "2": I18n.t('js_translations.filter_component.agent_operators.groups'),
+      "3": I18n.t('js_translations.filter_component.agent_operators.items_assigned_ws'),
+    };
+  } else {
+    USER_ROLES_SCOPES = {
+      "0": I18n.t('js_translations.filter_component.agent_operators.all_groups'),
+      "1": I18n.t('js_translations.filter_component.agent_operators.' + (is_agent_assignability_enabled ? 'member_of_groups_observer_enabled' : 'member_of_groups')),
+      "2": I18n.t('js_translations.filter_component.agent_operators.groups'),
+      "3": I18n.t('js_translations.filter_component.agent_operators.items_assigned'),
+    };
+  }
+
+  // Pre-populate groups data only in normal (non-MSP) flow; MSP relies on AJAX in user_roles.js
+  var allGroupsData = [];
+  <% if !hide_workspace_info %>
+    <% if is_access_control_feature_added %>
+      selGroupsObj = [<%= selected_groups_for_roles.join(",").html_safe %>];
+      allGroupsObj = jQuery.merge([<%= non_selected_groups_name.join(",").html_safe %>], selGroupsObj);
+    <% end %>
+    allGroupsData = [<%= all_groups.join(",").html_safe%>].concat(<%= selected_groups.to_json.html_safe%>);
+  <% end %>
+
+  var select2RowOptions = {
+    elementId: '#group_list',
+    all_non_selected_options: [],
+    all_selected_options: [],
+    selected_observer_options: [],
+    selected_member_options: [],
+    isSidemodal: true,
+    formName: "#agent_form",
+    isNested: <%= is_agent_assignability_enabled %>,
+    isSameAgent: <%= @agent.user === current_user %>,
+    leaderGroups: <%= all_leader_groups.to_json.html_safe %>,
+    onlyLeaderGroups: [<%= @agent.only_leader_groups.map(&:id).join(',') %>],
+    isSecretGroupsEnabled: <%= current_account.secret_groups_enabled? %>,
+    isAgentPage: true,
+    agent_name: "<%= escape_javascript(@agent.user.name) %>",
+    agent_email: "(<%= escape_javascript(@agent.user.email) %>)"
+  };
+
+  var rolesFilterOpts = {
+    groups: [],
+    isAdvanceAccessCont: <%= is_access_control_feature_added %>,
+    select2RowOpts: select2RowOptions,
+    isEditPage: true,
+    existingRoles: agentRoles,
+    excludedRoles: excludedRoles.map(String),
+    allGroups: allGroupsObj,
+    adminIds: adminRoles,
+    agent_assignability_enabled: <%= is_agent_assignability_enabled %>,
+    isDeactiveUser: <%= @agent.deactivated? %>
+  };
+
+  freddyCopilotConfig['freddyAIRoleIds'] = <%= freddy_ai_role_ids.to_json.html_safe %>;
+  freddyCopilotConfig['hasExistingFreddyAIRole'] = <%= has_existing_freddy_ai_role %>;
+</script>
+
+<% if hide_workspace_info %>
+  <div id="agent-roles-react-container"></div>
+
+  <%= render partial: "react/render_component/index", locals: { 
+    moduleName: "agent",
+    componentName: "AgentRolesSlider",
+    domElementSelectorId: "#agent-roles-react-container",
+    props: {
+      agentId: @agent.user_id
+    }
+  } %>
+
+  <script type="text/javascript">
+    function getTransformedRolesData() {
+      const rolesData = userFilters.roles_and_groups_response || {};
+      const workspaces = (rolesData.meta && rolesData.meta.workspaces) || [];
+      
+      // Handle both initial load (roles_and_scope) and after save (roles_info)
+      const rolesSource = rolesData.roles_and_scope || rolesData.roles_info || [];
+      
+      // Transform to initialAssignments format
+      const initialAssignments = rolesSource.map(function(userRole) {
+        // Get workspace details for this role's workspace_ids
+        const roleWorkspaces = (userRole.workspace_ids || []).map(function(workspaceId) {
+          return workspaces.find(function(ws) { return ws.id === workspaceId; });
+        }).filter(function(ws) { return ws !== undefined; });
+
+        // Handle both formats: initial has role_id/role_name, saved might have role object
+        const roleId = userRole.role_id || (userRole.role && userRole.role.id);
+        const roleName = userRole.role_name || (userRole.role && userRole.role.name);
+
+        return {
+          id: roleId,
+          roleName: roleName,
+          scope: userRole.scope,
+          groupIds: userRole.group_id || userRole.group_ids || [],
+          workspaceIds: userRole.workspace_ids || [],
+          workspaces: roleWorkspaces
+        };
+      });
+
+      // Transform member_of to camelCase format
+      const memberOf = (rolesData.member_of || []).map(function(ag) {
+        return {
+          groupId: ag.group_id,
+          restrictedGroup: ag.restricted_group,
+          leader: ag.leader,
+          name: ag.name
+        };
+      });
+
+      // Transform observer_of to camelCase format
+      const observerOf = (rolesData.observer_of || []).map(function(ag) {
+        return {
+          groupId: ag.group_id,
+          restrictedGroup: ag.restricted_group,
+          leader: ag.leader,
+          name: ag.name
+        };
+      });
+
+      return {
+        initialAssignments: initialAssignments,
+        memberOf: memberOf,
+        observerOf: observerOf
+      };
+    }
+
+    function triggerReactComponent(action) {
+      try {
+        const transformedData = getTransformedRolesData();
+        window.dispatchEvent(new CustomEvent('fs-react-mfe-post-message', {
+          detail: {
+            actionName: action,
+            selector: '#agent-roles-react-container',
+            data: transformedData  // Changed from 'payload' to 'data'
+          }
+        }));
+      } catch(err) {
+        console.error('Failed to send message to React:', err);
+      }
+    }
+    jQuery(document).on('click', '#edit-agent-roles-button, #add-agent-roles-button', function(e) {
+      e.preventDefault();
+      // Trigger the React component to open the roles slider
+      triggerReactComponent(AGENT_MFE_EVENTS_ACTION);
+    });
+    window.addEventListener('fs-react-mfe-on-message', function(event) {
+      const detail = event && event.detail;
+      const action = detail && detail.action;
+      const payload = detail && detail.payload;
+
+      const isAgentDataShared = action === 'dataShared' && payload && payload.type === AGENT_MFE_EVENTS_ACTION;
+
+      if (isAgentDataShared && payload.response) {
+        const response = payload.response;
+
+        // Preserve the existing meta.workspaces if not present in new response
+        if (!response.meta || !response.meta.workspaces) {
+          const existingWorkspaces = userFilters.roles_and_groups_response &&
+                                      userFilters.roles_and_groups_response.meta &&
+                                      userFilters.roles_and_groups_response.meta.workspaces;
+          if (existingWorkspaces) {
+            response.meta = response.meta || {};
+            response.meta.workspaces = existingWorkspaces;
+          }
+        }
+
+        // Transform the response to match the expected format
+        // The API response has roles_info instead of roles_and_scope
+        if (response.roles_info) {
+          response.roles_and_scope = response.roles_info;
+        }
+
+        // Update the global state with the new response
+        userFilters.roles_and_groups_response = response;
+
+        // Re-render the client-specific roles section
+        workspaceFilters.renderClientSpecificRoles(response);
+      }
+    });
+  </script>
+<% end %>

@@ -1,0 +1,513 @@
+<%
+  var sort_options = [ {name:'bo_updated_at', value: I18n.t("js_translations.workflow_lookup.updated_at") }, {name:'bo_created_at', value: I18n.t("js_translations.workflow_lookup.created_at") }];
+  var contextModule = context.module == 'alert' ? 'alert_module' : context.module;
+  var multiRecordEnabled = window.loopNodeEnabled && !window.LOOP.INCOMPATIBLE_MODULES[context.module] && !(window.isSubflow || window.window.isLoop);
+%>
+<form class='form-horizontal workflow-form <%= context.ruletype %> <%= contextModule %> '>
+  <h3 id='workflow-title' class='ellipsis modal-title'></h3>
+  <div class = 'read-record'> <h4> <%= I18n.t("js_translations.workflow_lookup.read_record") %> </h4></div>  
+  <div class="reader-values">
+    <label><%= I18n.t("js_translations.workflow_lookup.read_from") %></label>
+    <%= FactoryUI.dropdown(window.workflowPristineData.reader_choices, "business_objects", 'reader-source required', '').prop('outerHTML') %>
+  </div>
+  <div id="link-connect" class="hide"></div>
+   <div class="filter-wrapper pt20 pb20 hide" id ="filter-by">
+    <label><%= I18n.t("js_translations.workflow_lookup.filter_by") %></label>
+    <div id="reader-filters"></div>
+  </div>
+
+  <div id="reader-loader"></div>
+
+  <div id ="lookup-sort" class = "hide">
+    <% if (multiRecordEnabled) { %>
+      <div id="reader-behavior">
+        <h2 class="title"><%= I18n.t("js_translations.workflow_lookup.reader_behavior") %></h2>
+        <div class="radioButtonSet required">
+          <div class="mb16">
+            <input type="radio" data-name="record_mode" name="record_mode" value="ALL" id="all">
+            <label for="all" class="radiolabel inline">
+              <%= I18n.t("js_translations.workflow_lookup.return_all_records") %>
+            </label>
+          </div>
+          <div class="mb16">
+            <input type="radio" data-name="record_mode" name="record_mode" value="ONE" id="one">
+            <label for="one" class="radiolabel inline">
+              <%= I18n.t("js_translations.workflow_lookup.return_single_record") %>
+            </label>
+          </div>
+        </div>
+      </div>
+    <% } %>
+
+    <div id="sort-options" class="<%= multiRecordEnabled ? 'sort-options' : '' %>">
+      <div class="sortByDropdown">
+      <label for='sort-opt' class="pb4"> <span class="ficon-arrow-up mr4"></span> <span class="ficon-arrow-down mr4 hide" ></span> <%= I18n.t("js_translations.workflow_lookup.sort_by")%> <span class="tooltip ml4"> <i class="ficon-info_icon"></i> <span class="tooltip-text"><%= I18n.t('js_translations.workflow_lookup.sortby_message') %></span> </span> </label>
+      <%= FactoryUI.dropdown(sort_options, "sort_by", 'sort-by select2 required', '').prop('outerHTML') %>
+      </div>
+      
+      <div class="radioButtonSet required sort-order">
+        <input type="radio" data-name="content_layout_sort" name="content_layout_sort" value="ASC" id="asc">
+        <label for="asc" class="radiolabel inline"><%= I18n.t("js_translations.workflow_lookup.ascending") %></label>
+
+        <input type="radio" data-name="content_layout_sort" name="content_layout_sort" value="DESC" checked="true"  id="desc">
+        <label for="desc" class="radiolabel inline"><%= I18n.t("js_translations.workflow_lookup.descending") %></label>
+      </div>
+        <div>
+          <input type="button" class='btn preview-result' id='preview-result' value="<%= I18n.t('js_translations.workflow_lookup.preview_results') %>" />
+        </div>
+        <div class="preview-msg preview-error-msg hide">
+          <i class="ficon-info_icon"></i> <span class="muted"><%= I18n.t('js_translations.workflow_lookup.placeholder_msg') %></span>
+        </div>
+    </div>
+   </div>
+
+  <div id="test-app-preview" class="hide">
+    <div class="mb15">
+      <a id="hide-app-preview" href="#" class="btn-link fsize-15"><i class="ficon-arrow-left mr2"></i> <%= I18n.t('js_translations.workflow_lookup.back_to_reader') %></a>
+    </div>
+
+    <div class="app-output-wrapper">
+      <div class="test-output mt15">
+        <h5><%= I18n.t('js_translations.workflow_lookup.reader_response') %></h5>
+        <div id="app-output-list" class="mt20">
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class='control-group workflow-label-group'>
+    <div class='controls'>
+       <input id="workflow-label" maxlength="255" class="required workflow-label" type='text' name="title" value='<%- WF_UTILS.normalizeValueForTemplates((data.item && data.item.label)) %>' autocomplete="off" placeholder='<%= translate('label_placeholder') %>'>
+    </div>
+  </div>
+  <div id='workflow-footer' class='modal-footer'>
+      <input type="submit" class='btn btn-primary' id='workflow-submit' value="<%= translate('done') %>" />
+      <% if(context.state != 'uneditable' && context.show_delete_node){ %>
+          <a href='#' id='workflow-delete' class="btn btn-danger"><%= translate('delete') %></a>
+      <% } %>
+  </div>
+</form>
+
+
+<script type='text/javascript'>
+  var edit_page = <%= page_type === "edit" %>,
+      new_page = <%= page_type === "new" %>,
+      context = <%= JSON.stringify(context) %>,
+      edit_data = <%= edit_data !== '' && edit_data %>,
+      meta_data = <%= JSON.stringify(meta_data) %>,
+      multiRecordEnabled = <%= multiRecordEnabled == true %>,
+      inventoryFields = ['asset_fields', 'inventory_asset_fields', 'inventory_device_fields', 'inventory_resource_fields'],
+      source_mapping = {
+         '-1':'/search/autocomplete/custom_objects?q=',
+            0:'/cmdb/items/itil_dialog_search.json?sSearch=',
+            1:'/search/autocomplete/requesters?q=',
+            2:'/search/autocomplete/agents?q=',
+            3:'/search/autocomplete/departments?q=',
+            4:'/search/autocomplete/catalog_items.json?workspace_id='+workflowModal.workspace_data.current+'&q=',
+            5:'/search/autocomplete/agent_groups?workspace_id='+workflowModal.workspace_data.current+'&q=',
+            7:'/search/autocomplete/cabs?q=',
+            1000: '/api/_/itam/assettype/autocomplete',
+            1001: '/api/_/itam/physicalsubtype/autocomplete',
+      },
+      lookup_mapping = {
+         '-1':'custom_objects',
+            0:'asset',
+            1:'requester_id',
+            2:'owner_id',
+            3:'department_id',
+            4:'requested_catalog_items',
+            5:'group_id',
+            6:'locations',
+            7:'cabs',
+            1000: 'asset_types',
+            1001: 'physical_subtypes'
+      }
+      lookup_id = '',
+      on_change = false,
+      fields = '',
+      date_placeholders = [],
+      reader_from = window.workflowPristineData.reader_choices,
+      found = false;
+
+  jQuery(document).ready(function($){
+
+    $('.reader-source').prepend('<option selected=""></option>').select2({placeholder: I18n.t("js_translations.workflow_lookup.read_from_placeholer")});
+
+    $('.reader-source').off('change').on('change', function(){
+      lookup_id = $(this).val();
+      on_change = true;
+      $('.reader-source').find('.error').removeClass('error').end().find('.filter-error').remove();
+      $('#reader-behavior').toggleClass('hide', ['inventory_asset_fields', 'inventory_device_fields', 'inventory_resource_fields'].includes(lookup_id));
+      get_fields(lookup_id, on_change);
+    });
+
+    if (edit_page){
+      var edit_val = edit_data;
+      lookup_id = edit_val.evaluate_on;
+      
+      $.each(reader_from, function(val){
+        if (reader_from[val].name === lookup_id){
+          found = true;
+        }
+      })
+      
+      if (!found){
+        filter = $('.reader-source');
+        showFilterError(filter);
+        return;
+      }
+      $(".reader-source").select2("val", lookup_id);
+      var sort_by_val = inventoryFields.includes(edit_val.evaluate_on) ? (edit_val.sort_by == 'created_at' ? 'bo_created_at' : 'bo_updated_at') : edit_val.sort_by;
+      $('.sort-by').val(sort_by_val);
+      $('.radioButtonSet').find('input[value="asc"]').attr('checked', false);
+      $('.radioButtonSet').find('input[value='+edit_val.order_by+']').attr("checked", true);
+      $('#reader-behavior').toggleClass('hide', ['inventory_asset_fields', 'inventory_device_fields', 'inventory_resource_fields'].includes(lookup_id));
+      get_fields(lookup_id);
+    }
+
+    function get_fields(lookup_id){
+      $('#reader-filters').replaceWith('<div id="reader-filters"></div>');
+      $('#reader-loader').html("<div class='loading-box wf-loader' id='loader'/>");
+      $('#filter-by, #lookup-sort, #link-connect').addClass('hide');
+      var search_fields = [],
+          searchable_urls = {},
+          nested_location =[];
+      privateApiAjax({
+          url: API_V2_PATH +'/business_objects/'+lookup_id,
+          type: 'get',
+          success: function(res){
+              if(inventoryFields.includes(lookup_id)){
+                fields= res.fields;
+              }else{
+                fields = res.business_object.fields;
+                fields = _.filter(fields, function(field) {return (field.visible && field.type !== 'PARAGRAPH') || field.name === "bo_display_id" });
+              }
+              date_placeholders = [];
+              date_placeholders.push({name: "select_date", label: I18n.t('js_translations.filter_component.placeholders.select_date'), multi_level: false});
+              var system_choice = {
+                  choices: [{
+                    choices: {},
+                    dom_type: "date",
+                    field_type: "custom_date",
+                    label: I18n.t('js_translations.business_rules.filter_component.current_date'),
+                    name: "current_date"
+                  }],
+                  label: I18n.t('js_translations.business_rules.filter_component.system'),
+                  multilevel: true,
+                  name: "system"
+                };
+                // NOTE: System date field dropdown functionality is not implemented for Alert and Asset Inventory.
+                // We are hiding only the System dropdown for Alert and Asset Inventory until the functionality is implemented.
+                if (context.module !== 'alert' && !window.isWaasBasedAssetWorkflow) {
+                  date_placeholders.push(system_choice);
+                }
+                bo_dom_choices = window.workflowPristineData.readers;
+                for (key in bo_dom_choices) {
+                  var dom_list = bo_dom_choices[key].domtype["DATE"];
+                  if (dom_list) {
+                    var choices_list = [];
+                    for (let i = 0; i < dom_list.length; i++) {
+                      var nested_val = {
+                        choices: {},
+                        dom_type: "date",
+                        field_type: "custom_date",
+                        label: bo_dom_choices[key].choices[dom_list[i]],
+                        name: dom_list[i]
+                      };
+                      choices_list.push(nested_val);
+                    }
+                    var new_placeholder = {
+                      choices: choices_list,
+                      label: bo_dom_choices[key].label,
+                      multilevel: true,
+                      name: bo_dom_choices[key].name
+                    };
+                    date_placeholders.push(new_placeholder);
+                  }
+                }
+              var is_task_module = workflow_module == 'task',
+                  is_task_parent_tkt = (is_task_module && task_parent_module === 'ticket'),
+                  task_parent_type = task_parent_module + '_fields';
+
+              $.each(fields, function(){
+                var child_choices = [],
+                    single_choices = {},
+                    nested_choices = this.choices,
+                    nested_label = this.meta;
+                    bo_dom_choices = JSON.parse(JSON.stringify(window.workflowPristineData)).readers,
+                    bo_field_type = ((this.type === 'AUTO_COMPLETE' || this.type === 'SECTION') && this.field_options.field_type === '2') ? "DROPDOWN" : this.type ;
+                if (bo_field_type === 'DROPDOWN'){
+                  for (key in bo_dom_choices){
+                    var obj_choices = {},
+                        dom_type = bo_dom_choices[key].domtype[bo_field_type];
+                    if (dom_type && dom_type.length !== 0){
+                      dom_type.forEach(function(type){ obj_choices[type] = bo_dom_choices[key].choices[type] });
+                      bo_dom_choices[key].choices = obj_choices;
+                      child_choices.push(bo_dom_choices[key]);
+                    }
+                  }
+                }
+                else if (bo_field_type === 'AUTO_COMPLETE' || bo_field_type === 'SECTION' || bo_field_type === 'RELATIONSHIP'){
+                  var obj_type = '',
+                      domtype = '',
+                      obj_choices = {},
+                      req_lookup = {},
+                      agent_lookup = {},
+                      req_for_lookup ={},
+                      sr_obj_choices= {};
+                  if (this.meta && (this.meta.source_name === 'requester' || this.meta.source_name === 'location') && (workflow_module === 'ticket' || is_task_parent_tkt) ){
+                    obj_type = "requester_fields"
+                  }
+                  else if (this.meta &&  this.meta.source_name === 'service_item' && (workflow_module === 'ticket' || is_task_parent_tkt)){
+                    obj_type = 'service_request_fields'
+                  }
+                  else{
+                    obj_type = workflow_module+"_fields"
+                  }
+                  if (obj_type !== 'service_request_fields' && (workflow_module == 'ticket' || is_task_parent_tkt)){
+                    if(bo_dom_choices['service_request_fields'] != undefined){
+                      dom_type = bo_dom_choices['service_request_fields'].domtype[bo_field_type];
+                      if (dom_type && dom_type.length !== 0){
+                        dom_type.forEach(function(key){ sr_obj_choices[key] = bo_dom_choices['service_request_fields'].choices[key] });
+                        bo_dom_choices['service_request_fields'].choices = sr_obj_choices;
+                        child_choices.push(bo_dom_choices['service_request_fields']);
+                      }
+                    }
+                  }
+                  if (obj_type === 'requester_fields' && (workflow_module == 'ticket' || is_task_parent_tkt)){
+                    dom_type = bo_dom_choices['ticket_fields'].domtype[bo_field_type];
+                    if (dom_type && dom_type.length !== 0){
+                      dom_type.forEach(function(key){ req_lookup[key] = bo_dom_choices['ticket_fields'].choices[key] });
+                      bo_dom_choices['ticket_fields'].choices = req_lookup;
+                      child_choices.push(bo_dom_choices['ticket_fields']);
+                    }
+                  }
+                  if (this.meta && this.meta.source_name === 'agent' && (workflow_module == 'ticket' || is_task_parent_tkt)){
+                    dom_type = bo_dom_choices['requester_fields'].domtype[bo_field_type];
+                    if (dom_type && dom_type.length !== 0){
+                      dom_type.forEach(function(key){ 
+                        agent_lookup[key] = bo_dom_choices['requester_fields'].choices[key];
+                        req_for_lookup[key] = bo_dom_choices['requested_for_fields'].choices[key];
+                      });
+                      bo_dom_choices['requester_fields'].choices = agent_lookup;
+                      child_choices.push(bo_dom_choices['requester_fields']);
+                      bo_dom_choices['requested_for_fields'].choices = req_for_lookup;
+                      child_choices.push(bo_dom_choices['requested_for_fields']);
+                    }
+                  }
+                  dom_type = (this.meta && this.meta.source_name === 'location' && (workflow_module == 'ticket' || is_task_parent_tkt))  ? ['location'] : bo_dom_choices[obj_type].domtype[bo_field_type];
+
+                  if (dom_type && dom_type.length !== 0){
+                    dom_type.forEach(function(key){ 
+                      obj_choices[key] = bo_dom_choices[obj_type].choices[key];
+                      if(obj_type === 'requester_fields') {
+                         req_for_lookup[key] = bo_dom_choices['requested_for_fields'].choices[key];
+                      }
+                    });
+                    bo_dom_choices[obj_type].choices = obj_choices;
+                    if(obj_type === 'requester_fields') {
+                      bo_dom_choices['requested_for_fields'].choices = req_for_lookup;
+                      child_choices.push(bo_dom_choices['requested_for_fields']);
+                    }
+                    child_choices.push(bo_dom_choices[obj_type]);
+                  }
+
+                  if (is_task_module && bo_dom_choices[task_parent_type] != undefined){
+                    dom_type = bo_dom_choices[task_parent_type].domtype[bo_field_type];
+                    if (dom_type && dom_type.length !== 0){
+                      var task_parent_obj_choices = {};
+                      dom_type.forEach(function(key){ task_parent_obj_choices[key] = bo_dom_choices[task_parent_type].choices[key] });
+                      bo_dom_choices[task_parent_type].choices = task_parent_obj_choices;
+                      child_choices.push(bo_dom_choices[task_parent_type]);
+                    }
+                  }
+                }
+                else if(bo_field_type == 'TEXT' || bo_field_type == 'NUMBER') {
+                  for (key in bo_dom_choices){
+                        var obj_choices = {},
+                        label = translate('enter') + ' ' + translate(bo_field_type.toLowerCase()),
+                        dom_type = bo_dom_choices[key].domtype[bo_field_type];
+                        label = label + ' / ' + I18n.t("js_translations.filter_component.placeholders.placeholders");
+                    if (dom_type && dom_type.length !== 0){
+                      dom_type.forEach(function(type){ obj_choices[type] = bo_dom_choices[key].choices[type] });
+                      bo_dom_choices[key].choices = obj_choices;
+                      child_choices.push(bo_dom_choices[key]);
+                    }
+                  }
+                  if (bo_field_type != 'DATE' && bo_field_type != 'DATE_TIME') {
+                    var obj = {
+                      'label': label,
+                      'type': bo_field_type,
+                      'name': 'enter_input',
+                      'choices': []
+                    }
+                    child_choices.unshift(obj);
+                  }
+
+                  if(bo_field_type === 'TEXT'){
+                    if(workflowModal.orchestration_feature){ // add orch options
+                      child_choices = child_choices.concat(workflowModal.store.orch_reader_options || []);
+                    }
+                  }
+                  child_choices = child_choices.concat(workflowModal.store.parser_reader_options || []);
+                  child_choices = child_choices.concat(workflowModal.store.webrequest_reader_options || []);
+                  child_choices = child_choices.concat(workflowModal.store.expression_reader_options || []);
+                }
+
+                if(this.type !== 'SECTION'){
+                  child_choices = child_choices.concat(workflowModal.store.reader_reader_options || []);
+                  if (window.loopNodeEnabled) {
+                    child_choices = child_choices.concat(workflowModal.store.subflow_reader_options || []);
+                  }
+                }
+
+                child_choices = { "choices": child_choices } // constant choices
+                // Check if it's a autocomplete field (source_id 6) vs shared fields dropdown (also source_id 6)
+                // Autocomplete fields have field_type '1', shared fields have field_type '2' (dropdown)
+                if (this.field_options && this.field_options.source_id === '6' && this.field_options.field_type === '1'){
+                  nested_location.push(this.name);
+                  this.location_choices = this.choices;
+                  this.choices = child_choices;
+                  this.lookup_type = lookup_mapping[this.field_options.source_id];
+                }
+                else{
+                  $.each(this.choices, function(val){
+                    single_choices[this.id] = this.value; // dropdown choices
+                  });
+                  this.choices = $.extend(child_choices, single_choices);
+                }
+                if ((this.type === 'AUTO_COMPLETE' || this.type === 'RELATIONSHIP' || 
+                this.type === 'SECTION') && this.field_options.field_type === '1' && this.field_options.source_id !== '6'){
+                  this.lookup_type = lookup_mapping[this.field_options.source_id]; // field type mapping for meta
+                  search_fields.push(this.name); // get searchable fields
+                  searchable_urls[this.name] = source_mapping[this.field_options.source_id]; // mapping searchable urls
+                }
+                // multilevel nested feilds
+                else if (this.field_options && _.contains(WORKFLOW_CONSTANTS.DEPENDENT_KEYS, this.field_options.field_type)){
+                  this.field_type = 'nested_field';
+                  this.nested_choices = nested_choices;
+                  this.nested_label = nested_label;
+                }
+              });
+
+
+            $('#reader-loader').find('#loader').remove();
+            $('#filter-by, #lookup-sort, #link-connect').removeClass('hide');
+            //TODO: This is an intermediate condition put since BE is not ready to handle other options, remove the IF condition once BE supports all options
+            var opList = { 'choicelist': ['is'], 'date': [{'groupName': 'relative_values', 'options': ['exactly_ago', 'exactly_away', 'atleast_ago', 'not_atleast_ago', 'atleast_away', 'not_atleast_away']}, {'groupName': 'dynamic_values', 'options': ['is', 'greater_than', 'less_than', 'greater_than_or_eql', 'less_than_or_eql']}]};
+            if(context.module == 'alert') {
+              opList = { 'choicelist': ['is'], 'date': [{'groupName': 'relative_values', 'options': []}, {'groupName': 'dynamic_values', 'options': ['is']}]};
+            }
+
+            var filters = {
+              'fieldsJSON': fields,
+              'ops_list': opList,
+              'date_placeholders': date_placeholders,
+              'date_format': date_format,
+              'is_sidebar': true,
+              'set_data': (on_change ? [] : edit_val.all),
+              'searchable_fields': search_fields,
+              'search_urls': searchable_urls,
+              'meta_data': (meta_data !== '' ? JSON.parse(meta_data) : []),
+              'show_empty_row': true,
+              'nestedLocations': nested_location,
+              'sr_meta_data': context.sr_meta_data && JSON.parse(context.sr_meta_data),
+              'multilevel_nested_field': true,
+              'text_placeholder': true
+            };
+
+            if(context.module == 'alert') {
+              filters.maxLimit = 10;
+            }
+
+            $('#reader-filters').conditionFilter(filters);
+          },
+          error: function (error) {
+            $('#reader-loader').find('#loader').remove();
+            $('.workflow_close').trigger('click');
+            toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+          }
+      });
+    }
+
+    $('label[for="sort-opt"]').on('click', function() {
+      $('.sort-by, .radioButtonSet.sort-order').toggle();
+      $('.ficon-arrow-up').toggleClass('hide')
+      $('.ficon-arrow-down').toggleClass('hide')
+    });
+    
+    if (multiRecordEnabled) {
+      if (edit_data) {
+        var returnType = edit_data.return_type || (edit_data.data && edit_data.data.return_type);
+      
+        if (returnType == 2) {
+          $('#all').prop('checked', true);
+          $('#sort-options').addClass('hide');
+        } else {
+          $('#one').prop('checked', true);
+          $('#sort-options').removeClass('hide');
+        }
+      } else {
+        $('#one').prop('checked', true);
+        $('#sort-options').removeClass('hide');
+      }
+    
+    $('input[name="record_mode"]').on('change', function() {
+      var isMultiMode = $(this).val() === 'ALL';
+        if (isMultiMode) {
+          $('#sort-options').addClass('hide');
+        } else {
+          $('#sort-options').removeClass('hide');
+        }
+      });
+    }
+
+  }(window.jQuery))
+
+    function showFilterError(filter){
+      filter.addClass('error');
+      filter.append('<label class="filter-error">'+I18n.t('js_translations.filter_component.placeholders.invalid_filter')+'</label>');
+    }
+
+    function getReaderFiltersData(){ // get reader in console using getReaderFiltersData();
+      var final_resp = {},
+          record_mode = multiRecordEnabled ? 
+                        jQuery('input[name="record_mode"]:checked').val() : null,
+          order_by = jQuery('input[name="content_layout_sort"]:checked').val(),
+          object_id = jQuery('.reader-source option:selected').val(),
+          sort_by = jQuery('.sort-by option:selected').val(),
+          sort_by = inventoryFields.includes(object_id) ? (sort_by == 'bo_created_at' ? 'created_at' : 'updated_at') : sort_by,
+          evaluate_on = inventoryFields.includes(object_id) ? object_id : parseInt(object_id),
+          evaluate_type = {
+            'asset_fields': 'assets',
+            'inventory_asset_fields': 'inventory_assets',
+            'inventory_device_fields': 'inventory_devices',
+            'inventory_resource_fields': 'inventory_resources'
+          }[object_id] || 'custom_objects',
+          selected_filters = jQuery('#reader-filters').conditionFilter({'fieldsJSON': fields, 'get_data': true, 'get_lookup_name': true, 'multilevel_nested_field': true}),
+          date_time_names = {};
+          fields.forEach(function (field) {
+            if (field.type === 'DATE_TIME') date_time_names[field.name] = true;
+          });
+          selected_filters.forEach(function(filter) {
+            if (date_time_names[filter['name']] && !filter['parent_value']) filter['type'] = 'date_time' // adding type to recognize the data_time field, which has to be converted to UTC in backend
+          });
+          final_resp = {
+            'all': selected_filters,
+            evaluate_on: evaluate_on,
+            evaluate_type: evaluate_type,
+            return_type: 1
+          };
+
+          if (multiRecordEnabled) {
+              final_resp.return_type = (record_mode === 'ALL') ? 2 : 1;
+              final_resp.sort_by = inventoryFields.includes(object_id) ? 'updated_at' : 'bo_updated_at';
+              final_resp.order_by = 'DESC';
+          }
+          if (!(multiRecordEnabled && record_mode === 'ALL')) {
+            final_resp.order_by = order_by;
+            final_resp.sort_by = sort_by;
+          }
+      return final_resp
+    }
+
+</script>

@@ -1,0 +1,172 @@
+<% to_email_val = ''; %>
+<% is_reminder_set = false; %>
+
+<div id="TicketProperties" class="widget custom-dropdown">
+  <%if privilege?(:manage_contracts, @contract) && @contract.notification_editable?%>
+  <h5 class="title notify_toggle <%= 'hide' if @contract.notify_expiry %>">
+    <%= @contract.auto_renew ? t("cmdb.contract.set_contract_renew") : t("cmdb.contract.set_contract") %></h5>
+  <%end%>
+  <h5 class="title notified <%= 'hide' unless @contract.notify_expiry %> ">
+  <%= @contract.auto_renew ? t("cmdb.contract.view_contract_renew") : t("cmdb.contract.view_contract") %>
+    <% if privilege?(:manage_contracts, @contract) && @contract.notification_editable? %>
+      <span class="edit"> <%= t("cmdb.contract.edit_contract")%></span> 
+    <% end %>
+  </h5>
+  <div class="edit_prop hide">
+    <%= form_for(@contract, :url => cmdb_contract_path, :html => {:class => "content edit_notification"}) do |f| %> 
+      <div>
+        <%= f.check_box :notify_expiry, {} %>
+        <% is_reminder_set = @contract.notify_expiry %>
+        <div class="edit_page" id="cc_emails_sec" style="padding-top: 5px;">
+          <div class="dropdown field" style="padding-top: 5px;">
+            <%= f.label :notify_before, required_star(t("cmdb.contract.notify_before")) %>
+            <div class="notify_before_div notify_parent_div">
+                  <div class="notify_before_label"><%= t('cmdb.contracts.days') %>
+                  </div>
+                  <div class="notify_before_div">
+                    <%= f.text_field :notify_before, {:class => "edit_notify", :id =>"notify_expiry",:name => "cmdb_contract[notify_before]"}%>
+                  </div>
+              </div>
+          </div>
+          <div class="w100" id="to_email" style="padding-top: 10px; width: 97%">
+            <label for="ticket_cc_list"><%=required_star(t("cmdb.contract.notify_to"))%></label>
+              <% content_for :onload_script do -%>
+                <% to_emails = @contract.to_emails.blank? ? [] : @contract.to_emails %>
+                <% to_emails.collect {|email| [email.to_s.html_safe, email.to_s.html_safe] }%>
+                  new Autocompleter.MultiValue("cmdb_contract_to_emails", cachedLookup, $A(<%= to_emails.to_json.html_safe %>), {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/});
+                <%= to_email_val = to_emails.to_json.html_safe %>
+              <%- end %>
+            <input type="text" id="cmdb_contract_to_emails" name="cmdb_contract[to_emails]" />
+          </div>
+        </div>
+        <div class="button-container top">
+          <%= f.submit t('update'), :class => 'btn btn-primary floatr', :id => "cmdb_config_item_submit_dup"%>
+          <a href="javascript:void(0)" class="btn remove_reminder"><%= t("cmdb.contract.remove")%></a>
+        </div>
+      </div>
+    <% end %>
+  </div>
+
+  <div class="display_prop <%= 'hide' unless @contract.notify_expiry %>">
+    <div>
+      <label> <%= t("cmdb.contract.remind")%>: </label>
+      <span><%= t("cmdb.contract.before")%> <%= @contract.notify_before %> <%= t("cmdb.contract.before_day")%></span>
+    </div>
+    <div class="email_holder">
+      <label><%= t("to")%>: </label>
+      <p></p>
+    </div>
+  </div>
+</div>
+<%= javascript_tag do %>
+var exist_emails = '<%= to_email_val %>',
+    reminder_exist = '<%= is_reminder_set %>',
+    reminder_chkbx="#cmdb_contract_notify_expiry",
+    reminder_form = ".edit_prop",
+    edit_remind = ".notified .edit",
+    mail_cont = ".display_prop .email_holder p";
+
+jQuery('body').on('click','.notify_toggle',function(){
+  jQuery(reminder_form).toggle();
+  jQuery(reminder_chkbx).prop('checked',true);
+});
+jQuery('body').on('click',edit_remind,function(){
+  jQuery(reminder_chkbx).prop('checked',true);
+  jQuery(reminder_form).toggle();
+  jQuery(".display_prop").toggle()
+});
+jQuery('body').on('click','.remove_reminder',function(){
+  jQuery(reminder_chkbx).prop('checked',false);
+  jQuery('.edit_notification').trigger('submit');
+});
+jQuery('#cmdb_config_item_submit_dup').on('click',function(){
+  jQuery(reminder_chkbx).prop('checked',true);
+});
+if(reminder_exist)
+  append_exist_mail();
+function append_exist_mail(){
+  jQuery.each(JSON.parse(exist_emails),function(ind,mail_id){
+    jQuery(mail_cont).append(mail_id);
+    if(ind < JSON.parse(exist_emails).length - 1)
+      jQuery(mail_cont).append(', ') 
+  });
+}
+
+
+jQuery.validator.addMethod("required_mail", function(value, element) {
+    return (jQuery(".multi_value_field").children("li.choice").length != 0);
+}, "<%= t('cmdb.contract.notify_to_required') %>");
+
+jQuery(document).ready(function() {
+    jQuery(".edit_notification").validate({
+        errorPlacement: function(error, element) {
+            if (element.prop("autocomplete") == "off") {
+                error.insertAfter(element.parent().parent());
+            } else {
+                error.insertAfter(element);
+            }
+        }
+    });
+});
+
+function validate_email() {
+    if (jQuery('#cmdb_contract_notify_expiry').is(":checked")) {
+        var obj = {
+            optional: function(arg) {
+                return false
+            }
+        }; //Dummy object to bypass Optional Validation on //multimail method
+        var emails = ""
+        var multi_email_field = '[name="cmdb_contract[to_emails][]"]'
+        jQuery(multi_email_field).each(function(i, email) {
+            emails = emails + (i == 0 ? "" : ",") + email.value
+        });
+        var isInvalidEmail = !jQuery.validator.methods.multiemail.call(obj, emails, jQuery(multi_email_field));
+        if (emails != "" && isInvalidEmail) {
+            alert("<%= t('itil.email_notifications.multiemail_error')%>");
+            return false;
+        }
+    }
+    return true;
+}
+
+function lookup(searchString, callback) {
+    new Ajax.Request('<%= autocomplete_helpdesk_authorizations_path %>?v=' + searchString, {
+        method: "get",
+        onSuccess: function(response) {
+            var choices = $A();
+            response.responseJSON.results.each(function(item) {
+                if (item.value == "") {
+                    choices.push([item.id, item.id]);
+                } else {
+                    choices.push([item.value + " <" + item.id + ">", item.id]);
+                }
+            });
+            callback(choices);
+        }
+    });
+}
+var cachedBackend = new Autocompleter.Cache(lookup, {
+    searchKey: 0,
+    choices: 10
+});
+var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+jQuery("#cmdb_config_item_submit_dup, #cmdb_config_item_submit").click(function() {
+    if (jQuery('#cmdb_contract_notify_expiry').is(":checked")) {
+        jQuery(".search_field_item").children("input").addClass("required_mail");
+        jQuery('[name="cmdb_contract[notify_before]"]').addClass("required number positive_number whole_number notify_before_number ");
+    } else {
+        jQuery(".search_field_item").children("input").removeClass("required_mail");
+        jQuery('[name="cmdb_contract[notify_before]"]').removeClass("required number positive_number whole_number notify_before_number ");
+    }
+    if (jQuery(this).closest("form").valid() && validate_email()) {
+        jQuery(this).closest("form").submit();
+    } else {
+        jQuery(".buttons_container .btn").removeAttr("disabled");
+        return false;
+    }
+});
+<% if privilege?(:manage_contracts, @contract) && !@contract.notification_editable? %>
+    jQuery('form.edit_notification').find('select, input').attr('disabled', 'disabled').select2("disable");
+<% end %>
+<% end %>

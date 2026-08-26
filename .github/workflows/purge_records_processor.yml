@@ -1,0 +1,128 @@
+# ==========================================================================================================================================
+# Purge Records Configuration Processor
+# ==========================================================================================================================================
+#
+# Automatically validates and processes changes to config/purge_records.yml
+#
+# PROCESS:
+#   1. Triggers on push when config/purge_records.yml is changed
+#   2. Validates YAML structure and required fields
+#   3. Auto-adds new sidekiq queues to sidekiq_classification.yml
+#   4. Generates model-specific Kairos rake tasks in lib/tasks/kairos_scheduler.rake
+#   5. Generates migration files that invoke the rake tasks (auto-runs on deploy)
+#   6. Commits all changes in single atomic commit
+#
+# GENERATED/UPDATED FILES:
+#   - config/sidekiq_classification.yml (if new queues needed)
+#   - lib/tasks/kairos_scheduler.rake (new rake tasks appended)
+#   - db/migrate/*_register_kairos_purge_*.rb (migration files for new models)
+#
+# DEPENDENCIES: scripts/purge_records_processor.rb
+# ==========================================================================================================================================
+name: Purge Records Config Processor
+
+on:
+  push:
+    paths:
+      - 'config/purge_records.yml'
+
+concurrency:
+  group: purge-records-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  process_purge_config:
+    name: 'Process purge records configuration'
+    runs-on: [fs-shared]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 2
+
+      - name: Check if purge_records.yml was directly changed (not via merge)
+        id: check_change
+        run: |
+          # Skip merge commits entirely — the processor should only run
+          # when someone directly edits purge_records.yml, not when a merge
+          # brings in changes that were already processed on another branch.
+          if [ "$(git rev-parse --verify HEAD^2 2>/dev/null)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "⏭️ HEAD is a merge commit — skipping"
+          elif git diff --name-only HEAD~1 HEAD | grep -q '^config/purge_records.yml$'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "✅ config/purge_records.yml was directly modified in this commit"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "⏭️ config/purge_records.yml was NOT modified in this commit — skipping"
+          fi
+
+      - name: Setup Ruby & Bundle
+        if: steps.check_change.outputs.changed == 'true'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4.2'
+
+      - name: Install Script Dependencies
+        if: steps.check_change.outputs.changed == 'true'
+        run: gem install fugit:1.12.1 tzinfo-data:1.2025.3
+
+      - name: Validate and Generate Files
+        if: steps.check_change.outputs.changed == 'true'
+        run: |
+          echo "🚀 Running processor..."
+          
+          export BUNDLE_GEMFILE=/dev/null
+          
+          if ruby scripts/purge_records_processor.rb; then
+            echo "✅ Processing successful"
+          else
+            echo "❌ Validation Failed - Check config/purge_records.yml"
+            exit 1
+          fi
+
+      - name: Commit and Push
+        if: steps.check_change.outputs.changed == 'true'
+        run: |
+          git config user.name "freshservice-runway"
+          git config user.email "freshservice-runway@freshworks.com"
+          
+          git add config/sidekiq_classification.yml 2>/dev/null || true
+          git add lib/tasks/kairos_scheduler.rake 2>/dev/null || true
+          git add db/migrate/*_register_kairos_purge_*.rb 2>/dev/null || true
+          # NOTE: db/schema.rb is intentionally NOT staged here.
+          # The auto-generated migration updates schema version via regex which
+          # can cause merge conflicts when multiple PRs generate migrations
+          # concurrently. Contributors should run db:migrate + db:schema:dump
+          # locally or resolve schema.rb conflicts manually after merge.
+          
+          if git diff --staged --quiet; then
+            echo "✅ No new files generated. Nothing to do."
+            exit 0
+          fi
+          
+          git commit -m "Auto-process purge records configuration [skip ci]"
+          
+          echo "📤 Pushing changes..."
+          MAX_RETRIES=3
+          RETRY_DELAY=5
+          for attempt in $(seq 1 $MAX_RETRIES); do
+            if git push origin HEAD:${{ github.ref_name }}; then
+              echo "✅ Push successful"
+              exit 0
+            fi
+            
+            echo "⚠️ Push failed (attempt $attempt/$MAX_RETRIES)"
+            if [ "$attempt" -lt "$MAX_RETRIES" ]; then
+              echo "   Retrying in ${RETRY_DELAY}s (pulling latest first)..."
+              sleep "$RETRY_DELAY"
+              git pull --rebase origin ${{ github.ref_name }} || true
+            fi
+          done
+          
+          echo "❌ Push failed after $MAX_RETRIES attempts"
+          echo "   Branch: ${{ github.ref_name }}"
+          echo "   Remote: origin"
+          echo "   Last commit: $(git log --oneline -1)"
+          exit 1

@@ -1,0 +1,118 @@
+<%= javascript_tag do %>
+	var transition_data = '', req_form_fields = [], API_V2_PATH = "<%= API_V2_PATH %>";
+
+	jQuery(document).ready(function(){
+		<% if @item.state_flow_id.present? %>
+			privateApiAjax({ // Get Transition data from lifecycle
+				url: API_V2_PATH + "<%="#{url_generator('/change_management/', workspace_id: "#{@item.workspace_id}")}#{@item.state_flow_id}" %>",
+				dataType: "json",
+				success: function(res){
+					transition_data = res.state_flow.transitions;
+				}
+			});
+		<% end %>
+		// Save all the ".required" field ids
+		jQuery(<% isEditPage ? '#NewTicket' : '#TicketProperties' %>' li.field .required:last-child').each(function(){
+			req_form_fields.push(jQuery(this).attr('id'));
+		});
+
+		jQuery(document).on('change','#itil_change_status',function(){ // On Status change
+			removeMandatoryFieldsCheck();
+			if(isTypeChanged) return;
+
+			var current_state = jQuery(this).val(),
+				mandatory_fields = [], elm_list = [];
+				window.mandatory_planning_fields = [];
+
+			if(transition_data != ''){
+				jQuery.each(transition_data[jQuery(this).find('option[selected]').val()], function(){
+					if(this.to_state == current_state && this.entry_criteria != null){
+						jQuery.each(this.entry_criteria, function(){
+							if(this.name != 'approval_status' && this.name != 'itil_tasks::status'){
+
+								if(this.fields != undefined){ // Change properties
+									jQuery.each(this.fields, function(){
+
+										// Compare and convert to actual DOM Id
+										if('status priority impact risk category owner_id group_id department_id change_window_id'.indexOf(this.name) != -1)
+											mandatory_fields.push(this.name);
+
+										if('planned_start_date planned_end_date'.indexOf(this.name) != -1){
+											mandatory_fields.push(this.name+'_date');
+											mandatory_fields.push(this.name+'_time');
+										}
+										
+										if(this.custom_field){
+											if(jQuery('#itil_change_custom_field_attributes_'+this.name+'_time').length){
+												mandatory_fields.push('custom_field_attributes_'+this.name+'_date');
+												mandatory_fields.push('custom_field_attributes_'+this.name+'_time');
+											}
+											else
+												mandatory_fields.push('custom_field_attributes_'+this.name);
+										}
+									});
+
+									// Apply validation code for each field ID
+									jQuery.each(mandatory_fields, function(k, v){
+										var elm = jQuery('#itil_change_' +  v),
+											elm_li = elm.closest('li'),
+											is_nested_field = elm_li.hasClass('nested_field');
+
+										elm_li.removeClass('hide').css("display", ""); //Override business rule action
+
+										if(!elm.hasClass('required')){
+											elm.addClass('required mandatory_check');
+											
+											if(!elm_li.find('label:first .required_star').length){
+												elm_li.find('label:first').append('<span class="required_star">*</span>');
+												
+												if(is_nested_field){
+													if(!elm_li.find('.level_2 label:first .required_star').length)
+														elm_li.find('.level_2 label:first, .level_3 label:first').append('<span class="required_star">*</span>');
+												}
+											}
+
+											if(is_nested_field){
+												elm_li.find('.nested_field').addClass('required mandatory_check');
+											}
+
+											if(elm_li.hasClass('custom_checkbox'))
+												elm_li.find('input:hidden').addClass('mandatory_check');
+										}
+									});
+								}
+								else{ // Planning fields
+									window.mandatory_planning_fields.push(this.name);
+								}
+							}
+						});
+						validateChangePlanningFields();
+				    }
+				});
+			}
+		});
+	});
+
+	function removeMandatoryFieldsCheck(){
+		// Reset mandatory fields
+		jQuery('.mandatory_check').removeClass('required mandatory_check error')
+								.closest('div[class^="level_"]').find('> label sup').remove().end().end()
+								.closest('li').find('label:first sup').remove().end()
+								.find('label.error').hide();
+
+		jQuery('.required_closure').removeClass('error'); // Reset closure error fields
+		
+		// Reset planning fields
+		jQuery('#itil_analysis_options .analysis_row').find('> h3 > sup, > .add_option > label.error').remove();
+	}
+
+	function validateChangePlanningFields(){
+		if(window.mandatory_planning_fields != undefined){
+		    jQuery.each(window.mandatory_planning_fields, function(k, v){
+		      	var elm = jQuery('#'+v);
+		    	if(!elm.siblings('h3').find('.required_star').length)
+		        	elm.closest('.analysis_row').find('> h3').append('<span class="required_star ml7">*</span>');
+		    });
+		}
+	}
+<% end %>

@@ -1,0 +1,228 @@
+<%= form_tag({:action => :export_csv}, { :method => :post, :id => 'exportFilter', :class => "form-horizontal" }) do %>
+  <input type="hidden" name="data_hash" value="" id="current_filter_data"/>
+  <input type="hidden" name="export_type" value="<%= export_type if defined? export_type %>"/> 
+  <input type="hidden" name="filter_view_metadata" id="filter_view_metadata" value=""/>
+  <input type="hidden" name="is_additional_filter_applied" id="is_additional_filter_applied" value=""/>
+  <ul class="configure_export">
+    <li class="control-group">
+      <label class="control-label"><%= t("export_data.select_format") %></label>
+      <div class="controls">
+        <label class="radio inline">
+          <%= radio_button_tag(:format, "csv", true) %>
+          <%= t('export_data.csv') %>
+        </label>
+        <label class="radio inline">
+          <%= radio_button_tag(:format, "xlsx", false) %>
+          <%= t('export_data.xls') %>
+        </label>
+      </div>
+    </li>
+    <li class="control-group">
+      <label class="control-label"><%= t("itil.exporting") %></label>
+      <div class="controls">
+        <label class="radio inline">
+          <%= radio_button_tag(:export_mode, "current_view", true, class: "export_mode") %>
+          <%= t('cmdb.items.list.current_view') %>
+        </label>
+        <label class="radio inline">
+          <%= radio_button_tag(:export_mode, "asset_type", false, class: "export_mode") %>
+          <%= t(ci_type_to_asset_type('cmdb.items.list.ci_type')) %>
+        </label>
+      </div>
+    </li>
+    
+    <li class="control-group" id="asset-type-dropdown">
+      <label class="control-label"></label>
+      <div class="controls">
+        <% ci_types = options_for_select(Cmdb::CiType.find_from_cache(:all).collect { |p| [p.label,p.id] }, "") %>
+        <% ci_types.insert(0,"<option value=''>#{t(ci_type_to_asset_type("cmdb.items.list.title"))}</option>".html_safe ) %>
+        <%= select_tag :ci_type_id, ci_types, :class => "dropdown select2 span4" %>
+      </div>
+    </li>
+    <li class="control-group" id="ci_fields">
+      <%= render :partial => "cmdb/items/load_fields_for_export", :locals => {:csv_headers => csv_headers}%>
+    <li>
+  </ul>  
+<%end%>
+<script type="text/javascript">
+  var selected_asset_type = jQuery('#exportFilter #ci_type_id').val();
+  var $ciFields = jQuery('#ci_fields');
+
+  jQuery(document).ready(function(){
+    setCurrentViewExportOptions();
+    updateActiveFilterInfo();
+  });
+
+  function updateFilterMetadata() {
+    var activeFilter = jQuery('.asset_list_view.active');
+    var metadata = {
+      view_id: null,
+      view_name: null,
+      is_additional_filter_applied: !jQuery('#save_as_filter_option').hasClass('hide')
+    };
+
+    if (activeFilter.length) {
+      metadata.view_id = activeFilter.data('filter');
+      metadata.view_name = activeFilter.text().trim();
+    } else {
+      var currentFilter = jQuery('#active_filter');
+      if (currentFilter.length) {
+        metadata.view_id = currentFilter.data('filter');
+        metadata.view_name = currentFilter.text().trim();
+      }
+    }
+
+    jQuery("#filter_view_metadata").val(JSON.stringify(metadata));
+  }
+
+  function updateActiveFilterInfo() {
+    updateFilterMetadata();
+    var activeFilter = jQuery('.asset_list_view.active');
+    if (activeFilter.length) {
+      jQuery("#active_filter_id").val(activeFilter.data('filter'));
+      jQuery("#active_filter_name").val(activeFilter.text().trim());
+    } else {
+      var currentFilter = jQuery('#active_filter');
+      if (currentFilter.length) {
+        jQuery("#active_filter_id").val(currentFilter.data('filter'));
+        jQuery("#active_filter_name").val(currentFilter.text().trim());
+      }
+    }
+    updateFilterStatus();
+  }
+
+  function updateFilterStatus() {
+    var isAdditionalFilterApplied = !jQuery('#save_as_filter_option').hasClass('hide');
+    jQuery("#is_additional_filter_applied").val(isAdditionalFilterApplied);
+  }
+
+  jQuery(document).on('click', '.asset_list_view', function() {
+    setTimeout(updateActiveFilterInfo, 100);
+  });
+
+  var observer = new MutationObserver(function(mutations) {
+    mutations.forEach(function(mutation) {
+      if (mutation.type === 'attributes' && 
+          (mutation.attributeName === 'class' || mutation.attributeName === 'value')) {
+        updateFilterMetadata();
+      }
+    });
+  });
+
+  if (document.getElementById('save_as_filter_option')) {
+    observer.observe(document.getElementById('save_as_filter_option'), {
+      attributes: true,
+      attributeFilter: ['class']
+    });
+  }
+
+  observer.observe(document.getElementById('current_filter_data'), {
+    attributes: true,
+    attributeFilter: ['value']
+  });
+
+  function setCurrentViewExportOptions() {
+    jQuery('#asset-type-dropdown').hide();
+    var cookie_data = JSON.parse(getCookie('asset_data'));
+    var ci_type_id = cookie_data['ci_type_id'] === null ? '' : JSON.parse(getCookie('asset_data'))['ci_type_id'];
+    jQuery("#exportFilter #ci_type_id").val(ci_type_id);
+    refreshFields(ci_type_id, true);
+    jQuery("#current_filter_data").val(jQuery('#export_cis').attr('data-selected-filters'));
+    updateActiveFilterInfo();
+  }
+
+  jQuery("#exportFilter").submit(function() {  
+    if (jQuery('div#ci_fields :checked').length == 0) {
+      jQuery('#err_no_fields_selected').removeClass('hide');
+      return false;
+    } else {
+      jQuery('#err_no_fields_selected').addClass('hide');
+    }
+  });
+
+  jQuery(document).on("change", "div.nested_field label.prime", function(ev){  	
+    _condition = !jQuery(this).children("input").prop("checked");
+    jQuery(this).siblings(".level").children("input").prop({ "checked": !_condition });
+  });
+
+  jQuery(document).on('change', '#ci_type_id', function(){
+    var _this = jQuery(this);
+    selected_asset_type = _this.val();
+    jQuery('#ci_fields #subtree').attr('checked', false);
+    refreshFields(selected_asset_type, false);
+  });
+
+  function refreshFields(ci_type_id, current_view_export){
+    jQuery.ajax({
+      url: "/ci_export/populate_fields?ci_type_id=" + ci_type_id,
+      beforeSend: function(e){
+        $ciFields.html("<div class='loading-box'></div>");
+      },
+      success: function(data){
+        $ciFields.html(data);
+        var $subtreeSelect = jQuery('#subtree_select');
+        if(current_view_export){
+          jQuery('#ci_fields #subtree').attr('checked', true);
+          jQuery('#asset-type-dropdown').hide();
+          $subtreeSelect.hide();
+        } else {
+          jQuery('#asset-type-dropdown').show();
+          if(selected_asset_type === ""){
+            $subtreeSelect.hide();
+          }else{
+            $subtreeSelect.show();
+          }
+        }
+      }
+    });
+  }
+
+  jQuery(document).on('click', '.view_filters a[data-filter]', function() {
+    setTimeout(updateActiveFilterInfo, 100); // Small delay to ensure filter is updated
+  });
+
+  jQuery("#exportFilter").submit(function(ev) {  
+    if (jQuery('div#ci_fields :checked').length == 0) {
+      jQuery("#export-submit").addClass("disabled").attr("disabled", true);
+      jQuery('#err_no_fields_selected').removeClass('hide');
+      return false;
+    }
+  });
+
+  jQuery(document).on('change', "div#ci_fields input[type='checkbox']", function(){
+    if(jQuery(this).is(":checked")){
+      handleCancel();
+    }
+  });
+
+  jQuery(document).on('click', '#export_all', function(){
+    jQuery(this).hide();
+    jQuery('#export_deselectall').show();
+    jQuery("div#ci_fields input[type='checkbox']").each(function(){
+      jQuery(this).attr('checked',  true);
+    });
+    handleCancel();
+  });
+
+  jQuery(document).on('click', '#export_deselectall', function(){
+    jQuery(this).hide();
+    jQuery('#export_all').show();
+    jQuery("div#ci_fields input[type='checkbox']").each(function(){
+      jQuery(this).attr('checked',  false);
+    });
+  });
+
+  jQuery('#export-cancel').click(function(ev){
+    handleCancel();
+    ev.preventDefault();
+  });
+
+  jQuery('.export_mode').on('change', function(){
+    if(jQuery("#export_mode_current_view").is(":checked")){
+      setCurrentViewExportOptions();
+    } else{
+      jQuery('#asset-type-dropdown').show();
+      jQuery("#exportFilter #ci_type_id").val(selected_asset_type).trigger('change');
+    }
+  });
+</script>

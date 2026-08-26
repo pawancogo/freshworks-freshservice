@@ -1,0 +1,101 @@
+name: Run rspec Trigger
+description: 'Trigger rspec based on approval status'
+inputs:
+  squad_list:
+    required: true
+    description: 'Squad List regex to be mapped'
+  state:
+    required: true
+    description: 'Approval State'
+  latest_commit:
+    required: true
+    description: 'Latest commit SHA'
+  caller_job:
+    description: "Job name that invoked the composite"
+    required: false  # optional params
+
+runs:
+  using: composite
+  steps:
+
+    - name: Check for valid squad to trigger rspecs
+      id: check_squad_allowed
+      shell: bash
+      run: |
+        echo "Printing the parent Job which called:: ${{ inputs.caller_job }}"
+        SQUADS_LIST="${{ inputs.squad_list }}"
+        
+        echo "✅ Enabling for all squads"
+        echo "squad_match=true" >> $GITHUB_OUTPUT
+
+    - name: Get status of Rspec Job
+      id: get_existing_rspec_status
+      shell: bash
+      run: | 
+        # check for status of exiting rspec job to skipping trigger a new job if event is from review
+        if [[ "$GIT_EVENT" == "pull_request_review" ]]; then
+          COMMIT_SHA="${{ inputs.latest_commit }}"
+        
+          RESPONSE=$(curl -s -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/$GIT_REPO/commits/$COMMIT_SHA/status)
+          
+          STATE=$(echo "$RESPONSE" | jq -r '.statuses[] | select(.context=="Rspec") | .state' | head -n1)
+          
+          echo "Jenkins status: $STATE"
+          
+          if [[ ("$STATE" == "success" || "$STATE" == "pending") ]]; then
+            echo "❌❌ SKIP RERUN"
+            echo "trigger_next_run=false" >> $GITHUB_OUTPUT
+          else
+            echo "✅✅ RERUN AGAIN"
+            echo "trigger_next_run=true" >> $GITHUB_OUTPUT
+          fi
+        else
+          echo "trigger_next_run=true" >> $GITHUB_OUTPUT
+        fi
+
+    - name: Trigger rspec run based on approval and file_types
+      shell: bash
+      if: steps.get_existing_rspec_status.outputs.trigger_next_run == 'true' && steps.check_squad_allowed.outputs.squad_match == 'true'
+      run: |
+        # Get list of changed files in the PR
+        CHANGED_FILES=$(git diff --name-only origin/$TARGET_BRANCH...)
+        echo "Changed files:"
+        echo "$CHANGED_FILES"
+        
+        echo "*** SQUAD MATCH: ${{ steps.check_squad_allowed.outputs.squad_match }}"
+        echo "*** RSPEC STATUS MATCH: ${{ steps.get_existing_rspec_status.outputs.trigger_next_run }}"
+
+        # Find disallowed files:
+        # - Not .rb
+        # - Not .erb
+        # - Not .js
+        # - Not .yml under dot-directories
+        NON_ALLOWED_FILES=$(echo "$CHANGED_FILES" | grep -vE '\.rb$|\.erb$|\.js$|\.groovy$|^\.([^/]+)/.*\.yml$' || true)
+
+        echo "Non-allowed files:"
+        echo "$NON_ALLOWED_FILES"
+
+        # Default rspec_run_type
+        rspec_run_type="full"
+        
+        # Force full run if disallowed files present
+        if [[ -n "$NON_ALLOWED_FILES" ]] || [[ "${{ inputs.caller_job }}" == "Check-Rspec-Trigger" ]]; then
+          echo "❌ Disallowed files detected."
+          rspec_run_type="full"
+        else
+          echo "✅ All files allowed. Checking approval status: ${{ env.STATE }}"
+          if [[ "${{ env.STATE }}" == "success" ]]; then
+            echo "Approval status is success."
+            rspec_run_type="full"
+          else
+            echo "Approval status is failure."
+            rspec_run_type="predicted"
+          fi
+        fi
+
+        echo "RSPEC_RUN_TYPE: $rspec_run_type"
+
+        curl --fail-with-body --silent --show-error -X POST https://freshservice-ci.runwayci.com/job/FRESHSERVICE/job/ITILDESK_RSPEC/job/PR-$PR_NO/build \
+                    --user freshservice-runway@freshworks.com:$JENKINS_TOKEN_CI \
+                    --data-urlencode json="{\"parameter\": [{\"name\":\"RSPEC_RUN_TYPE\", \"value\": \"$rspec_run_type\"}]}"

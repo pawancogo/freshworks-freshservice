@@ -1,0 +1,193 @@
+<div class="itil-description">
+	<div id="empty_notes" rel="empty" class="content-status <%= 'hide' if (@config_items.present? || @config_items_associated.present?) %>">
+		<span class='no_data'><%= t('itil.tabs.no_relationships') %></span>
+		<%if @config_item.is_active? && privilege?(:manage_ci, @config_item) %>
+			<button class="itil-add-link cmdb-relationship-add" title="<%= t("cmdb.relationships.title") %>">
+				<%= t("itil.tabs.add_new") %> 
+			</button>
+		<% end %>
+	</div>
+</div>
+<%if (@config_items.present? || @config_items_associated.present?) %>
+		<div class="cmdb_switch_view">
+			<div class="view-btn-group">
+				<a id="list-view-control" rel="listview" class="btn" ><i class="icon-list"></i><%= t("cmdb.relationships.list_view") %></a>
+				<a id="map-view-control" rel="mapview" class="btn" ><i class="icon-flow-tree"></i><%= t("cmdb.relationships.map_view") %></a>
+			</div>
+			<div class="action-btn-group">
+				<%if privilege?(:manage_ci, @config_item) && @config_item.is_active?%>
+					<div class="asset-add-link">
+						<button class="ficon-plus-0 cmdb-relationship-add itil-add-link" title="<%= t("cmdb.relationships.title") %>">
+							<%= t("cmdb.relationships.add") %>
+						</button>
+					</div>
+					<a class="btn" title="<%= t('cmdb.items.map.open_relationship_map') %>" target="_blank" href="/a/assets/<%=@config_item.display_id%>/relationship-map">
+						<%= t("cmdb.items.map.open_relationship_map") %> <i class="ficon-new_window1"></i>
+					</a>
+				<%end%>
+			</div>
+		</div>
+	<div class="listview">
+		<table class = "cmdb-relationships-table">
+			<% 	count = 0 
+			%>
+			<% map_view = {:name => escape_quotes(@config_item.name), :ciTypeCls => get_cmdb_cls(@config_item), :forward => [], :inverse => []} %>
+			<%if current_account.features_included?(:service_awareness) && @config_item.health %>
+				<% map_view[:health] = @config_item.health %>
+			<%end%>
+			<% form_hash(@config_items, "secondary").each do |key, value|%>
+				<tr class="forward_relationship_<%= value.first.relationship.id%>">
+					<td rowspan = "<%= value.count%>" class="spanned-col row-with-id-<%= key%>"><%= value.first.relationship.forward_relationship%></td>
+					<% fwd_hash = {:name => escape_quotes(value.first.relationship.forward_relationship), :forward => []} %>
+				 	<%value.each do |record|%>
+				   	<%unless count == 0%>
+				   		<tr data-type="forward_relationship_<%= record.relationship.id%>" class="forward_relationship_<%= record.relationship.id%>"><%end%><%count += 1%>
+					        <% secondary = record.secondary%>
+                  <% is_secondary_deleted = deleted_entity?(secondary) %>
+					        <% is_secondary_cmdb = secondary.is_a?(Cmdb::ConfigItem)%>
+					        <% is_secondary_type = get_item_type(secondary) %>
+				    		<td class="<%= is_secondary_deleted ? 'deleted assoc_ci' : 'assoc_ci' %>" data-id='<%= is_secondary_cmdb ? "row_item_#{secondary.display_id}" : "row_#{demodulize_item(secondary)}_#{secondary.id}"%>'><%= link_to secondary.name, get_url(secondary) %> (<span class="light-color"><%= is_secondary_cmdb ? secondary.ci_type.try(:label) : is_secondary_type %></span>)</td>
+				    		<td data-id="row-with-id-<%= key%>">
+				    			<% if is_secondary_deleted %>
+				    				<span class="grey-ellipse"><%=t('agent_list.tab.deleted')%></span>
+				    			<%end%>
+				    			<%if privilege?(:manage_ci, @config_item) && @config_item.is_active? %>
+				    				
+				    				<%= link_to_remote "", :url => detach_relationship_cmdb_item_path(:relationship_id => record.id), method: :delete, :html => {:class => "icon-trash delete_btn", :title => t("delete")} %>
+
+				    			<%end%>
+				    		</td>
+			    		</tr>
+			    		<%
+			    		fwd_hash[:forward] << get_relationship_hash(secondary)
+			    		%>
+			    	<%end%>
+			    <% map_view[:forward] << fwd_hash %>
+
+			    <% count = 0%>
+			<%end%>
+			<% form_hash(@config_items_associated, "primary").each do |key, value|%>
+				<tr class = "backward_relationship_<%=value.first.relationship.id%>">
+					<td rowspan = "<%= value.count%>" class="spanned-col row-with-id-<%= key%>"><%= value.first.relationship.backward_relationship%></td>
+					<% reverse_hash = {:name => escape_quotes(value.first.relationship.backward_relationship), :inverse => []} %>
+				 <%value.each do |record|%>
+				   <%unless count == 0%><tr data-type="backward_relationship_<%=record.relationship.id%>" class="backward_relationship_<%=record.relationship.id%>"><%end%><%count += 1%>
+				        <% primary = record.primary%>
+                <% is_primary_deleted = deleted_entity?(primary) %>
+				        <% is_primary_cmdb = primary.is_a?(Cmdb::ConfigItem)%>
+				        <% is_primary_type = get_item_type(primary) %>
+				        <td class="<%= is_primary_deleted ? 'deleted assoc_ci' : 'assoc_ci' %>" data-id='<%= is_primary_cmdb ? "row_item_#{primary.display_id}" : "row_#{demodulize_item(primary)}_#{primary.id}"%>'><%= link_to primary.name, get_url(primary) %> (<span class="light-color"><%= is_primary_cmdb ? primary.ci_type.try(:label) : is_primary_type %></span>)</td>
+			    		<td data-id="row-with-id-<%= key%>">
+			    			<%if is_primary_deleted %>
+			    				<span class="grey-ellipse"><%=t('agent_list.tab.deleted')%></span>
+			    			<%end%>
+			    			<%if privilege?(:manage_ci, @config_item) && @config_item.is_active?%>
+			    				<%= link_to_remote "", :url => detach_relationship_cmdb_item_path(:relationship_id => record.id), method: :delete, :html => {:class => "icon-trash delete_btn btn btn-mini", :title => t("delete")} %>
+			    			<%end%>
+			    		</td>
+			    	</tr>
+			    	<%reverse_hash[:inverse] << get_relationship_hash(primary)%>
+		    	<%end%>
+		    	<% map_view[:inverse] << reverse_hash 
+		    	%>
+		    	<% count = 0%>
+			<%end%>
+		</table>
+		</div>
+		<div class="mapview">
+			<div class="static-doubletree-container">
+				<div class="overlay-divs-static">
+				</div>
+			</div>
+		</div>
+		<%= javascript_tag do %>
+			var json = '<%= map_view.to_json.html_safe %>';
+			var relationship_array = '<%=  @relationship_types.to_json.html_safe %>';	
+			relationship_array = JSON.parse(relationship_array);	
+			
+			jQuery(document).ready(function() {
+				jQuery(".static-doubletree-container").makeStaticDoubleTree(json,relationship_array);
+			});
+		<% end %>
+		
+	</div>
+<% end %>
+<div class="clear"></div>
+
+<%= javascript_tag do %>
+
+	jQuery('.cmdb-relationship-add').off('click').on('click',function(e){
+		jQuery(this).addClass('disabled');
+		var _that = this;
+		var url = "<%= list_cmdb_relationship_types_path %>";
+	  	jQuery.ajax({
+	    	url: url ,
+	    	type: 'GET',
+	    	dataType: 'json',
+	    	success: function(data) {
+	    		if(data.success){
+	    			add_relationship_sidepanel.initialize('add-relationship-form');
+	                jQuery('.add-relationship-form .sideModal .sideModal-content').html(data.content);
+					jQuery('.add-relationship-form .sideModal-content').show();
+	            }
+	    		else{
+	    			window.location.href = document.URL;
+	    		}
+	    	},
+	    	error: function(err){
+	    		add_relationship_sidepanel.initialize('associate-ci-form');
+	    		jQuery('.add-relationship-form .sideModal-content,.add-relationship-form .footer-sideModal').hide();
+	    	    jQuery('#add-relationship-error-list').show();
+	        },
+	    	complete: function(){
+	    		jQuery(_that).removeClass('disabled');
+	    	}
+	  	});
+	});
+
+
+	$j = jQuery.noConflict();
+	$j(document).ready(function(){
+			var switchViewSelector = '.cmdb_switch_view .view-btn-group a';
+  		$j(switchViewSelector).on("click", function(){
+  			$j(switchViewSelector).each(function(){
+  				$j(this).removeClass("active");
+  			});
+  			$j('.listview, .mapview').hide();
+  			$j("."+$j(this).attr("rel")).show();
+
+  			 $j("[data-ellipsis=true]").each(function(){
+               if($j(this).is(':visible'))
+               {
+                  var ele = $j(this)[0];
+                  var title = $j(ele).text();
+                  if(!$j(ele).attr("title"))
+                  {
+                    $j(ele).attr("title", title);
+                  }
+            
+                  if(!isEllipsisActive(ele)){
+                      $j(ele).removeAttr('title');
+                  }
+               }
+            });
+  			$j(this).addClass("active");
+  		});
+		<%if @config_items.present? || @config_items_associated.present? %>
+			if ( !localStorage.getItem('inventory-mini-map-banner-ack') ) {
+				$j(".mapview").fsBanner({ 
+					content: '<%= t("cmdb.items.map.map_banner_msg", :full_page_link => "/a/assets/#{@config_item.display_id}/relationship-map").html_safe %>', 
+					canClose: true,
+					multiple: false,
+					timeout: false,
+					onClose: function() { localStorage.setItem('inventory-mini-map-banner-ack', 1) }
+				});
+			}
+		<%end%>
+  		<%if showList === "true"%>
+  			$j(switchViewSelector + ":nth-child(2)").click();
+  		<%else%>
+  			$j(switchViewSelector + ":nth-child(1)").click();
+  		<%end%>
+  	});
+<%end%>

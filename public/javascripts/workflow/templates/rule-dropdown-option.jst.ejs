@@ -1,0 +1,127 @@
+<%
+	var original_type = type;
+	var userType = '';
+
+	var multilevel_val = (dom_data.multilevel_key && dom_data.multilevel_key != "undefined") ? dom_data.multilevel_key : '';
+
+	// If multilevel key is present, Append 'Key'.'name' => 'Ticket Fields.Subject'
+	var escapedMultilevelText = multilevel_type ?
+						  multilevel_val.split('-')[0].trim()+'.'+text.trim() :
+						  text.trim();
+	
+	var multilevel_text = WF_UTILS.decodeHTMLEntities(escapedMultilevelText);
+
+	// If nodeID is passed as '60001' set field type as reader, this functionality grows in future with introducing multiple node types
+	var field_type = WF_UTILS.getFieldType(nodeID) || '';
+
+	if(data.type && data.type == 2){
+		if(type == 'value1'){ original_type = 'from' }
+		if(type == 'value2'){ original_type = 'to' }	
+	};
+
+	if(data.type && data.type == 1 && type == 'value1'){
+		original_type = 'value';
+	};
+
+ 	if(data.domtype == 'business_hours_dropdown' && tail == 'value'){
+		original_type = 'business_hours_id';
+  };
+
+ 	if(ruletype == 'condition' && data.domtype == 'checkbox' && type != 'name'){
+  		original_type = 'operator';
+	};
+	var readerData;
+	if((_.include(["set_requester", "set_request_for", "add_a_cc"], data.name) || (data.name == "send_approval_mail" || "add_watcher")) && _.include(["reader", "subflow", "input"], field_type)) {
+		readerData = {
+			'id': parentID,
+			'node_id': nodeID,
+			'value': value,
+			'name': multilevel_text,
+			'parent': field_type
+		}
+	}
+
+	if(data.domtype == "dependent_multiselect" && data.name == "send_approval_mail"){
+        if(dom_data.data.nested_choices[value])
+            userType = 'cab';
+        else if(field_type =='reader')
+            userType = 'reader';
+        else
+            userType = 'user';
+    }
+
+	var app_icon_class = (type == 'name' && ruletype == 'orchestration') ? ('wf-app-icon '+ value) : '';
+	var disable_sub_condition = isSubConditionDisabled ? 'disable_sub_cond' : '' ;
+
+	var val_type = '';
+	if(_.include(["send_approval_mail", "set_requester", "set_request_for", "add_a_cc"], data.name)){
+		if (nodeID) {
+			val_type = 'reader';
+		} else if (parentID === 'lookup_data') {
+			val_type = 'lookup';
+		}
+	}
+%>
+
+<div class="filter-selected <%= app_icon_class %> <%= disable_sub_condition %>" 
+	 data-type="<%= (type == 'req_search' ? 'value' : type) %>" 
+	 value='<%- value %>' 
+	 parent_key='<%= (key || '') %>' 
+	 data-field_type='<%- field_type %>'
+	 domtype='<%- domtype %>'
+	 multilevel_key='<%= multilevel_val || '' %>'
+	 data-val_type='<%- val_type %>'>
+	<%- multilevel_text %>
+	<% if(obj.parentID != 'lookup_data' && (type != "from" || type != "to" || (data.type && data.type == 0))){ %>
+		<% if(data.name == 'add_a_cc' && _.include(['rg_list', 'ag_list', 'custom-multi-input'], key)) { %>
+			<!-- If add_a_cc, send the email in ag_list or rg_list or external_emails -->
+			<input type="hidden" name="<%= (key == 'custom-multi-input' ? 'external_emails': key ) %>" value='<%- value %>' userType = '<%- userType %>'/>
+		<% } else { %>
+			<!-- This will execute for rest all excluding add_a_cc above cases -->
+			<input type="hidden" name="<%= (original_type == 'req_search' ? 'value' : original_type) %>" value='<%- value %>' userType = '<%- userType %>'/>
+		<% } %>
+	<% } %>
+
+	<!-- If multilevel val is present, especially for Reader, we send additional params -->
+	<% if (obj.ruletype == 'action' && type == 'name' && (obj.domtype == 'date' || obj.domtype == 'date_time')) { %>
+		<input type="hidden" name="date_field" value="<%= true %>" />
+		<input type="hidden" name="date_only" value="<%= obj.domtype == 'date_time' ? false : true %>" />
+	<% } %>
+	<% if(multilevel_val && !_.include(["send_approval_mail", "set_requester", "set_request_for", "add_watcher", "add_a_cc"], data.name) && (obj && obj.parentID != 'lookup_data') && context.dom.filter.find('.filter-selected').length < 2 && type.length != 0){ %>
+		<%if((domtype == 'date' || domtype == 'date_time') &&  context.ruletype == 'condition' && (_.include(context.default_date_fields, value) || WF_UTILS.getFieldType(obj.nodeID) === 'expression')) {%>
+			<input type="hidden" name="lhs_field_type" value='custom_date' />
+		<%}%>
+		<input type="hidden" name="parent_value" value='<%- nodeID %>' />
+		<input type="hidden" name="multilevel_key" value='<%- parentID %>' />
+		<input type="hidden" name="multilevel_label" value='<%- multilevel_text.trim() %>'>
+	<% } else if (original_type != 'name' && original_type != 'operator' && context.ruletype == 'condition' && value != 'select_date' && !sr_field_type){%>
+		<%if(domtype == 'date' || domtype == 'date_time') {%>
+			<input type="hidden" name="rhs_field_type" value='<%- domtype %>' />
+			<%if(!field_type.fs_blank()) {%>
+				<input type="hidden" name="rhs_parent_type" value='<%- field_type %>' />
+			<%}%>
+			<input type="hidden" name="rhs_parent_value" value='<%- nodeID || key %>' />
+			<input type="hidden" name="rhs_multilevel_key" value='<%- parentID %>' />
+			<input type="hidden" name="rhs_multilevel_label" value='<%- multilevel_text.trim() %>'>
+		<%}%>
+	<% } %>
+
+	<!-- If send approval email, different set of info has to be sent -->
+	<% if(data.name == "send_approval_mail" && readerData){ %>
+		<input type="hidden" name="approval_reader_data" value='<%- JSON.stringify(readerData) %>' />
+	<% } else if(data.name == "set_requester" && readerData){ %>
+		<input type="hidden" name="set_requester_reader_data" value='<%- JSON.stringify(readerData) %>' />
+	<% } else if(data.name == "set_request_for" && readerData){ %>
+		<input type="hidden" name="set_request_for_reader_data" value='<%- JSON.stringify(readerData) %>' />
+	<% } else if(obj && obj.parentID == 'lookup_data'){ %>
+		<input type="hidden" name="<%- data.name %>_lookup_data" value='<%- value %>' />
+	<% } else if (data.name == "add_watcher" && readerData){ %>
+		<input type="hidden" name="add_watcher_reader_data" value='<%- JSON.stringify(readerData) %>' />
+	<% } else if (data.name == "add_a_cc" && readerData){ %>
+		<input type="hidden" name="add_a_cc_reader_data" value='<%- JSON.stringify(readerData) %>' />
+	<% } %>
+
+	<% if((data.domtype == 'autocomplete_multiple_select' || data.domtype == 'multiple_select_subconditions' || data.domtype == 'multiple_select' || data.domtype == 'autocomplete_multiple_select_subconditions' || (type !="name" && data.domtype =="dependent_multiselect")) && (type == 'value' || type == 'req_search') ) { %>
+		<span class="close-pill"></span>
+	<% } %>
+</div>

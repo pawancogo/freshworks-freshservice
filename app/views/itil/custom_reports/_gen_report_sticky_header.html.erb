@@ -1,0 +1,165 @@
+
+<% content_for :header_title do-%>
+  <div class="non-sticky">
+    <div class="ticket_header breadcrumbs_header">
+      <%=link_to t('custom_reports.navigate.all_reports'), "#{itil_reports_path}?module_type=#{@c_report.module_name}", :class => "lightgrey"  %>
+      <i class="ficon-arrow-right delimiter"></i>
+      <span><%= t("adv_reports.glance.report_view") %></span>
+    </div>
+  </div>
+<%- end %>
+
+<script type="text/javascript">
+  function lookup(searchString, callback) { 
+    new Ajax.Request('<%= autocomplete_helpdesk_authorizations_path %>?v='+encodeURIComponent(searchString), { 
+                                              method: "get",
+                                              onSuccess: function(response) {
+                                                var choices = $A();
+                                                response.responseJSON.results.each(function(item){
+                                                  if(item.value == "") {
+                                                    choices.push([item.id, item.id]);
+                                                  } else {
+                                                  choices.push([item.value +" <"+item.id+">", item.value +" <"+item.id+">" ]);
+                                                  } 
+                                                });                                                
+                                                callback(choices);
+                                              } });
+	}
+  	var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 10});
+  	var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+</script>
+<div id="sticky_header" class="single problem-details ticket_details tkt-details-sticky" data-scroll-top = "true" data-collapsed="true" data-sticky-bottom="true">
+	<div class="sticky_left">
+		  <%=t('adv_reports.glance.report_view')%>
+	</div>
+</div>
+
+<div id="itil-reports-send-email-dialog">
+	
+</div>
+
+<script type="text/javascript">
+	jQuery(document).ready(function(){
+		jQuery('#report-export-actions .dropdown-menu a').click(function(){
+			jQuery(this).parents('form').submit();
+		});
+
+		jQuery("form.export_action").submit(function(e){
+			e.preventDefault();
+			var _this = jQuery(this);
+			_this.ajaxSubmit({
+				url: _this.attr('action'),
+				dataType: 'json',
+				type: 'post',
+				success: function(data){
+					toastr.info(data.msg);
+				}
+			});
+		});
+
+		jQuery("#itil-reports-send-email-dialog-submit").live('click', function(e){
+			var _this = jQuery('#itil_reports_send_email_dialog_form');
+			ItilUtil.validateMultiValueField(_this);
+			var default_trend = ""
+			if(_this.valid()){
+				// for pdf date - trend preference
+				try {
+					default_trend = JSON.parse(jQuery('#pdf_data_hash').val())['default_trend'] || "";
+				}
+				catch (err) {
+					console.error('malformed pdf_data_hash');
+				}
+				if(default_trend.length > 0) {
+					var existing_value = JSON.parse(jQuery('#itil_reports_export_email_data_hash').val());
+					existing_value['default_trend'] = default_trend;
+					jQuery('#itil_reports_export_email_data_hash').val(ItilUtil.protoJSONStringify(existing_value));
+				}
+				
+				_this.ajaxSubmit({
+					url: _this.attr('action'),
+					dataType: 'json',
+					type: 'post',
+					beforeSend: function(){
+						jQuery('#itil-reports-send-email-dialog .error').hide();
+						jQuery('#itil-reports-send-email-dialog-submit').button("loading");
+					},
+					success: function(data){
+						toastr.info(data.msg);
+						jQuery('#itil-reports-send-email-dialog').modal('hide');
+					}
+				});
+			}
+		});
+
+		// schedule reports
+		jQuery("#itil-reports-schedule-dialog-submit").live('click', function(e){
+			e.preventDefault();
+			jQuery("#exceeded_error").hide();
+			var _this = jQuery('#itil_reports_schedule_form');
+			ItilUtil.validateMultiValueField(_this);
+			if(jQuery(_this).find("ul.multi_value_field li").length > 11){
+        var text = "<%= t('custom_reports.scheduled_reports.schedule_dialog.errors.emails_limit', num: Helpdesk::ScheduleConfiguration::MAX_TO_EMAILS) %>";
+				if(jQuery("ul.multi_value_field").next().is(".error")){
+					jQuery("ul.multi_value_field").next().text(text);
+					return false;
+				}
+				else{
+					var label = jQuery("<label class='error'>").text(text);	
+					jQuery("ul.multi_value_field").after(label);
+					return false;
+				}
+			}
+			if(_this.valid()){
+				_this.ajaxSubmit({
+					url: _this.attr('action'),
+					dataType: 'json',
+					type: 'post',
+					beforeSend: function(){
+					    jQuery('#itil_reports_schedule_form label.error').hide();
+						jQuery('#itil-reports-schedule-dialog-submit').button("loading");
+					},
+					success: function(data, status, xhr){
+						xhr['handle_events_from_external_files'] = { eventName: "ScheduleReportSave - Report is Scheduled", payload: { Frequency: jQuery("#schedule_config_scheduled_task_frequency option:selected").text() }};
+						current_schedule_params = data;
+						toastr.success("<%= t('custom_reports.scheduled_reports.flash.success') %>");
+						jQuery('#itil-reports-schedule-dialog').modal('hide');
+						jQuery('#report-tooltip').qtip('option', 'content.text', "<%=t('custom_reports.scheduled_reports.schedule_dialog.tooltips.scheduled_frequency.js_title')%>" + current_schedule_params.data.frequency_name);
+						jQuery('#schedule_report_dialog_trigger').addClass('report_status');
+            jQuery("#del-warning-content div").html("<%= t('custom_reports.show_page.labels.delete_confirmation_with_schedule').html_safe %>");
+					},
+					error: function(data) {
+            var err_msg = "<%= t('custom_reports.scheduled_reports.schedule_dialog.errors.general') %>";
+            try {
+    					err_msg = JSON.parse(data.responseText)['errors'] || err_msg;
+    				}
+    				catch (err) {
+    					console.error('malformed err_msg');
+    				}
+						jQuery("#report-warning-msg").html(err_msg).show();
+				        setTimeout(function(){
+				          jQuery("#report-warning-msg").hide();
+				        },5000);
+					}
+				});
+			}
+		});
+
+		jQuery("#itil-reports-schedule-dialog-delete").live('click',function(e){
+			e.preventDefault();
+			var _this = jQuery('#itil_reports_schedule_form');
+			jQuery.ajax({
+			  type: "post",
+			  data: {schedule_config: {enabled: false}},
+			  url: _this.attr('action'),
+			  success: function(data){
+			  	current_schedule_params.data = null;
+			  	toastr.success("<%= t('custom_reports.scheduled_reports.flash.delete_success') %>");
+			 	jQuery('#report-tooltip').qtip('option', 'content.text', 'Schedule');
+			  	jQuery('#itil-reports-schedule-dialog').modal('hide');
+			  	jQuery('#schedule_report_dialog_trigger').removeClass('report_status');
+          		jQuery("#del-warning-content div").html("<%= t('custom_reports.show_page.labels.delete_confirmation') %>");
+			  }
+			});
+		});
+	});
+</script>

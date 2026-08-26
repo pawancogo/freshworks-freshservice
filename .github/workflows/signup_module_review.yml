@@ -1,0 +1,125 @@
+name: Signup
+
+on: 
+    pull_request:
+      paths:
+        - app/models/account/callbacks.rb
+        - app/models/signup.rb
+        - app/workers/account_signup/**
+        - app/models/features/**
+        - lib/account_signup/**
+        - db/fixtures/**
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+  LATEST_COMMIT: ${{ github.event.pull_request.head.sha }}
+  OWNER: ${{ github.repository_owner }}
+  PR_NO: ${{ github.event.pull_request.number }}
+  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+  REPO: ${{ github.event.repository.name }}
+  SIGNUP_REVIEWERS: '["bpadmanaban_fwinc", "srraju_fwinc", "asubbarayan_fwinc"]'
+  SIGNUP_FILES_AND_FOLDERS: db/fixtures lib/account_signup app/models/features app/workers/account_signup app/models/signup.rb app/models/account/callbacks.rb
+
+concurrency:
+  group: Signup-Review-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+    Request-Review:
+      if: github.event.pull_request.draft == false
+      runs-on: [fs-shared]
+      steps:
+          # Checkout the code
+          - name: Checkout code
+            uses: actions/checkout@v3.5.0
+            with:
+              ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+              fetch-depth: 200
+
+          # Fetch the target and base branches
+          - run: git fetch --no-tags --prune origin $TARGET_BRANCH
+          - run: git fetch --no-tags --prune origin $BASE_BRANCH
+
+          # Check for non-synchronized actions if event is pull_request
+          - name: Check for non-synchronized actions
+            if: ${{ github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review' || github.event.action == 'unlocked' }}
+            id: verify_total_file_changes
+            run: |
+              files=$(git --no-pager diff --name-only --diff-filter='ACMDR' origin/$TARGET_BRANCH... -- $SIGNUP_FILES_AND_FOLDERS)
+              if [ -n "$files" ]; then
+                  echo "signup_files_present=true" >> $GITHUB_OUTPUT
+              fi 
+                
+          # Check for synchronized actions if event is pull_request
+          - name: Check for synchronized actions
+            if: ${{ github.event.action == 'synchronize' }}
+            id: verify_commit_changes
+            run: |
+              files=$(git --no-pager show --name-only --pretty="" --diff-filter='ACMDR' --diff-merges=r $LATEST_COMMIT -- $SIGNUP_FILES_AND_FOLDERS)
+              echo $files
+              if [ -n "$files" ]; then
+                  echo "signup_files_present=true" >> $GITHUB_OUTPUT
+              fi
+
+          # Set Signup Output
+          - name: Set Signup Output
+            id: set_output_for_signup
+            run: |
+              echo "${{ steps.verify_total_file_changes.outputs.signup_files_present }}"
+              echo "${{ steps.verify_commit_changes.outputs.signup_files_present }}"
+              if [[ -n "${{ steps.verify_total_file_changes.outputs.signup_files_present }}" || -n "${{ steps.verify_commit_changes.outputs.signup_files_present }}" ]]; then
+                  echo "signup_files_present=true" >> $GITHUB_OUTPUT
+              fi
+    
+          # Check whether PR Author is also a lead reviewer, if event is pull_request
+          - name: Check whether PR Author is also a lead reviewer
+            if: ${{ steps.set_output_for_signup.outputs.signup_files_present == 'true' }}
+            id: reviewers_to_request
+            uses: actions/github-script@v7
+            with:
+              script: |
+                  const leadReviewers = ${{ env.SIGNUP_REVIEWERS }};
+                  const isLeadReviewer = leadReviewers.includes("${{ env.PR_AUTHOR }}");
+                  console.log(isLeadReviewer);
+                  let reviewersList = leadReviewers;
+                  if (isLeadReviewer) {
+                  reviewersList = leadReviewers.filter(reviewer => reviewer !== '${{ env.PR_AUTHOR }}');
+                  }
+                  return JSON.stringify(reviewersList);
+
+          # Request Signup Reviewers  if event is pull_request
+          - name: Request Signup Reviewers
+            if: ${{ steps.set_output_for_signup.outputs.signup_files_present == 'true' }}
+            uses: freshdesk/fs_git_workflows_helper/.github/actions/request_reviewers@main
+            with:
+              github_token: ${{ env.GITHUB_TOKEN }} 
+              reviewers:  ${{ steps.reviewers_to_request.outputs.result }}
+              github_owner: ${{ env.OWNER }} 
+              github_repo:  ${{ env.REPO }}
+              pr_no:        ${{ env.PR_NO }}
+          
+          # Get the list of approvers
+          - name: Get Approvers List
+            id: approvers_list
+            uses: freshdesk/fs_git_workflows_helper/.github/actions/get_approvers@main
+            with:
+              github_token: ${{ env.GITHUB_TOKEN }} 
+              github_owner: ${{ env.OWNER }} 
+              github_repo:  ${{ env.REPO }}
+              pr_no:        ${{ env.PR_NO }}
+        
+          # Verify Required reviewers have approved
+          - name: Verify Required reviewers have approved.
+            id: approval_status
+            uses: ./.github/actions/approval-validation
+            with:
+              module: "Signup"
+              latest_commit: ${{ env.LATEST_COMMIT }}
+              run_id: ${{ github.run_id }}
+              owner: ${{ env.OWNER }}
+              repo: ${{ env.REPO }}
+              github_token: ${{ env.GITHUB_TOKEN }}
+              required_reviewers: ${{ toJson(env.SIGNUP_REVIEWERS) }}
+              current_approvers: ${{ steps.approvers_list.outputs.current_approvers }}

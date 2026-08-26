@@ -1,0 +1,120 @@
+<% fwd = []%>
+<% rev = []%>
+<% relid = []%>
+<% @relationship_types.each do |elem| %>
+	<% fwd << elem.forward_relationship %>
+	<% rev << elem.backward_relationship %>
+	<% relid << elem.id %>
+<% end %>
+
+<% unless @items.blank?%>
+
+	<%= render :partial => "ci_relationship_item_row", :locals =>{:items => @items} %>
+
+<%= javascript_tag do %>
+var selectedRelationsName,selectedAssetIds,hasEditedItems;
+	function initialiseSelect(){
+
+		if(jQuery(".check_box_container_new :checked").length > 0){
+			selectedRelationsName = [],selectedAssetIds = [],hasEditedItems = true;
+			jQuery(".check_box_container_new :checked").each(function() {
+		        selectedAssetIds.push(jQuery(this).val());
+		    })
+			jQuery(".bulk_relationship_dropdown").each(function(item, i) {
+		        if (jQuery(this).val() != "") {
+		        	isReInitialised = true;
+		            selectedRelationsName.push(jQuery(this).select2('data').text);
+		        }
+		    })
+		}
+
+		jQuery('.bulk_relationship_dropdown').select2("destroy");
+	   	jQuery('.bulk_relationship_dropdown').select2({
+				data:finalArray,
+				placeholder: "<%= I18n.t('cmdb.items.map.select') %>",
+				attachtoContainerClass: "#add-asset-batch"
+		});
+
+	   	//To set the value from the previous state when re initialised to load the paginated data
+	   	if(hasEditedItems){
+	   		for (i = 0; i < selectedAssetIds.length; i++) {
+		    	jQuery('.row_'+selectedAssetIds[i]+' td:last-child a span').text(selectedRelationsName[i]);
+		    }
+		    jQuery('input:checkbox.bulk-asset-checkbox:checked').trigger('change');
+		    hasEditedItems = false;
+	   	}
+	}
+
+	var dataForward = ["<%= fwd.join('", "').html_safe %>"];
+	var dataInverse = ["<%= rev.join('", "').html_safe %>"];
+	var relidArray = ["<%= relid.join('", "').html_safe %>"];
+
+	var dataForwardArray = [];
+	var dataInverseArray = [];
+
+	for(i=0;i<dataForward.length;i++)
+	{
+		dataForwardArray.push({
+		id: relidArray[i],
+		text:doEscape(dataForward[i]) +" - ("+doEscape(dataInverse[i])+")"
+		});
+	}
+
+	for(i=0;i<dataInverse.length;i++)
+	{
+		dataInverseArray.push({
+		id: relidArray[i],
+		text:doEscape(dataInverse[i]) +" - ("+ doEscape(dataForward[i])+")"
+		});
+	}
+
+	var finalArray = [] ;
+
+	finalArray.push({
+    	text: '<%= I18n.t('cmdb.items.map.forward_relations') %>',
+    	children: dataForwardArray
+    },{
+        text: '<%= I18n.t('cmdb.items.map.inverse_relations') %>',
+        children: dataInverseArray
+    });
+
+	var dataArray = [];
+	dataArray =  dataForwardArray.concat(dataInverseArray);
+	initialiseSelect();
+
+	function doEscape(targetString) {
+    	res = targetString.replace(/&apos;/g,"'");
+    	return res;
+   	}
+   	var item_table = jQuery("#ci_items_table tbody")
+	
+
+	var url = '<%= fetch_ci_items_data_cmdb_items_path %>';
+	var pageless_data = { 
+		"sSearch": jQuery("#bulk_search_input").val(),
+		"iSortCol_0": "1",
+		"sSortDir_0": "asc",
+		"relationshipList": "true",
+	}
+	jQuery("#search_filter").on("input",function(){
+		pageless_data['sSearch'] = jQuery(this).val();
+	});
+	var ci_type_id =  jQuery('#ci-type-dropdown').val();
+	pageless_data["ci_type"] = ci_type_id;
+
+	item_table.pageless({ 
+		totalPages: <%= @items.total_pages %>, 
+		url: url,
+		params : pageless_data,
+		loaderHtml: "<tr id='pageless_loader' class='hide'><td colspan='3'><div><%=t(ci_type_to_asset_type('cmdb.modules.loading_message')) %></div><div><img src='<%=asset_host_url%>/assets/animated/ajax-loader.gif' style='margin:10px auto'></div></td></tr>",
+		container: '#add-asset-batch .pane-body',
+		currentPage : 1,
+		complete: function(){
+			initialiseSelect();
+			if(jQuery('#bulk_addition_select_all').is(':checked'))
+				jQuery('#bulk_addition_select_all').prop('checked', false);
+		}
+	});
+<% end %>
+
+<%end%>

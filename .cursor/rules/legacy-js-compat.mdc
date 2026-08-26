@@ -1,0 +1,186 @@
+---
+description: "Enforce ES6-only JavaScript compatibility for files processed by Sprockets 3.7.2 + Uglifier (harmony: true). Applies to all legacy JS files in public/javascripts/ and public/src/ directories."
+globs: ["public/javascripts/**/*.js", "public/src/**/*.js"]
+alwaysApply: false
+---
+
+# Legacy JavaScript Compatibility — Sprockets 3.7.2 · Uglifier (harmony: true)
+
+## Context
+
+Files under `public/javascripts/` are served through the Rails asset pipeline:
+
+- **Precompile scope**: `config.assets.precompile = ["cdn/*", MISPLACED_ASSETS]`
+- **Compressor**: `Uglifier.new(harmony: true)` — supports ES2015 (ES6) + ES2016 (exponentiation `**`)
+- **CDN bundles** (`public/javascripts/cdn/*.js`) use Sprockets `//= require` directives to pull in files from `itil/`, `portal/`, `portal_v2/`, `helpdesk/`, `frameworks/`, etc.
+- Therefore, **any `.js` file under `public/javascripts/`** can be bundled into a CDN asset and processed by Uglifier.
+- There is **no Babel, no Webpack, no NPM** in this pipeline.
+
+## FORBIDDEN — Breaks `rake assets:precompile`
+
+Built-in rules are defined in **`scripts/uglifier-compat/presets.yml`** (grouped by ES version).
+Project configuration (target, scan paths, exclusions) lives in **`.uglifier-compat.yml`**.
+
+To add or modify a built-in rule, edit `scripts/uglifier-compat/presets.yml`.
+To add a project-specific custom rule, add it under the `rules:` section in `.uglifier-compat.yml`.
+
+The most common violations (see `ruby scripts/uglifier-compat/check.rb --list-presets` for the full list):
+
+- `async` / `await` — use Promise `.then()` chains
+- `{ ...obj }` (object spread) — use `Object.assign({}, obj)`
+- `obj?.prop` (optional chaining) — use `obj && obj.prop`
+- `val ?? fallback` (nullish coalescing) — use `||` or explicit null checks
+- `import()` (dynamic import) — use `$LAB.script()` or script tag injection
+- `import ... from` / `export` (ES modules) — use Sprockets `//= require`
+
+## ALLOWED — Safe ES6 (ES2015) Features
+
+These are fully supported by Uglifier with `harmony: true` and all modern browsers:
+
+### Syntax
+
+- `let`, `const` — block-scoped declarations
+- Arrow functions — `() => {}`
+- Template literals — `` `Hello, ${name}` ``
+- Default parameters — `function greet(name = "Guest")`
+- Object & array destructuring — `const { a, b } = obj`, `const [x, y] = arr`
+- Array spread/rest — `[...arr]`, `function(...args)`
+- Short object methods — `{ greet() {} }`
+- `for...of` loops
+- Classic functions & IIFEs
+- `class` syntax (no private fields, no static fields)
+
+### Data Structures & APIs (runtime-safe, no syntax issues)
+
+- `Promise` with `.then()`, `.catch()`, `.finally()`
+- `Array.includes()`, `Array.from()`, `Array.of()`
+- `Object.assign()`, `Object.keys()`, `Object.values()`, `Object.entries()`
+- `Map`, `Set`, `Symbol`
+- `URLSearchParams`
+
+## Common Mistakes to Watch For
+
+### 1. Dynamic module loading
+
+```javascript
+// ❌ WRONG — dynamic import breaks Uglifier
+import(config.remoteUrl).then(function(mod) { ... });
+
+// ✅ CORRECT — use script tag injection or $LAB.script()
+var script = document.createElement('script');
+script.src = config.remoteUrl;
+script.onload = function() { /* use the loaded module */ };
+document.head.appendChild(script);
+
+// ✅ CORRECT — use $LAB.script() (available in this codebase)
+$LAB.script(config.remoteUrl).wait(function() { /* use the loaded module */ });
+```
+
+### 2. Async/await in callbacks
+
+```javascript
+// ❌ WRONG
+$.ajax({ url: '/api/data' }).then(async function(resp) {
+  var result = await processData(resp);
+});
+
+// ✅ CORRECT — use Promise chains
+$.ajax({ url: '/api/data' }).then(function(resp) {
+  return processData(resp);
+}).then(function(result) {
+  // use result
+});
+```
+
+### 3. Object spread (array spread IS fine)
+
+```javascript
+// ❌ WRONG — object spread
+var merged = { ...defaults, ...overrides };
+
+// ✅ CORRECT
+var merged = Object.assign({}, defaults, overrides);
+
+// ✅ FINE — array spread is supported
+var all = [...existingItems, newItem];
+```
+
+### 4. Optional chaining / nullish coalescing
+
+```javascript
+// ❌ WRONG
+var name = user?.profile?.name ?? 'Guest';
+
+// ✅ CORRECT
+var name = (user && user.profile && user.profile.name) || 'Guest';
+```
+
+## Inline Suppression
+
+If a line intentionally uses a forbidden feature (e.g., a file loaded only via `$LAB.script()` that never hits Uglifier), suppress the check with a comment on the preceding line:
+
+```javascript
+// uglifier-compat-ignore: dynamic-import
+import(config.d42Url)
+
+// uglifier-compat-ignore: async-function
+.then(async function(remoteModule) {
+```
+
+Suppress all rules on a line:
+
+```javascript
+// uglifier-compat-ignore
+import(config.d42Url).then(async function(m) {});
+```
+
+Run `ruby scripts/uglifier-compat/check.rb --help` to see all available rule IDs.
+
+## Configuration — `.uglifier-compat.yml`
+
+This file controls **project-level configuration**:
+
+| Section | What it controls |
+|---------|-----------------|
+| `target` | ES version target (e.g., `es2016`) — activates presets above this version |
+| `scan_paths` | Directories to scan |
+| `cdn_path` | CDN bundle directory for `--cdn` mode |
+| `exclude_files` | Files to skip (glob patterns) |
+| `exclude_patterns` | Directory patterns to skip |
+| `base_branch` | Default branch for `--changed` mode |
+| `output_format` | `text`, `json`, or `github` |
+| `rules` | Project-specific custom rules (overrides/additions to built-in presets) |
+
+Built-in rules live in **`scripts/uglifier-compat/presets.yml`**.
+
+### Adding a new rule (e.g., when a new ES feature lands)
+
+Edit `.uglifier-compat.yml`:
+
+```yaml
+rules:
+  pipeline-operator:
+    pattern: '\|>'
+    feature: "Pipeline operator (|>)"
+    uglifier_token: "operator (>)"
+    fix: "Use nested calls: f(g(x)) instead of x |> g |> f"
+```
+
+### Disabling a rule
+
+```yaml
+rules:
+  for-await:
+    enabled: false
+```
+
+## Verification
+
+Run the Uglifier dry-run script to verify compatibility before committing:
+
+```bash
+ruby scripts/uglifier-compat/check.rb public/javascripts/cdn/your_file.js
+ruby scripts/uglifier-compat/check.rb --cdn
+ruby scripts/uglifier-compat/check.rb --changed
+ruby scripts/uglifier-compat/check.rb --cdn --format json
+```

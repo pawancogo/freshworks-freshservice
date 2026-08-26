@@ -1,0 +1,236 @@
+<div id="full_page_app_workspace_selector" class="full-page-app-workspace-selector hide">
+  <div class="workspace-selector-content">
+    <div class="workspace-selector-header">
+      <div class="workspace-selector-title">
+        <%= Account.current.msp? ? t('js_translations.common.select_client') : t('js_translations.workspace.select_ws') %>
+      </div>
+      <div class="workspace-selector-close">
+        <i class="ficon-cross"></i>
+      </div>
+    </div>
+    
+    <div class="workspace-selector-search">
+      <i class="ficon-search-new search-icon"></i>
+      <input 
+        type="text" 
+        id="workspace-selector-search-input"
+        class="workspace-search-input" 
+        placeholder="<%= Account.current.msp? ? t('js_translations.common.search_by_client') : t('js_translations.common.search_by_workspace') %>"
+      />
+    </div>
+    
+    <div class="workspace-selector-list">
+      <div class="workspace-items-container">
+      </div>
+    </div>
+  </div>
+</div>
+
+<%= javascript_tag do %>
+    var FullPageAppsPlaceholder = ProtoClass.create({
+        render: function(apps) {
+            if (apps && apps.length) {
+                var workspaceData = <%= Account.current.ws_logo_from_cache.each_with_object({}) { |(display_id, ws_logo_data), hash|
+                                        hash[display_id] = { 
+                                            name: ws_logo_data[:name], 
+                                            workspace_logo: ws_logo_data[:workspace_logo],
+                                            preferences: {
+                                                logo_icon: ws_logo_data[:logo_icon]
+                                            }
+                                        }
+                                    }.to_json.html_safe %>;
+                
+                var getAppUrl = function(appId, wsId) {
+                    var app = apps.find(app => app.id == appId && app.appInstance && app.appInstance.workspaceId == wsId);
+                    return MarketplaceUtils.buildAppUrl(app.displayName, wsId);
+                }
+
+                var routeToFullPageApp = function(appId, wsId) {
+                    var appUrl = getAppUrl(appId, wsId);
+
+                    jQuery.pjax({
+                        url: "/apps/" + appUrl, 
+                        container: '#body-container', 
+                        timeout: -1
+                    });
+                }
+
+                var hideWorkspaceSelector = function() {
+                    var $appWorkspaceSelector = jQuery('#full_page_app_workspace_selector');
+                    var $workspaceItemsContainer = $appWorkspaceSelector.find('.workspace-items-container');
+                    
+                    $appWorkspaceSelector.find('.workspace-search-input').val('');
+                    $workspaceItemsContainer.empty(); // Clear container content on close
+                    $appWorkspaceSelector.addClass('hide');
+                };
+                
+                var filterWorkspaces = function(searchTerm) {
+                    var $workspaceItems = jQuery('.workspace-items-container .workspace-item');
+                    
+                    if (!searchTerm) {
+                        $workspaceItems.show();
+                        return;
+                    }
+                    
+                    $workspaceItems.each(function() {
+                        var workspaceName = jQuery(this).find('.workspace-item-name').text().toLowerCase();
+                        if (workspaceName.indexOf(searchTerm) !== -1) {
+                            jQuery(this).show();
+                        } else {
+                            jQuery(this).hide();
+                        }
+                    });
+                };
+
+                var renderWorkspaceLogo = function(workspaceId) {
+                    var wsData = workspaceData[workspaceId];
+                    var logoData = {
+                        name: wsData.name,
+                        workspace_logo: wsData.workspace_logo,
+                        preferences: wsData.preferences,
+                        show_name: false
+                    };
+                    
+                    return Handlebars.helpers.workspace_logo(logoData, "/images/fillers/profile_blank_thumb.gif").string;
+                };
+
+                var renderWorkspaceItem = function(workspaceId, appId) {
+                    var item = document.createElement("div");
+                    item.className = "workspace-item";
+                    item.setAttribute("data-app-id", appId);
+                    item.setAttribute("data-workspace-id", workspaceId);
+                    
+                    var logoContainer = document.createElement("div");
+                    logoContainer.className = "workspace-logo-container";
+                    logoContainer.innerHTML = renderWorkspaceLogo(workspaceId);
+                    
+                    var nameContainer = document.createElement("div");
+                    nameContainer.className = "workspace-item-name ellipsis";
+                    nameContainer.textContent = workspaceData[workspaceId].name;
+                    
+                    item.appendChild(logoContainer);
+                    item.appendChild(nameContainer);
+                    return item.outerHTML;
+                };
+
+                var fetchAndRenderWorkspaces = function(workspaceIds, appId) {
+                    var $appWorkspaceSelectorList = jQuery('.workspace-selector-list');
+                    var $workspaceItemsContainer = $appWorkspaceSelectorList.find('.workspace-items-container');
+
+                    var html = workspaceIds.map(function(workspaceId) {
+                        return renderWorkspaceItem(workspaceId, appId);
+                    }).join('');
+
+                    $workspaceItemsContainer.html(html);
+                };
+
+                var showWorkspaceSelector = function(appId, workspaceIds) {
+                    var $appWorkspaceSelector = jQuery('#full_page_app_workspace_selector');
+                    var $appWorkspaceSelectorList = $appWorkspaceSelector.find('.workspace-selector-list');
+                    
+                    // Fetch and render workspaces
+                    fetchAndRenderWorkspaces(workspaceIds, appId);
+                    
+                    // Show selector
+                    $appWorkspaceSelector.removeClass('hide');
+                };
+                
+                var bindWorkspaceSelectorEvents = function() {
+                    var $appWorkspaceSelector = jQuery('#full_page_app_workspace_selector');
+                    
+                    $appWorkspaceSelector.on('click', '.workspace-selector-close', hideWorkspaceSelector);
+                    
+                    // Workspace item click (navigate to app)
+                    $appWorkspaceSelector.on('click', '.workspace-item', function() {
+                        var appId = jQuery(this).data('app-id');
+                        var workspaceId = jQuery(this).data('workspace-id');
+                        hideWorkspaceSelector();
+                        routeToFullPageApp(appId, workspaceId);
+                    });
+                    
+                    // Search functionality
+                    var $appWorkspaceSearchInput = $appWorkspaceSelector.find('.workspace-search-input');
+                    
+                    $appWorkspaceSearchInput.on('input', function() {
+                        var searchTerm = jQuery(this).val().toLowerCase();
+                        filterWorkspaces(searchTerm);
+                    });
+                };
+                
+                var handleFullPageAppButtonClick = function(ev, appId, workspaceIds) {
+                    hideWorkspaceSelector();
+
+                    isWorkspaceLevelAppInstallationEnabled = MarketplaceUtils.isWorkspaceLevelAppInstallationEnabled();
+
+                    if (!isWorkspaceLevelAppInstallationEnabled) {
+                        // When feature flag is disabled, route directly to the app
+                        routeToFullPageApp(appId, null);
+                    } else {
+                        // There are no workspace IDs for account level apps
+                        isAccountLevelApp = workspaceIds.length == 0;
+
+                        if (isAccountLevelApp) {
+                            routeToFullPageApp(appId, null);
+                        } else {
+                            showWorkspaceSelector(appId, workspaceIds);
+                        }
+                    }
+                }
+
+                var setFullPageAppButtonClickAction = function(appId, workspaceIds) {
+                    var fullPageAppButtonSelector = '#full-page-app-' + appId;
+                    jQuery(document).on("click", fullPageAppButtonSelector, function(ev) { 
+                        handleFullPageAppButtonClick(ev, appId, workspaceIds) 
+                    });
+                }
+
+                var mapAppIdToWorkspaceIds = function(apps) {
+                    var appIdToWorkspaceIds = {};
+                    for(var i = 0; i < apps.length; i++) {
+                        var app = apps[i];
+
+                        if(!appIdToWorkspaceIds[app.id]) {
+                            appIdToWorkspaceIds[app.id] = [];
+                        }
+
+                        if (app.appInstance.workspaceId) {
+                            appIdToWorkspaceIds[app.id].push(app.appInstance.workspaceId);
+                        }
+                    }
+                        
+                    return appIdToWorkspaceIds;
+                }
+
+                var initFullPageAppsPlaceholders = function() {
+                    var distinctAppIds = [...new Set(apps.map(app => app.id))];
+                    var appIdToWorkspaceIds = mapAppIdToWorkspaceIds(apps);
+                    var freshLnbEnabled = <%= current_account.emb_lnb_customisation?.to_json %>;
+
+                    if (freshLnbEnabled) {
+                        window.addEventListener('LNB:FullPageAppClicked', function(ev) {
+                            var detail = ev.detail || {};
+                            var appId = detail.appId;
+                            var sourceEvent = detail.sourceEvent;
+                            var workspaceIds = appIdToWorkspaceIds[appId] || [];
+                            handleFullPageAppButtonClick(sourceEvent, appId, workspaceIds);
+                        });
+                    <%# LNB_MIGRATION:LEGACY — remove with flag: per-app click handlers when React LNB is off %>
+                    } else {
+                        for (var i = 0; i < distinctAppIds.length; i++) {
+                            setFullPageAppButtonClickAction(distinctAppIds[i], appIdToWorkspaceIds[distinctAppIds[i]]);
+                        }
+                    }
+
+                    // Bind workspace selector events once
+                    bindWorkspaceSelectorEvents();
+                }
+
+                if (document.readyState === "complete") {
+                    initFullPageAppsPlaceholders()
+                } else {
+                    window.addEventListener("load", initFullPageAppsPlaceholders);
+                }
+            }
+        }
+    });
+<% end %>

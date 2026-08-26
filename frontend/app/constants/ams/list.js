@@ -1,0 +1,14 @@
+const ALERTS_PER_PAGE = 30;
+const ARCHIVED_ALERTS_PER_PAGE = 20;
+
+
+// <account_id><user_id>
+const LIST_QP_LOCAL_STORE_KEY = `qp:%@:%@`;
+const LIST_COL_CUST_LOCAL_STORE_KEY = `cols:%@:%@`;
+
+export {
+	ALERTS_PER_PAGE,
+	ARCHIVED_ALERTS_PER_PAGE,
+	LIST_QP_LOCAL_STORE_KEY,
+	LIST_COL_CUST_LOCAL_STORE_KEY,
+}

@@ -1,0 +1,115 @@
+<% @page_title = t('admin.products.index.title') %>
+<% content_for :header_title do %>
+	<%# Admin > Support Portal Settings %>
+	<%= generate_breadcrumbs(params, nil, :redirect_to_admin => true, :force_admin => true, :show_button => false, :no_sticky_header => true, :page_title => t('admin.portal.helpcard.settings_heading1')) %>
+<% end %>
+
+<div class="list-page product-page" id="multi-product-index">
+	<div id="sticky_header" rel="sticky" data-scroll-top = "true" class="tkt-details-sticky" data-collapsed="true" data-sticky-bottom="true">
+		
+		<%= generate_breadcrumbs(params, nil, :ignore_path => true, :back_url => "/admin/home", :back_text => t('admin.home.index.support_channel'), :page_title => t('admin.portal.helpcard.settings_heading1'), :show_button => false, :no_sticky_header => true) %>
+
+	  <div class="buttons_container pull-right">
+	  		<% if msp_enabled? || multi_account_msp_enabled? %>
+				  <span class="portals-breadcrumbs hide" id="portals-breadcrumbs">
+				  	<a href="/itil/portals/new" class="btn btn-primary pull-right <%= 'disabled' if current_account.freshid_v2_sso_migration? || current_account.freshid_v2_silent_migration_in_progress? %>"><%= t('itil.field_template.new_portal') %></a>
+					</span>
+					<span class="settings-breadcrumbs hide" id="settings-breadcrumbs">
+						<%= link_to "#{ t('cancel') }".html_safe, "/admin/home", :class => "btn cancel-custom-form" %>
+
+						<%= submit_tag t("itil.field_template.save").html_safe, :class => "btn btn-primary save-custom-form", :id => "account_submit_top_btn", :data => {"save-text" => t('general.saving')} %>
+					</span>
+				<% else %>
+						<span class="settings-breadcrumbs">
+							<%= link_to "#{ t('cancel') }".html_safe, "/admin/home", :class => "btn cancel-custom-form" %>
+
+							<%= submit_tag t("itil.field_template.save").html_safe, :class => "btn btn-primary save-custom-form", :id => "account_submit_top_btn", :data => {"save-text" => t('general.saving')} %>
+						</span>
+				<% end %>
+	  </div>
+	  <div class="clear"></div>
+	</div>
+	<%= render :partial => "portal_settings_tab", :locals => { :active => :portals} %>
+	<div class="multiple-portals-content">
+	  <div class="tab-content">
+	  	<% if msp_enabled? || multi_account_msp_enabled? %>
+		    <div id="portals" class="active">
+				<% if current_account.try_portal_designer_erm? && !current_account.portal_designer? %>
+					<%= render partial: 'portal_designer_banner' %>
+				<% end %>
+				<%= render :partial => "portals" %>
+				<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+				<a  id="view-support-portal"
+					class="hide"
+					data-backdrop="static" 
+					data-target="#view-portal-model" 
+					data-reset-on-close="false" 
+					data-submit-label="<%= t("proceed") %>" 
+					data-submit="false" 
+					data-close-label="<%= t("cancel") %>"
+					data-width="450px"
+					data-classes="modal-small"
+					data-title="<%= t("admin.products.product.view_portal") %>"
+					rel="freshdialog">
+				  </a>
+				  <div id="view-portal-model" class="hide">
+					<div id="view-portal-info">
+						<div id="portal-info-1"></div>
+						<div id="portal-info-2"></div>
+					</div>
+				  </div>
+		    </div>
+		    <div id="settings">
+		    	<div class="loading-box"></div>
+		    </div>
+		  <% else %>
+		   	<div id="settings" class="active">
+		    	<%= render :partial => "settings" %>
+		    </div>
+	    <% end %> 	    
+	  </div>
+	</div>
+</div>
+
+
+<% content_for :helpcard do -%>
+  <%= render :partial => "settings_helpnote" %>
+<%-end %>
+
+<%= javascript_tag do %>
+
+	<% if msp_enabled? || multi_account_msp_enabled? %>
+	jQuery(document).ready(function(){
+		var locationHash = window.location.hash || "#portals";
+		tabClick(DOMPurify.sanitize(locationHash));
+		
+		function tabClick(tabName){
+			jQuery(DOMPurify.sanitize(locationHash)+"Tab").trigger("click");
+			jQuery(".sidepanel "+tabName+"-helpnote" + "," +tabName+"-breadcrumbs").show();
+		}
+
+		jQuery('.nav-tabs a').on('click',function(){
+			var currentHash = jQuery(this).attr('href');
+			jQuery(".sidepanel .settings-helpnote, .settings-breadcrumbs, .sidepanel .portals-helpnote, .portals-breadcrumbs").hide();
+			jQuery(".sidepanel "+currentHash +"-helpnote" + "," +currentHash+"-breadcrumbs").show();
+		});
+
+		var portalData;
+		jQuery('.view-portal').on('click', function(ev){
+			portalData = jQuery(ev.target).data();
+			jQuery('#portal-info-1').html(I18n.t('js_translations.msp_portals.view_portal_info_1', { portal_name: '<span>'+portalData.portalName+'</span>'}));
+			jQuery('#portal-info-2').html(I18n.t('js_translations.msp_portals.view_portal_info_2', { portal_name: '<span>'+portalData.portalName+'</span>'}));
+			jQuery('#view-support-portal').click();
+		});
+
+		jQuery(document).on('click', '#view-portal-model-submit', function() {
+      // adding cookie to neglect the redirection of application to current portal login page after secondary portal login has been redirected which we expect to view
+      // this happens because of event callback from omnibar during current portal logout. Refer in _freshid_v2_omnibar.html.erb
+      ItilUtil.createOmnibarLogoutRestrictCookie();
+			window.location = portalData.currentPortalProtocol+'://'+document.domain+'/logout?redirect_url='+portalData.portalUrl;
+		});
+
+	});
+	<% end %>
+
+<% end %>			

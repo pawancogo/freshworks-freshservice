@@ -1,0 +1,52 @@
+name: Get PR FR Ticket
+
+on:
+  workflow_call:
+    inputs:
+      can_run_job:
+        required: false
+        default: 'true'
+        type: string
+    outputs:
+      PR_FR_ID:
+        value: ${{ jobs.get_pr_fr_ticket_id.outputs.get_pr_fr_id }}
+
+
+jobs:
+  get_pr_fr_ticket_id:
+    if: ${{ inputs.can_run_job == 'true' }}
+    runs-on: [self-hosted, Linux]
+    env:
+       ImageOS: ubuntu-latest
+    outputs:
+      get_pr_fr_id: ${{ steps.get_pr_fr_id.outputs.PR_FR_ID }}
+    steps:
+      - name: Check for PR Title
+        id: fr_ticket_id
+        run: |
+          pr_title="${{ github.event.pull_request.title }}"
+          title_regex="FS-[[:digit:]]+"
+          if [[ $pr_title =~ $title_regex ]]; then
+            echo "fr_ticket=$BASH_REMATCH" >> $GITHUB_OUTPUT
+          else
+            echo "PR doesn't have FR ticket"
+            exit 1
+          fi
+
+      - name: Check if FR ticket is valid
+        id: pr_fr_ticket
+        if:  ${{ steps.fr_ticket_id.outputs.fr_ticket }}
+        uses: freshactions/http-request-action@master
+        with:
+          url: 'https://freshworks.freshrelease.com/FS/issues/${{ steps.fr_ticket_id.outputs.fr_ticket }}'
+          method: 'GET'
+          customHeaders: '{"Content-Type": "application/json","Authorization":"Token ${{secrets.FR_SECRET}}" }'
+
+      - name: GET PR FR ID
+        id: get_pr_fr_id
+        if:  ${{ steps.fr_ticket_id.outputs.fr_ticket }}
+        run: |
+          set +e
+          pr_fr_id=${{ fromJson(steps.pr_fr_ticket.outputs.response).issue.id }}
+          echo "PR FR ID: $pr_fr_id"
+          echo "PR_FR_ID=$pr_fr_id" >> $GITHUB_OUTPUT

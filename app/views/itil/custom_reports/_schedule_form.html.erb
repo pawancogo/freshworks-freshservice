@@ -1,0 +1,303 @@
+<%
+    am_label = t('custom_reports.scheduled_reports.schedule_dialog.display_values.am_time')
+    pm_label = t('custom_reports.scheduled_reports.schedule_dialog.display_values.pm_time')
+    if (am_label == pm_label)
+      hour_of_frequency_data = (({ "00:00 #{am_label}" => 12*0})).merge((1..11).each_with_object({}) { |n, h| h["#{'%02d' % n}:00 #{am_label}"] = n*60 }).merge(({ "12:00 #{pm_label}" => 12*60})).merge(((13..23).each_with_object({}) { |n, h| h["#{'%02d' % n}:00 #{pm_label}"] = (n+12)*60 }))
+    else 
+      hour_of_frequency_data = (({ "12:00 #{am_label}" => 12*0})).merge((1..11).each_with_object({}) { |n, h| h["#{'%02d' % n}:00 #{am_label}"] = n*60 }).merge(({ "12:00 #{pm_label}" => 12*60})).merge(((1..11).each_with_object({}) { |n, h| h["#{'%02d' % n}:00 #{pm_label}"] = (n+12)*60 }))
+    end   
+    date_of_frequency_data = Hash[(1..31).map { |num| [num, "#{num}"] }].merge({t('custom_reports.scheduled_reports.schedule_dialog.display_values.last_day') => 31});
+%>
+
+<%= form_for :schedule_config , :url => { :action => "schedule", id: params[:id] }, 
+  :html => { :method => :post, :id => "itil_reports_schedule_form"}  do |schedule_form| %>
+  <%= schedule_form.hidden_field :enabled, value: "true" %>
+  <div id="report-warning-msg" class="alert"></div>
+  <div id="modal-header-components" class="row">
+    <div class="span6">
+      <h4><%= (t('custom_reports.scheduled_reports.schedule_dialog.labels.report_title') % {report_name: @c_report.name}).html_safe %></h4>
+    </div>
+    <div class="pull-right">
+      <a target="_blank" href="https://support.freshservice.com/support/solutions/articles/220263-scheduling-reports"><%= t('custom_reports.scheduled_reports.schedule_dialog.buttons.solution_article_link') %></a>
+    </div>
+  </div>
+    <div class="custom-reports-border">
+    <div class="custom-reports-group-1">
+        <%= schedule_form.fields_for :scheduled_task do |scheduled_task| %>
+        <div class="control-group">
+          <div class="controls row">
+            <div class="span2"><%= scheduled_task.label :scheduled_task, t('custom_reports.scheduled_reports.schedule_dialog.labels.frequency'), :class => "control-label" %></div>
+            <div class="span1"><%= scheduled_task.select :frequency , options_for_select([
+              [t('custom_reports.scheduled_reports.schedule_dialog.labels.daily'),'1'], 
+              [t('custom_reports.scheduled_reports.schedule_dialog.labels.weekly'),'2'], 
+              [t('custom_reports.scheduled_reports.schedule_dialog.labels.monthly'),'3']]),{}, {:class => "span5"} %></div>
+          </div>
+        </div>
+        <div class="control-group">
+            <div id="option1" class="group row">
+              <div class="span2"><%= scheduled_task.label :scheduled_task, t('custom_reports.scheduled_reports.schedule_dialog.labels.at'), :class => "control-label" %></div>
+              <div class="span6"><%= scheduled_task.select :minute_of_day , options_for_select(hour_of_frequency_data.collect {|p| p }), {}, :id => "schedule_config_scheduled_task_minute_of_frequency_1" %></div>
+            </div>
+            <div id="option2" class="group">
+              <div class="row">
+                <div class="span2"><%= scheduled_task.label :scheduled_task, t('custom_reports.scheduled_reports.schedule_dialog.labels.on_word'), :class => "control-label" %></div>
+                <div class="span6">
+                  <div id="weekdays_day_selector">
+                    <% 
+                      days = (1..6).collect{|i| [Date::DAYNAMES[i][0], i, false]} << ["S", 0, false]
+                      days[0][2] = true
+                      
+                      days.each do |day|
+                    %>
+                    <%= scheduled_task.radio_button :day_of_frequency, day[1] , :checked => day[2] %> 
+                    <%= scheduled_task.label :day_of_frequency, day[0], :value => day[1] %>
+                    <%
+                      end
+                    %>
+                  </div>
+                </div>
+              </div>
+              <div class="row">
+                <div class="span2">
+                    <%= scheduled_task.label :scheduled_task, t('custom_reports.scheduled_reports.schedule_dialog.labels.at'), :class => "control-label" %>
+                </div>
+                <div class="span6"><%= scheduled_task.select :minute_of_day , options_for_select(hour_of_frequency_data.collect {|p| p }),{}, :id => "schedule_config_scheduled_task_minute_of_frequency_2" %></div>
+              </div>
+            </div>
+            <div id="option3" class="group row">
+              <div class="span2"><%= scheduled_task.label :scheduled_task, t('custom_reports.scheduled_reports.schedule_dialog.labels.on_word'), :class => "control-label" %></div>
+              <div class="span6">
+              <%= scheduled_task.select :day_of_frequency , options_for_select(date_of_frequency_data.collect {|p| p }),{}, :id =>"schedule_config_scheduled_task_day_of_frequency" %>
+              <span class="label_for_time"><%= t('custom_reports.scheduled_reports.schedule_dialog.labels.at') %></span>
+              <%= scheduled_task.select :minute_of_day , options_for_select(hour_of_frequency_data.collect {|p| p}),{}, :id => "schedule_config_scheduled_task_minute_of_frequency_3" %>
+              </div>
+            </div>
+        </div>
+      <% end %>
+    </div>
+
+    <div class="custom-reports-group-2">
+      <%= schedule_form.fields_for :schedule_configuration do |schedule_configuration| %>
+      <%= schedule_configuration.fields_for :config do |config| %>
+      <div class="control-group">
+        <div class="controls">
+            <div class="row email-top-margin">
+              <div class="span2">
+                  <%= config.label(:emails, (t('custom_reports.scheduled_reports.schedule_dialog.labels.email') + "<span class='required_star'>*</span>").html_safe, :class => "control-label"  ) %>
+              </div>
+              <div class="span6">
+                  <div id="autocomplete-email-container" class="email_container forward_email">
+                    <%= config.text_field :emails %>
+                  </div>
+                  <div id="exceeded_error" class="error">
+                   <%= t('custom_reports.scheduled_reports.schedule_dialog.errors.emails_limit', num: Helpdesk::ScheduleConfiguration::MAX_TO_EMAILS) %>
+                  </div>
+              </div>
+            </div>  
+        </div>
+        <div class="controls">
+          <div class="row">
+            <div class="span2"><%= config.label :subject, t('custom_reports.scheduled_reports.schedule_dialog.labels.subject'), :class => "control-label" %></div>
+            <div class="span6"><%= config.text_field :subject, :class => "required" %></div>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="row">
+            <div class="span2"><%= config.label :description, t('custom_reports.scheduled_reports.schedule_dialog.labels.description'), :class => "control-label" %></div>
+            <div class="span6"><%= config.text_area :description, :class => "smallpara required", :value => "" %></div>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="row">
+            <div class="span2"><%= config.label :format, t('custom_reports.scheduled_reports.schedule_dialog.labels.report_format'), :class => "control-label" %></div>
+            <div class="span6">
+              <%
+                content_tags = @export_formats.each_with_object("") do |format, tag|
+                  tag << content_tag(:option, t("custom_reports.scheduled_reports.schedule_dialog.display_values.#{format}"), value: format)
+                end
+              %>
+              <%= config.select :format, content_tags.html_safe, :class =>"select2 span3" %>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <% end %>
+  <% end %>
+  </div>
+  <a href="#" class="btn" id="itil-reports-schedule-dialog-delete"><%= t('custom_reports.scheduled_reports.schedule_dialog.buttons.delete') %></a>
+<%end%>
+<script>var current_schedule_params = { data: <%= @current_schedule_params.to_json.html_safe %> };</script>
+<script type="text/javascript">
+    //to prevent form submit 
+    jQuery("#itil_reports_schedule_form").submit(false);
+
+    jQuery(document).ready(function(){
+      var idAttributes = {
+          1:{'min':'#schedule_config_scheduled_task_minute_of_frequency_1'},
+          2:{'min':'#schedule_config_scheduled_task_minute_of_frequency_2',
+             'day':'#weekdays_day_selector input'},
+          3:{'min':'#schedule_config_scheduled_task_minute_of_frequency_3',
+             'day':'#schedule_config_scheduled_task_day_of_frequency'},
+      };
+
+      var nameAttributes = {
+          1:{'min': 'schedule_config[scheduled_task][minute_of_day]',},
+          2:{'min': 'schedule_config[scheduled_task][minute_of_day]','day': 'schedule_config[scheduled_task][day_of_frequency]'},
+          3:{'min': 'schedule_config[scheduled_task][minute_of_day]','day': 'schedule_config[scheduled_task][day_of_frequency]'}
+      };
+
+      function removeMinimumResultsForSearch(){
+        jQuery('select').select2({minimumResultsForSearch: Infinity});
+      }
+
+      function removeAttributes(id) {
+          for(var i = 1; i<=3; i++){
+              if(id !== i){
+                  for (var prop in idAttributes[i]) {
+                      jQuery(idAttributes[i][prop]).removeAttr("name");
+                  }
+              }
+          }
+      }
+
+      function addAttributes() {
+          for(var i = 1; i<=3; i++){
+              for (var prop in nameAttributes[i]) {
+                    jQuery(idAttributes[i][prop]).attr('name', nameAttributes[i][prop]);
+              }
+          }
+      }
+
+      function setDefaults() {
+        for(var i = 1; i<=3; i++){
+            jQuery(idAttributes[i]['min']).select2("val","0")
+        }
+        jQuery("#schedule_config_scheduled_task_day_of_frequency").select2("val","1");
+        jQuery("input[type=radio][value='1']").attr("checked","checked");
+      }
+
+      function createAutoCompleteElements(emails){
+        setTimeout(function(){
+          var elements = jQuery('<input id="schedule_config_schedule_configuration_config_emails" name="schedule_config[schedule_configuration][config][emails]" size="30" type="text">');
+          jQuery('#autocomplete-email-container').html(elements);
+          new Autocompleter.MultiValue("schedule_config_schedule_configuration_config_emails", cachedLookup, emails , {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/});          
+        }, 100);
+      }
+
+      function showGroup(id){
+          jQuery('.group').hide();
+          jQuery('#option'+id).show();
+      }
+
+      function fillEditForm(config){
+        var data = config.data;
+        jQuery("#itil-reports-schedule-dialog-submit").removeAttr("disabled").removeClass("disabled").text("Save");
+        jQuery("#schedule_config_scheduled_task_frequency").select2("val", data.frequency);
+        removeMinimumResultsForSearch();
+        addAttributes(); 
+        showGroup(data.frequency);
+        removeAttributes(parseInt(data.frequency));
+        createAutoCompleteElements(data.config_data.to_emails);
+        jQuery(idAttributes[data.frequency]["min"]).select2("val", data.minute_of_day);
+        if(data.frequency == 3){
+          jQuery(idAttributes[data.frequency]["day"]).select2("val", data.day_of_frequency);
+        }else if(data.frequency == 2){
+          jQuery("input[type=radio][value='"+data.day_of_frequency+"']").attr("checked","checked");
+        }
+        
+        jQuery("#schedule_config_schedule_configuration_config_format").select2("val", data.config_data.report_format);
+        jQuery("#schedule_config_schedule_configuration_config_subject").val(data.config_data.subject);
+        jQuery("#schedule_config_schedule_configuration_config_description").val(data.config_data.description);
+      }
+
+      function newFormDefault(){
+        setDefaults();
+        createAutoCompleteElements(['<%= "#{current_user.name} <#{current_user.email}>".html_safe %>']);
+        showGroup(1);
+        removeMinimumResultsForSearch();
+        generateSub();
+        jQuery('#schedule_config_scheduled_task_frequency').change(function () {
+          generateSub();
+        });
+      }
+
+      function generateSub(){
+        var new_line_regex = /<br\s*[\/]?>/gi;
+        var report_name = '<%= CGI::unescapeHTML(@c_report.name) %>';
+        var frequency = jQuery('#schedule_config_scheduled_task_frequency option:selected').text();
+        var subject = '<%= t('custom_reports.scheduled_reports.schedule_dialog.placeholders.subject') %>';
+        var description = '<%= t('custom_reports.scheduled_reports.schedule_dialog.placeholders.description') %>';
+        // replace placeholders
+        subject = subject.replace("%{report_name}", report_name).replace("%{frequency}", frequency);
+        description = description.replace("%{report_name}", report_name).replace("%{frequency}", frequency);
+        // unescape spl chars
+        subject = jQuery('<div/>').html(subject).text();
+        description = jQuery('<div/>').html(description).text();
+        jQuery("#schedule_config_schedule_configuration_config_subject").val(subject);
+        jQuery("#schedule_config_schedule_configuration_config_description").val(description.replace(new_line_regex,"\n"));
+      }
+
+      function init(){
+          removeMinimumResultsForSearch();
+          ItilUtil.handleErrForMultiValField("#itil_reports_schedule_form");
+          jQuery('.group:not(:first)').hide();
+          jQuery("#report-warning-msg").hide();
+          jQuery("#exceeded_error").hide();
+          removeAttributes(1);
+          setTimeout(function(){
+            //to prevent bootstrap modal submit
+            jQuery('#itil-reports-schedule-dialog-submit').removeAttr('data-submit');
+          }, 1000)
+      }
+
+      jQuery("#schedule_report_dialog_trigger").click(function(){
+        var delete_schedule_button = jQuery("#itil-reports-schedule-dialog-delete");
+        if(current_schedule_params.data !== null){
+          delete_schedule_button.show();
+          fillEditForm(current_schedule_params);
+        }else{
+          delete_schedule_button.hide();
+          newFormDefault();
+        }
+      });
+
+      jQuery("#itil-reports-schedule-dialog").on("click", "#itil-reports-schedule-dialog-submit", function(){
+          var $this = jQuery(this);
+          setTimeout(function(){
+            jQuery("#itil-reports-schedule-dialog-submit").removeAttr("disabled").removeClass("disabled").text("<%= t('custom_reports.scheduled_reports.schedule_dialog.buttons.save')%>"); 
+          },2000)
+      });
+
+      jQuery('#itil-reports-schedule-dialog').on('hidden', function () {
+        jQuery("#report-warning-msg").hide();
+      });
+      
+      jQuery('#schedule_config_scheduled_task_frequency').change(function () {
+        var id = jQuery(this).val();
+        addAttributes();
+        setDefaults();
+        showGroup(id);
+        removeAttributes(parseInt(id));
+      });
+
+      var exceeded_error_label = jQuery("#exceeded_error");
+      jQuery("#autocomplete-email-container").on('keydown', '.search_field_item', function(e) {
+        jQuery(e.delegateTarget).find('label.error').remove();
+        if(jQuery('#autocomplete-email-container .multi_value_field > li').length >= 11){
+          if(!jQuery(e.delegateTarget).find('label.error').length){
+            exceeded_error_label.show();
+          }
+          return false; 
+        }else{
+          exceeded_error_label.hide();
+        }
+      });
+
+      jQuery('#itil-reports-schedule-dialog').on('hidden', function () {
+        jQuery("#exceeded_error").hide();
+      });
+
+      init();
+    });
+</script>

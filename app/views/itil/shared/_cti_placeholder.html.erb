@@ -1,0 +1,64 @@
+<script type="text/javascript">
+  var current_user = <%= raw current_user.agent && json_escape({:agent => current_user.agent.attributes.except("account_id").merge(current_user.as_json).merge(:group_ids=> current_user.agent.groups.map(&:id))}.to_json) %>;
+</script>
+
+<div id="cti_widget_container" class="global_sidebar_widget_container">
+  <div id="cti_widget_content" data-domhelper-name="cti_widget_content" class="cti_global_sidebar_placeholder hide">
+  </div>
+</div>
+
+<%= javascript_tag do %>
+var CtiGlobalSidebarAppPlaceholder = ProtoClass.create({
+    renderApps: function(_apps) {
+        if(_apps.length) {
+            jQuery("#cti_widget_content").html(window.mkpCtiAppManager.renderApps(_apps, 'cti_global_sidebar'));
+
+            var toggleCtiAppVisibility = function() {
+                jQuery("#cti_widget_content").toggleClass("hide");
+            }
+
+            var setCtiAppButtonClickAction = function() {
+                if(<%= current_account.emb_lnb_customisation? %>) {
+                    window.addEventListener("LNB:CTI_GLOBAL_TOGGLE", toggleCtiAppVisibility);
+                }
+                <%# LNB_MIGRATION:LEGACY — remove with flag: CTI toggle bound to sidebar button click %>
+                else{
+                    jQuery(document).on("click", "#cti-global-sidebar-widget-button", toggleCtiAppVisibility );
+                }
+            }
+
+            var initMkpCtiPlaceholder = function() {
+                setCtiAppButtonClickAction();
+
+                window.triggerMkpCtiDialer = function(data) {
+                    return window.mkpCtiAppManager.triggerCtiEvent('cti.triggerDialer', data);
+                }
+
+                window.triggerMkpModalClose = function() {
+                    return window.mkpCtiAppManager.triggerCtiEvent('cti.mkpModalClosed', {})
+                }
+                onPhoneNumberClick = function(event) {
+                    event.preventDefault();
+                    var phoneNumber = jQuery(this).data('phoneNumber');
+                    
+                    if (phoneNumber)
+                        window.triggerMkpCtiDialer({ number: phoneNumber.toString() });
+                }
+
+                jQuery(".can-make-calls").addClass("can_make_calls_active");
+
+                jQuery(document).on("click", ".can-make-calls", onPhoneNumberClick);
+                jQuery(document).on("mkpModalClose", window.triggerMkpModalClose);
+                const mkpCtiAppLoadedEvent = ItilUtil.createBrowserNativeEvent('mkpCtiAppLoaded');
+                window.dispatchEvent(mkpCtiAppLoadedEvent);
+            }
+
+            if (document.readyState === "complete") {
+                initMkpCtiPlaceholder()
+            } else {
+                window.addEventListener("load", initMkpCtiPlaceholder);
+            }
+        }
+    }
+});
+<% end %>

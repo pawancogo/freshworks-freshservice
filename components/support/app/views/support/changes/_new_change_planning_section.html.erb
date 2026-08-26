@@ -1,0 +1,110 @@
+<% include_nsc_attributes = "_attributes" %>
+<div class="planning-title">
+  <%= t("support.changes.planning") %>
+</div>
+<% planning_fields = item.workspace.change_planning_fields_from_cache %>
+<div id="change_analysis_options">
+	<div class="change_analysis_options_table">
+		<% planning_fields.each do |planning_field| %>
+			<div class="analysis_row <%= 'global-planning-field' if planning_field.global_field? %>" data-field-section="<%= planning_field.name %>">
+				<% analysis_name = RailsSanitizer.full_sanitizer.sanitize(planning_field.label) %>
+				<label id="label_for_#analysis_text_<%= planning_field.name %>"> <%= analysis_name.html_safe %> </label>
+        		<% custom_field = "custom_plan_field" if planning_field.cust_field?  %>
+        		
+        		<div class="add_option" id="<%= planning_field.name %>">
+            		<% placeholder = planning_field.placeholder.present? ? planning_field.placeholder : t("support.changes.add_build_plan", :plan => analysis_name).html_safe %>
+					<textarea data-type="<%=planning_field.name.to_s%>" id="textarea_<%= planning_field.name %>" placeholder='<%= placeholder%>' data-field-name="<%= planning_field.name %>"></textarea>
+			        <div class="add_analysis_form hide">
+		            	<div rel="analysis_form" id="add_analysis_form" class="add_analysis_form_container">
+		            		<div class="ui-form" id="analysis_form">
+		            			<div class="itil-analysis-form <%= custom_field %>" id="analysis_type_<%= planning_field.name %>">
+				            		<textarea id="analysis_text_<%= planning_field.name %>" class="analysis_text" name="sample"></textarea>
+				            		<div class="clear"></div>
+									<div class="inline-field field attachment-options continous" id="attachment-options-note">
+                  						<% nsc_param = planning_field.cust_field? ? "change_analysis_plans_attributes][#{planning_field.name}#{include_nsc_attributes}" : "#{planning_field.name}#{include_nsc_attributes}" %>
+									  	<%= render :partial => "support/shared/attachment_form" ,:locals => { :mod => planning_field.name, :nsc_param => nsc_param, :attach_id => planning_field.name, :module_type => 'change', :changes => true, :content_param => true, :skip_multifile_ticket_template => params[:action] == 'apply_workspace' } %>
+									</div>
+									<div class="clear"></div>
+								</div>
+							</div>
+						</div>
+		        	</div>
+            		<div class="planning-ht helptext-info"> <%= planning_field.helptext %> </div>
+					<span class="hide" rel="type_translation"><%= planning_field.cust_field? ? planning_field.label.to_s : t("support.changes.#{planning_field.name.to_s}") %></span>
+				</div>
+				<div class="clear"></div>
+			</div>
+		<% end %>
+	</div>
+</div>
+
+<script type="text/javascript">
+
+	jQuery(document).ready(function(){
+
+	  <% planning_fields.each do |planning_field| %>
+       invokeRedactor("analysis_text_<%= planning_field.name %>", 'portal-change-analysis');
+    <% end %>
+
+		<% planning_fields.each do |planning_field| %>
+			jQuery("#textarea_<%=planning_field.name%>").on("focus",function(){
+				jQuery(this).hide();
+				jQuery(this).siblings('.add_analysis_form').show();
+			});
+		<% end %>
+
+		jQuery(document).off('click.itil_change_submit').on('click.itil_change_submit', '#itil_change_submit', function(ev) {
+			var planning_fields = jQuery(".itil-analysis-form[id^='analysis_type_']");
+			var validator = jQuery("#new_itil_change").validate();
+			
+			if(!validator.valid()){
+				PortalUtil.focusInvalidField(validator);
+				return false;
+			}
+
+			submitNewChange();
+		});
+    <% if params[:action].eql?('apply_workspace') %>
+      <% planning_fields.each do |p_field| %>
+        <% if p_field.global_field? %>
+          if (typeof v1planningFieldDetails !== 'undefined' && (v1planningFieldDetails["<%=p_field.name%>"]['description'] || jQuery("#<%=p_field.name%>_file").val())){
+            jQuery("#textarea_<%=p_field.name%>").focus();
+          }
+        <% end %>
+      <% end %>
+    <% end %>
+	});
+
+	function submitNewChange(){
+		var planning_fields = jQuery(".itil-analysis-form[id^='analysis_type_']");
+		jQuery.each(planning_fields,function(index,item){
+			submit_planning_section(item);
+		});
+		jQuery("textarea[name='sample']").remove();
+		jQuery("#new_itil_change").trigger('submit');
+		jQuery("#itil_change_submit").attr('disabled',true);
+	}
+
+	function submit_planning_section(item_field){
+				var gsubMethod = String.prototype.fs_gsub ? 'fs_gsub' :  'gsub';
+      	var _this = jQuery(item_field);
+      	var _type = _this.attr("id")[gsubMethod]("analysis_type_", "");
+      	if(jQuery(item_field).hasClass("custom_plan_field")) {
+          	var field_to_append = jQuery("<input type='hidden' name='itil_change[change_analysis_plans_attributes]["+_type+"][description_html]'/>");
+          	field_to_append.val(jQuery(item_field).find(".analysis_text").val());
+          	_this.prepend(field_to_append);
+      	} else {
+          	_type =_type.concat("_attributes");
+          	if (jQuery(item_field).children().find('.analysis_text').getCode().replace(/ +/g, "").replace(/(<([^>]+)>)/ig, "").replace(/\&nbsp;/g, "").replace(/<br>/g, "").length > 1 || jQuery(item_field).find('.redactor_editor img').length) {
+              	var value_to_set = jQuery(item_field).find(".analysis_text").val();
+              	var field_to_append = jQuery("<input type='hidden' name='itil_change["+_type+"][description_html]'/>")
+              	field_to_append.val(value_to_set);
+              	_this.prepend(field_to_append);
+          	}
+          	else {
+              	return false;
+          	}	
+      	}
+	}
+</script>
+

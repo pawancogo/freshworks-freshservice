@@ -1,0 +1,134 @@
+<% agent_col_name = module_type.eql?('ticket') ? 'responder_id' : 'owner_id' %>
+<% namespace = module_type.eql?('ticket') ? 'helpdesk' : 'itil' %>
+<% prefix_name = "#{namespace}_#{module_type}" %>
+<div id="move_workspaces" class="hide">
+  <div id="move-ws-msg"></div>
+  <form class="move-ws-fields">
+    <div class="move_ws">
+      <label for="<%=prefix_name%>_workspace_id"><%= I18n.t('js_translations.common.workspace') %><span class="required_star">*</span></label>
+      <%= select_tag "#{prefix_name}[workspace_id]", options_for_select(workspace_options),
+      { class: 'select2 required input-xlarge',
+        include_blank: '...',
+        :"data-placeholder" => t('js_translations.workspace.select_ws'),
+        :"data-field-name" => "#{prefix_name}[workspace_id]" } %>
+    </div>
+    <div class="ws_group">
+      <label for="move-<%= prefix_name %>_group"><%= I18n.t('ticket_fields.fields.group') %></label>
+      <input name="<%= prefix_name %>[group_id]" type="text" class= "group_id input-xlarge" id="move-<%= prefix_name %>_group_id" readonly />
+    </div>
+    <div class="ws_agent">
+      <label for= "<%= prefix_name %>_<%=agent_col_name%>"><%= I18n.t('ticket_fields.fields.agent') %></label>
+      <select name="<%= prefix_name %>[<%=agent_col_name%>]" class= "<%= agent_col_name%> input-xlarge" id="move-<%= prefix_name %>_<%= agent_col_name %>" readonly>
+        <option value="" class="dd-placeholder">...</option>
+      </select>
+    </div>
+  </form>
+</div>
+
+
+<script type="text/javascript">
+  var moduleType = "<%= module_type %>",
+      groupSelect = jQuery("#move_workspaces #move-<%=prefix_name%>_group_id"),
+      workspaceSelect = jQuery("#move_workspaces #<%=prefix_name%>_workspace_id"),
+      agentSelect = jQuery("#move_workspaces #move-<%=prefix_name%>_<%= agent_col_name %>");
+
+  jQuery(document).ready(function(){
+    jQuery('#move-ws-msg').fsBanner({
+      content: I18n.t("js_translations.workspace.move_ws_msg", { module: I18n.t("js_translations.workflow_apps."+moduleType).toLowerCase() }),
+      canClose: false,
+      type: 'info',
+      multiple: false
+    });
+  });
+
+  workspaceSelect.on('change', function(e){
+    var workspace_id = workspaceSelect.val();
+    if(workspace_id){
+      groupSelect.val('').trigger('change').removeAttr('readonly');
+      privateApiAjax({
+        url: API_V2_PATH + '/ws/'+workspace_id+'/groups/workspace_groups',
+        type: 'get',
+        dataType: 'json',
+        success: function (jsonObject){
+          var choices = [];
+          jQuery.each(jsonObject.groups, function(indx, obj) {
+            choices.push({
+              id: obj.id,
+              text: obj.name
+            });
+          });
+          choices.unshift({'id': '' , 'text': '...' });
+          groupSelect.select2({ data: choices });
+        }
+      });
+      agentSelect.removeAttr('readonly');    
+    }
+    else{
+      groupSelect.val('').trigger('change').attr('readonly', 'true');
+      agentSelect.val('').trigger('change').attr('readonly', 'true');
+    }
+  });
+
+  groupSelect.on('change', function(e){
+    var url = '/helpdesk/commons/group_agents/';
+    if (e.val) {
+      agentSelect.removeAttr('readonly');
+      url += e.val;
+    }
+    jQuery.get(url).done(function(data){
+      agentSelect.html(data).trigger('change');
+    });
+  });
+
+  jQuery(document).on('show.bs.modal', '#move_workspaces', function(e) {
+    ItilUtil.redefineWsSelect2("#<%=prefix_name%>_workspace_id");
+    groupSelect.select2({
+        minimumInputLength: -1,
+        query: function (query) {
+            query.callback({results: []});
+        }
+    });
+    groupSelect.select2('data', {'id': '' , 'text': '...' });
+
+    workspaceSelect.val('');
+    agentSelect.select2();
+    groupSelect.val('').trigger('change').attr('readonly', 'true');
+    agentSelect.val('').trigger('change').attr('readonly', 'true');
+  });
+
+  jQuery(document).on('hidden.bs.modal', '#move_workspaces', function(e){
+    groupSelect.attr('readonly', 'true');
+    agentSelect.attr('readonly', 'true');
+  });
+
+  jQuery(document).on('click', '#move_workspaces-submit', function(e){
+    e.stopImmediatePropagation();
+    if(!workspaceSelect.valid()){
+      return false;
+    }
+    
+    var ajxData = jQuery("#move_workspaces-content").find(':input').serializeObject();
+    ajxData['ids'] = [];
+    jQuery('#tickets-expanded [name="ids[]"]').each(function(i, item){
+      if(jQuery(item).attr('name') == 'ids[]' && jQuery(item).prop('checked')){
+        ajxData['ids'].push(jQuery(item).val());
+      }
+    });
+    jQuery.ajax({
+      type: "PUT",
+      dataType: 'json',
+      url: "<%= move_ws_path %>",
+      data: ajxData,
+      success: function(data) {
+        if(data.status){
+          var msg_type = jQuery('#tickets-expanded [name="ids[]"]').length ? '' : '_singular';
+          toastr.success(I18n.t("js_translations.common.move_workspace"+msg_type, {module: I18n.t("js_translations.workflow_apps.<%=module_type%>")} ));
+          window.location.reload();
+        }else if (data.status == false && data.errors != undefined){
+          toastr.error(I18n.t("js_translations.common.move_workspace_error", {entity_ids: data.errors}));
+          window.location.reload();
+        }
+      }
+    });
+  });
+</script>

@@ -1,0 +1,193 @@
+<% assets_per_page = @assets.per_page %>
+<% filtered_assets_count = @assets.total_entries %>
+<% is_consumable = @root_ref_id == Cmdb::CmdbConstants::CI_TYPES[:consumable] %>
+<% is_hardware = @root_ref_id == Cmdb::CmdbConstants::CI_TYPES[:hardware] %>
+<% is_software = @root_ref_id == Cmdb::CmdbConstants::CI_TYPES[:software] %>
+<% colspan = 4 %>
+<% dummy_pagination_links = '<div class="pagination m0 pull-right"><ul><li class="previous disabled"><span><b class="arrow-left"></b></span></li><li class="next disabled"><span><b class="arrow-right"></b></span></li></ul></div>' %>
+
+<h2 class="product_title"><%= is_software ? t("itil.product.assets_software") : t("itil.product.assets") %>
+</h2>
+<div clas="tbl-ctrls clearfix">
+	<% unless is_software %>
+	<div class="dropdown pull-left muted">
+			<%= t('showing') %>: <a href="#" class="dropdown-toggle drop-right" role="button" id="assets_filter" data-toggle="dropdown"><b><%= "#{current_filter_name.html_safe}" %></b></a>
+		<ul class="dropdown-menu" role="menu" aria-labelledby="dLabel" id="assets_filter_menu">
+			<% filter_list.each do |k, v| %>
+				<% if k.to_s == current_filter %>
+					<li><%= link_to( v.to_s, "", { :id => k.to_s, :class => 'filter_item selected', :onclick => 'return false;' })%></li>
+				<% else %>
+					<li><%= link_to( v.to_s, "", { :id => k.to_s, :class => 'filter_item', :onclick => 'return false;' })%></li>
+				<% end %>
+			<% end %>
+		</ul>
+	</div>
+	<% end %>
+	<div class="paginate-pull-right">
+        <%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+		<%= will_paginate( @assets,   :params => {:controller => "itil/products", :action => "paginate"},
+                                            :renderer => Itil::BootstrapPjaxPaginationRenderer,
+                                            :previous_label => (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+                                            :next_label => (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+                                            :target =>"assets_list", loading_target: "associated_assets", 
+                                            :page_links => false ) || dummy_pagination_links.html_safe %>
+	</div>
+	<div class="dataTables_info pull-right pl15"><%= t('showing') %> <%= "#{filtered_assets_count == 0 ? @assets.offset : @assets.offset+1} - #{@assets.offset+@assets.length} of #{filtered_assets_count}"%></div>
+	<div id="associated_assets_processing" class="dataTables_processing" style="visibility: hidden;">Processing...</div>
+	<% if !is_software %>
+		<div class="custom_buttons pull-right pl15">
+			<a id="delete_btn" class="btn disabled hide"><%= I18n.t("delete") %></a>
+			<a id="restore_btn" class="btn disabled hide"><%= I18n.t("cmdb.items.restore") %></a>
+			<a id="delete_forever_btn" class="btn disabled hide"><%= I18n.t("cmdb.items.delete_forever") %></a>
+		</div>
+	<% end %>
+</div>
+<table id="associated_assets" class="list_product_types mt10 mb10 <%='hardware' if is_hardware%>">
+	<thead>
+		<tr class="row_style">
+			<% if !is_software && any_workspace_privilege?(:delete_ci) && !@assets.empty?%>
+				<th class="field_header"><input id="check_all_ci" type="checkbox"></th>
+            <% else %>
+                <th class="field_header"/>
+            <% end %>
+			<th class="field_header" data-ellipsis="true"><%= t("cmdb.items.new.display_name") %></th>
+			<th class="field_header" data-ellipsis="true"><%= t("cmdb.items.new.used_by") %></th>
+			<th class="field_header" data-ellipsis="true"><%= t("cmdb.items.new.department") %></th>
+			<% if is_hardware %>
+				<% colspan = 5 %>
+				<th class="field_header" data-ellipsis="true"><%= t("cmdb.items.new.asset_state") %></th>
+			<% end %>
+			<th class="field_header" data-ellipsis="true">
+				<% if is_hardware %>
+					<%= t("cmdb.items.new.warranty_expiry") %>
+				<% elsif is_software %>
+					<%= t("cmdb.items.new.last_scanned_info") %>
+				<% end %>
+			</th>
+			<% if is_software %>
+				<% colspan += 1 %>
+			<% end %>
+		</tr>
+	</thead>
+	<tbody>
+		<% if filtered_assets_count > 0 %>
+			<% @assets.each_with_index do |ci,index| %>
+				<% asset_class = index%2 == 1 ? "odd" : "even" %>
+				<% muted_class = (ci.deleted || ci.disabled) ? " muted" : "" %>
+				<% asset_class << muted_class %>				
+				<tr class="<%= asset_class %> row_style">
+					<% if !is_software && any_workspace_privilege?(:delete_ci) %>
+						<td class="pl5"><input type="checkbox" class="chkbox" id='<%= ci.display_id %>'></td>
+					<% else %>
+						<td class="pl5"/>
+					<% end %>
+					<td class="pl10" data-ellipsis="true" title="<%=ci.name%>"><%= link_to ci.name || "" ,cmdb_item_path(ci),:class => muted_class, :target=>"_blank" %></td>
+					<td class="pl1" data-ellipsis="true"><%= ci.user.try(:name) || "--" %></td>
+					<td class="pl1" data-ellipsis="true"><%= ci.department.try(:name) || "--" %></td>
+					<% if is_hardware %>
+						<td class="pl5" data-ellipsis="true"><%= @asset_states[ci.asset_state_id] || "--" %></td>				
+					<% end %>
+					<td class="pl5" data-ellipsis="true">
+						<% unless product.is_consumable? %>
+							<% display_date = is_software ? ci.last_audit_date : ci.expiry_date %>
+							<% display_date = display_date&.in_time_zone(User.current.time_zone) %>
+							<%= display_date ? formated_date(display_date) : "--"%>
+						<% end %>
+					</td>
+				</tr>
+			<% end %>
+		<% else %>
+			<tr class="row_style">
+				<td colspan="<%= colspan %>" class = "dataTables_empty"><%= t('cmdb.no_assets') %> 
+					<% if any_workspace_privilege?(:manage_ci) && !is_software%>
+						<%= link_to I18n.t("itil.product.add_asset"), '#',{ :id => "container_asset_link", :class => "add_vendor", :onclick => "jQuery('#asset_link_bottom').click()" } %>
+					<% end %>
+				</td>
+			</tr>
+		<% end %>
+	</tbody>
+</table>
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+<%= will_paginate @assets,   :params => {:controller => "itil/products", :action => "paginate"},
+                                            :renderer => Itil::BootstrapPjaxPaginationRenderer,
+                                            :previous_label => (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+                                            :next_label => (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+                                            :class => "pagination pagination-right",
+                                            :target =>"assets_list", loading_target: "associated_assets" %>
+
+<%= javascript_tag do %>
+	// making it global and be available upto date on partial reloads.
+	window.selectedFilterID = '<%= current_filter %>';
+	window.currentPage = <%= @assets.current_page %>;
+	window.nextPage = <%= @assets.next_page || '""'.html_safe %>;
+	window.prevPage = <%= @assets.previous_page || '""'.html_safe %>;
+	window.chk_boxes = new Array();
+
+	var assets_list = jQuery("#assets_list");
+
+	jQuery(document).ready(function(){
+		if( selectedFilterID == 'active' ) {
+			jQuery("#restore_btn, #delete_forever_btn").addClass("hide");
+			jQuery("#delete_btn").removeClass("hide");
+		}
+		else {
+			jQuery("#delete_btn").addClass("hide");
+			jQuery("#restore_btn, #delete_forever_btn").removeClass("hide");
+		}
+		ItilUtil.handleEllipsis();
+		if(<%= filtered_assets_count %> > 0)
+			jQuery('#asset_link_bottom').show();
+		else
+			jQuery('#asset_link_bottom').hide();
+	});
+
+	jQuery(".product_assets_list").on('click', "#check_all_ci", function(){
+		var checkAll = jQuery(this).prop("checked");
+		if(checkAll) {
+			enableControls();
+			jQuery(".chkbox").prop("checked", true);
+		}
+		else {
+			disableControls();
+			jQuery(".chkbox").removeAttr("checked");
+			chk_boxes = [];
+		}
+	});
+
+	jQuery(".product_assets_list").on('click', ".chkbox", function(){
+		(jQuery(".chkbox:checked").length == 0) ? disableControls() : enableControls();
+		if(jQuery(".chkbox").length == jQuery(".chkbox:checked").length) {
+			jQuery("#check_all_ci").prop("checked", true);
+		}
+		else {
+			jQuery("#check_all_ci").removeAttr("checked");
+			chk_boxes = [];
+		}
+	});
+
+	function enableControls() {
+		if(jQuery("#delete_btn").is(":visible")) {
+			jQuery("#delete_btn").removeClass("disabled");
+		}
+		else {
+			jQuery("#restore_btn, #delete_forever_btn").removeClass("disabled");
+		}
+	}
+
+	function disableControls() {
+		if(jQuery("#delete_btn").is(":visible")) {
+			jQuery("#delete_btn").addClass("disabled");
+		}
+		else {
+			jQuery("#restore_btn, #delete_forever_btn").addClass("disabled");
+		}
+	}
+
+	function checkedItems() {
+		jQuery(".chkbox:checked").each(function(index){
+			chk_boxes[index] = jQuery(this).attr("id");
+		});
+		return chk_boxes;
+	}
+
+<% end %>

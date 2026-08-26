@@ -1,0 +1,561 @@
+<script type="text/javascript">
+    if (typeof console === "undefined" || typeof console.log === "undefined") {
+        console = { };
+        console.log = function() { };
+    }
+
+    function updateCookie(cookieId, value, expireDays){
+        var expireString="";
+        if(expireDate!==undefined){
+            var expireDate=new Date();
+            expireDate.setTime((24*60*60*1000*parseFloat(expireDays)) + expireDate.getTime());
+            expireString="; expires="+expireDate.toGMTString();
+        }
+        return(document.cookie=escape(cookieId)+"="+escape(value||"") + expireString + "; path=/");
+    }
+
+    function getCookie(cookieId){
+        var cookie=document.cookie.match(new RegExp("(^|;)\\s*"+escape(cookieId)+"=([^;\\s]*)"));
+        return(cookie?unescape(cookie[2]):null);
+    };
+
+    function deleteCookie(cookieId){
+        var cookie = Cookie.retrieve(cookieId)||true;
+        updateCookie(cookieId, "", -1);
+        return cookie;
+    };
+
+    // <!-- Fetch the array of content matches. -->
+    matches = google.contentmatch.getContentMatches();
+    var from_email=""; to_email=""; subject=""; body=""; us_phone=""; ticket_id=""; t=""; var cnt=Math.floor((Math.random()*1000)*(Math.random()*100));
+    var domain = "";
+    var integrations_url="<%= AppConfig['integrations_url'][Rails.env] %>";
+    var temp_arr = integrations_url.split("://");
+    var url_root = temp_arr[1];
+    var http_s="https";
+    var init_done = false;
+    var current_tab = 'ticket';
+    var department_id = null;
+    var prefs = new _IG_Prefs();
+    // <!-- Iterate through the array and display output for each match. -->
+    for (var match in matches) {
+        for (var key in matches[match]) {
+            if (key == "subject") {
+                subject = matches[match][key];
+                ticket_id_matches = subject.match("\\[#(\\d*)\]");
+                if(ticket_id_matches != null)
+                    ticket_id = ticket_id_matches[1];
+            } else if(key == "recipient_to_email") {
+                to_email = matches[match][key];
+            } else if(key == "sender_email") {
+                from_email = matches[match][key];
+            } else if(key == "email_body") {
+                body = matches[match][key];
+            } else if(key == "phone_number") {
+                us_phone = matches[match][key];
+            }
+        }
+    }
+
+    function minimize() {
+        jQuery('body').addClass('minimized');
+        jQuery('#maxmin').removeClass('minimize').addClass('maximize').show();
+        jQuery('#maxmin_tip').show();
+        prefs.set("maxmin",false);
+        jQuery('#maxmin').attr('title','Maximize the Gadget');
+        
+        updateCookie('minimized', 'yes', 365);
+        
+        gadgets.window.adjustHeight(20);
+    }
+
+    function maximize() {
+        jQuery('body').removeClass('minimized');
+        jQuery('#maxmin').addClass('minimize').removeClass('maximize').show();
+        jQuery('#maxmin_tip').hide();
+        prefs.set("maxmin",true);
+        updateCookie('minimized', 'no', 365);
+        jQuery('#maxmin').attr('title','Minimize the Gadget');
+        autoHeight();
+    }
+
+    function gadgetInit() {
+        var minmax = prefs.getBool("maxmin");
+        
+        if ( (getCookie('minimized') === 'no') || (getCookie('minimized') === null) &&  minmax == true) {
+            //Maximized State
+            init();
+        } else {
+            minimize();
+        }
+    }
+
+    function isMinimized() {
+        return jQuery('body').hasClass('minimized')
+    }
+
+    function showTicket() {
+        activateTab("ticket");
+        var params = {};
+        if (ticket_id == null || ticket_id == '') {
+            showNewTicketForm();
+        } else {
+            var url = http_s+"://"+url_root+"/helpdesk/tickets/"+ticket_id+"/view_ticket.widget?k="+t;
+            openSocialRequest(url, handleResponse, params);
+        }
+    };
+
+    function showNewTicketForm() {
+        activateTab("ticket");
+        var params = {};
+        var url = http_s+"://"+url_root+"/helpdesk/tickets/new.widget?k="+t;
+        openSocialRequest(url, handleResponse, params);
+
+        jQuery('.dynamic_sections').live("change", function(){
+            var id,selected = jQuery(this).find(':selected');
+            if (selected.length > 0) id = selected.data().id;
+            var nextElement = jQuery(this).closest('li').next();
+            nextElement.find('ul.ticket_section').remove();
+            var element = jQuery('#picklist_section_'+id).parent();
+            if(element.length != 0) {
+              element.append(jQuery('#picklist_section_'+id).val()
+              .replace(new RegExp('&lt', 'g'), '<')
+              .replace(new RegExp('&gt', 'g'), '>'));
+            }
+        }).trigger('change');
+    };
+
+    function showContact() {
+        activateTab("requester");
+        var params = {};
+        var url = http_s+"://"+url_root+"/itil/requesters/contact_email.widget?email="+from_email+"&k="+t;
+        openSocialRequest(url, handleResponse, params);
+    };
+
+    function showNewContactForm() {
+        activateTab("requester");
+        var params = {};
+        var url = http_s+"://"+url_root+"/itil/requesters/new.widget?k="+t;
+        openSocialRequest(url, handleResponse, params);
+    };
+
+    function showRecentTickets() {
+        activateTab("recent_tickets");
+        var params = {};
+        var url = http_s+"://"+url_root+"/helpdesk/tickets/user_tickets.widget?email="+from_email+"&k="+t;
+        openSocialRequest(url, handleResponse, params);
+    };
+
+
+    function handleResponse(obj) {
+        //obj.text contains the text of the page that was requested
+        res_text = obj.text
+        if(res_text == null || res_text == '') res_text = "Completed the request."
+        document.getElementById('content_widget').innerHTML = res_text;
+        // Stop the progress bar
+        populateFields();
+        hideLoading();
+        postProcess();
+        autoHeight();
+        jQuery("li.nested_field script").each(function() { 
+            jQuery(this).appendTo(document.body);
+        });
+        jQuery("#ui-widget-container .new_helpdesk_ticket .default_requester label").html("Requester<span class='required_star'>*</span>");
+        var is_req;
+        jQuery("#ui-widget-container .new_helpdesk_ticket li.field").each(function(ind,_ele){
+            is_req = jQuery(_ele).children().find('.required_star');
+            if(is_req.length == 0)
+                jQuery(this).hide();
+            gadgets.window.adjustHeight(jQuery('#fullbody').height());
+        });
+       
+        jQuery('#helpdesk_ticket_status').on('change', function(){
+          var required_closure_elements = jQuery(".required_closure");
+          if(required_closure_elements.length == 0)
+            return
+          var ticket_status = jQuery('#helpdesk_ticket_status option:selected').val();
+          if(ticket_status === "5" || ticket_status === "4" ){
+            required_closure_elements.each(function(){
+              element = jQuery(this)
+              if(element.prop("type") == "checkbox")
+                element.prev().remove()
+              element.siblings('label').find('.required_star').remove();
+              element.addClass('required').siblings('label').append('<span class="required_star">*</span>');
+              if(element.hasClass('date'))
+                element.parents('div').siblings('label').append('<span class="required_star">*</span>');
+              element.parents('li').show();
+            })
+          }
+          else{
+            required_closure_elements.each(function(){
+              element = jQuery(this);
+              element.removeClass('required');
+              element.siblings('label.error').remove();
+              element.siblings('label').find('.required_star').remove();
+              if(element.hasClass('date')){
+                element.parents('div').siblings('label.error').remove();
+                element.parents('div').siblings('label').find('.required_star').remove();
+              }
+              if(element.prop("type") == "checkbox" && element.prev().attr('name') != element.attr('name')){
+                var hidden_checkbox_input = get_hidden(element.attr('name'), "0")
+                element.before(hidden_checkbox_input)
+                element.parent().siblings('label.error').remove()
+              }
+              element.parents('li').hide();
+            })
+          }
+          gadgets.window.adjustHeight(jQuery('#fullbody').height());
+        });
+        function get_hidden(_name, _value){
+            var name  = _name || "",
+            value = _value || "";
+            return jQuery("<input type='hidden' />").prop({ "name" : name, "value" : value });
+        }
+        jQuery(".new_helpdesk_ticket li input.date").attr('placeholder','YYYY-MM-DD');
+        jQuery(".new_helpdesk_ticket li input.time").attr('placeholder','HH:SS');
+        jQuery("select.nested_field").on('change',function(){
+            gadgets.window.adjustHeight(jQuery('#fullbody').height());
+        });
+        jQuery("select#helpdesk_ticket_group_id").on('change',function(){
+            params= {};
+            url=http_s+"://"+url_root+"/helpdesk/commons/group_agents/"+jQuery(this).val();
+            gadgets.io.makeRequest(url,agentResponse,params);
+
+        });
+        jQuery(".image-lazy-load img").each(function(ev){
+                jQuery(this).unveil(200, function() {
+                this.style.opacity = 1;
+            });
+        });
+        jQuery("body").on('click',"#new_user #user_submit",function(e){
+            var _form=jQuery("#new_user");
+            var _req=_form.find('input.required');
+            var _is_empty = false;
+            var cur_val;
+            jQuery(_req).each(function(i,_el){
+                cur_val = jQuery(this).val().trim();
+                if((cur_val == '' || cur_val == null) && !_is_empty ){
+                    _is_empty = true;
+                    e.stopPropagation();
+                    e.preventDefault();
+                    jQuery(this).focus();
+                }
+            });
+        });
+
+       jQuery("body").on('click',"#NewTicket #helpdesk_ticket_submit",function(e){
+            var _form=jQuery("#NewTicket");
+            var _req=_form.find('.required');
+            var _is_empty = false;
+            var cur_val;
+            jQuery(_req).each(function(i,_el){
+                cur_val = jQuery(this).val() != null ? jQuery(this).val().trim() : null;
+                if(jQuery(this).hasClass('required_redactor'))
+                    cur_val = jQuery(this).prev('.redactor_editor').text().trim().toString();
+                if(jQuery(this)[0].nodeName == "SELECT")
+                    cur_val = jQuery(this).find('option').length == 0 ? ' ': cur_val; 
+                if((cur_val == '' || cur_val == null) && !_is_empty ){
+                    e.stopPropagation();
+                    e.preventDefault();
+                    _is_empty = true;
+                    jQuery(this).focus();
+                    if(jQuery(this)[0].nodeName == "TEXTAREA")
+                        jQuery(this).prev('.redactor_editor').focus();
+                }
+            });
+            var _mail=jQuery(".new_helpdesk_ticket #helpdesk_ticket_email").val();
+            valid = /^((([a-z]|\d|[!#\$%&'\*\+\-\/=\?\^_`{\|}~]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])+(\.([a-z]|\d|[!#\$%&'\*\+\-\/=\?\^_`{\|}~]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])+)*)|((\x22)((((\x20|\x09)*(\x0d\x0a))?(\x20|\x09)+)?(([\x01-\x08\x0b\x0c\x0e-\x1f\x7f]|\x21|[\x23-\x5b]|[\x5d-\x7e]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(\\([\x01-\x09\x0b\x0c\x0d-\x7f]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]))))*(((\x20|\x09)*(\x0d\x0a))?(\x20|\x09)+)?(\x22)))@((([a-z]|\d|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(([a-z]|\d|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])*([a-z]|\d|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])))\.)+(([a-z]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(([a-z]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])*([a-z]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])))\.?$/i.test(_mail);
+            if (!valid){
+                e.stopPropagation();
+                e.preventDefault();
+                jQuery(".new_helpdesk_ticket #helpdesk_ticket_email").val('');
+                jQuery(".new_helpdesk_ticket #helpdesk_ticket_email").focus();
+            }
+
+        });
+
+    };
+
+    function agentResponse(response){
+        jQuery("select#helpdesk_ticket_responder_id").find('option').remove();
+        jQuery("select#helpdesk_ticket_responder_id").append(response.text);
+
+    }
+
+    function populateFields() {
+        new_user_form = jQuery("#new_user");
+        if(new_user_form != null) {
+            email_field = jQuery("#email_primary")
+            if(email_field != null) email_field.val(from_email);
+            phone_field = jQuery("#phone_work")
+            if(phone_field != null) phone_field.val(us_phone);
+        }
+        new_ticket_form = jQuery("#NewTicket");
+        if(new_ticket_form  != null) {
+            tic_email_field = jQuery("#helpdesk_ticket_email")
+            if(tic_email_field != null) tic_email_field.val(from_email);
+            subject_field = jQuery("#helpdesk_ticket_subject")
+            if(subject_field != null) subject_field.val(subject);
+            body_field = jQuery("#helpdesk_ticket_ticket_body_attributes_description_html")
+            //if(body_field != null) body_field.val(body);    
+            body_field.redactor({ 
+                focus: true,
+                convertDivs: false,  
+                autoresize:false, 
+                tabindex: 2,
+                buttons:['bold','italic','underline','|',
+                                 'unorderedlist', 'orderedlist',  '|',
+                                 'fontcolor', 'backcolor', '|' ,'link']
+            }); 
+            if(department_id != null){
+                jQuery("#helpdesk_ticket_department_id option[value="+department_id+"]").attr("selected","selected");
+            }
+            
+        }
+    }
+
+    function checkResponse(response){
+        response_data = JSON.parse(response.text);
+        var sort_array = [];
+        jQuery.each(response_data.user_departments,function(key,val){
+            sort_array[key]=val;
+        });
+        sort_array.sort();
+        var init_val = sort_array[0];
+        jQuery.each(response_data.user_departments,function(key,val){
+            if(val == init_val)
+                department_id = key;
+        });
+    }
+
+    function init() {
+        
+        maximize();
+        // Retrieve the domain of the current user. gadgets.util.getUrlParameters()['parent'] returns a value
+        // of of the form: http(s)://mail.google.com/mail/domain.com/html for Gmail (other containers are similar).
+        
+        domain = gadgets.util.getUrlParameters()['parent'].match(/.+\/a\/(.+)\/html/)[1];
+        // Hit the server, passing in a signed request (and OpenSocial ID), to see if we know who the user is.
+        var params = {};
+        params[gadgets.io.RequestParameters.AUTHORIZATION] = gadgets.io.AuthorizationType.SIGNED;
+
+        var url = http_s+"://"+url_root+"/opensocial/google?domain="+domain;
+        
+        init_done = true;   //Flag set for Minimize/Maximize
+
+        openSocialRequest(url, initResponse, params);
+    };
+
+    function handleInitSuccessResponse(content) {
+        t = content.t;
+        url_root = content.url_root; <%#// On a successfull handshake, url_root is changed to the logged in users domain name instead of rails environment url from config.yml. For development it is better to point the tunnel url to the account that corresponds to the google domain account - this needs two changes in DB 1) account.full_domain = tunnel url 2) domain_mappings tunnel url should point to google domain name account.%>
+        ssl_enabled = content.ssl_enabled;
+        if (!ssl_enabled) http_s = "http";
+        getRequesterDepartment();
+        if (current_tab == 'recent_tickets') {
+            showRecentTickets();
+        } else if (current_tab == 'requester') {
+            showContact();
+        } else {
+            showTicket();
+        }
+        jQuery('#auth').hide();
+    };
+
+    function initResponse(response) {
+        content = eval('(' + response.data + ')')
+        hideLoading();
+        if (content.user_exists == "true") {
+            handleInitSuccessResponse(content);
+        } else if (content.user_exists == undefined) {
+            if (content.reason) {
+                showError(content.reason);
+            } else {
+                showError("Unknown Error. Please try again.");
+            }
+        } else if (content.user_exists == "false") { // User doesn't exist, need to do OpenID to match user ID to OpenID.
+            showAuth(content.t);
+            t = content.t;
+        }
+    }
+
+    function activateTab(tabid) {
+        current_tab = tabid;
+        maximize();
+        if (!init_done) {
+            init();
+        }
+        jQuery("#requester").removeClass("active")
+        jQuery("#recent_tickets").removeClass("active")
+        jQuery("#ticket").removeClass("active")
+        jQuery("#"+tabid).addClass("active")
+    }
+
+    function openPopup(url) {
+        var popup = window.open('', 'OAuth','height=400,width=600');
+        popup.document.write('<b> Please wait OAuth is in progress. On success, please close the popup and continue with the Gmail gadget.</b>');
+        popup.document.close(); // needed for chrome and safari
+        popup.open(url, 'OAuth','height=400,width=600');
+        if(popup == null) {
+            alert("Popups might be blocked in your browser. Please enable it and click again.");
+        } else {
+            // Check every 100 ms if the popup is closed.
+            finishedInterval = setInterval(function() {
+                // If the popup is closed, we've either finished OpenID, or the user closed it. Verify with the server in case the
+                // user closed the popup.
+                if (popup != null && popup.closed) {
+                    var params = {};
+                    jQuery('#auth').hide();
+                    var email_data = {
+                        "user_id" : to_email
+                    };
+                    params[gadgets.io.RequestParameters.AUTHORIZATION] = gadgets.io.AuthorizationType.SIGNED;
+                    params[gadgets.io.RequestParameters.METHOD] = gadgets.io.MethodType.POST;
+                    params[gadgets.io.RequestParameters.POST_DATA] = gadgets.io.encodeValues(email_data);
+                    var url = http_s+"://"+url_root+"/opensocial/google?domain="+domain;
+                    openSocialRequest(url, openIdUserCreateResponse, params);
+                    clearInterval(finishedInterval);
+                }
+            }, 100);
+        }
+    }
+
+    function openIdUserCreateResponse(response) {
+        content = eval('(' + response.data + ')')
+        if (content.user_exists == "true") {
+            handleInitSuccessResponse(content);
+        } else { // User doesn't exist, need to do OpenID to match user ID to OpenID.
+            showUnsuccessfulAuth();
+        }
+    }
+
+    function openSocialRequest(url, handleResponse, params) {
+        // Start the progress bar
+        showLoading();
+        gadgets.io.makeRequest(url+"&"+cnt, handleResponse, params);
+        cnt = cnt + 1
+    }
+
+    // This method will be used by the widgets (New ticket, New contact forms) added.
+    function makeRequest(url, handleResponse, params, form_data) {
+        // Start the progress bar
+        showLoading();
+        
+        if (form_data != null) {
+            params[gadgets.io.RequestParameters.METHOD] = gadgets.io.MethodType.POST;
+            params[gadgets.io.RequestParameters.POST_DATA] = gadgets.io.encodeValues(form_data);
+        }
+        gadgets.io.makeRequest(http_s+"://"+url_root+url+"?k="+t, handleResponse, params);
+    }
+
+    function showAuth(t) {
+        var url = http_s+"://"+url_root+"/oauth/googlegadget?domain="+ domain +"&t="+t; // url for Google Gadget OAuth.
+        var button = jQuery('#auth a');
+        button.click(function() {openPopup(url)});
+
+        hideLoading();
+        jQuery('#fullbody').hide();
+        jQuery('#auth').show();
+
+        gadgets.window.adjustHeight(120);
+        
+    }
+
+    function showUnsuccessfulAuth() {
+        
+        jQuery('#gcgLoading').remove();
+        jQuery('#auth').show();
+    }
+
+    function showError(err_msg) {
+        jQuery('#gcgLoading').remove();
+        document.getElementById('error').innerHTML = err_msg
+    }
+
+    function showLoading() {
+        jQuery('#gcgLoading').remove();
+        
+        jQuery("#fullbody").addClass('hide');;
+        jQuery("#fullbody").hide();
+        var loading_div = jQuery('<div></div>')
+                .attr('id',"gcgLoading")
+                .attr('style','text-align:center; padding: 20px;')
+                .html( '<img src="<%= asset_host_url %>/assets/animated/ajax-loader.gif" />' );
+        
+        jQuery('body').prepend(loading_div);
+        autoHeight();
+    }
+
+    function hideLoading() {
+        jQuery("#fullbody").show();
+        jQuery('#gcgLoading').remove();
+    }
+
+    function autoHeight() {
+        if (jQuery('#fullbody').is(':hidden')) {
+            gadgets.window.adjustHeight(jQuery('#auth').height() + 40);
+        } else {
+            gadgets.window.adjustHeight(jQuery('#fullbody').height());
+        }
+    }
+    
+    function imgerror(source){
+        source.src = "<%= asset_host_url %>/assets/fillers/profile_blank_thumb.gif";
+        source.onerror = "";
+        return true;
+    }
+
+    function postProcess() {
+        jQuery('.request-conversation').show();
+        // For tickets view, showing 
+
+        jQuery('#ui-widget-container a:not(.redactor_box a)').each( function (i, item) {
+            if (!jQuery(this).hasClass('post_processed')) {
+                var current_url = jQuery(this).attr('href');
+                if (current_url) {
+                    current_url = current_url.replace(/(&k=)\w*/g,"");
+                    current_url = current_url.replace("user_tickets.widget","");
+                    if(current_url.indexOf('/') == 0)
+                    {
+                        jQuery(this).attr('href',http_s+"://"+url_root+current_url);
+                    }
+                }
+
+                jQuery(this).attr('target','__new');
+                jQuery(this).addClass('post_processed')
+            }
+        } );
+    }
+
+    gadgets.util.registerOnLoadHandler(gadgetInit);
+
+    function toggleState() {
+        if (isMinimized() ) {
+            maximize();
+
+            if (!init_done) {
+                init();
+            } 
+        } else {
+            minimize();
+        }
+    }
+
+    function getRequesterDepartment(){
+        params={};
+        url = http_s+"://"+url_root+"/support/tickets/check_email?v="+from_email;
+        gadgets.io.makeRequest(url,checkResponse,params);
+
+
+    }
+
+    jQuery(document).ready(function() {
+
+        jQuery('body').attr('id','gcgadget');
+        jQuery('html').attr('style','overflow:auto');
+        
+        jQuery("#maxmin").live('click',toggleState);
+        jQuery("#maxmin_tip").live('click',toggleState);        
+    });
+
+</script>

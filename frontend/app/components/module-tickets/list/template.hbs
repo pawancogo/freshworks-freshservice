@@ -1,0 +1,458 @@
+{{page-title (t "fs.modules.Tickets")}}
+
+<AppLayout::PageWrapper
+	{{did-update (fn this.onViewChange @modelParams.view) @modelParams.view}}
+	class="module-tickets new-layout {{if this.applySortFilterEnhancementsForTheView "list-with-advanced-filters"}}" as |section|>
+
+	<section.content
+		class={{if this.showFiltersSection "page-content-with-sidebar"}}>
+
+		{{#if (and (not this.ticketsService.isViewLoading) @modelView)}}
+			<UiComponents::CommonModule::ViewList
+				@config               = {{this.moduleConfig}}
+				@callback             = {{this.listPageCallback}}
+				@modelParams          = {{@modelParams}}
+				@selectedView         = {{@modelView}}
+				@dataLoaded           = {{not this.isDataLoading}}
+				@saveSkippedViews     = {{this.moduleConfig.restrictedFilterViews}}
+				@filtersListLoaded    = {{this.filtersListLoaded}}
+				@filtersListCallback  = {{this.filtersListCallback}}
+				@resetViewQueryParams = {{@resetViewQueryParams}} as |data|>
+				{{#if (and @modelView (not this.isAgentsGroupsFetchPending))}}
+					<UiComponents::CommonModule::ViewActions
+						@config              				= {{this.moduleConfig}}
+						@callback            				= {{this.listPageCallback}}
+						@modelParams         				= {{@modelParams}}
+						@selectedView        				= {{@modelView}}
+						@saveSkippedViews    				= {{this.moduleConfig.restrictedFilterViews}}
+						@moduleViews         				= {{data.moduleViews}}
+						@updateViews         				= {{data.updateViews}}
+						@updateEditableViews 				= {{data.updateEditableViews}}
+						@resetViewQueryParams				= {{@resetViewQueryParams}}
+						@workspaceId         				= {{this.workspaceId}}
+						@hasAdvancedFiltersFeature	= {{this.applySortFilterEnhancementsForTheView}}/>
+				{{/if}}
+			</UiComponents::CommonModule::ViewList>
+		{{/if}}
+
+		{{#if (eq this.isInitDataLoading false)}}
+			{{!-- Tickets Table : New Ember Table --}}
+			<div class="tickets-table-wrapper entity-table-wrapper {{if this.enableBanner 'has-info-banner'}} {{if this.isTablePaddingRequired  "padding-right"}}">
+				<UiComponents::EmberTableWrapper @addLoadingClassWhen = {{this.isDataLoading}} as |tableWrapper|>
+
+					{{!-- TABLE BULK ACTIONS SECTION  --}}
+					<tableWrapper.bulkActionsToolbar
+						@enable={{this.canPerformBulkActions}} as |selectedRows resetSelectionCallback|>
+
+						{{!--  1. Assign To --}}
+						{{#if (and (hasabilities "edit_ticket_properties") this.isNotSpamAndTrashFilter) }}
+							{{#if (gt selectedRows.length 0) }}
+								<button data-test-id="pick-up" type="button" class="btn" {{on "click" (fn this.pickupEntity true)}}>{{t "fs.tickets.bulk_actions.pick_up"}}</button>
+							{{/if}}
+
+							<UiComponents::AssignTo
+								@assignToButton						 		= {{true}}
+								@selectedRows 						 		= {{selectedRows}}
+								@resetSelectionCallback 	 		= {{resetSelectionCallback}}
+								@setAssignToChildReference 		= {{fn this.setChildReference "assignTo"}}
+								@highlightedRow 					 		= {{this.highlightedRow}}
+								@updateModal 							 		= {{this.updateModal}}
+								@openFailureModel 				 		= {{this.openBulkFailedTicketsModal}}
+								@options                   		= {{hash canEdit=true module=this.module}}
+								@onBulkActionSuccessCallback	= {{this.onBulkActionSuccessCallback}}
+								@workspaceIds									= {{this.workspaceIdsInFilter}}
+								@actionsHandledInBG						= {{true}}
+								@showAssignAgentUsingPolicy 	=	{{this.showAssignAgentUsingPolicy}}
+							/>
+						{{/if}}
+
+						{{#if (and (gt selectedRows.length 0) this.isNotSpamAndTrashFilter) }}
+							{{!-- 2. Bulk Update --}}
+							{{#if (or (hasabilities "edit_ticket_properties") (hasabilities "reply_ticket"))}}
+								{{#if (or this.isAgentsGroupsFetchPending this.isModuleFieldsFetchPending)}}
+									<UiComponents::Shimmer @type="single-line"/>
+								{{else}}
+									<button data-test-id="bulk-update" type="button" class="btn" onclick={{ fn (mut this.bulkActionsModal) true }}>
+										{{t "fs.common.bulk_update"}}
+									</button>
+								{{/if}}
+								{{#if this.bulkActionsModal}}
+									<UiComponents::BulkActions::Form
+										@url             	 = {{this.moduleConfig.API.bulk_update}}
+										@module  			 = {{this.moduleCapitalized}}
+										@modulePlural		 = {{this.modulePluralCapitalized}}
+										@selectedRows		 = {{selectedRows}}
+										@toggleModal		 = {{this.bulkActionsModal}}
+										@updateModal		 = {{this.updateModal}}
+										@failedEntities	 	 = {{this.openBulkFailedTicketsModal}}
+										@openDetailsPage 	 = {{this.openDetailsPage}}
+										@onBulkActionSuccessCallback = {{this.onBulkActionSuccessCallback}}
+										@selectedView = {{@modelView}}
+										@workspaceIds		 = {{this.workspaceIdsInFilter}}
+										@isTextParaBulkUpdateEnabled = {{true}}
+										@editorReplacePasteWithSpan = {{true}}
+										@modalClassBindings = {{this.bulkActionsModalClassBindings}}
+									/>
+								{{/if}}
+							{{/if}}
+
+							{{!-- 3. Merge Tickets --}}
+							{{#if (hasabilities "merge_or_split_ticket")}}
+								<button
+									id="merge-tickets"
+									type="button"
+									aria-haspopup="dialog"
+									aria-label={{t "fs.common.merge_entities.title" modules=(module-name this.moduleConfig.module plural=true)}}
+									class="btn" {{on "click" (fn (mut this.mergeEntitiesModal) true)}}>
+									{{t "fs.common.merge"}}
+								</button>
+
+								{{#if this.mergeEntitiesModal}}
+									<UiComponents::CommonModule::MergeEntities
+										@config                = {{this.moduleConfig}}
+										@callback              = {{this.mergeSuccessCallback}}
+										@updateModal           = {{this.updateModal}}
+										@toggleModal           = {{this.mergeEntitiesModal}}
+										@modalTriggerId        = "#merge-tickets"
+										@searchEntities        = {{compute (fn this.getSearchEntities selectedRows)}}
+										@selectedEntities      = {{selectedRows}}
+										@resetSelectedEntities = {{resetSelectionCallback}}
+										@actionsHandledInBG	 	 = {{true}}
+										@editorReplacePasteWithSpan = {{true}}
+										@findPrimaryEntity = {{this.findOldestSREntity}} />
+								{{/if}}
+							{{/if}}
+
+							{{!-- 4. Execute Scenario --}}
+							{{#if this.isShowExecuteBtn}}
+								<button type="button" class="btn exec-btn" {{on "click" (fn (mut this.openExecuteScenarioModal) true) }}>
+									{{t "fs.tickets.bulk_actions.execute_scenario"}}
+								</button>
+							{{/if}}
+
+							{{!-- 5. Unwatch Tickets --}}
+							{{#if this.isWatcherFilter}}
+								<button
+									type="button"
+									data-test-id="unwatch-entity"
+									class="btn {{if this.unWatchTickets.isRunning "disabled" ""}}"
+									{{on "click" (perform this.unWatchTickets selectedRows)}}>
+									{{t "fs.common.unwatch"}}
+								</button>
+							{{/if}}
+
+							{{!-- 6. Move Workspace --}}
+							{{#if (compute (fn this.canMoveWorkspace selectedRows))}}
+								<button
+									type="button"
+									id="move-ticket-workspace"
+									data-test-id="move-ticket-workspace"
+									disabled={{this.isMoveDisabled}}
+									aria-disabled={{this.isMoveDisabled}}
+									class="btn" {{on "click" (fn (mut this.moveTicketModal) true)}}>
+									{{t (if this.currentAccount.msp "fs.clients.change_client" "fs.common.move")}}
+								</button>
+								{{#if this.moveTicketModal}}
+									{{#if this.currentAccount.msp}}
+										<UiComponents::CommonModule::MoveWorkspace
+											@config                = {{this.moduleConfig}}
+											@callback              = {{this.moveWorkspaceSuccessCallback}}
+											@updateModal           = {{this.updateModal}}
+											@toggleModal           = {{this.moveTicketModal}}
+											@toggleErrorsModal     = {{this.openBulkFailedTicketsModal}}
+											@openDetailsPage			 = {{this.openDetailsPage}}
+											@successToasterKey	   = "fs.tickets.move_ticket.success_msg_shortly"
+											@partialSuccessToasterKey = "fs.tickets.move_ticket.partial_success_msg_shortly"
+											@moveTitle			   = "fs.tickets.move_ticket.title"
+											@moveInfoMsg		   = "fs.tickets.move_ticket.info_msg"
+											@modalTriggerId        = "#move-ticket-workspace"
+											@selectedEntities      = {{selectedRows}} />
+									{{else}}
+										<UiComponents::CommonModule::AlterWorkspace
+											@isBulk={{true}}
+											@config                = {{this.moduleConfig}}
+											@callback              = {{this.moveWorkspaceSuccessCallback}}
+											@updateModal           = {{this.updateModal}}
+											@toggleModal           = {{this.moveTicketModal}}
+											@toggleErrorsModal     = {{this.openBulkFailedTicketsModal}}
+											@successToasterKey	   = "fs.tickets.move_ticket.success_msg_shortly"
+											@partialSuccessToasterKey = "fs.tickets.move_ticket.partial_success_msg_shortly"
+											@moveTitle			   = "fs.tickets.move_ticket.title"
+											@moveInfoMsg		   = "fs.tickets.move_ticket.info_msg"
+											@modalTriggerId        = "#move-ticket-workspace"
+											@selectedEntities      = {{selectedRows}} />
+									{{/if}}
+								{{/if}}
+							{{/if}}
+
+						{{/if}} {{!-- length check ends --}}
+
+						{{!-- Delete, Close, Spam, Not Spam, Restore, DeleteForever, EmptyTrash  buttons --}}
+						<ModuleTickets::List::BulkMoreButton
+							@selectedRows						= {{selectedRows}}
+							@currentFilter 					= {{this.queryParams.filter}}
+							@resetSelectionCallback = {{resetSelectionCallback}}
+							@rowLength 							= {{this.model.length}}
+							@module									= {{this.module}}
+							@highlightedRow 				= {{this.highlightedRow}}
+							@updateModal						=	{{this.updateModal}}
+							@openFailureModel				=	{{this.openBulkFailedTicketsModal}}
+							@setSpamChildReference 	= {{fn this.setChildReference "spam"}}
+							@setCloseChildReference = {{fn this.setChildReference "close"}}
+							@setDeleteChildReference= {{fn this.setChildReference "delete"}}
+							@config                	= {{this.moduleConfig}}
+							@isDataLoading				  = {{this.isInitDataLoading}}
+							@onBulkActionSuccessCallback	= {{this.onBulkActionSuccessCallback}}
+							@toggleShowActionConfirmationForStatusIncident = {{this.toggleShowActionConfirmationForStatusIncident}}
+						/>
+
+						{{#if this.bulkActionsFailedTicketsModal}}
+							<UiComponents::BulkActions::FailedItems
+							  @config							 = {{this.moduleConfig}}
+								@module							 = {{this.module}}
+								@bulkFailedItemsInfo = {{this.bulkFailedItemsInfo}}
+								@toggleModal				 = {{this.bulkActionsFailedTicketsModal}}
+								@bulkSelectedItems	 = {{this.bulkSelectedItems}}
+							/>
+						{{/if}}
+
+						{{#if this.openExecuteScenarioModal}}
+							<ModuleTickets::ExecuteScenario
+								@toggleModal						= {{this.openExecuteScenarioModal}}
+								@selectedEntities				= {{selectedRows}}
+								@completionCallback 		= {{fn (mut this.openExecuteScenarioModal) false }}
+								@resetSelectionCallback = {{resetSelectionCallback}}
+								@workspaceId			= {{this.workspaceId}}
+							/>
+						{{/if}}
+					</tableWrapper.bulkActionsToolbar>
+
+					{{!-- Banners start --}}
+					{{#if this.showWarningInfoBanner}}
+						<EmberWormhole @to="info-banner">
+							<div class="ember-alert ember-alert-warning spam-trash-flash">
+								{{svg-jar "dew-circle-warning" class="ember-svg size-16"}}
+								<span class="alert-content">
+									{{ html-safe this.warningInfoBannerMessage }}
+								</span>
+							</div>
+						</EmberWormhole>
+					{{/if}}
+
+					{{#if (and this.showRequestedByMeBanner (not this.isInitDataLoading))}}
+						<EmberWormhole @to="info-banner">
+							<div class="ember-alert ember-alert-warning">
+								{{svg-jar "dew-circle-warning" class="ember-svg size-16"}}
+								<span class="alert-content requester-banner">
+									{{ html-safe this.supportPortalBanner }}
+								</span>
+							</div>
+						</EmberWormhole>
+					{{/if}}
+
+					{{#if (and this.isArchivedView (not this.isInitDataLoading))}}
+						<EmberWormhole @to="info-banner">
+							<div class="ember-alert ember-alert-info" data-test-id="archival-banner">
+								{{svg-jar "dew-circle-info" class="ember-svg"}}
+								<span class="alert-content requester-banner">
+									{{ html-safe this.archivalBannerText }}
+								</span>
+							</div>
+						</EmberWormhole>
+					{{/if}}
+
+					{{!-- Banners end --}}
+
+					{{!-- Tickets Auto Refresh Notifications --}}
+					{{#if (and @modelView (not this.isAgentsGroupsFetchPending))}}
+						<ModuleTickets::List::AutoRefresh
+							@onAutoRefreshReload										= {{this.onAutoRefreshReload}}
+							@onTicketsUpdated												= {{this.onTicketAutoUpdated}}
+							@selectedView														= {{@modelView}}
+							@applySortFilterEnhancementsForTheView	= {{this.applySortFilterEnhancementsForTheView}}
+
+						/>
+					{{/if}}
+
+					{{!-- TABLE BODY SECTION --}}
+					<h1 class="screen-reader-only"> {{t (concat "fs." this.modulePlural ".table_title")}} </h1>
+					<tableWrapper.table
+						@class								= "tickets-list-table"
+						@headers							= {{this.headers}}
+						@columnCustomizerCallback = {{this.columnCustomizerCallback}}
+						@columnCustomizerClass = "tickets-column-customizer"
+						@showBanner						= {{this.enableBanner}}
+						@config								= {{this.moduleConfig}}
+						@module								= {{this.module}}
+						@columns							= {{this.columns}}
+						@rows									= {{this.model}}
+						@meta									= {{this.meta}}
+						@sortBy							  = {{this.sortBy}}
+						@sortColumns					= {{this.sortParams}}
+						@sortSearchEnabled		=	{{this.applySortFilterEnhancementsForTheView}}
+						@sortableColumns			= {{this.sortableColumns}}
+						@sortDirection				= {{this.dir}}
+						@skipBottomPagination	= {{this.isArchivedView}}
+						@customRowSelectionCheckbox = {{true}}
+						@setPageNav						= {{this.setPageNav}}
+						@setPerPageNav						= {{this.setPerPageNav}}
+						@sortPaginate					= {{this.sortPaginate}}
+						@renderSelectAllCheckBox  = {{this.canPerformBulkActions}}
+						@disableSelectAllCheckbox = {{false}}
+						@perPageRecords				= {{this.perPage}}
+						@page									=	{{this.page}}
+						@canUpdatePerPage			= {{this.canUpdatePerPage}}
+						@tableSortType				= {{this.tableSortType}}
+						@isRowEditable				= {{hasabilities "edit_ticket_properties"}} {{!-- acl checks --}}
+						@noRowSelectable			= {{this.canViewOnly}}
+						@enableResize					= {{true}}
+						@enableDragDropFreezeColumns = {{this.enableDragDropFreezeColumns}}
+						@isDataLoading				= {{this.isInitDataLoading}}
+						@isComponentDataLoading	= {{this.isModuleFieldsFetchPending}} {{!-- for priority & status comp usage --}}
+						@onHeaderColumnResize = {{this.onHeaderColumnsResize}}
+						@shortcutsHandler 		= {{this.keyboardShortcutHandler}} {{!-- ember-table-wrapper tickets selected --}}
+						@rowClickCallback     = {{this.rowClickCallback}}
+						@showExportButton 		= {{this.showExportButton}}
+						@exportText						= {{t "fs.tickets.export_tickets"}}
+						@exportButtonAction 	= {{this.openExportModal}}
+						@tableLoadingTitle		= {{t (concat "fs." this.modulePlural ".loading_title")}}
+						@tableTitle						= {{t (concat "fs." this.modulePlural ".table_title")}}
+						@rowGreyOutConditions = {{this.rowGreyOutConditions}}
+						@onTableDestroy  			= {{this.onTableDestroy}}
+						@workspaceId				= {{this.workspaceId}}
+						@includeExportLabel			= {{true}}
+						@isTotalRecordLimitExceeded	= {{this.isTotalRecordLimitExceeded}}
+						@actualTotalRecordCount 		= {{this.actualTotalRecordCount}}
+						@disableSort 					= {{this.fallbackDb}}
+						@disabledSortTooltipMsg = {{t "fs.errors.functionality_unavailable"}}
+					/>
+
+					{{!-- TABLE DEFAULT/EMPTY STATE SECTION --}}
+					<tableWrapper.defaultState @enable={{and (not this.isInitDataLoading) (not this.isDataLoading) (eq this.model.length 0)}}>
+						<img alt="" src="/a/assets/images/empty-states/empty-tickets.svg">
+						{{#if this.showCreateTicketEmptyState }}
+							<p class="empty-state-msg">{{t "fs.tickets.default.all_tickets_empty_msg"}}</p>
+
+							{{!-- TODO [CLEANUP_CLASSIC_UI]: Remove the if check once classic ui is sunset --}}
+							<LinkTo @route="tickets.new" class="{{if this.isModernUI 'btn-as-hyperlink' 'btn-link'}}">
+								{{svg-jar "dew-plus-success" class="ember-svg size-16" aria-hidden="true" focusable="false"}}{{t "fs.common.new_ticket"}}
+							</LinkTo>
+
+						{{else}}
+							<p class="empty-state-msg">
+								{{t "fs.tickets.default.no_tickets_in_view"}}
+							</p>
+							<span class="sub-texts">
+								{{t "fs.common.view"}}
+							</span>
+							{{!-- TODO [CLEANUP_CLASSIC_UI]: Remove the if check once classic ui is sunset --}}
+							<LinkTo {{on "click" (fn this.goToView "new_and_my_open")}} @query={{this.linkParams}} @route="tickets.view.show" @model="new_and_my_open" class="{{if this.isModernUI 'btn-as-hyperlink' 'btn-link'}}">
+								{{t "fs.common.new_open_tickets"}}
+							</LinkTo>
+							<span class="sub-texts">
+								{{t "fs.common.or"}}
+							</span>
+							{{!-- TODO [CLEANUP_CLASSIC_UI]: Remove the if check once classic ui is sunset --}}
+							<LinkTo {{on "click" (fn this.goToView "all_tickets")}} @query={{this.linkParams}} @route="tickets.view.show" @model="all_tickets" class="{{if this.isModernUI 'btn-as-hyperlink' 'btn-link'}}">
+								{{t "fs.common.all_tickets"}}
+							</LinkTo>
+						{{/if}}
+					</tableWrapper.defaultState>
+
+				</UiComponents::EmberTableWrapper>
+
+				{{!-- Placing the beacon after main content load --}}
+				<InteractivityBeacon />
+			</div>
+		{{else}}
+			<UiComponents::Shimmer @type="table" @isLoading={{this.isInitDataLoading}} />
+		{{/if}}
+
+		{{!--
+			Filter toggle button is placed here, after the table, as per tab order,
+			though this is visually placed inside the table options toolbar (via css)
+		--}}
+		{{#if this.showFilterToggleBtn}}
+			<UiComponents::TippyTooltip @text={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}>
+				<button
+					id="view-query-form-trigger"
+					type="button"
+					aria-label={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}
+					class="btn btn-icon {{if this.showSidebar "active" }}"
+					{{on "click" this.toggleSidebar}}
+					{{did-insert this.onFilterToggleInsert}}>
+					{{svg-jar "dew-filter" class="ember-svg size-16"}}
+				</button>
+			</UiComponents::TippyTooltip>
+		{{/if}}
+
+		{{#if this.exportModalActive}}
+			<UiComponents::ExportModuleFields
+				@config											= {{this.moduleConfig}}
+				@callback										= {{this.exportModalCallback}}
+				@modalOpen									= {{this.exportModalActive}}
+				@selectedFilter							= {{@modelView}}
+				@selectedHeaders						= {{this.allSelectedHeaders}}
+				@learnMoreLink							= {{this.learnMoreLink}}
+				@hasExportEnhancements 			= {{true}}
+				@hasAdvancedFiltersFeature	= {{this.applySortFilterEnhancementsForTheView}}
+				@modalTriggerId							= "#export-fields-btn"
+				@additionalFields						= {{this.exportAdditionalFields}}
+			/>
+		{{/if}}
+	</section.content>
+
+	{{#if this.showFiltersSection}}
+		<section.sidebar @neutralSidebar={{true}}>
+			{{#if this.applySortFilterEnhancementsForTheView}}
+				{{#if (and @modelView this.filterDependenciesLoaded)}}
+					<UiComponents::CommonModule::BasicAndAdvancedFilterCombo
+						@formType												= "commonList"
+						@moduleConfig										= {{this.moduleConfig}}
+						@callback												= {{this.queryFormCallback}}
+						@modelParams										= {{@modelParams}}
+						@modelView											= {{@modelView}}
+						@isDataLoading									= {{this.isDataLoading}}
+						@listPageFeatures								= {{this.listPageFeatures}}
+						@associationEntitiesFormFields	=	{{this.associationEntitiesFormFields}}
+					/>
+				{{else}}
+					<UiComponents::Shimmer @type="basic-advanced-filter-combo" @colorType="dark" @customClassNames="basic-adv-shimmer-wrapper"/>
+				{{/if}}
+			{{else}}
+				{{#if (and @modelView this.filterDependenciesLoaded)}}
+					<UiComponents::CommonModule::ViewQueryForm
+						@formType				= "commonList"
+						@config					= {{this.moduleConfig}}
+						@callback				= {{this.queryFormCallback}}
+						@modelParams		= {{@modelParams}}
+						@selectedView		= {{@modelView}}
+						@addLoadingClassWhen = {{this.isDataLoading}}
+					/>
+				{{else}}
+					<UiComponents::Shimmer @count={{8}} @colorType="dark"/>
+				{{/if}}
+			{{/if}}
+		</section.sidebar>
+	{{/if}}
+	{{#if this.showActionConfirmation}}
+		<UiComponents::UiModal
+			@toggleModal = {{this.showActionConfirmation}}
+			@closeOnOutsideClick = {{false}}
+			@closeOnEscape = {{true}}
+			@submitButtonClassBindings = {{this.confirmModalActionHash.submitButtonClass}}
+			@modalTitle = {{t this.confirmModalActionHash.title}}
+			@submitText = {{t this.confirmModalActionHash.submitText}}
+			@submitAction = {{this.confirmQuickAction}}
+			@confirmModal = {{true}}
+			@defaultModal = {{false}} as |modal|>
+			<modal.header />
+			<modal.body>
+				<div class="confirm-msg-body">
+					<span class="content">{{t this.confirmModalActionHash.content}}</span>
+				</div>
+			</modal.body>
+			<modal.footer />
+		</UiComponents::UiModal>
+	{{/if}}
+</AppLayout::PageWrapper>

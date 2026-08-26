@@ -1,0 +1,288 @@
+<div id="freddy-ticket-page-suggestor">
+</div>
+
+<div class="hide">
+	<%= link_to('', 
+		"/search/related_solutions/article_modal", 
+		:rel => 'freshdialog',
+		"data-target" => "#solution_article_modal",
+		"data-template-footer" => '',
+		"data-classes" => "side-modal associate-modal",
+		"data-destroy-on-close"=>"true",
+		:id => "solution_article_details_modal") 
+	%>
+	<%= link_to('', 
+		"/helpdesk/canned_responses/partial/details_modal",
+		:rel => 'freshdialog',
+		"data-target" => "#canned_res_details_modal",
+		"data-template-footer" => '',
+		"data-classes" => "side-modal associate-modal",
+		"data-destroy-on-close"=>"true",
+		:id => "canned_details_modal") 
+	%>
+	<%= link_to('', 
+		"/helpdesk/similar_tickets/partial/details_modal",
+		:rel => 'freshdialog',
+		"data-target" => "#similar_tickets_modal",
+		"data-template-footer" => '',
+		"data-classes" => "side-modal associate-modal",
+		"data-destroy-on-close"=>"false",
+		:id => "similar_tickets_details_modal") 
+	%>
+	
+</div>
+
+<script type="text/javascript">
+	jQuery(document).off(".freddy-ticket-page-suggestor");
+
+	var freddyCardContentOptions;
+	var similarTicketsTraceId;
+	var similarIncidentsArray;
+	var esm_enabled = <%=Workspace.multi_workspace_mode?%>;
+	var url = API_V2_PATH + '/tickets/' + '<%=@ticket.display_id%>' + '/freddy_suggestions?include=SA,CR,SI';
+	if(esm_enabled){
+		url += '&workspace_id=<%=@ticket.workspace_id%>';
+	}
+	privateApiAjax({
+		url: url,
+		type: 'GET',
+		success: function(response) {
+			similarTicketsTraceId = response.similar_incident_trace_id;
+			similarIncidentsArray = response.similar_incidents;
+			constructFreddyCard(response.solution_article_suggestion, response.canned_response_suggestion, response.similar_incidents);
+		},
+		error: function() {
+			// fail silently
+		}
+	});
+
+	function constructFreddyCard(solutionArticles, cannedResponses, similarIncidents) {
+		solutionArticles = solutionArticles || [];
+		cannedResponses = cannedResponses || [];
+		similarIncidents = similarIncidents || [];
+        
+		// return if no freddy suggestion
+		if (!solutionArticles.concat(cannedResponses).concat(similarIncidents).length) {
+			return;
+		}
+
+		var freddyCardTemplates = HBSUtils.getTemplates('tickets/freddy-suggestions');
+		var freddyCardHtml = freddyCardTemplates['card']({
+			freddyHeaderImagePath: "<%= asset_path('freddy-circle-new.png') %>",
+			collapseByDefault: <%=@ticket.atleast_one_agent_public_note_reply?%>
+		});
+
+		jQuery("#freddy-ticket-page-suggestor").html(freddyCardHtml);
+
+		var defaultCardSectionToHighlight = findDefaultCardSectionToHighlight(solutionArticles, cannedResponses, similarIncidents);
+
+		var freddyCardLeftNavHtml = freddyCardTemplates['card-left-nav']({
+			solutionArticles: solutionArticles,
+			cannedResponses: cannedResponses,
+			similarIncidents: similarIncidents,
+			defaultSectionToHighlight: defaultCardSectionToHighlight
+		});
+		jQuery("#freddy-card-content--nav-section").html(freddyCardLeftNavHtml);
+
+		freddyCardContentOptions = {
+			solutionArticles: function(options) {
+				return freddyCardTemplates['card-content-solutions']({ 
+					freddySuggestedSolutions: solutionArticles,
+					hideSectionFeedback: options.hideSectionFeedback
+				})
+			},
+			cannedResponses: function(options) {
+				return freddyCardTemplates['card-content-canned']({ 
+					freddySuggestedCanned: cannedResponses,
+					hideSectionFeedback: options.hideSectionFeedback
+				})
+			},
+			similarIncidents : function(options){
+				return freddyCardTemplates['card-content-incidents']({
+					freddySuggestedIncidents: similarIncidents,
+					hideSectionFeedback: options.hideSectionFeedback
+				})
+			}
+		}
+
+		jQuery("#freddy-card-content--result-section").html(freddyCardContentOptions[defaultCardSectionToHighlight]({}));
+
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor .freddy-card-content--nav-item', onFreddyCardNavClick);
+
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor .freddy-card-collapsible', toggleCardExpand);
+
+		// solution article content events
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor [data-type="solutionArticles"] .article-list-card', openSolutionArticleDetailsSidePane);
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor [data-type="solutionArticles"] .article-action', function(event) {
+			return insertSolArticleToEditor(event,  <%=@ticket.id %>, {
+				editorId: openTktEditorIfNotOpened().editorId,
+				hasPredictiveIntelOn: true
+			});
+		});
+		
+		// canned responses content events
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor [data-type="cannedResponses"] .article-list-card', openCannedDetailsSidePane);
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor [data-type="cannedResponses"] .article-action', insertCannedToEditor);
+
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor .solutions-list-wrapper .freddy-sol-suggestion--feedback-button button', function() {
+			var type = jQuery(".solutions-list-wrapper").data("type");
+			giveNegativeFeedbackSolCanned("#freddy-ticket-page-suggestor .solutions-list-wrapper .freddy-sol-suggestion--feedback-button button", type, similarTicketsTraceId);
+		});
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor [data-type="similarIncidents"] .suggestion-actions button', function(e){
+			e.stopPropagation();
+			var ticketID = jQuery(this).data("response-id");
+			similarTicketFeedback("similar_incident_agent_vote", ticketID);
+			jQuery(this).hide();
+		});
+
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '.group-agent-container .agent_element', function(){
+			var groupAgentEle = jQuery('#freddy-ticket-page-suggestor [data-type="similarIncidents"] .group-agent-parent.selected');
+			if(groupAgentEle.length){
+				var ticketID = groupAgentEle.data("object-id");
+				setTimeout(function(){
+					similarTicketFeedback("similar_incident_agent_assigned", ticketID);
+				});
+			}
+		});
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor [data-type="similarIncidents"] .article-list-card .group-agent-parent', function(e){
+			e.stopPropagation()
+		});
+		// similar tickets content events
+		jQuery(document).on('click.freddy-ticket-page-suggestor', '#freddy-ticket-page-suggestor [data-type="similarIncidents"] .article-list-card', similarTicketsDetailsSidePane);
+	};
+
+	function findDefaultCardSectionToHighlight(solutionArticles, cannedResponses, similarIncidents) {
+		if (solutionArticles.length) {
+			return 'solutionArticles';
+		} else if (cannedResponses.length) {
+			return 'cannedResponses';
+		} else if (similarIncidents.length){
+			return 'similarIncidents';
+		}
+	}
+
+	function onFreddyCardNavClick(event) {
+		var target = jQuery(event.currentTarget);
+		var newSectionToHighlight = target.attr('data-section-name') || defaultCardSectionToHighlight;
+
+		jQuery(".freddy-card-content--nav-item.active").removeClass("active");
+		target.addClass("active");
+		jQuery("#freddy-card-content--result-section").html(freddyCardContentOptions[newSectionToHighlight]({
+			hideSectionFeedback: TICKET_DETAILS_DATA['hide-' + newSectionToHighlight + '-feedback-button']
+		}));
+		if(newSectionToHighlight == "similarIncidents"){
+			setTimeout(function(){
+				similarTicketFeedback("similar_incident_tab_clicked");
+			})
+		}
+
+	}
+	
+	function similarTicketFeedback(event_type, ticket_id){
+		var data = { 
+			"feedbacks": {
+				"SI": {
+					"event_type" : event_type,
+					"trace_id" : similarTicketsTraceId
+				}
+			} 
+		};
+		if(ticket_id){
+			data.feedbacks.SI.suggested_ticket_id = ticket_id;
+		}
+		privateApiAjax({
+			url: API_V2_PATH + '/tickets/' + TICKET_DETAILS_DATA.displayId + '/suggestion_feedback',
+			type: 'PUT',
+			data: ItilUtil.protoJSONStringify(data),
+			dataType: "json"
+		});
+	}
+
+	function toggleCardExpand() {
+		var contentDom = jQuery("#freddy-ticket-page-suggestor .freddy-card-content");
+
+		if (contentDom.hasClass("is-open")) {
+			jQuery("#freddy-ticket-page-suggestor .freddy-card-expand i").attr('class', 'ficon-arrow-down');
+		} else {
+			jQuery("#freddy-ticket-page-suggestor .freddy-card-expand i").attr('class', 'ficon-arrow-up');
+		}
+
+		contentDom.toggleClass("is-open");
+	}
+
+	function insertCannedToEditor(event) {
+		var currentOpenEditor = openTktEditorIfNotOpened();
+
+		var target = jQuery(event.currentTarget);
+		var cannedResponseId = target.attr('data-response-id');
+		
+		getCannedResponse('<%= @ticket.display_id %>', cannedResponseId, { 
+				editorId: currentOpenEditor.editorId,
+				hasPredictiveIntelOn: true,
+				isMlSuggestedItem: true
+			}
+		);
+
+		return false;
+	}
+
+	function openSolutionArticleDetailsSidePane(event) {
+		var target = jQuery(event.currentTarget);
+		var isExternalArticle = target.attr('data-article-isExternal') === "true";
+		var articleUrl = target.attr('data-article-url');
+
+		if (isExternalArticle) {
+			window.open(articleUrl, '_blank').opener = null;
+		} else {
+			var url = "/search/related_solutions/partial/article_modal?" 
+				+ "ticket_id=<%= @ticket.id %>" 
+				+ "&article_id=" + target.attr('data-article-id')
+				+ "&article_url=" + articleUrl
+				+ "&article_is_external=" + isExternalArticle
+				+ "&article_show_link=" + target.attr('data-article-showLinkBtn');
+
+			jQuery('#solution_article_details_modal')
+				.attr('href', url)
+				.trigger('click');
+		}
+	}
+
+	function openCannedDetailsSidePane(event) {
+		var target = jQuery(event.currentTarget);
+
+		var url = "/helpdesk/canned_responses/partial/details_modal?" 
+			+ "ca_resp_id=" + target.attr('data-response-id')
+			+ "&tkt_display_id=" + '<%= @ticket.display_id %>';
+
+		jQuery('#canned_details_modal')
+			.attr('href', url)
+			.trigger('click');
+	}
+
+	function similarTicketsDetailsSidePane(event) {
+		var target = jQuery(event.currentTarget);
+		var ticketId = target.data("display-id");
+		setTimeout(function() {
+			similarTicketFeedback("similar_incident_suggestion_clicked", ticketId);
+		});
+		if(window.similar_incidents){
+			similar_incidents.similarModalSimilarTicktesDetails(target.data("index-id"));
+		}
+		var url = "/helpdesk/similar_tickets/partial/details_modal?" 
+			+ "similar_inc_index=" + target.attr('data-index-id')
+			+ "&tkt_display_id=" + '<%= @ticket.display_id %>';
+
+		jQuery('#similar_tickets_details_modal')
+			.attr('href', url)
+			.trigger('click');
+	}
+
+	function getSimilarTicketArray(){
+		var similarIncArray = [];
+		for(i = 0;i < similarIncidentsArray.length;i++){
+			similarIncArray.push(similarIncidentsArray[i].display_id);
+		}
+		return similarIncArray;
+	}
+
+</script>

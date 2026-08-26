@@ -1,0 +1,215 @@
+<% admin_home_invoke_helper_methods %>
+<%
+  @page_title = t(".title")
+  admin_prefpane_html = build_admin_prefpane
+%>
+<%= check_custom_mailbox_status %>
+<%if current_user.is_admin? && (current_account.api_v1_deprecated_wf_feature? || current_account.api_v1_deprecated_pc_feature?) %>
+  <%
+    account_not_have_api_v1 = Account.current.api_v1_restricted?
+    wf_v1_api_deprecation_enabled = Account.current.api_v1_deprecated_wf_feature?
+    pc_v1_api_deprecation_enabled = Account.current.api_v1_deprecated_pc_feature?
+    workflows_has_v1_api = BaseRedis.smembers(Redis::RedisKeys::API_V1_WF_IDS % {:account_id => Account.current.id}).length > 0;
+    no_of_workflows = BaseRedis.smembers(Redis::RedisKeys::API_V1_WF_IDS % {:account_id => Account.current.id}).length;
+    api_v1_deprecated = Account.current.deprecate_api_v1?
+    custom_app_has_v1_enpoint = Account.current.get_mkp_blocklist_tokens&.length || 0
+    portal_has_v1_endpoint = false
+    Account.current.portals.pluck(:id).each do |id|
+      portal_has_v1_endpoint = BaseRedis.key_exists?(Redis::RedisKeys::API_V1_PORTAL_SECTIONS_LIST % {:account_id => Account.current.id, :portal_id => id});
+      break if portal_has_v1_endpoint
+    end
+    show_api_v1_deprecation_modal = wf_v1_api_deprecation_enabled && pc_v1_api_deprecation_enabled && (workflows_has_v1_api || portal_has_v1_endpoint || custom_app_has_v1_enpoint > 0)
+  %>
+<% end %>
+  <%
+    is_global_ws = Workspace.current.try(:global_workspace?)
+    is_single_ws = Workspace.single_workspace_mode
+    is_primary_ws = Workspace.current.primary # cant use `current_ws_id == 2` here as primary workspace id tend to change
+    is_active_ws = Workspace.current.try(:active?)
+    is_msp_enabled = current_account.msp_enabled? || current_account.multi_account_msp_enabled?
+    empty_state_prefpane_msg = current_account.msp? ? (is_global_ws ? t('admin.home.index.msp.empty_state_msg_global') : t('admin.home.index.msp.empty_state_msg_local')) : t('admin.home.index.empty_state_msg')
+  %>
+  <% content_for :layoutType do -%>single admin-home-page<%- end %>
+
+  <% if current_account.ws_configs_migration? || current_account.organize_workspace? %>
+    <%
+      is_play_god = current_user.present? ? current_user.privilege?(:admin_tasks, nil, options: {account_level_access: true}) : false
+      is_ws_organizer_announcement_enabled = BaseRedis.key_exists?(Itil::RedisKeys::WORKSPACE_ORGANIZER_ANNOUNCEMENT  % { account_id: Account.current.id })
+    %>
+    <% if (is_ws_organizer_announcement_enabled && is_play_god && !is_msp_enabled && !is_single_ws) %>
+      <%= render partial: 'shared/workspace_organizer_announcement_popup' %>
+    <% end %>
+  <% end %>
+
+  <% if User.current.user_workspaces(:view_admin).present? %>
+    <%# -- Title or WS logo ? %>
+    <% content_for :header_title do -%>
+      <% if (!is_msp_enabled) %>
+        <%
+          workspace = current_account.workspaces.single_workspace_mode ? current_account.workspaces.primary_workspace : current_account.workspaces.current
+          is_global_workspace = workspace&.display_id == Workspace::GLOBAL_WORKSPACE_DISPLAY_ID.to_i
+          if is_global_workspace
+            workspace.name = I18n.t("js_translations.workspace.global_settings.title")
+          end
+          ws_logo_params = {show_name: true}
+          ws_logo_params[:workspace] = workspace if is_global_workspace
+          ws_logo_params[:workspace_id] = workspace.display_id unless is_global_workspace
+        %>
+        <div id="admin-page-header" class="<%= 'global-ws' if is_global_workspace %>">
+          <%= render partial: 'admin/workspace/logo', locals: ws_logo_params if workspace %>
+          <% if workspace.state.eql?(Workspace::WORKSPACE_STATE[:draft]) %>
+            <div class="ws-draft">
+              <span class="status-name">
+                <%= t("js_translations.workspace.in_setup") %>
+              </span>
+            </div>
+          <% end %>
+        </div>
+      <% else %>
+        <%= content_tag(:h3, @page_title, :class => "lead") %>
+      <% end %>
+    <%- end %>
+    <%# TODO [CLEANUP_CLASSIC_UI]: The DEW migration banner will be displayed prior to enforcing DEW globally. This entire block can be removed once DEW is rolled out to all users. %>
+    <% if dew_migration_banner_enabled? && dew_migration_info_dismissed? %>
+      <script type="text/javascript">
+        jQuery(document).on('pjax:start', function() {
+          jQuery('#ui-migration-preview-modal').remove();
+          window.uiMigrationBannerInitialized = false;
+        });
+      </script>
+      <div class="ui-migration-banner-container" id="admin-ui-migration-banner">
+        <%= render :partial => "layouts/dew_migration_onboarding", :locals => { :adminBanner => true } %>
+      </div>
+    <% end %>
+    <%# -- Search Input %>
+      <% if admin_prefpane_html.present? %>
+        <%= content_tag(:div, 
+          content_tag(:div,
+            content_tag(:span, "", :class => "admin_search_icon pos-rel ficon ficon-search-new") + 
+            text_field_tag(:admin_search, "", :class => "as-input", :placeholder => t('admin.placeholders.search_new')) + 
+            link_to("&times;".html_safe, "#", :class => "as-clear") +
+            text_field_tag(:admin_search_hint, "", :class => "as-hint", :disabled => true) + 
+            content_tag(:div, "", :id => "suggestions-container", :class => "as-suggestions-container"),
+          :class => "pull-right pos-rel search-wrapper" )     ,
+        :rel => "sticky", :"data-scroll-top" =>  true, :class => "admin-header admin-header-new") %>
+      <% end %>
+  <% else %>
+    <% content_for :header_title do -%>
+      <%= content_tag(:h3, "", :class => "lead") %>  
+    <%end%>
+    <%# TODO [CLEANUP_CLASSIC_UI]: The DEW migration banner will be displayed prior to enforcing DEW globally. This entire block can be removed once DEW is rolled out to all users. %>
+    <% if dew_migration_banner_enabled? && dew_migration_info_dismissed? %>
+      <script type="text/javascript">
+        jQuery(document).on('pjax:start', function() {
+          jQuery('#ui-migration-preview-modal').remove();
+          window.uiMigrationBannerInitialized = false;
+        });
+      </script>
+      <div class="ui-migration-banner-container" id="admin-ui-migration-banner">
+        <%= render :partial => "layouts/dew_migration_onboarding", :locals => { :adminBanner => true } %>
+      </div>
+    <% end %>
+  <%end%>
+
+  <%# -- WS/ESM Onboarding Progress Banner %>
+  <% if show_ws_get_started? %>
+      <%= render partial: 'itil/getting_started/ws_onboarding_progress_insetup' %>
+  <% end %>
+
+  <%# -- BA Addon Trial Banner %>
+  <% if subscription_trial_banner_enabled?(SubscriptionPlan::BUSINESS_AGENT_ADDON_ID) %>
+    <%# -- BA Addon Trial Banner contact cta for activation banner , activated banner , expired banner%>
+    <script  type="text/javascript">
+      jQuery("document").ready(function(){
+        jQuery('.ba_contact').on("click", function(){
+          privateApiAjax({
+            url: API_V2_PATH + "<%= Trial::Constants::CONTACT_SUPPORT_ENDPOINT %>",
+            type: 'POST',
+            success: function(result) {
+              if(result.success) {
+                toastr.success("<%= t('user_onboarding.business_agents_addon.contact_support_success')%>");
+              }
+            }
+          })
+        })
+      });
+    </script>
+    <% if current_account.business_agent_addon_trial_feature_enabled? %>
+      <% if current_account.business_agent_addon_trial_allowed? %>
+        <%= render partial: 'trial/business_addon_trial' %>
+      <% elsif current_account.addon_trial_enabled?(SubscriptionPlan::BUSINESS_AGENT_ADDON_ID) %>
+        <%= render partial: 'trial/business_addon_trial_cancel' %>
+      <% end %>
+    <% elsif addon_trial_expired?(SubscriptionPlan::BUSINESS_AGENT_ADDON_ID) %>
+      <%= render partial: 'trial/business_addon_trial_expiry' %>
+    <% end %>
+  <% end %>
+
+  <%# -- WS Onboarding Completion Banner %>
+  <% if !is_global_ws && !is_primary_ws && is_active_ws %>
+    <%= render partial: 'itil/getting_started/ws_onboarding_completion' %>
+  <% end %>
+
+  <%# -- Explore Plan Recommended Features Banner %>
+  <% if is_single_ws || (current_user.is_account_admin? && (is_global_ws || is_primary_ws)) %>
+
+    <% if current_account.explore_plan_enabled? %>
+      <%= render :partial => 'admin/explore_plan/explore_plan_banner' %>
+    <% end %>
+    <script type="text/javascript">
+      <% current_account_plan = SubscriptionPlan::SUBSCRIPTION_PLAN_IDS[current_account.subscription_from_cache.subscription_plan_id] %>
+      
+      <% if SubscriptionPlan::SUBSCRIPTION_PLAN_NAME_BY_ID[ SubscriptionPlan::SUBSCRIPTION_PLANS_ID_BY_PLAN[:growth] ] == current_account_plan || SubscriptionPlan::SUBSCRIPTION_PLAN_NAME_BY_ID[ SubscriptionPlan::SUBSCRIPTION_PLANS_ID_BY_PLAN[:starter] ] == current_account_plan %> 
+        localStorage.setItem("change_banner_continously", true);
+      <% else %>
+        localStorage.removeItem("change_banner_continously");
+      <% end %>
+    </script>
+
+  <% end %>
+
+  <%# -- Build the new admin panels in new ui !! %>
+  <% if admin_prefpane_html.present? %>
+      <%= sanitize admin_prefpane_html %>
+
+      <%= javascript_tag do %>
+        window.adminSearchKeywords = <%= generate_keywords_hash.to_json.html_safe %>;
+      <% end %>
+
+      <%# -- Prepare search functionality %>
+      <%= javascript_include_tag :'cdn/admin_search' %>
+  <% else %>
+    <div>
+      <div class='empty-state-icon'><%= image_tag("empty-state-no-permission.svg") %></div>
+      <%= empty_state_prefpane_msg %>
+    </div>
+  <% end %>
+
+  <%#= link_to(t('more'), "#", :class => "as-more") %>
+
+  <span class="freshchat_tags hide" data-tags="<%= freshchat_tags('admin-page') %>"></span>
+
+  <%= render :partial => 'admin/home/ubx_toastr_message' %>
+
+  <%= javascript_include_tag :'cdn/admin_head' %>
+
+  <%= javascript_tag do %>
+    if (localStorage.getItem('onboarding-create-workspace')) {
+      window.addEventListener('load', function(event) {
+        jQuery('#workspace-switcher-menu .nav-trigger').click();
+        jQuery('#switcher-menu-btn').click();
+        jQuery('#create-new-workspace').click();
+        localStorage.removeItem("onboarding-create-workspace");
+      });
+    }
+  <% end %>
+
+  <script>
+    var isAdminPrefpaneHtmlEmpty = <%= admin_prefpane_html.empty? %>;
+    if(isAdminPrefpaneHtmlEmpty){
+      jQuery('#Pagearea').addClass('admin-home-empty-state');
+    }
+    <% if dew_freddy_icon_enabled? %>
+      jQuery('.admin.freddy_ai, .admin.it-operations-management').addClass('freddy-dew-icon');
+    <% end %>
+  </script>

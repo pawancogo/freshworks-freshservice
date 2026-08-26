@@ -1,0 +1,69 @@
+<div id = "child_overlay">
+  <% unless @action.eql?(:apply_workspace) %>
+    <label class="checkbox pl20">
+      <input type="checkbox" id = "copy_parent_ticket_details" <%= 'checked' if copy_parent%>> <%= I18n.t('itil.related_tickets.copy_from_parent') %>
+    </label>
+  <% end %>
+<div id="child_form">
+  <div id="ticket-fields-wrapper">
+    <%= form_for @ticket, as: :child_ticket, :url => create_child_ticket_itil_related_ticket_path(params[:id]),:html => {:multipart => true, :id => "NewChildTicket", :class => "child_helpdesk_ticket itil_new_form new_helpdesk_ticket new_child_ticket", :method => :post, :'data-domhelper-name' => 'childticketAssociated' } do |f| %>
+      <%= hidden_field_tag  :id,  params[:id] %>
+        <ul class="ui-form">
+          <%= render :partial => "/helpdesk/tickets/child_ticket_form", :object => f, :locals => { :is_edit => copy_parent , :f => f, :copy_parent => copy_parent } %>
+          <% unless @action.eql?(:apply_workspace) %>
+            <li id = "child_ticket_attachment" data-field-section="attachment_ids">
+              <%= render :partial => "/helpdesk/shared/attachment_form", :locals => { :nsc_param => "child_ticket" } %>
+            </li>
+          <% end %>
+        </ul>
+    <% end %>
+  </div>
+</div>
+<%= render partial: 'itil/shared/apply_workspace', locals: { mod: :ticket, name_space: 'child_ticket' } %>
+  <script type="text/javascript">
+      var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+      jQuery(document).ready(function($) {
+          $('body').on('click.ticket_details' ,"#canned_response_show", function(){
+              if(!$('#child_ticket.modal').is(':visible')){
+                  return;
+              }
+              setTimeout(function(){
+                  var element = $("#canned_responses");
+                  element.removeClass("modal").addClass("side-modal sidePanelCannedRes in").hide();
+                  $(".modal-backdrop:last").addClass("sideBarCannedOpac");
+                  $(".sidePanelCannedRes .modal-header #close_cr").remove();
+                  $(".sidePanelCannedRes .modal-header")
+                      .find("h3").html("<%= I18n.t("itil.related_tickets.child_cannned_resp_back_msg")%>")
+                      .prepend("<i id='close_cr' class='ficon-left_arrow_tail'></i> ");
+                  element.find(".close").hide();
+                  element.show();
+              },100);
+          });
+          ItilUtil.handleRedactorUpload("child_ticket");
+          $('body').on('click.ticket_details' ,".ficon-left_arrow_tail", function(){
+              jQuery(".sidePanelCannedRes").modal("hide")
+          });
+        if(isWLMEnabled) {
+			    if(jQuery('#child_ticket_planned_start_date_date').length && jQuery('#child_ticket_planned_end_date_date').length) {
+				    datetime_pair_automation('#child_ticket_planned_start_date_date', '#child_ticket_planned_start_date_time', '#child_ticket_planned_end_date_date', '#child_ticket_planned_end_date_time');
+			    }
+          if (jQuery('#child_ticket_planned_effort').length) {
+            jQuery('#child_ticket_planned_effort').attr('placeholder', '<%=t('workload-management.effort_placeholder')%>');
+          }
+		    }
+        <% if Workspace.multi_workspace_mode? %>
+          setTimeout(function(){
+            ItilUtil.redefineWsSelect2('#child_ticket_workspace_id');
+          }, 0);
+        <% end %>
+      });
+
+  </script>
+
+  <% if @has_business_rules.present? %>
+    <%
+      rules_filters = {form_type: :new_form, user_type: :agent}
+      form_options = {formSelector: '#NewChildTicket', submitSelector: '#child_ticket-submit', moduleName: 'child_ticket', form_type: 'new_form'}
+    %>
+    <%= render partial: "helpdesk/shared/business_rules_validator", locals: {rules_filters: rules_filters, form_fields: current_portal.optimised_ticket_fields_scoper(workspace: @ticket.workspace), form_options: form_options, child_ticket: true} %>
+  <% end %>

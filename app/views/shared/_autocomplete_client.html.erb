@@ -1,0 +1,66 @@
+<%
+  placeholder_text ||= ''
+  max_selection_allowed ||= 0
+  allow_multiple ||= false
+  allow_clear ||= true
+  required ||= false
+%>
+<%= content_tag(:input, nil, type: 'text', id: element_id, name: element_name, required: required ? true : nil, placeholder: placeholder_text ) %>
+
+<%= javascript_tag do %>
+  jQuery(document).ready(function() {
+    const options = {
+      placeholder: '<%= placeholder_text %>',
+      minimumInputLength: 2,
+      multiple: <%= allow_multiple %>,
+      allowClear: <%= allow_clear %>,
+      maximumSelectionSize: <%= max_selection_allowed %>,
+      dropdownCssClass: "portal-form-client-dropdown",
+      formatInputTooShort: I18n.t("js_translations.client_search_help_text"),
+      formatResult: function (data) {
+        var $option = jQuery("<span>", {
+          text: data.text,
+          title: data.tooltip || ''
+        });
+        if(data.tooltip) {
+          $option
+            .addClass('tooltip')
+            .attr('data-html', true)
+            .attr('data-offset', '-15')
+            .attr('data-tooltip-class', 'client-select-item');
+        }
+        return $option;
+      }
+    };
+
+    <% if defined?(select_options) && select_options.length > 0 %>
+      options.data = <%= select_options %>;
+    <% else %>
+      var additionalParams = <%= (params.to_json || '{}').html_safe %>;
+      options.ajax = {
+        url: '/search/autocomplete/workspaces',
+        dataType: 'json',
+        data: function(term){
+          return {
+            q: term,
+            ...additionalParams
+          }
+        },
+        results: function (data) {
+          var results = [];
+          if(data && data.results) {
+            if(clientsResultFormatter) {
+              results = clientsResultFormatter("<%= element_id %>", data.results);
+            } else {
+              results = data.results.map(function(client){
+                return Object.assign({}, client, { text: escapeHtml(item.name) });
+              });
+            }
+          }
+          return { results: results }
+        }
+      }
+    <% end %>
+    jQuery("#<%= element_id %>").select2(options);
+  });
+<% end %>

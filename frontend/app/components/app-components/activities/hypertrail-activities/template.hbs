@@ -1,0 +1,180 @@
+<AppComponents::StickyTitle
+	@stickyOffsetTop = {{@stickyOffsetTop}}
+	@customParentOffsetTop = {{@customParentOffsetTop}}
+	@scrollOnBody = {{@scrollOnBody}}
+	@stickOnlyIfSelector = {{@stickOnlyIfSelector}}
+	@altParentElemSelector = {{@altParentElemSelector}}
+	@stickyElemSelector={{".activity-timeline .timeline-list-container .activity-date"}} as |sticky|
+>
+	<sticky.header class="sticky-header activities--header">
+		<span class="lower-line"></span>
+
+		{{!-- Export Button on header --}}
+		{{#if (and @instance.hasExport @instance.activitiesInfinityModel)}}
+			<UiComponents::TippyTooltip @text={{t "fs.common.export_to_email"}}>
+				<button type="button" id="export-activities" {{on "click" @instance.exportActivities}}>
+					{{svg-jar "export" class="export-icon" role="presentation"}}
+					<span>{{t "fs.common.export"}}</span>
+				</button>
+			</UiComponents::TippyTooltip>
+		{{/if}}
+
+	</sticky.header>
+
+	<sticky.body class="timeline-container {{unless @instance.activitiesInfinityModel 'empty'}}">
+
+		{{#if @instance.activitiesInfinityModel}}
+
+			<div class="activity-timeline" {{did-insert @instance.registerActivityTimelineClick}}>
+
+				{{!-- Grouped Activities based on date performed --}}
+				{{#each-in @instance.groupedActivities key="group-activitiy" as |datedone actiList|}}
+
+					<div class="timeline-list-container">
+
+						{{!-- Date Indicator Today or Yesterday or Actual Date --}}
+						<h3 class="activity-date">
+							{{#if (eq datedone @instance.today)}}
+								{{t "fs.common.date.today"}}
+							{{else if (eq datedone @instance.yesterday)}}
+								{{t "fs.common.date.yesterday"}}
+							{{else}}
+								{{!-- template-lint-disable no-obscure-array-access --}}
+								{{get-date-time actiList.[0].created_at 'fullDateWithoutTime'}}
+							{{/if}}
+						</h3>
+
+						<div class="timeline-list" role="feed">
+
+							{{!-- Listing of Each Activities per group --}}
+							{{#each actiList key="activitiy" as |activity index|}}
+
+								<div class="activity-entry" role="article"
+									aria-labelledby="activity-time-{{activity.id}} activity-actor-{{activity.id}} activity-content-{{activity.id}}"
+									aria-posinset={{incremented index}} aria-setsize={{actiList.length}}
+								>
+
+									{{!-- Time Details Section --}}
+									<span class="activity-time" id="activity-time-{{activity.id}}">
+
+										{{#if (eq datedone @instance.today)}}
+
+											{{moment-from-now activity.created_at}}
+
+										{{else}}
+
+											{{#if (eq @instance.currentUser.timeFormat "12h")}}
+												{{moment-format activity.created_at "LT"}}
+											{{else}}
+												{{moment-format activity.created_at "HH:mm"}}
+											{{/if}}
+
+										{{/if}}
+
+									</span>
+
+									{{!-- Actor Img Section --}}
+									<span class="activity-user" aria-hidden="true">
+										{{#if (eq activity.actor.id 0)}}
+											<span class="system-executed">
+												{{svg-jar "settings" class="system-icon"}}
+											</span>
+										{{else}}
+											<AppComponents::AvatarUser @isTwoLetter={{true}} @user={{activity.actor}} @name={{activity.actor.name}}
+												@imageUrl={{if activity.actor.imageFetchTask.isRunning '' activity.actor.avatar_url}} />
+										{{/if}}
+									</span>
+
+									<div class="content">
+
+								  {{!-- Actor Name --}}
+								  <a target="_blank" href={{activity.actor.linkUrl}} rel="noopener noreferrer">
+								  	<span class="avatar-name" id="activity-actor-{{activity.id}}">{{if activity.actor.id activity.actor.name (t "fs.common.system")}}</span>
+								  </a>
+
+										{{!-- Assumed User Name --}}
+										{{#if activity.actor.original_id}}
+											<span class="original-actor">
+												{{t "fs.activities.assumed_on_behalf"}}
+												<a target="_blank" href="/users/{{activity.actor.original_id}}" rel="noopener noreferrer">
+													<span class="avatar-name">{{activity.actor.original_name}}</span>
+												</a>
+											</span>
+										{{/if}}
+
+										<div class="activity-done">
+
+											{{!-- Activity Content --}}
+											<p class="activity-content" id="activity-content-{{activity.id}}">{{html-safe activity.content}}</p>
+
+											{{#if activity.sub_contents}}
+
+												{{!-- Activity Subcontent --}}
+												<div class="activity-subcontent-container" role="feed">
+
+													{{#each activity.sub_contents as |subcont index|}}
+
+														<div class="activity-subcontent" role="article"
+															aria-labelledby="activity-{{activity.id}}-subactivity-{{index}}"
+															aria-posinset={{incremented index}} aria-setsize={{actiList.length}}
+														>
+
+															<span id="activity-{{activity.id}}-subactivity-{{index}}">
+																{{html-safe subcont}}
+															</span>
+
+														</div>
+
+													{{/each}}
+
+												</div>
+
+											{{/if}}
+
+										</div>
+
+									</div>
+
+								</div>
+
+							{{/each}}
+
+						</div>
+
+					</div>
+
+				{{/each-in}}
+
+				<InfinityLoader
+					@hideOnInfinity={{true}}
+					@loadingText={{" "}}
+					@infinityModel={{@instance.activitiesInfinityModel}}
+					@infinityLoad={{@instance.loadMoreActivities}}
+				>
+					{{#if @showInfinityLoader}}
+						<div class="loader-container">
+							{{svg-jar "loading" class="load-spinner ember-loader"}}
+							<span class="loading-text">{{t "fs.common.loading"}}...</span>
+						</div>
+					{{/if}}
+				</InfinityLoader>
+
+			</div>
+
+		{{else}}
+
+			{{!-- Empty State --}}
+			<div class="empty-container">
+				<img src="/a/assets/images/empty-states/no-notes.svg" alt="{{t "fs.activities.no_activities"}}">
+				<p class="helptext">{{t "fs.activities.empty_state"}}</p>
+			</div>
+
+		{{/if}}
+
+	</sticky.body>
+</AppComponents::StickyTitle>
+
+{{!-- Interactivity beacon should be added only when activities component is included in ticket details--}}
+{{#if (eq @activityForModule 'ticket')}}
+	<InteractivityBeacon />
+{{/if}}

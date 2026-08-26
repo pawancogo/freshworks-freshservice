@@ -1,0 +1,184 @@
+{{page-title this.detailsPageTitle}}
+
+<div class="release-details-page-wrapper">
+
+	<EmberWormhole @to="header-page-title-container">
+		<UiComponents::LongBreadcrumbs
+			@breadcrumbs={{this.breadcrumbs}}
+			@showFirstBreadcrumb={{true}}
+			@breadcrumbClass="breadcrumb"
+			@allPathsLoaded={{false}}
+		/>
+	</EmberWormhole>
+
+	<AppLayout::PageWrapper class="release-show-page tcpr-show-page entity-show-page" as |pageSection|>
+		<StickyElement @enabled={{true}} @top={{this.stickyTop}} as |state|>
+
+			<pageSection.title @stickyState={{state}} @onStickStateChangeCB={{fn this.onStickStateChangeCB state}}>
+
+				<div class="tcpr-summary-and-actions release-summary-and-actions"
+					{{did-insert this.addBannerListener}}>
+
+					<div class="quick-actions-bar">
+						<h3 class="subject-text title ellipsis">
+							<span>{{@model.subject}}</span>
+						</h3>
+						<h3 class="status-text ellipsis {{this.stickySeparatorClassName}}" data-test-id="sticky-status-due-by">
+							<span class="status-info">{{@model.statusName}}</span>,
+							<span class="planned-date">{{t "fs.common.planned_date"}}: </span>
+							<span class="due-by-info">{{if @model.plannedEndDate (get-date-time @model.plannedEndDate "dateTimeWithoutSecsAt") "--"}}</span>
+						</h3>
+
+						<ModuleReleases::Details::QuickActions
+							@isPlanningFieldsLoading= {{this.options.isDependenciesLoading}}
+							@model								= {{this.model}}
+							@switchTab            = {{this.switchTab}}
+							@module								= {{this.moduleConfig.module}}
+							@permissions					= {{this.permissions}}
+							@refreshModel					= {{this.refreshModel}}
+							@redirectCB						= {{this.redirectCB}}
+							@canViewTimeEntries		= {{this.canViewTimeEntries}}
+							@isClosedRelease				= {{this.modelState.isClosed}}
+							@isDeletedRelease			= {{this.modelState.isDeleted}}
+							@associationsConfig   = {{this.quickActionsAssociationOptions}}
+							@reRouteModel         = {{this.reRouteModel}}
+						/>
+					</div>
+
+					<AppComponents::Subject
+						@model                     = {{this.model}}
+						@module                    = {{this.moduleConfig.module}}
+						@iconName                  = {{this.iconName}}
+						@editPermission            = {{this.permissions.canEdit}}
+						@deletePermission          = {{this.permissions.canDelete}}
+						@tooltipPopperContainer    = ".release-summary-and-actions"
+					/>
+				</div>
+				{{! START - TABS SECTION }}
+				<div class="tcpr-tabs release-tabs" id="release-tabs-container"></div>
+			</pageSection.title>
+		</StickyElement>
+
+		<pageSection.content class="page-content-with-sidebar">
+			<div class="tcpr-details-page-content">
+				{{#if this.fetchEntityTabs.isRunning}}
+					<UiComponents::Shimmer @type="default" @count={{3}} @colorType="dark" />
+				{{else}}
+					<UiComponents::MultitabNav
+						@tabs                      = {{this.tabs}}
+						@module                    = "release-details"
+						@destination               = "release-tabs-container"
+						@renderInPlace             = {{false}}
+						@retainCurrentTab          = {{true}}
+						@responsiveTabNav          = {{true}}
+						@isStaticPaneRender        = {{false}}
+						@onTabSelect               = {{this.onTabSelect}}
+						@responsiveTabNavConfig    = {{this.responsiveTabConfig}}
+						as |parentNav|
+					>
+						{{#each parentNav.tabs as |tab|}}
+							<UiComponents::MultitabPane
+								@setPaneReference = {{parentNav.setPaneReference}}
+								@contextFor 			= {{tab.name}}
+								@paneId						= {{parentNav.id}}
+							>
+								{{#if tab.componentName}}
+									{{component tab.componentName
+										config               = this.moduleConfigForDetails
+										moduleName           = this.moduleConfig.module
+										parentModel          = @model
+										permissions          = this.permissions
+										updateTabCount       = parentNav.updateTabCount
+										updateTabTitle       = parentNav.updateTabTitle
+										options              = this.options
+										shortcutCallback     = this.shortcutCallback
+										planningFields       = this.planningFields
+										additionalOps        = (compute this.additionalOptions tab.name)
+										currentTab           = parentNav.currentTab
+										addInteractivityBeacon            = true}}
+								{{/if}}
+							</UiComponents::MultitabPane>
+						{{/each}}
+
+						{{compute (fn this.setMultiTabNavFn parentNav.updateTabPane)}}
+					</UiComponents::MultitabNav>
+				{{/if}}
+				{{! END - TABS SECTION }}
+			</div>
+		</pageSection.content>
+
+		<pageSection.sidebar>
+			<ModuleReleases::Details::Sidebar
+				@model							= {{@model}}
+				@sidebarLoading			= {{this.fetchEntityTabs.isRunning}}
+				@isInvalidEntity 		= {{this.modelState.isDeleted}}
+				@canViewTimeEntries = {{this.permissions.timeEntries.show}}>
+
+				{{#if this.fetchEntityTabs.isRunning}}
+					<UiComponents::Shimmer @type="widget-sidebar" />
+				{{else}}
+
+					{{! 1. Summary section }}
+					<ModuleReleases::Details::Summary
+						@moduleConfig                = {{this.moduleConfig}}
+						@model                       = {{this.model}}
+						@editPermission              = {{this.permissions.canEdit}}
+						@isFormFieldsLoading         = {{this.isFormFieldsLoading}}
+						@summaryFieldLabels          = {{this.summaryFieldLabels}}
+						@isCustomLabelLoading        = {{this.isCustomLabelLoading}}
+					/>
+
+					{{! 2. Property Form}}
+					<AppComponents::TcprCommon::PropertyForm
+						@config                       = {{this.moduleConfigForDetails}}
+						@model                        = {{this.model}}
+						@hidePropertyForm             = {{this.model.deleted}}
+						@page                         = "release"
+						@reloadBaseComponent          = {{this.reloadBaseComponent}}
+						@afterFieldsFetchedCallback   = {{this.afterFieldsFetchedCallback}}
+						@setReferenceToParent         = {{fn this.setChildReference "propertyForm"}}
+						@moduleBasedFieldConfig       = {{this.moduleBasedFieldConfig}}
+						@reloadBaseModel              = {{this.refreshModel}}
+						@redirectCB                   = {{this.redirectCB}}
+						@onFieldReleaseCallback        = {{this.onFieldReleaseCallback}}
+						@afterSubmitCallback          = {{this.afterSubmitCallback}}
+						@statusNameAttr               = "selectedStatusName"
+					/>
+
+					{{! 3. Time entry}}
+					{{#if this.permissions.timeEntries.show}}
+						<AppComponents::TcprCommon::TimeEntries
+							@model  		 = {{this.model}}
+							@module 		 = {{this.moduleConfig.module}}
+							@permissions = {{this.permissions.timeEntries}}
+							@page 			 = "release"
+						/>
+					{{/if}}
+
+					{{! 4. Native integration - JIRA }}
+					{{#if this.nativeIntegration.isListAppsFetched}}
+						{{#if this.jiraAppInstalled}}
+							<AppComponents::NativeIntegrations::Jira
+								@model 	= {{this.model}}
+								@module = {{this.moduleConfig.module}}
+							/>
+						{{/if}}
+					{{/if}}
+
+				{{/if}}
+			</ModuleReleases::Details::Sidebar>
+		</pageSection.sidebar>
+	</AppLayout::PageWrapper>
+
+	{{#if this.isConfirmationModalOpen}}
+		<ModuleReleases::Details::ConfirmationModal
+			@isModalOpen       = {{this.isConfirmationModalOpen}}
+			@modalTriggerId  = ""
+			@model           = {{this.model}}
+			@formSchema      = {{this.workDatesConfirmationModalFormSchema}}
+			@submitAction    = {{this.completedConfirmationSubmitAction}}
+			@closeAction     = {{this.completedConfirmationCloseAction}}
+		/>
+	{{/if}}
+
+</div>

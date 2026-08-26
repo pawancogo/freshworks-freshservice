@@ -1,0 +1,89 @@
+<%
+	is_eob_ticket_or_eof_ticket = (current_account.features_included?(:employee_onboarding) || current_account.features_included?(:offboarding)) && (@ticket.onboarding? || @ticket.offboarding?)
+%>
+<div id="major-ticket" class="<%= 'related-ticket'%>">
+	<p class="ticket-title"><%= I18n.t('itil.related_tickets.parent_ticket') %></p>
+	<div id="related_incident_view" class="related-ticket-info">
+		<% 
+			edit_ticket_privilege = privilege?(:edit_ticket_properties,@ticket)
+		%>
+		<div class="remove_major_incident <%= edit_ticket_privilege ? "" : "read_only" %>">
+			<div class="ticket-details">
+				<% if edit_ticket_privilege %>
+					<%= link_to_remote("<i class='ficon-remove'></i>".html_safe,
+					:url => remove_major_ticket_itil_related_ticket_path(:ticket_to_be_removed => major_ticket.id),
+					:method => "post",
+					:update => "related_tickets",
+					:success => "decrement_counter();change_label();",
+					:html => {:class => "remove_major_incident_button"}) unless @ticket.service_request?
+					%>
+				<% end %>
+				<% ticket_path = !current_user.agent? ? support_ticket_path(major_ticket.display_id) : helpdesk_ticket_path(major_ticket) %>
+				<div class="ticket-info">
+					<div>
+						<% if Workspace.multi_workspace_mode? %>
+							<%= render partial: 'admin/workspace/logo', locals: { workspace_id: major_ticket.workspace_id, wrapper_cls: 'logo-inline ml5', css_cls: 'mini-drop' } %>
+						<% end %>
+						<%= link_to content_tag(:span, "##{major_ticket.human_display_id} - #{major_ticket.subject}", :title=> "##{major_ticket.human_display_id} - #{major_ticket.subject}", "data-ellipsis"=>true ), ticket_path , :target => "_blank", :class => "ticket-subject" %>
+						<% if major_ticket.archive_ticket? %>
+							<span class="archived-badge" role="note"><%= I18n.t("js_translations.portal.archived") %></span>
+						<% end %>
+					</div>
+					<div class="ml4 mt4">
+						<%= render :partial => "/itil/shared/tabs/view_ticket_meta_data", :locals => {:ticket => major_ticket }%>
+					</div>
+				</div>
+			</div>
+			<div class="ticket-status">
+				<%= content_tag(:span, h("#{status_hash[major_ticket.status]}"), :class =>"muted tkt-status", :title=> "#{status_hash[major_ticket.status]}", "data-ellipsis" => true) %>
+			</div>
+		</div>
+	</div>
+	<% if is_eob_ticket_or_eof_ticket %>
+		<div class="eob-related-tickets">
+			<div class="predecesssor-ticket-container hide">
+				<p class="ticket-title"><%= t("js_translations.employee_onboarding.tabs_text.checklist_item_sidemodal.predecessor_ticket") %></p>
+				<div class="predecesssor-ticket"></div>
+			</div>
+			<div class="successor-ticket-container hide">
+				<p class="ticket-title"><%= t("js_translations.employee_onboarding.tabs_text.checklist_item_sidemodal.successor_tickets") %></p>
+				<div class="successor-ticket"></div>
+			</div>
+		</div>
+		<div class="loading-box eob-tickets-loading hide"></div>
+	<% end %>
+</div>
+
+<% if is_eob_ticket_or_eof_ticket %>
+	<script>
+		if(jQuery('#onboarding-tabs-content').length == 0) {
+			var $eobLoading = jQuery('.eob-tickets-loading');
+			$eobLoading.removeClass('hide');
+			// hit api only in agent portal
+			privateApiAjax({
+				url: API_V2_PATH + '/tickets/'+<%= @ticket.display_id %>+'/mappings',
+				type: 'GET',
+				dataType: 'json',
+				success: function(relatedTickets){
+					var predecessorTicket, successorTicket, hasSuccessorTickets = relatedTickets.successor_tickets && relatedTickets.successor_tickets.length > 0,
+					relatedTicketsTemplate = HBSUtils.getTemplate('tickets/related_ticket');
+					if(relatedTickets.predecessor_ticket) {
+						predecessorTicket = relatedTicketsTemplate({
+							relatedTickets: [relatedTickets.predecessor_ticket]
+						});
+						jQuery('.predecesssor-ticket').html(predecessorTicket);
+					}
+					if(hasSuccessorTickets) {
+						successorTicket = relatedTicketsTemplate({
+							relatedTickets: relatedTickets.successor_tickets
+						});
+						jQuery('.successor-ticket').append(successorTicket);
+					}
+					jQuery('.predecesssor-ticket-container').toggleClass('hide', !relatedTickets.predecessor_ticket);
+					jQuery('.successor-ticket-container').toggleClass('hide', !hasSuccessorTickets);
+					$eobLoading.addClass('hide');
+				}
+			});
+		}
+	</script>
+<% end %>

@@ -1,0 +1,89 @@
+<%
+	note_view_id = dom_id(note)
+	notedetails  = "note_details_#{note.id.to_s()}"
+	edit_id = "edit-#{note.id.to_s()}"
+	notable_object = @item || @parent
+	minimizable ||= false
+	# Have to remove temp feature check befor GA
+	isRFCEnabled = note.notable_type.demodulize == 'Change' && rfc_allowed_account?
+%>
+<li id="<%= note_view_id %>" class="conversation note <%= 'minimized minimizable' if minimizable %>">
+	<div class="commentbox commentbox-gray">
+		<div class="itil-description">
+			<div class="itil-user-thumb">
+				<%= link_to user_avatar(note.user), note.user, :class => 'avatar-wrap', :name => "note#{note.id}" if note.user %>
+			</div>
+			<div class="itil-description-content">
+				<div class="itil-user-name">
+					<%= link_to_user(note.user) %>
+					on <%= formated_date(note.created_at, {:include_year => true}) %>
+		    		<%  if privilege?(:helpdesk_actions)
+						conv_info = conversation_info(note) %>
+						<%= content_tag :span, h(truncate(conv_info, :length => 100)),
+											:rel => "hover-popover",
+											"data-placement" => "below",
+											"data-content" => conv_info.length > 100 ? conversation_popover_details(note) : "" %>
+					<% end %>
+
+					<%if edit_privilege?(@parent) || edit_privilege?(@item)%>
+		    		<%= link_to_remote "", :url => itil_change_itil_note_path(parent, note, :parent_type => note.notable_type, :parent_id => parent.display_id), :html => { :id => "delete_note_#{note.id}", :class => "icon-trash pull-right edit_note_btn" }, :method => :delete %>
+		    		<%= link_to "", "#", :class => "icon-pencil-3 pull-right edit_note_btn", :id => "edit_note_#{note.id}", :title => "Edit Note" %>
+		    		<%end%>
+		    		<div class="clear"></div>
+		    	</div>
+		    	<% if isRFCEnabled && note.private? %>
+					<%= content_tag(:div, "", :class => "ficon-private comment-lock") %>
+				<% end %>
+		    	<div id="note_<%= note.id%>_body" class="note-body reset-colors-in-dark-theme">
+		    		<%= note.body_html.html_safe %>
+		    	</div>
+		    	<div id="edit_note_<%= note.id %>_form_container" class="edit_note_form_container hide">
+					<%= render :partial => "itil/shared/notes/edit_note", :locals => { :note => note, :parent => parent } %>
+				</div>
+				<div class="clear"></div>
+		    </div>
+		    <div class="clear"></div>
+	    	<% unless note.attachments.empty? and note.cloud_files.empty?%>
+				<div class="attachments-wrap clearfix">
+					<div class="attachment-info-wrapper">
+					<span><strong><%= pluralize(note.attachments.size + note.cloud_files.size, t('attachment'), t('attachments'))%></strong></span>
+					<span class="attachment-tooltip tooltip" title="<%= t('helpdesk.tickets.attachments_virus_scan_info') %>"><i style="color:#999" class="icon-info"></i></span>
+				</div>
+					<ul class="attachment_list">
+					    <% note.attachments.each do |attached| %> 
+			    			<%= attachment_list(attached, (edit_privilege?(@item) || edit_privilege?(@parent)), "ticket",nil) %>
+			    		<% end %>
+
+			    		<% note.cloud_files.each do |cloud_file| %> 
+							<%= attachment_list(cloud_file, (edit_privilege?(@item) || edit_privilege?(@parent)), "cloud_file",nil) %>
+						<% end %>
+					</ul>
+				</div>
+			<% end %>
+				<span class="seperator"></span>
+		</div>
+	</div>
+	<div class="clear"></div>
+</li>
+
+<%= javascript_tag do %>
+jQuery(document).ready(function(){
+	jQuery(function($){
+		$("#edit_note_<%= note.id %>").live("click", function(e){
+			var form_id = "#edit_note_<%= note.id %>_form_container";
+		    var root_id = "#itil_note_<%= note.id %>";
+		    /* on edit the note we create the redactor only once */
+		    if(!$(form_id).find('.redactor_box').length){
+				invokeRedactor("<%= note.id %>-body");
+			}
+			e.preventDefault();
+			$(form_id).show();
+			$(root_id).addClass('edit_mode');
+			$("#note_<%= note.id%>_body").hide();
+			jQuery('#notes_list, #notes_container').animate({
+				scrollTop: jQuery(root_id).position().top + 10
+			},300);
+		});
+	});
+})
+<% end %>

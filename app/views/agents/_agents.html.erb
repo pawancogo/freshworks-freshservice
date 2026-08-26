@@ -1,0 +1,258 @@
+<% is_deactivated_agents = (params[:state] == "deactivated")
+	 show_add_license = (params[:state] == "active" && params[:license_type] == "business_agent")
+	no_license_msg = no_licenses_msg(params[:license_type], params[:state]) %>
+	<% if agents[0] %>
+	  <% if is_deactivated_agents %>
+	  	<div class="ticket_details">
+	  		<div class="open-box">
+	  			<div class="deleted-info">
+					<%= t('agent.deleted_agent_info') %>
+				</div>
+			</div>
+		</div>
+		<% end %>
+  <div class="list-page-body">
+		<table class="table agent-list-page">
+			<thead>
+				<tr>
+					<th data-pjax="#body-container" id="name">
+						<div class="column-container"> 
+							<div class="column-name"><%= t('profile.name') %></div>
+							<div class="sort-icon"></div>
+						</div>
+					</th>
+					<th id="email">
+						<div class="column-container"> 
+							<div class="column-name"><%= t('profile.email') %></div>
+							<div class="sort-icon"></div>
+						</div>
+					</th>
+					<th id="last_request_at">
+						<div class="column-container"> 
+							<div class="column-name"><%= t('admin.agent.last_active') %></div>
+							<div class="sort-icon"></div>
+						</div>
+					</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				<% agents.each do |agent| %>
+					<tr>
+						<td class="agent-name-cell">
+							<a class="item-info <%= agent.user.job_title.blank? ? 'no_title_name' : ''%>" href="<%=agent_path(agent)  %>" data-pjax="#body-container">
+								<div class="cust-list-avatar">
+									<%= user_avatar(agent.user)%>
+								</div>
+								<p class="text-info">
+									<%= agent.user.display_name_with_crown.html_safe %>
+									<small class="muted"><%= h agent.user.job_title %></small>
+								</p>
+							</a>
+						</td>
+						<td>
+							<p class="ellipsis w250" data-ellipsis="true"><%= h(agent.user.email) %><div><%= h(agent.user.phone) %></div></p>
+						</td>
+						<td>
+							<span class="hide"><%= agent.last_active.to_i %></span>
+							<p <%= last_active_on_tooltip(agent).html_safe %>>
+								<%= last_active_on_words(agent) %>
+	              <% if agent.occasional? && agent.user.last_login_at %>
+	                <div><%= t('agent.day_pass_used', :count => agent.user.day_pass_usages.length) %></div>
+	              <% end %>
+							</p>
+						</td>
+						<td class="edit_delete_column">
+							<% if current_user.privilege?(:manage_agents) && can_edit?(agent) %>
+								<% unless is_deactivated_agents %>
+									<%# TODO [CLEANUP_CLASSIC_UI]: Remove width-970 class from rel="freshdialog" below %>
+									<a class="btn btn-mini clone_agent_btn tooltip"
+										data-backdrop="static"
+										data-keyboard="false"
+										data-original-title="<%= t('clone')%>"
+										data-offset="-7"
+										href="<%= clone_agent_path(agent, version: 'sidemodal') %>"
+										data-target="#agent-form-modal"
+										data-classes="side-modal slider-large width-970"
+										data-submit-label="<%= t('clone') %>"
+										data-close-label="<%= t('cancel') %>"
+										data-destroy-on-close="true"
+										rel="freshdialog">
+										<i class='ficon-copy'></i>
+									</a>
+								<% end %>
+								<%# TODO [CLEANUP_CLASSIC_UI]: Remove width-970 class from rel="freshdialog" below %>
+								<a class="btn btn-mini edit_agent_btn tooltip"
+									data-backdrop="static"
+									data-keyboard="false"
+									data-original-title="<%= t('edit')%>"
+									data-offset="-7"
+									href="<%= edit_agent_path(agent, version: 'sidemodal') %>"
+									data-target="#agent-form-modal"
+									data-classes="side-modal slider-large width-970"
+									data-submit-label="<%= t('update') %>"
+									data-close-label="<%= t('cancel') %>"
+									data-destroy-on-close="true"
+									rel="freshdialog">
+										<i class='ficon-edit'></i>
+								</a>
+							<% end %>
+						</td>
+					</tr>
+				<% end %>
+			</tbody>
+		</table>  
+		<%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+		<%= will_paginate agents, 
+					:renderer => BootstrapPaginationRenderer, 
+					:previous_label => (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+					:next_label => (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+					:class => "pagination pagination-centered" %>	
+</div>
+	<% else %>
+		<% if ws_creation_for_pro_enterprise? %>
+			<div class="no-licenses-wrapper">
+				<div>
+					<div class="no-agents-icon">
+						<%= inline_svg_tag "workspace/icons/no-agents.svg", class: "empty-state-icon" %>
+					</div>
+					<span><%= no_license_msg %></span>
+					<% if show_add_license %>
+						<div class="ticket-type-popover">
+							<i class="ficon-info_icon tooltip ticket-type-popover-icon" aria-haspopup="true"></i>
+							<div class="ticket-type-popover-content">
+								<div class="ticket-type-popover-content-inner">
+									<span class="tt-title"><%= t('js_translations.workspace.header.business_agents') %></span>
+									<span class="tt-body"><%= t('agent.active.no_license_popover_content') %></span>
+									<a class="btn-hyperlink tt-footer" href="https://support.freshservice.com/en/support/solutions/articles/50000005547-business-agents-plan-and-pricing" target="_blank" rel="noopener noreferrer"><%= t('collaboration.admin_page.learn_more') %><i class="ficon-new_window1 learn-more-icon"></i></a>
+								</div>
+							</div>
+						</div>
+					<% end %>
+					<% if privilege?(:manage_account) && show_add_license %>
+						<div class="add-business-agents">
+							<a href="<%= Account.current.subscription_url %>" target="_blank">
+								<span class="ficon-plus"></span>
+								<%= t('agent.active.add_business_agents') %>
+							</a>
+						</div>
+					<% end %>
+				</div>
+			</div>
+		<% else %>
+		<div class="no-results no-results-esm-ux">
+    	<% unless is_deactivated_agents %>
+				<%= t('agent.active.no_agents') %>
+    	<% else %>
+		 		<%= t('js_translations.deactivation.no_agents') %>
+	 		<% end %>
+  	</div>
+		<% end %>
+  <% end %>
+
+<div id="agent-deletion-confirmation" class="hide">
+	<div id="unresolved_activities">
+		<%= msp_content_change('agent.unresolved_activities').html_safe %>
+	</div>
+	<div class="agent_delete_note">
+		<%= t('agent.delete_agent_note').html_safe %>
+	</div>
+	<%= form_for :tab,:url => '#',:html => {:id => "tab_form",:target => "_blank"} do |f| %>
+		<%=f.hidden_field :itil_page,:value => "ticket" %>
+	<% end %>
+	
+	<div class="unresolved_list">
+		<p class="agent_delete_note"><b id="assign_name"></b> <%= t('agent.delete_agent_confirm').html_safe %><p>
+	</div>
+    
+    <%= t('agent.delete_confirmation')%>
+	
+</div>
+
+<script type="text/javascript">
+
+
+	jQuery(function($){
+		sortDisableColumns = [
+		    {aTargets: [3],bSortable: false}
+		 ]
+	
+	$LAB.script(LAB_URL_LIST.data_table).wait()
+		.script(LAB_URL_LIST.data_table_plugins).wait(function(){
+		// DONT REINITIALISE DATATABLE ON EVERY FILTER ACTION
+		// JUST UPDATE DATA, ADDING FLAG ON WINDOW OBJECT TO ENSURE THE SAME
+		// ADDING THIS FLAG TO WINDOW SO THAT IT IS NOT REINITIALISED
+		// AS ON EVERY PJAX REQUEST WE ARE RE RENDERING THIS PAGE
+		if(!window.dataTableInit){
+			var table = jQuery("table.agent-list-page").dataTable({
+								"bPaginate": false,
+								"bInfo": false,
+								"bFilter": false,
+								"aaSorting": [], // Skip Sorting on initial load
+								"aoColumnDefs"  : sortDisableColumns
+					});
+			window.dataTableInit = true;
+		}
+	
+
+		var $table = $("table.agent-list-page");
+  		var tableSortOrder = <%= @order_type.to_json.html_safe %> || 'ASC' ; // Current Sorting Order, defaults to ASC
+  		var tableSortColumn = <%= @order_by.to_json.html_safe %> || '' ; // Current Sorting column
+		var license_type = "<%= params[:license_type] %>";
+		// Initializing custom sorting action to the datatable
+		ItilUtil.dataTableColumnSortAction({
+			tableSortOrder: tableSortOrder, 
+			$table: $table, 
+			module: 'agent',
+			tableSortCol: tableSortColumn, 		// To keep track of which column is being selected for sorting
+			license_type: license_type
+		});
+	});
+
+		jQuery(".delete_agent_btn").on('click',function(){
+			var agent_id  =jQuery(this).data('agent');
+			var agent_name = jQuery(this).data('agent-name');
+			var show_list = false;
+			var list_dom = '';
+			jQuery(".agent_data").hide();
+			jQuery(".agent_delete_note").hide();
+			jQuery("#assign_name").html(agent_name);
+			jQuery(".unresolved_list").addClass('sloading loading-small').show();
+			 jQuery.ajax({
+			 	url: "/agents/"+agent_id+"/assigned_to_count",
+	        	data: {} ,
+	        	type: "get",
+			 	success: function (data) {
+			 		jQuery("#tab_form").attr("action","/agents/"+agent_id+"/unresolved_filter");
+			 		jQuery.each(data, function(key, value){
+			 			if(value[0] != "0"){
+			 				list_dom += '<a href="#" class="agent_data icon-'+key+'" id="'+key+'">'+ value +'</a>';
+			 				show_list = true;
+			 			}
+			 		});
+			 		if(show_list){
+			 			jQuery(".unresolved_list").append(list_dom).removeClass('sloading loading-small');
+			 			jQuery(".agent_delete_note").show();
+			 		}
+			 		else{
+			 			jQuery(".unresolved_list").hide().removeClass('sloading loading-small');
+			 		}
+			 		jQuery(".agent_data").die('click');
+			 		jQuery(".agent_data").on('click',function(event){
+			 			event.preventDefault();
+						jQuery("#tab_itil_page").attr("value",jQuery(this).attr('id'));
+						jQuery("#tab_form").submit();
+					});
+
+		        }
+		    });
+			jQuery("#agent-filters").data('agent', jQuery(this).data('agent'));
+		});
+
+		jQuery(document).on("click", '#agent-deletion-confirmation-submit', function(){
+			var agent_id = jQuery("#agent-filters").data('agent');
+			jQuery('#agent_convert_id_'+agent_id).trigger('click');
+			jQuery("#agent-filters").data('agent', null);
+		});	
+	});
+</script>

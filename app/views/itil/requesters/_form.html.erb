@@ -1,0 +1,526 @@
+<%= javascript_include_tag 'cdn/contact_templates' %>
+
+<script type="text/javascript">
+jQuery('body').on('assetLoaded.fjax', function() {
+  window.App.Contacts.Contact_form.confirm_text = "<%= t('merge_contacts.email_remove') %>";
+  // window.App.Contacts.Contact_form.tags_options = "<%#= escape_javascript(current_account.tags.most_used(25).collect{|tag| tag.name}.join(',').html_safe) %>";
+  window.App.Contacts.Contact_form.primary_text = "<%= t('merge_contacts.primary') %>";
+  window.App.Contacts.Contact_form.unverified_text = "<%= t('merge_contacts.not_verified') %>";
+  window.App.Contacts.Contact_form.mark_text = "<%= t('merge_contacts.make_primary') %>";
+});
+</script>
+
+<% is_freshid_enabled = current_account.freshid_integration_enabled? %>
+<% is_edit_page = !@user.new_record? %>
+<% is_freshid_v2_enabled = current_account.freshid_org_v2_enabled? %>
+<% active_pm_license_users = requesters_with_active_pm_license %>
+<% req_pm_license_left  = requester_pm_licenses_left %>
+<% req_pm_total_licenses = requester_pm_total_licenses %>
+<% is_freshid_v2_enabled_edit_page = is_freshid_v2_enabled && is_edit_page %>
+<% is_create_error_page = (request.path_info == '/itil/requesters/create_contact') %>
+<% user_abilities = (@user.workspace_privileges.find_by(workspace_id: Workspace::GLOBAL_WORKSPACE_DISPLAY_ID)&.abilities || []) %>
+
+<% content_for :layoutType do -%>tree_struct<%- end %>
+<% action_text = params[:action]=="new" || params[:action] == "create" ? "new" : "edit" %>
+<% subscriptionPageUrl = current_account.subscription_url %>
+<% not_old_sandbox = !current_account.old_sandbox? %>
+<% user_field_groups = ordered_user_field_groups(requester_form_contact_fields) if not_old_sandbox %>
+
+ 	 <% if @existing_user %>
+	  	<div id="errorExplanation" class="errorExplanation">
+			<%= "#{t('agent.info2')} " %>
+			<%= link_to(t('agent.view_user') , @existing_user ) %>
+		</div>
+	  <%else%>
+	   	<%= error_messages_for :user, id: 'errorExplanation', class: 'errorExplanation' %>
+   <%end%>
+
+  <% if @user.deactivated_user? %>
+    <div id="deactivated-requester-warning"></div>
+  <% end %>
+
+	 <div class="form_wrapper <%= 'freshid-account' if is_freshid_v2_enabled%>">
+      <div class="row-fluid">
+        <% if is_freshid_v2_enabled %>
+          <div class="freshid-form-field">
+            <% if not_old_sandbox %>
+              <div class="user-field-group-header basic-details-field-group"><%= t('itil.requesters.form.basic_details') %></div>
+            <% end %>
+            <ul class="span fid-fields-wrapper">
+                <li class="control-group" id="primary_mail" data-id="<%= @user.primary_email.id if @user.primary_email && @user.primary_email.id %>">
+                <%= content_tag(:div, label(:user, :email, (t('user.email')).html_safe ) + content_tag(:span, "*", :class => "required_star"), class: "control-label") %>  
+                  <div class="controls email-field">
+                    <input type="text" id="user_email" name="user[user_emails_attributes][0][email]" class= "text email required input-xlarge cont ue_input <%= 'disabled' if is_freshid_v2_enabled_edit_page %>" <%= 'disabled' if is_freshid_v2_enabled_edit_page %> value="<%= @user.email if @user.email %>">
+                    <% if is_freshid_v2_enabled %>
+                      <input type="hidden" id="user_email_primary" name="user[email]" value="<%= @user.email if @user.email %>">
+                    <% end %>
+                    <% if is_freshid_v2_enabled_edit_page %>
+                      <div class="change-email-container">
+                        <span class="ficon-edit edit-icon"></span>
+                        <span class="change-email-text"><%=t('user.fid_user_email_change.change_email')%></span>
+                      </div>
+                    <% end %>
+                    <div id="searching-email-icon"> 
+                      <div class="loading-box hide"></div>
+                    </div>
+                  </div>
+                  <input class="ue_primary" id="user_user_emails_attributes_0_primary_role" name="user[user_emails_attributes][0][primary_role]" type="hidden" value="1">
+                  <% if is_edit_page %>
+                    <input type="hidden" id="primary_email_changed" name="user[primary_email_changed]" value="false">
+                    <input class="ue_id" id="user_user_emails_attributes_0_id" name="user[user_emails_attributes][0][id]" type="hidden" value="<%= @user.primary_email.id if @user.primary_email && @user.primary_email.id %>">
+                    <input class="ue_destroy" id="user_user_emails_attributes_0__destroy" name="user[user_emails_attributes][0][_destroy]" type="hidden" value="false">
+                  <% end %>
+                  <% if is_freshid_v2_enabled %>
+                    <div id="message-banner" class="inline-banner"></div>
+                  <% end %>
+                </li>
+                <ul class="freshid-default-fields">
+                  <% freshid_fields.each do |field| %>
+                    <%if field.field_type.eql?(:default_time_zone)%>
+                      <li class="control-group dropdown show_freshid_field">
+                        <div class="control-label">
+                          <label class="control-label" for="user_time_zone"><%= t('account.time_zone') %><span class="tooltip ficon-info-small ml5 pr6 freshid-field-tooltip tz-tooltip hide" data-toggle="tooltip"></span></label>
+                        </div>
+                        <div class="controls">
+                          <%= time_zone_select(:user, :time_zone, ActiveSupport::TimeZone.all, {:default => @user.time_zone}, :class => "select2") %>
+                        </div>
+                      </li>
+                    <% elsif field.field_type.eql?(:default_language) %>
+                      <li class="control-group dropdown show_freshid_field">
+                        <div class="control-label">
+                          <label class="control-label" for="user_language"><%= t('account.language') %><span class="tooltip ficon-info-small ml5 pr6 freshid-field-tooltip lang-tooltip hide" data-toggle="tooltip"></span></label>
+                        </div>
+                        <div class="controls">
+                          <%= select(:user, :language, I18n.available_locales_with_name , {:selected => @user.language.to_sym()}, :class => "select2" )%>
+                        </div>
+                      </li>
+                    <% else %>
+                      <%=  render_as_list f, field %>
+                    <% end %>
+                  <% end %>
+                </ul>
+            </ul>
+            <% if is_freshid_v2_enabled %>
+              <div class="span fid-v2-avatar" id="profile-image-container">
+                <%= render :partial => "/shared/profile_avatar", :locals => { :user => @user} %>
+              </div>
+            <% end %>
+            <div class="freshid-fields-seperator span12"></div>
+          </div>
+        <% end %>
+        <div class="contact-fields <%= is_freshid_v2_enabled ? 'span12' : 'non-freshid-form-field' %>">
+          <ul class="form-horizontal contact-form">
+            <% fields_content = ->(field) do%>            
+              <%if field.field_type.eql?(:default_department)%>
+                <%if !@user.deleted? %>
+                  <li class="control-group department">
+                    <%= f.fields_for :department_users_attributes do |user_departments|%>
+                      <div class="control-label"><%= user_departments.label :department, field.label %>
+                        <% if field.required_for_agent %><span class='required_star'>*</span><% end %>      
+                      </div>
+                      <div class="controls"><%= field.required_for_agent ? user_departments.hidden_field(:department_id , {class:"required"}) : user_departments.hidden_field(:department_id)  %></div>
+                    <% end %>
+                  </li>
+                <% end %>
+                <% elsif field.field_type.eql?(:default_location_id) %>
+                  <li class="control-group reporting_manager">
+                    <div class=""><%= label(:user, :location, t('user.location')) %>
+                      <% if field.required_for_agent %><span class='required_star'>*</span><% end %>
+                    </div>
+                    <div class="controls">
+                      <%= render(:partial => "/itil/location_dropdown", :locals => { :field_name => f.field_name(:location_id), :selected_location_id => @user.location_id, :class_names => (field.required_for_agent ? "required" : "") } ) %>
+                    </div>
+                  </li>
+                <% elsif field.field_type.eql?(:default_reporting_manager)%>
+                  <li class="control-group reporting_manager">
+                    <div class="control-label"><%= label_tag :reporting_manager, field.label %>
+                      <% if field.required_for_agent %><span class='required_star'>*</span><% end %>
+                    </div>
+                    <div class="controls">
+                      <%= field.required_for_agent ? f.hidden_field(:reporting_manager_id, {class:"required"}) : f.hidden_field(:reporting_manager_id) %>
+                    </div>
+                  </li>
+                <%else%>
+                  <%=  render_as_list f, field %>
+                <%end%>
+            
+            <% end %>
+
+            <% if not_old_sandbox && is_freshid_v2_enabled %>
+              <%= render 'user_field_groups', content: fields_content, user_field_groups: user_field_groups, fields_by_group_id: fields_by_group_id(requester_form_contact_fields) %>
+            <% else %>
+              <% contact_fields.each do |field| %>
+                <%= capture { fields_content.call(field) } %>
+              <% end %>
+            <% end %>
+          </ul>
+        </div>
+        <% if !is_freshid_v2_enabled %>
+          <div class="span3 profile-image">
+            <%= render :partial => "/shared/profile_avatar", :locals => { :user => @user} %> 
+            <% if !@user.new_record? and privilege?(:admin_tasks) and @user.allow_password_update? %>
+              <br /><%= link_to(t('change_password').html_safe, change_password_itil_requester_path(@user), :'data-pjax' => "#body-container")%> 
+            <% end %>
+          </div>
+        <% end %>
+      </div>
+    </div>
+      <!--Project roles-->
+      <% if Account.current.fr_pm_enabled? %>
+        <p class="freshid-fields-seperator" style="margin: 0 20px;"/>
+        <% if req_pm_total_licenses > 0 && ( req_pm_license_left > 0 || @user.using_requester_pm_license? ) %>
+          <div class="row-fluid">
+            <label class="project_heading">
+              <p style="margin: 7px -4px 0px !important;" ><input type="checkbox" id="project-toggle"/></p>
+              <p style="margin-left: 15px">
+                <span class="title-large" style="font-weight: 600"><%= t('admin.home.keywords.project_management') %> </span><br/>
+                <span id="access-hint"><%=t('roles.role_info_message.fr_access_disabled')%></span>
+              </p>
+            </label>
+          </div>
+          <div class="form_wrapper">
+            <div id="license_usage_display" class="itil_tabs hidden">
+              <span class="license_counter_box license_counter_decoration"><%= sanitize "#{t('freshrelease.requester_license_counter_msg', licenses_left: req_pm_license_left, total_licenses: req_pm_total_licenses)} #{ req_pm_license_left > 1 ? t('freshrelease.requester_licenses_left') : t('freshrelease.requester_license_left')}".html_safe %></span>
+              <% unless active_pm_license_users.empty? %>
+                <div class="dropdown pull-right">
+                  <a class="license_counter_box dropdown-toggle" style="font-weight: 500" data-toggle="dropdown" href="#"><%= t('admin.roles.privilege.view_active_pm_license_users') %></a>
+                  <ul class="dropdown-menu" style="left: 10px; padding-top: 22px; padding-bottom: 2px; margin-bottom: 10px; margin-top: 10px ;overflow-y: scroll; max-height: 255px; max-width: 500px !important; width: 300px">
+                    <% active_pm_license_users.each do |user| %>
+                      <li style="display: flex; margin-left: 10px"><%= user_avatar(user) %> <p style="margin-top: -5px !important; font-size: 12px !important; line-height: 16px"><%= user.name %><br/><span class="muted"><%=user.email %></span></p></li>
+                    <% end %>
+                  </ul>
+                </div>
+              <% end %>
+            </div>
+            <div class="row-fluid hidden" style="margin-bottom: 40px !important;">
+              <div class="privilege-list">
+                <span class="title"><%=t('freshrelease.projects')%></span>
+                <ul class="item" style="padding-bottom: 0px !important;">
+                  <li>
+                    <%= check_box_tag "", "view_projects", true %><%=t('admin.roles.privilege.fr_view_projects') %> <i class="ficon-info_req_license tooltip" title="<%=t('roles.role_info_message.requester_view_projects') %>"></i>
+                    <ul>
+                      <li>
+                        <%= check_box_tag "", "work_on_projects", false, { disabled: true } %><%=t('admin.roles.privilege.fr_work_on_projects') %> <i class="ficon-info_req_license tooltip" title="<%=t('roles.role_info_message.requester_work_on_projects') %>"></i>
+                        <ul>
+                          <li>
+                            <%= check_box_tag "manage_own_projects", "manage_own_projects", false, { disabled: true } %><%=t('admin.roles.privilege.fr_manage_own_projects') %> <i class="ficon-info_req_license tooltip" title="<%=t('roles.role_info_message.requester_manage_own_projects') %>"></i>
+                          </li>
+                        </ul>
+                      </li>
+                    </ul>
+                  </li>
+                </ul>
+                <hr/>
+                <span class="title"><%=t('freshrelease.project_analytics')%></span>
+                <ul class="item">
+                  <li>
+                    <%= check_box_tag "", "view_manage_project_task_reports", true%><%=t('admin.roles.privilege.view_manage_project_task_reports') %>
+                  </li>
+                </ul>
+                <% if current_account.workload_management_enabled? %>
+                  <hr/>
+                  <span class="title"><%=t('header.tabs.workload')%></span>
+                  <ul class="item">
+                    <li>
+                      <%= check_box_tag "manage_project_members_workload", "manage_project_members_workload", false, { disabled: true }%><%=t('admin.roles.privilege.manage_project_members_workload') %> <i class="ficon-info_req_license tooltip" title="<%=t('roles.role_info_message.manage_project_members_workload') %>"></i>
+                    </li>
+                  </ul>
+                <% end %>
+              </div>
+              <% if current_account.work_schedule_enabled?%>
+                <div class="contact-fields non-freshid-form-field">
+                  <ul class="form-horizontal contact-form">
+                    <li class="control-group work_schedule">
+                      <%= label(:user , :work_schedule_id, t('account.work_schedule'), :class => "control-label") %>
+                      <div class="controls margin-bottom">
+                        <%= select(:user, :work_schedule_id,
+                          options_for_select(@work_schedules.map { |work_schedule| [work_schedule.name, work_schedule.id, { 'work_schedule_link' => "/a/admin/work-schedules/#{work_schedule.id}/edit" }] }, selected: selected_work_schedule(@user)) ,{}, {:class => "select2 input-xlarge", :id => "business_hour_dropdown", disabled: !current_user.manage_work_schedule_privilege? }) %>
+                      </div>
+                      <a href="<%= "/a/admin/work-schedules/#{selected_work_schedule(@user)}/edit" %>" target="_blank" class="control-label business-hour-link" id="business_hour_link"><%= t('account.view_work_schedule') %></a>
+                    </li>
+                  </ul>
+                </div>
+              <% end %>
+            </div>
+          </div>
+        <% else %>
+          <div class="row-fluid" style="margin-left: 10px">
+            <div class="project_heading">
+              <span class="title-large" style="font-weight: 600"><%= t('admin.home.keywords.project_management') %> </span>
+            </div>
+          </div>
+          <div class="row-fluid" style="width: 100%">
+            <div id="license_buy_section">
+              <p><img src="<%= asset_path("no_agents_and_requester_group1.svg")%>" alt='' /></p>
+              <% if req_pm_total_licenses > 0 %>
+              <div id="license_usage_display" class="itil_tabs" style="margin-left: 0px; width: max-content">
+                <span class="license_counter_box license_counter_decoration"><%= sanitize "#{t('freshrelease.requester_license_counter_msg', licenses_left: req_pm_license_left, total_licenses: req_pm_total_licenses)} #{ req_pm_license_left > 1 ? t('freshrelease.requester_licenses_left') : t('freshrelease.requester_license_left')}".html_safe %></span>
+                <% unless active_pm_license_users.empty? %>
+                  <div class="dropdown pull-right">
+                    <a class="license_counter_box dropdown-toggle" style="font-weight: 500" data-toggle="dropdown" href="#"><%= t('admin.roles.privilege.view_active_pm_license_users') %></a>
+                    <ul class="dropdown-menu" style="left: 10px; padding-top: 22px; padding-bottom: 2px; margin-bottom: 10px; margin-top: 10px ;overflow-y: scroll; max-height: 255px; max-width: 500px !important; width: 300px">
+                      <% active_pm_license_users.each do |user| %>
+                        <li style="display: flex; margin-left: 10px"><%= user_avatar(user) %> <p style="margin-top: -5px !important; font-size: 12px !important; line-height: 16px"><%= user.name %><br/><span class="muted"><%=user.email %></span></p></li>
+                      <% end %>
+                    </ul>
+                  </div>
+                <% end %>
+              </div>
+              <% end %>
+              <% if current_user.is_account_admin? %>
+                <p><%= req_pm_total_licenses > 0 ? t('freshrelease.buy_new_pm_licenses_msg') : t('freshrelease.buy_new_pm_licenses_msg2') %></p>
+                <a class="license_button" target="_blank" href="<%= subscriptionPageUrl %>"><img src="<%= asset_path("license.svg")%>" alt=""/> <%= req_pm_total_licenses > 0 ? t('freshrelease.buy_new_pm_licenses') : t('freshrelease.buy_new_pm_licenses2') %> </a>
+              <% else %>
+                <p><%= t('freshrelease.contact_admin_to_buy_requester_license')%></p>
+              <% end %>
+            </div>
+          </div>
+        <%end %>
+      <%end %>
+      <!--Project roles ends-->
+    </div>
+<script type="text/javascript">
+  jQuery('#business_hour_dropdown').on('change', function() {
+    var url = jQuery("#business_hour_dropdown option:selected").attr('work_schedule_link');
+    jQuery("#business_hour_link").attr("href", url)
+  });
+  jQuery(".controls input.date").attr('readonly',true);
+  <% if @user.departments.empty? %>
+    ItilUtil.disableDepartmentHead('#user_department_users_attributes_department_id');
+  <%end%>
+  <% if !is_edit_page %>
+    jQuery('body').on('change', '#user_department_users_attributes_department_id', function () {	
+      ItilUtil.disableDepartmentHead('#user_department_users_attributes_department_id');
+    });
+  <%end%>
+
+       select2_requester_format = function(result, container, query) {
+	   		return result.name;
+  		}
+
+  select2_requester_results = function(result, container, query) {
+    name = result.name;
+    display_result = "<b>"+ name + "</b><br><span class='select2_list_detail'></span>";
+    return display_result;
+  }
+
+  jQuery("#user_department_users_attributes_department_id").select2({
+    placeholder: "<%= msp_content_change('itil.requesters.form.department_search')%>",
+    minimumInputLength: 2,
+    multiple: true,
+    allowClear: true,
+    data: [],
+    ajax: {
+        url: "/search/autocomplete/departments",
+        dataType: 'json',
+        data: function (term) {
+            return {
+                v: term,
+            };
+        },
+        results: function (data) {
+          var results = [];
+          jQuery.each(data.results, function(i, item){
+            results.push({id: item.id, name: item.value});
+          });
+          return {results: results}
+
+        }
+    },
+    initSelection : function (element, callback) {
+      var data = [<%= get_user_departments(@user.departments).html_safe%>]
+      callback(data);
+    },
+    specialFormatting: true,
+    formatResult: select2_requester_results,
+    formatSelection: select2_requester_format,
+    formatNoMatches: function () { return "<%= msp_content_change('user.no_department')%>"; },
+    formatInputTooShort: function (input, min) {
+      return I18n.t("js_translations.enter_characters", {char_count: (min - input.length)}); },
+    formatSelectionTooBig: function (limit) {
+      return "You can only select " + limit + " <%= msp_content_change('user.department')%>" + (limit == 1 ? "" : "s"); },
+  });
+
+  jQuery("#user_reporting_manager_id").select2({
+    placeholder: "<%= t('user.reporting_manager_name').html_safe %>",
+    minimumInputLength: 2,
+    allowClear: true,
+    data: [],
+    ajax: {
+        url: "<%= search_autocomplete_requesters_path %>",
+        dataType: 'json',
+        data: function (term) {
+            return {
+                q: term,
+                user_id: "<%= @user.id %>",
+            };
+        },
+        results: function (data) {
+          var results = [];
+          jQuery.each(data.results, function(i, item){
+            results.push({id: item.id, name: escapeHtml(item.details)});
+          });
+          results = _.uniq(results, true, function(val){ return val.id });
+          return {results: results}
+        }
+    },
+    initSelection : function (element, callback) {
+      var data = <%= "{id:#{@user.reporting_manager.id}, name:'#{escape_javascript(@user.reporting_manager.name)}'}".html_safe if @user.reporting_manager%>
+      callback(data);
+    },
+    specialFormatting: true,
+    formatResult: select2_requester_results,
+    formatSelection: select2_requester_format,
+    formatNoMatches: function () { return "<%= t('general.no_matching_users_found') %>"; },
+    formatInputTooShort: function (input, min) {
+      return I18n.t("js_translations.enter_characters", {char_count: (min - input.length)}); },
+    formatSelectionTooBig: function (limit) {
+      return "You can only select " + limit + " <%= t('user.reporting_manager')%>" + (limit == 1 ? "" : "s"); },
+  });
+
+
+  jQuery("#user_department_users_attributes_department_id").select2("val",[]);
+
+  function update_image(input) {
+   if (input.files && input.files[0]) {
+       var reader = new FileReader();
+
+       reader.onload = function (e) {
+       	   jQuery(".profile_pic img").remove();  
+           jQuery(".profile_pic").css("background-image", 'url(' + e.target.result + ')');                    
+           jQuery(".profile_pic").addClass("requester-img");  
+       }
+       reader.readAsDataURL(input.files[0]);
+   }
+  }
+  <% if is_freshid_v2_enabled %>
+  $LAB.script(LAB_URL_LIST["user_forms"]).wait(function(){
+    var opts = {
+        currentEmail: "<%= is_create_error_page ? '' : (raw @user.email) %>",
+        oldEmail: "<%= is_create_error_page ? '' : (raw (@user.changes[:email].try(:first) || @user.email)) %>",
+        isFreshidV1Enabled: <%= !!current_account.freshid_enabled? %>,
+        isEditPage: <%= is_edit_page %>,
+        userId: "<%= @user.id %>",
+        isRequesterPage: true,
+        isFreshidEnabled: <%= is_freshid_v2_enabled %>,
+        isFreshidV2Enabled: <%= !!is_freshid_v2_enabled %>,
+        isLoginWithAliasEnabled: <%= Account.current&.login_with_alias? %>,
+        isDeactiveUser: <%= @user.deleted? %>,
+        workSchedulePrivilege: <%= current_user.manage_work_schedule_privilege? %>,
+        defaultAccountValues: {
+          time_zone: "<%= current_account.time_zone %>",
+          language: "<%= current_account.language %>"
+        }
+      }
+      <% if is_edit_page && is_freshid_v2_enabled %>
+        jQuery.extend(opts, {
+          initialUserFidDetails: {
+            user_id: '<%= @user.id %>',
+            first_name: '<%= escape_javascript(@user.first_name) %>',
+            last_name: '<%= escape_javascript(@user.last_name) %>',
+            job_title: '<%= escape_javascript(@user.job_title) %>',
+            mobile: '<%= escape_javascript(@user.mobile) %>',
+            phone: '<%= escape_javascript(@user.phone) %>',
+            time_zone: '<%= @user.time_zone %>',
+            language: '<%= @user.language %>',
+              secondary_emails: <%= raw @user.user_emails.map { |eml| {email_id: eml.id, email_value: eml.email, verified: eml.verified} unless eml.primary_role }.compact.to_json %>
+          }
+        })
+      <% end %>
+      new usersFormActions(opts);
+  })
+  <% end %>
+  //Project
+  jQuery("#project-toggle").itoggle({
+          checkedLabel: "On",
+          uncheckedLabel: "Off"
+      }).change(function() {
+          if($(this).checked) {
+              jQuery("#license_usage_display").toggleClass("hidden");
+              jQuery("#access-hint").html("<%= t('roles.role_info_message.fr_access_enabled') %>");
+              jQuery(".privilege-list input").attr("name","user[privileges][]");
+              jQuery(".privilege-list").parent().toggleClass('hidden');
+              renderPrivilegeGrantedCheckBox()
+          } else {
+              jQuery("#access-hint").html("<%= t('roles.role_info_message.fr_access_disabled') %>");
+              jQuery(".privilege-list input").removeAttr("name");
+              jQuery(".privilege-list").parent().toggleClass("hidden");
+              jQuery("#license_usage_display").toggleClass("hidden");
+          }
+      });
+
+  renderPrivilegeGrantedCheckBox = function() {
+      let input;
+      <% unless (user_abilities & [:view_projects, :manage_own_projects, :work_on_projects, :view_manage_project_task_reports, :manage_project_members_workload]).empty? %>
+        jQuery.each(jQuery(".privilege-list input"), function() {
+            jQuery(this).prop("checked", false);
+        });
+      <% end %>
+      jQuery.each(jQuery(".privilege-list input:checked"), function () {
+          jQuery(this).parent("li").children("ul").find("input").first().prop("disabled", false);
+      });
+      <% user_abilities.each do |privilege| %>
+        input = jQuery(".privilege-list input[value=<%= privilege %>]");
+        input.prop("checked", true);
+        input.prop("disabled", false);
+        jQuery(input).parent("li").children("ul").find("input").first().prop("disabled", false);
+      <%end unless user_abilities.empty?%>
+
+  };
+
+  <% unless (user_abilities & [:view_projects, :manage_own_projects, :work_on_projects, :view_manage_project_task_reports, :manage_project_members_workload]).empty?%>
+    jQuery("#project-toggle").click();
+  <%end %>
+
+  jQuery("#requester_form").submit(function () {
+      jQuery.each(jQuery(".privilege-list input:not(:checked)"), function () {
+          jQuery(this).removeAttr("name");
+      });
+      <% if is_freshid_v2_enabled %>
+        jQuery("#user_email_primary").val(jQuery("#user_email").val());
+        <% if is_edit_page %>
+          jQuery('#user_email').removeAttr('disabled');
+        <% end %>
+      <% end %>
+  });
+
+  jQuery("input[type=checkbox]").change(function() {
+      if(this.checked) {
+          jQuery(this).parent("li").children("ul").find("input").first().prop("disabled", false);
+      } else {
+          let chk_box = jQuery(this).parent("li").children("ul").find("input");
+          chk_box.prop("disabled", true);
+          chk_box.prop("checked", false);
+      }
+  });
+
+  jQuery('#manage_own_projects').change(function() {
+    let projectMembersWorkload = jQuery('#manage_project_members_workload');
+    if(jQuery('#manage_own_projects').prop('checked')) {
+      projectMembersWorkload.prop('disabled', false);
+    } else {
+      projectMembersWorkload.prop('disabled', true);
+      projectMembersWorkload.prop('checked', false);
+    }
+  });
+
+  jQuery('#license_buy_section .dropdown-toggle').click(function () {
+      dropDownMenu = jQuery('#license_buy_section .dropdown-menu')
+      menu_current_height = dropDownMenu.height();
+      if (menu_current_height > 100)
+      {
+          menuContainer = dropDownMenu.parent('div')
+          menuContainer.removeClass('dropdown');
+          menuContainer.addClass('dropup');
+      }
+  });
+
+  <% if @user.deactivated_user? %>
+    jQuery("#deactivated-requester-warning").fsBanner({
+      content: "<%= t('user.deactivated_requester') %>",
+      canClose: false,
+      type: "warning"
+    });
+  <% end %>
+
+</script>

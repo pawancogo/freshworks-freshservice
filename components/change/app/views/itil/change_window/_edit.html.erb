@@ -1,0 +1,61 @@
+<% content_for :layoutType do %>change-window-config-page<% end %>
+<%= stylesheet_link_tag_with_rtl :'cdn/filter-component' %>
+
+<% window_type = params[:controller_name] %>
+
+<% unless window_type.eql?"cab_meetings"%>
+  <% content_for :sidebar do %>
+    <%= render :partial => "itil/change_window/sidebar", :locals => { :window_type => window_type } %>
+  <% end %>
+<% end %>
+
+<input type="hidden" value="<%=(Time.zone.now).strftime('%Y-%m-%d')%>" id="todayDate">
+<div id="render-hbs">
+	<div class="fs-animation"></div>
+</div>
+
+<script>
+ var isMultiWs = <%= Workspace.multi_workspace_mode? %>;
+  $LAB.script(LAB_URL_LIST["change_window"]).wait(function(){
+    changeWindowData.global_workspace_id = <%=Workspace::GLOBAL_WORKSPACE_DISPLAY_ID%>;
+    changeWindowData.single_worksapce_mode = <%=Account.current.workspaces.single_workspace_mode%>;
+    changeWindowData.primary_ws_id = <%=Workspace::PRIMARY_WORKSPACE_DISPLAY_ID%>;
+    changeWindowData.isMSP = <%= msp_enabled? %>;
+    changeWindowData.get_change_window_condition_label = <%= Itil::ChangeField.change_fields_custom_labels.to_json.html_safe %>;
+    changeWindowData.servicesCiType = "<%= Account.current.ci_types.services.id %>";
+    changeWindowData.amsEnabledWorkspaces = <%= ams_enabled_workspaces %>;
+    window.raw_store_data = <%= get_store_data.html_safe %>;
+    var pageParams = {
+        window_title: '<%= window_type.eql?("maintenance_windows") ? Itil::ChangeField.change_fields_custom_labels[:change_window] : I18n.t("js_translations.change_windows.#{window_type}") %>',
+        change_window_label: '<%= Itil::ChangeField.change_fields_custom_labels[:change_window]%>',
+        frequency: CHANGE_WINDOW_CONSTANTS.INTERVAL_LIST,
+        daylist: CHANGE_WINDOW_CONSTANTS.DAY_LIST,
+        window_id: <%=params[:id]%>,
+        edit_page: true,
+        isD42Enabled: <%= itam_powered_from_d42? ? true : false %>,
+        permitted: <%=privilege?(:manage_change_lifecycle)%>,
+        changes_permitted: <%=privilege?(:view_changes)%>,
+        has_cab_access: <%= current_account.cab_meeting_enabled? and privilege?(:manage_change_lifecycle) %>,
+        window_type: "<%= window_type %>",
+        isMultiWs: isMultiWs,
+        WsOptionsTag: '<%= construct_ws_options_tag(User.current.user_workspaces_exclude_global(:manage_change_lifecycle)).html_safe %>'
+    };
+    <% if (window_type.eql?"cab_meetings") && current_account.cab_meeting_enabled? && !privilege?(:manage_change_lifecycle)%>
+      pageParams["edit_page"] = false;
+      pageParams["show_page"] = true;
+      pageParams["gcal_checked"] = <%=current_account.change_windows.find(params["id"]).change_event.additional_info["add_to_gcal"].present?%>;
+      pageParams["google_calendar"] = <%=current_account.installed_app_data("google_calendar")&.configs_cab_meetings.present?%>;
+      pageParams["office_calendar"] = <%=current_account.installed_app_data("office365")&.configs_cab_meetings.present?%>;
+    <% end %>
+
+    jQuery(document).ready(function() {
+      changeWindowMethods.renderEditOrShowPage(pageParams);
+      if(pageParams.window_type === CHANGE_WINDOW_CONSTANTS.WINDOW_TYPES.MAINTENANCE_WINDOWS) {
+        changeWindowMethods.renderImpactedServicesOnPageLoad(pageParams);
+      }
+      <% if Workspace.multi_workspace_mode? %>
+        ItilUtil.redefineWsSelect2("#visibility-select-workspaces");
+      <% end %>
+    });
+  });
+</script>

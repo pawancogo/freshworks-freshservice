@@ -1,0 +1,108 @@
+<div class="row-fluid">
+  <div>
+    <ul class="form-horizontal ui-form department-form">
+      <% department_fields.each do |field| %>
+      <%=  render_as_list f, field %>
+      <% end %>
+    </ul>
+  </div>
+</div>
+
+<%= javascript_tag do %>
+jQuery(document).ready(function($){
+  select2_requester_format = function(result, container, query) {
+    return result.name;
+  }
+
+  select2_requester_results = function(result, container, query) {
+    email = result.email;
+    name = result.name;
+    display_result = "<b>"+ name + "</b><br><span class='select2_list_detail'>" + escape_tags(email) + "</span>";
+    return display_result;
+  }
+
+  jQuery("#itil_department_head_name, #itil_department_prime_user_name").select2({
+    placeholder: '<%= escape_javascript(I18n.t("itil.departments.users_name")).html_safe %>',
+    minimumInputLength: 2,
+    multiple: true,
+    allowClear: true,
+    maximumSelectionSize: 1,
+    data: [],
+    ajax: {
+        url: "/search/autocomplete/requesters",
+        dataType: 'json',
+        data: function (term) {
+            return {
+                q: term,
+            };
+        },
+        results: function (data) {
+          var results = [];
+          jQuery.each(data.results, function(i, item){
+            results.push({id: item.id, name: item.value, email: item.details});
+          });
+          return {results: results}
+
+        }
+    },
+    initSelection : function (element, callback) {
+      // var data = [{id:1,text:'bug'},{id:2,text:'duplicate'}]
+      var data = [];
+      if(element.attr('id') == "itil_department_head_name")
+       data = [<%= get_user_hash(@item.head)%>];
+      else if(element.attr('id') == "itil_department_prime_user_name")
+        data = [<%= get_user_hash(@item.prime_user)%>];
+
+      callback(data);
+    },
+    specialFormatting: true,
+    formatResult: select2_requester_results,
+    formatSelection: select2_requester_format,
+    formatNoMatches: function () { return "<%= msp_content_change('itil.departments.requester_not_found')%>"; },
+    formatInputTooShort: function (input, min) { 
+      return I18n.t("js_translations.enter_characters", {char_count: (min - input.length)}); },
+    formatSelectionTooBig: function (limit) { 
+      return "<%= I18n.t('department.requester_select_limit') %> " + limit + " <%= msp_content_change('user.contact')%>" + (limit == 1 ? "" : "s"); },
+  });
+
+  // issue in rendering select2 cleanly
+  if(jQuery("#itil_department_head_name").val()) {
+    jQuery("#itil_department_head_name").select2("val", []);  
+  }
+
+  jQuery("#itil_department_domain_names").select2({
+    tags: [],
+    tokenSeparators: [",", " "],
+    formatNoMatches: function () {
+     return "  ";
+    }
+  });
+
+  var invalid_domains = JSON.parse('<%= escape_javascript(@item.invalid_domains.to_json.html_safe) %>');
+  if(invalid_domains.length > 0) {
+    jQuery("#s2id_itil_department_domain_names").find("li").each(function(){
+       var item = jQuery(this);  
+       if( jQuery.inArray(item.text().trim().toLowerCase(), invalid_domains) !== -1)  {
+        item.addClass('invalid-domain');
+      }
+    });
+  }
+
+
+  if(jQuery("#itil_department_prime_user_name").val()) {
+    jQuery("#itil_department_prime_user_name").select2("val", []);  
+  }
+  //Changes done to avoid unnecessary handling in gem
+  jQuery("#itil_department_head_name").attr("name", "itil_department[department_users_attributes][head_id]");
+  jQuery("#itil_department_prime_user_name").attr("name", "itil_department[department_users_attributes][prime_user_id]");
+  jQuery("input.date").attr("readonly", true);
+
+
+  // Adding length validation for each URL field, in addition to default form validations.
+  $.validator.addMethod(
+    "department_form_url", 
+    function(value, element){ return value.length <= 255; }, I18n.t("js_translations.validation_messages.url_length_255")
+  );
+
+});
+<%end%>

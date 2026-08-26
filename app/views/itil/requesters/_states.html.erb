@@ -1,0 +1,100 @@
+<%
+	show_mark_req_as_verified_btn = can_mark_verify?(@user)
+%>
+<% if (@user.deleted and !@user.forgotten?) || (!@user.active? and @user.has_email?) || @user.blocked? %>
+	<%  delete_contact = privilege?(:delete_contact)
+		show_restore = delete_contact && @user.deleted and !@user.forgotten? and @user.parent.nil? and !@user.spam?
+		show_verify = (current_user.privilege?(:manage_agents) && !@user.active? and @user.has_email? and !@user.deleted and !@user.spam? and !@user.blocked? and @user.parent.nil?)
+		show_blocked = @user.blocked? || @user.spam?
+		show_merge = delete_contact && @user.parent
+	%>
+		<% if show_blocked || show_merge || show_verify%>
+		  		<div class="info-highlight">
+			  		<%= content_tag(:div, "#{msp_content_change('merge_contacts.merged_with')} #{ link_to @merged_user.name, @merged_user}".html_safe) if show_merge %>
+			  		<%= content_tag(:div, "#{ msp_content_change('contacts.emailnotverified') } #{ link_to( t('contacts.verify_link'), send_invite_activation_path(@user), :method => :put ) } ".html_safe ) if show_verify %>
+		  			<%= content_tag(:div, "#{ msp_content_change('contacts.blocked_message') } #{ link_to( t('unblock'), { :action => :unblock, :id => @user.id }, :method => :put ) }".html_safe) if show_blocked %>
+					<% if show_mark_req_as_verified_btn %>
+						<div>
+							<button 
+								id="verify-requester" 
+								class="mark-verify-requester m0 p0" 
+								title="<%= t("mark_user_verified.modal_heading_requester")%>"
+								data-backdrop="static" 
+								data-target="#verify-user-requester"
+								data-reset-on-close="false" 
+								data-submit-label="<%= t("yes_continue") %>" 
+								data-close-label="<%= t("cancel") %>" 
+								data-classes="itil_new_dialog custom_modal" 
+								rel="freshdialog">
+								<%= t("mark_user_verified.mark_requester").html_safe %>
+							</button>
+							<div id="verify-user-requester" class="hide">
+								<p class="body-text"><%= t("mark_user_verified.modal_body.requester_text", :user_name => @user.display_name).html_safe %></p>
+								<p><%= t("mark_user_verified.modal_body.note")%></p>
+							</div>
+						</div>
+					<% end %>
+		  		</div>
+			<% end %>
+		<% end %>	
+		   <div class='contact-edit-fields span12 req-page'>
+			<% unless @user.system_user? || @user.description.blank?%>
+				<div class="row-fluid" >
+					<h4 class="conv-title"><%=t('user.back_info')%></h4>
+					<p class="req-desc"><%= @user.description%></p>
+				    
+				</div>
+				
+			<% end %>
+			<% # should forgotten & deactivated users be taggable? %>
+			<% unless @user.forgotten? || @user.deleted? %>
+				<div class="row-fluid req-tags mg-tp-10" id="helpdesk_ticket_tags">
+					<%= form_for @user,
+							:url => update_description_and_tags_itil_requester_path(@user.id),
+							:html => {
+								:class => 'edit_user',
+								:method => :put
+							} do |f| %>
+							
+						<%= f.hidden_field :id, :value => @user.id, :id => 'userid' %>
+
+							<% if privilege?(:manage_contacts) %>
+								<div class="add-tags clearfix hide">
+									<a href="javascript:void(0)" class="btn add_btn main_btn"> <i class="ficon-plus"></i> <%= t('contacts.add_tags')%> </a>
+								</div>	
+							<%end%>
+
+							<div class='tags-wrapper clearfix hide'>
+								<h4 class="conv-title">Tags</h4>
+								<% if privilege?(:manage_contacts) %>
+									<div class="add-tag-div hide">
+									 <%= f.text_field :tag_names, :class=> "clear-left-margin", :placeholder => t("contacts.form_placeholder.enter_tags")%>
+									 	<div class="mg-tp-10">
+										 	<input class="btn btn-primary pull-right" id="tag_submit" name="tag-submit" type="button" value="<%= t('contacts.save') %>">
+										 	<input class="btn pull-right" id="cancel_tag" value="<%= t('contacts.cancel') %>" data-opt="restore" name="tag-cancel"  type="button">
+										 </div>
+									</div>
+									
+								<%end%>
+								<div id="tag-list">
+									
+								</div>
+							</div>		
+					<%end%>
+				</div>
+			<% end %>
+		</div>
+<% if show_mark_req_as_verified_btn %>
+<script>
+	jQuery(document).off('click','#verify-user-requester-submit').on('click', '#verify-user-requester-submit', function(){
+		jQuery.ajax({
+			type: "PUT",
+			url: "<%= mark_user_as_verified_activation_path(@user.id) %>",
+			async: true,
+			complete:  function(xhr, status) {
+				window.location.reload();
+			},
+		});
+	});
+</script>
+<% end %>

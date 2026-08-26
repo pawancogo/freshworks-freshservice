@@ -1,0 +1,186 @@
+<% 
+  is_self_edit_page = defined?(self_edit_page) && self_edit_page 
+  v2_enabled = current_account.freshid_org_v2_enabled? 
+  v1_enabled = current_account.freshid_enabled? 
+  integration_enabled = current_account.freshid_integration_enabled?
+  show_mark_user_as_verified_btn = can_mark_verify?(@user)
+%>
+<%if !helpdesk_agent? %>
+
+	<div id="requesters_sidebar_container" class="hide">
+		<div class='deactivate_modal'>
+			<p>
+				<%= image_tag "email/info_black.svg", :class => "info" %>
+				<%= content_tag('span',content_tag('strong',msp_content_change("user.requester_deactivation.modal_message_info1").html_safe)) %>
+			</p>
+			<ul>
+				<li><%= msp_content_change("user.requester_deactivation.modal_message_info2").html_safe %></li>
+				</br>
+				<li><%= t("user.requester_deactivation.modal_message_info3").html_safe %></li>
+				</br>
+					<li><%= msp_content_change("user.requester_deactivation.modal_message_info4").html_safe %></li>
+			</ul>
+		</div>
+		<%= form_tag itil_requester_path(user), :method => :delete do %><%end%>
+	</div>
+
+<% end %>
+
+<%# banners %>
+<div id="user-warning-banner" class="fs-banner warning hide">
+	
+	<% if helpdesk_agent? %>
+
+		<% if (!user.active? || user.blocked? ) && current_user.privilege?(:manage_agents) %>
+			<%=content_tag(:div, "#{ t('user.agent_deactivation.banner') }".html_safe, :class => 'banner-content') if user.agent.deactivated? %>
+			<%#content_tag(:div, "#{ t('agent_deleted_message') } #{ link_to( t('contacts.restore'), { :action => :restore, :id => user.agent.id }, :method => :put ) }".html_safe, :class => 'banner-content') if user.deleted && !user.blocked? %>
+			<%=content_tag(:div, "#{ t('agent_emailnotverified') } #{ link_to( t('contacts.send_activation'), send_invite_activation_path(user), :method => :put ) } ".html_safe, :class => 'banner-content') if !user.deleted && !user.active? && !user.blocked? %>
+			<%=content_tag(:div, "#{ t('agent_blocked_message') }".html_safe, :class => 'banner-content') if user.blocked? %>
+		<% end %>
+
+	<% else %>
+		
+		<%  
+			delete_contact = privilege?(:delete_contact)
+			show_restore = delete_contact && user.deleted and !user.forgotten? and user.parent.nil? and !user.spam?
+			show_verify = (privilege?(:manage_contacts) && !user.active? and user.has_email? and !user.deleted and !user.spam? and !user.blocked? and user.parent.nil?)
+			show_blocked = user.blocked? || user.spam?
+			show_merge = delete_contact && user.parent
+			show_guest_profile = user.guest_user?
+			guest_user_email = user.jrny_guest_user_info.present? && user.jrny_guest_user_info[:email] if show_guest_profile
+			journey_request_id = user.jrny_guest_user_info.present? && user.jrny_guest_user_info[:journey_request_id] if show_guest_profile
+			journey_request_url = "/a/journeys/requests/#{journey_request_id}" if show_guest_profile
+		%>
+		<% if is_user_deactivated || show_blocked || show_merge || show_verify || show_guest_profile%>
+			<%= content_tag(:div, "#{msp_content_change('user.requester_deactivation.banner')} ".html_safe) if is_user_deactivated %>
+			<%= content_tag(:div, "#{msp_content_change('merge_contacts.merged_with')} #{ link_to @merged_user.name, @merged_user}".html_safe) if show_merge %>
+			<%= content_tag(:div, "#{ msp_content_change('contacts.emailnotverified') } #{ link_to( t('contacts.verify_link'), send_invite_activation_path(user), :method => :put ) } ".html_safe ) if show_verify %>
+			<%= content_tag(:div, "#{ msp_content_change('contacts.blocked_message') } #{ link_to( t('unblock'), { :action => :unblock, :id => user.id }, :method => :put ) }".html_safe) if show_blocked %>
+			<%= content_tag(:div, "#{ t('user.guest_profile_banner', :journey_request_url => journey_request_url, :journey_request_link => "#JNY-#{journey_request_id}", :user_email => guest_user_email, :kbase_url => 'https://support.freshservice.com/support/solutions/articles/50000011219-guest-profile')}".html_safe) if show_guest_profile %>
+		<% end %>
+
+	<% end %>
+	<% if show_mark_user_as_verified_btn %> 
+		.
+		<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+		<button 
+			id="verify-agent" 
+			class="mark-verify-agent" 
+			title="<%= helpdesk_agent? ? t("mark_user_verified.modal_heading_agent") : t("mark_user_verified.modal_heading_requester") %>"
+			data-backdrop="static"  
+			data-target="#verify-user-agent"
+			data-reset-on-close="false" 
+			data-submit-label="<%= t("yes_continue") %>" 
+			data-close-label="<%= t("cancel") %>" 
+			data-classes="itil_new_dialog custom_modal modal-small"
+			data-width="424px"
+			data-height="236px"
+			rel="freshdialog">
+		 	<%= helpdesk_agent? ? t("mark_user_verified.mark_agent").html_safe : t("mark_user_verified.mark_requester").html_safe %>
+		</button>
+		<div id="verify-user-agent" class="hide">
+			<p class="body-text"><%= t(helpdesk_agent? ? "mark_user_verified.modal_body.agent_text" : "mark_user_verified.modal_body.requester_text", :user_name => @user.display_name).html_safe %></p>
+			<p><%= t("mark_user_verified.modal_body.note")%></p>
+		</div>
+	<% end %>
+</div>
+
+
+<div class="freshid-user-info-new">
+	<div class="profile-container">
+		<!-- Show profile upload if self edit page and not v2 account -->
+		<% if is_self_edit_page && !v2_enabled %>
+			<div class="upload-overlay">
+				<em class="ficon-crown vip-crown"></em>
+			</div>
+			<div class="profile-pic">
+				<%= user_avatar(user, :medium, 'avatar-wrap') %>
+				<%= fields_for "user[avatar_attributes]", user.avatar do |avatar_form| %>
+					<div class="info-data"><%= t('user.profile_img_info').html_safe %></div>
+					<%= avatar_form.file_field :content, :size => 10, :class => 'upload_size_validity validate_image', :accept => 'image/*' %>
+					<div class="upload-overlay">
+						<em class="ficon-upload"></em>
+					</div>
+				<% end %>
+				<input accept="image/*" class="upload_size_validity validate_image hide profile_image" id="user_avatar_attributes_content" onchange="update_image(this)" name="user[avatar_attributes][content]" type="file">
+			</div>
+		<% else %>
+			<%= user_avatar(user, :medium, "profile_pic") %>
+			<% if (user.vip_user) %>
+				<em class='ficon-crown vip-crown tooltip' title="<% I18n.t('itil.requesters.vip_user') %>"></em>
+			<% end %>
+		<% end %>
+	</div >
+	<div class="basic-details-header">
+		<% if integration_enabled || !is_self_edit_page %>
+			<div class='agent-name'><%= CGI.unescapeHTML(user.display_name) %></div>
+			<%if !agent_profile? && helpdesk_agent? && user.last_login_at%>
+				<div class="last-activity mt10"><span class="ficon-show-activities mr10"></span><span><%= last_active_on_words(user.agent) %></span></div>
+			<% end %>
+		<% end %>
+		<div class='freshid-field-info'>
+			<ul class="freshid-fields-info-new">
+      <% if integration_enabled || !is_self_edit_page %>
+					<% unless helpdesk_agent? %>
+						<li class="show-field">
+							<p class="field-label break-word"><%=t('user.email')%></p>
+							<p class="field-value breakall"><%=h(user.email)%></p>
+						</li>
+					<% end %>
+					<% list_view_freshid_fields.each do |field| %>
+						<%# ADDED CHECK FOR BREAK WORD AND BREAK ALL CSS CLASS %>
+            <%= render_as_list nil, field, true, true %>
+					<% end %>
+				<% end %>
+				<% if !v2_enabled && user.language %>
+					<li class="show-field">
+						<p class="field-label break-word"><%=t('account.language')%></p>
+						<p class="field-value break-word"><%= I18n.name_for_locale(user.language) %></p>
+					</li>
+				<% end %>
+				<% if !v2_enabled %>
+					<li class="show-field">
+						<p class="field-label break-word"><%=t('account.time_zone')%></p>
+						<p class="field-value break-word"><%=h(user.time_zone)%></p>
+					</li>
+				<% end %>
+				<% if Account.current.msp? %>
+					<li class="show-field">
+						<p class="field-label break-word"><%=t('user.belongs_to_client')%></p>
+						<p class="field-value break-word"><%= user.account.msp_client&.name %></p>
+					</li>
+				<% end %>
+			</ul>
+			<% if agent_profile? && v2_enabled %>
+				<div class="profile-link-btn">
+					<p class="field-label break-word"> <%= t('portal.profile.profile_info') %> </p>
+						<button class="btn secondary-btn button-field"> 
+							<i class="ficon-new_window1"> </i> 
+							<a href="<%= Freshid::V2::UrlGenerator.profile_url("") %>" target="_blank"> <%= t('portal.profile.visit_fw_profile') %> </a>
+						</button>
+				</div>
+			<% end %>
+		</div>
+	</div>
+</div>
+<script>
+	jQuery(document).on('click', '#agent_basic_details_edit', function(){
+	    localStorage.setItem('show_edit_agent_section', 'basic_details');
+	});
+
+	if(jQuery.trim( jQuery('#user-warning-banner').text() ).length != 0){
+		jQuery('#user-warning-banner').removeClass('hide');
+	}
+	if(<%= show_mark_user_as_verified_btn %>){
+		jQuery(document).off('click','#verify-user-agent-submit').on('click', '#verify-user-agent-submit', function(){
+			jQuery.ajax({
+				type: "PUT",
+				url: "<%= mark_user_as_verified_activation_path(user.id) %>",
+				async: true,
+				complete:  function(xhr, status) {
+					window.location.reload();
+				},
+			});
+		});
+	}	
+</script>

@@ -1,0 +1,104 @@
+<%
+  module_type = %w(Project Freshrelease).include?(task[:taskable_type]) ? task[:taskable_type].downcase : task[:taskable_type].split('::')[1].downcase
+  is_project = module_type == 'project'
+  is_freshrelease = module_type == 'freshrelease'
+  taskable_display_id = task[:taskable_display_id]
+  open_task_cls = "#{is_freshrelease ? 'fr-task-check' : 'task-check'} disabled tooltip"
+  tooltip_text = params['filter_name'].eql?('completed') ? t('js_translations.task_dashboard.fr_task_disabled_tooltip', action: 'reopen') : t('js_translations.task_dashboard.fr_task_disabled_tooltip', action: 'close')
+  is_archived_ticket = task[:taskable_type].eql?(TicketConstants::ARCHIVED_TICKET_MODEL)
+  if is_archived_ticket
+	# To ensure ticket icon is shown in the list
+	module_type = 'ticket'
+  end
+  if is_freshrelease
+    if task[:task_object]['enable_quick_close']
+      open_task_cls = 'fr-task-check'
+      tooltip_text = ''
+    elsif task[:task_object]['workflow_enabled'] == false
+      tooltip_text = t('js_translations.task_dashboard.fr_no_privilege_task_title')
+    end
+  elsif !is_freshrelease && task_editable?(task[:task_object], currentUserGroups, manageTicketTasks)
+    open_task_cls = 'task-check'
+    tooltip_text = ''
+  end
+%>
+
+<div class="task-holder <%= 'completed_task' if task[:completed] %>"
+		 data-type="<%= is_freshrelease ? module_type : module_type.pluralize %>"
+		 data-prj-id="<%= taskable_display_id if is_project %>"
+		 data-itilid="<%= taskable_display_id if !is_project && !is_freshrelease %>"
+     data-enable-quick-close="<%= task[:task_object]['enable_quick_close'] if is_freshrelease %>"
+     data-workflow-enabled="<%= task[:task_object]['workflow_enabled'] if is_freshrelease %>"
+		 data-frid="<%= taskable_display_id if is_freshrelease %>"
+		 data-task-id="<%= is_freshrelease ? task[:display_id] : task[:id] %>">
+	<% if !is_archived_ticket %>
+		<div class="<%= open_task_cls %>" title="<%= tooltip_text %>" data-placement="above" >
+			<span class="<%= params['filter_name'].eql?('completed') ? 'ficon-reopen-task' : 'ficon-checkmark-round' %>"></span>
+		</div>
+	<% end %>
+	<div class="task-content <%= is_freshrelease ? 'fr-task-content' : 'fs-task-content' %>"
+		rel="<%= 'freshdialog' if is_freshrelease %>"
+		data-classes="side-modal associate-modal" 
+		data-target="#frentity-details"
+		data-destroy-on-close="true" >
+			<span class="task-description title">
+				<% if Workspace.multi_workspace_mode? && !is_freshrelease %>
+				  <%= render partial: 'admin/workspace/logo', locals: { workspace_id: task[:workspace_id], wrapper_cls: 'logo-inline', css_cls: 'mini-drop' } %>
+	    	<% end %>
+				<%= is_freshrelease ? "#{task[:display_id]}" : "\#TSK-#{task[:display_id]}" %>
+				<span><%= CGI.unescapeHTML(task[:title]) %></span>
+			</span>
+		<div class="task_details">
+			<% project_icon_class = current_account.fr_pm_enabled? ? 'project_mgmt' : 'freshrelease-rocket' %>
+			<% itil_icon_class = module_type == "release" ? module_type : module_type.pluralize %>
+			<span class="ficon-<%= is_freshrelease ? project_icon_class : itil_icon_class %>"></span>
+			<span class="taskable_type" data-ellipsis="true">
+				<a class="taskable-link" href="<%= task[:taskable_url] %>" target="_blank" >
+					<%= is_project || is_freshrelease ? task[:taskable_name] : "\##{task[:taskable_name]}" %>
+				</a>
+			</span>
+			<% if is_freshrelease %>
+				<span class="bullet"><%= t('helpdesk.task_dashboard.fr_task_type') %><span class="fr-task-type"><%= task.dig(:task_object, 'issue_type') %></span></span>
+			<% end %>
+			<span class="bullet"><%= t('helpdesk.task_dashboard.created_at', :time => formated_date(task[:created_at], {:format => :short_day_separated, :headless => true})) %></span>
+			<span class="<%= 'due' if task[:due_date] && task[:due_date].past? && !task[:completed] %>">
+				<% if params['filter_name'].eql?('duetoday') || params['filter_name'].eql?('upcoming') %>
+					<% if task[:due_status] != '' %>
+						<span class="bullet jsdate"><%= task[:due_status] %></span>
+					<% end %>
+				<% end %>
+				<% if params['filter_name'].eql?('overdue') %>
+					<span class="bullet jsdate"><%= t('helpdesk.task_dashboard.due_by',:time => formated_date(task[:due_date], {:format => :short_day_separated, :headless => true})) %></span>
+				<% end %>
+			</span>
+		</div>
+	</div>
+	<div class="task-status <%= is_freshrelease ? 'fr-task-status' : 'fs-task-status' %>"
+		rel="<%= 'freshdialog' if is_freshrelease %>" 
+		data-classes="side-modal associate-modal" 
+		data-target="#frentity-details"
+		data-destroy-on-close="true" >
+		<% if !is_project && !is_freshrelease %>
+		<p class="group">
+			<span class="type"><%= t('helpdesk.task_dashboard.group') %></span> 
+			<span data-ellipsis="true" class="name" title="<%= CGI.unescapeHTML(task[:group_name]) if task[:group] %>"><%= task[:group] ? CGI.unescapeHTML(task[:group_name]) : t('none') %></span>
+		</p>
+		<% end %>
+		<p class="agent">
+			<span class="type"><%= t('helpdesk.task_dashboard.agent') %></span> 
+			<span data-ellipsis="true" class="name" title="<%= task[:owner_name] if task[:owner] %>"><%= task[:owner] ? task[:owner_name] : t('unassigned') %></span>
+		</p>
+	</div>
+</div>
+<script type="text/javascript">
+	jQuery(function(){
+		jQuery('.task-holder[data-task-id="<%= is_freshrelease ? task[:display_id] : task[:id] %>"]').find('.jsdate').text(I18n.t("js_translations.task_dashboard.due", { due: moment('<%= task[:due_date] %>','YYYY-MM-DD HH:mm:ss Z').fromNow() }));
+
+		// to prevent clicking on link to taskable from opening the details modal
+		jQuery('.task-holder[data-task-id="<%= is_freshrelease ? task[:display_id] : task[:id] %>"]').find('.taskable-link')
+		.off('click')
+		.on('click', function(event){
+			event.stopPropagation();
+		});
+	});
+</script>

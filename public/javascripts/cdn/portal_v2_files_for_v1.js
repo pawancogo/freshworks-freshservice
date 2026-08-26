@@ -1,0 +1,24 @@
+//= require ../frameworks/plugins/jquery.validate.js
+//= require frameworks/lab.min.js
+//= require handlebars.js
+//= require ../froala-editor/js/froala_editor.pkgd.min.js
+//= require_tree ../portal_v2/base/constants/
+//= require handlebars-custom-helpers.js
+//= require handlebars-utils.js
+//= require_tree ../../hbs-templates/support_v2
+//= require frameworks/plugins/jquery.nested_power_select_tag.js
+//= require frameworks/page.js
+//= require_tree ../portal_v2/frameworks/
+//= require ../portal_v2/base/routes/portal_search.js
+//= require ../portal_v2/base/components/app_menu.js
+//= require ../portal_v2/base/components/fs_modal.js
+//= require ../portal_v2/base/header.js
+//= require ../portal_v2/base/util/a11y_handlebar_helper.js
+//= require ../portal_v2/base/util/partials.js
+//= require ../portal_v2/base/util/a11y_helpers.js
+//= require ../portal_v2/base/util/day_pass_helper.js
+//= require ../portal_v2/base/util/tabs.js
+//= require ../portal_v2/base/util/custom_events.js
+//= require ../portal_v2/base/main.js
+//= require ../portal/portal_v2_override.js
+

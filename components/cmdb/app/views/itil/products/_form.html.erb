@@ -1,0 +1,110 @@
+<% content_for :header_title do %>
+   <%= generate_breadcrumbs(params, nil, :show_button => false, :no_sticky_header => true, :page_title => I18n.t("itil.product.#{params[:action]}"), :back_text => t('itil.product.index')) %>
+<% end %>
+<%= form_for item, :html => { :class => "ui-form new_itil_product_form", :multipart => true } do |f| %>
+   <%= generate_breadcrumbs(params, f, :ignore_path => true, :page_title => I18n.t("itil.product.#{params[:action]}")) %>
+    <%= f.error_messages %>
+    <input type = "hidden" id = "update_ci" name = "update_ci" value = "">
+    <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+    <button title="<%= t('itil.product.change_CI_title') %>"
+                       data-backdrop="static"
+                       data-target="#CIChange"
+                       data-submit-label="<%= t('itil.product.change_without_assets') %>"
+                       data-close-label="<%= t('itil.product.cancel') %>"
+                       data-width="600"
+                       data-classes="modal-medium"
+                       data-template-footer="<div class='modal-footer'><a href='#' data-dismiss='modal' class='btn' id='CITypeChange-cancel'>Cancel</a><a href='#' data-val='no' data-submit='modal' class='btn btn-primary' id='CIChange-submitWOAssets'>Retain</a><a href='#' data-val='yes' data-submit='modal' class='btn btn-primary' id='CIChange-submitWithAssets'>Change</a></div>"
+                       rel="freshdialog" class="hide" id='confirm-CI-change'></button>
+   <div class="form_wrapper">
+      <div class="row-fluid">
+         <div class="span6">
+            <%= f.label :name, required_star(t("itil.product.name")) %>
+            <%= f.text_field :name, :class => "required" %>
+         </div>
+         <div class="span6">
+            <div>
+               <label for="itil_product_ci_type_id" class="inline pull-left"><%= required_star(I18n.t(ci_type_to_asset_type("itil.product_type.ci"))) %></label>
+               <div class="clear"></div>
+            </div>
+            <%= f.select :ci_type_id, content_tag(:option,"#{I18n.t('itil.product.select', :type => I18n.t(ci_type_to_asset_type('itil.product_type.ci')))}",:value=>"-1") + options_from_collection_for_select(current_account.ci_types.find_from_cache({id: item.ci_type_id}, true).present? ? current_account.ci_types.find_from_cache({id: (item.category_id || item.ci_type.root.id)}).visible_subtree : current_account.ci_types.product_ci_types, :id, :label, item.ci_type_id), {}, {} %>
+         </div>
+      </div>
+      <div class="row-fluid">
+         <div class="span6">
+            <%= f.label :manufacturer, I18n.t('itil.product.product_list.manufacturer') %>
+            <%= f.text_field :manufacturer %>
+         </div>
+         <div class="span6">
+            <%= f.label :status, I18n.t('itil.product.product_list.status') %>
+            <%= f.select :status, options_for_select(Itil::Product::STATUS_OPTIONS.map { |stat| [I18n.t("itil.product.status.#{stat[0].split(' ').last.downcase}"), stat[1]]}, item.status) %>
+         </div>
+       </div>
+       <div class="row-fluid">
+         <div class="span6">
+            <%= f.label :acq_mode, I18n.t("itil.product.acq_mode") %>
+            <%= f.select :acq_mode, options_for_select(Itil::Product::MODE_OPTIONS.map{ |mode| [I18n.t("itil.product.mode.#{mode[0].downcase}"), mode[1]]}, item.acq_mode) %>
+         </div>
+         <% if current_account.features_included?(:finance) %>
+         <div class="span6">
+            <%= f.label :depreciation_id, I18n.t('itil.product_type.depreciation_type') %>
+            <%= f.select :depreciation_id, "<option value=''>...</option>".html_safe + options_from_collection_for_select(current_account.cmdb_depreciations, :id, :name,item.depreciation_id) %>
+         </div>
+         <% end %>
+      </div>
+      <div class="row-fluid"><%= f.label :description, I18n.t('itil.product.description') %></div>
+      <div class="row-fluid description-form">
+         <div class="span12">
+            <%= f.text_area :description_html, :rows => 5 %>
+         </div>
+      </div>
+   </div>
+<% end %>
+
+<%= javascript_tag do %> 
+  jQuery(document).ready(function() {
+
+   var hasGlobalScope = <%= @current_user.update_ci_type? %>
+   invokeRedactor("itil_product_description_html", 'analysis');
+    <% if item.description.blank? || item.description == t("not_given") %>
+    jQuery("#itil_product_description_html").setCode("");
+    <% end %>
+    var hasCI = '<%= @has_ci %>',
+        CIval = '<%= item.ci_type_id %>',
+        submitUpdate = jQuery("#itil_product_form .new_itil_product_form"),
+        ciTypeSel; 
+        
+    //On click of the update button
+    jQuery('#itil_product_form #itil_product_submit').on('click', function(e) {
+        ciTypeSel = jQuery('#itil_product_ci_type_id option:selected');
+        e.preventDefault();
+        //If the form is valid and if the Product has assets and if the CI type is not the same as the backend value
+        if (jQuery(".new_itil_product_form").valid() && hasCI == 'true' && (CIval != ciTypeSel.val())) {
+            jQuery('#changedCIType').val(ciTypeSel.val());
+            jQuery('#changedCIType').text(ciTypeSel.text());
+            if(hasGlobalScope) {
+              jQuery('#confirm-CI-change').trigger('click');
+            } else {
+              setTimeout(function(){
+                jQuery("#update_ci").val("no");
+                submitUpdate.trigger('submit');
+              }, 400);
+            }
+        } else {
+            setTimeout(function(){
+              submitUpdate.trigger('submit');
+            }, 400);
+        }
+    });
+    //Update the product's CI type alone
+    jQuery("body").on('click','#CIChange-submitWOAssets,#CIChange-submitWithAssets', function(e) {
+        jQuery("#update_ci").val(jQuery(this).data("val"));
+        setTimeout(function(){
+          submitUpdate.trigger('submit');
+        }, 400);
+    });
+  });
+
+<% end %>
+<div id="CIChange" class="hide">
+  <p><%= t(Asset::CiTypeToAssetType.ci_type_to_asset_type("itil.product.change_CI_message")).html_safe %> '<span id='changedCIType' ></span>'?</p>
+</div>

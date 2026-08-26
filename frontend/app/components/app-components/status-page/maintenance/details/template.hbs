@@ -1,0 +1,149 @@
+{{!--
+<AppComponents::StatusPage::Maintenance::Details
+	@statusPage = {{this.statusPage}} --> status page model
+	@statusMaintenance = {{this.statusMaintenance}}--> status maintenance model
+	@isMaintenanceDetailsShown = {{this.isMaintenanceDetailsShown}}--> boolean to show/hide the modal
+	@onScheduledMaintenanceDeleted = {{this.onScheduledMaintenanceDeleted}}--> action to call when the status maintenance is deleted
+	@closeScheduleMaintenanceForm = {{this.closeScheduleMaintenanceForm}}--> action to call when the modal is closed
+/>
+ --}}
+<UiComponents::UiModal
+	@modalClassBindings="status-maintenance-details-container"
+	@toggleModal={{@isMaintenanceDetailsShown}}
+	@showSubmit={{false}}
+	@showCancel={{true}}
+	@cancelText={{t "fs.common.close"}}
+	@closeOnOutsideClick={{true}}
+	@closeAction={{@closeScheduleMaintenanceForm}}
+	@sideModalDirection="right"
+	@defaultModal={{false}}
+	data-test-id="status-maintenance-details-modal"
+	as |modal|
+>
+	<modal.header>
+		<AppComponents::StatusPage::Maintenance::Details::Header
+			@statusPage={{@statusPage}}
+			@statusMaintenance={{@statusMaintenance}}
+			@onDelete={{this.showDeleteConfirmation}}
+			@hasUpsertPermission={{this.hasUpsertPermission}}
+			@hasDeletePermission={{this.hasDeletePermission}}
+			@onEdit = {{this.onEdit}}
+			@onOpenStatusPage = {{this.onOpenStatusPage}}
+			@onEndConfirmation = {{this.showEndConfirmation}}
+			@showEndMaintenance={{this.showEndMaintenance}}
+			@canUpsertChangeStatusPageMaintenance = {{@canUpsertChangeStatusPageMaintenance}}
+			@canDeleteChangeStatusPageMaintenance = {{@canDeleteChangeStatusPageMaintenance}}
+		/>
+	</modal.header>
+	<modal.body @bodyClass="status-maintenance-details-section">
+		{{#if @statusMaintenance}}
+			<AppComponents::StatusPage::Maintenance::Details::Article
+				@statusMaintenance={{@statusMaintenance}}
+			/>
+			<div class="maintenance-duration-section mb24">
+				<div
+					class="maintenance-duration-title mb8"
+					data-test-id="maintenance-duration-title"
+				>
+					{{t "fs.status_page.schedule_maintenance.maintenance_duration"}}
+				</div>
+				<div class="maintenance-duration" data-test-id="maintenance-duration">
+					{{this.startTime}} {{t "fs.status_page.schedule_maintenance.to"}} {{this.endTime}}
+				</div>
+			</div>
+			{{#if @statusMaintenance.impactedServices.length}}
+				<AppComponents::StatusPage::ImpactedServices::PillsList
+					@impactedServices={{if
+						@statusMaintenance.impactedServices
+						@statusMaintenance.impactedServices
+					}}
+				/>
+			{{/if}}
+		{{else}}
+			<AppComponents::LoadingSpinner />
+		{{/if}}
+		<div class="status-update-title mb16 mt24" data-test-id="status-updates-title">
+			<span class="title">{{t "fs.status_page.tickets.widget.update.update_title"}}</span>
+			{{#if this.showAddUpdateLink}}
+				<button type="button" class="btn-link btn-link-icon-text" {{on "click" (fn @showUpdateForm true)}}>
+					{{svg-jar "plus-green" class="ember-svg size-16"}}
+					<span class="status-update-add-btn" data-test-id="status-update-btn">
+						{{t "fs.status_page.tickets.widget.add_update"}}
+					</span>
+				</button>
+			{{/if}}
+		</div>
+		<AppComponents::TimelineList
+			@modelName = "status-update"
+			@queryParams = {{this.queryParams}}
+			@onEmptyMsgBtnClick = {{fn @showUpdateForm true}}
+			@emptyMessage = {{html-safe (t "fs.status_page.details_page.no_update_message")}}
+			@emptyMsgImgUrl = "/a/assets/images/empty-states/empty-list.svg"
+			@emptyMsgBtnText = "fs.status_page.tickets.widget.add_update"
+			@showEmptyMsgBtn = {{this.hasUpsertPermission}}
+			@onDataReceived={{this.onUpdatesLoaded}}
+			@reloadData = {{@reloadData}}
+			@latestTimelineItemColor={{this.latestTimelineItemColor}}
+			as |option index|>
+			<AppComponents::StatusPage::Updates::Details
+				@model = {{option}}
+				@statusPage = {{@statusPage}}
+				@statusMaintenance = {{@statusMaintenance}}
+				@source = {{@maintenanceWindow}}
+				@channelId = {{this.disruptionAdapterOptions.channel_id}}
+				@channelName = {{this.disruptionAdapterOptions.channel_name}}
+				@onScheduleMaintenanceUpdateFormCreated = {{@onScheduleMaintenanceUpdateFormCreated}}
+				@onDelete = {{fn this.showDeleteUpdateConfirmation option}}
+				@index = {{index}}
+				@statusUpdateModel = {{@statusUpdateModel}}
+				@isMaintenanceUpdate = {{true}}
+				@setReloadData = {{@setReloadData}}
+				@reloadData = {{@reloadData}}
+				@hasUpsertPermission = {{this.hasUpsertPermission}}
+				@onClose = {{@closeScheduleMaintenanceUpdateForm}}
+				@hasDeletePermission={{this.hasDeletePermission}}
+			/>
+		</AppComponents::TimelineList>
+	</modal.body>
+	{{#if this.isDeleteMaintenanceConfirmationShown}}
+		<UiComponents::UiModal::CancelConfirmation
+			@title={{t "fs.status_page.schedule_maintenance.delete.title" maintenanceWindowLabel = @defaultFieldsWithCustomLabel.change_window}}
+			@message={{t "fs.status_page.incident.delete.alert_message"}}
+			@submitBtnText={{t "fs.common.delete"}}
+			@cancelAction={{this.hideDeleteConfirmation}}
+			@submitAction={{perform this.deleteStatusMaintenance}}
+		/>
+	{{/if}}
+	{{#if this.isDeleteUpdateConfirmationShown}}
+		<UiComponents::UiModal::CancelConfirmation
+			@title={{t "fs.status_page.schedule_maintenance.delete.update_delete_title"}}
+			@message={{t "fs.status_page.incident.delete.alert_message"}}
+			@submitBtnText={{t "fs.common.delete"}}
+			@cancelAction={{this.hideDeleteConfirmation}}
+			@submitAction={{perform this.deleteStatusMaintenanceUpdate}}
+		/>
+	{{/if}}
+	<modal.footer />
+	{{#if this.isEndConfirmationShown}}
+		<AppComponents::StatusPage::Maintenance::Details::EndConfirmation
+			@statusMaintenance={{this.statusMaintenance}}
+			@source = {{@maintenanceWindow}}
+			@statusPage ={{this.statusPage}}
+			@onEndConfirmationSave={{this.hideEndConfirmation}}
+			@onEndConfirmationCancel={{this.hideEndConfirmation}}
+		/>
+	{{/if}}
+</UiComponents::UiModal>
+{{#if this.showEditMaintenancePane }}
+	<AppComponents::StatusPage::Maintenance::Form
+		@maintenanceWindow={{@maintenanceWindow}}
+		@statusMaintenance ={{this.statusMaintenance}}
+		@statusPage ={{this.statusPage}}
+		@fromChangePage = {{@fromChangePage}}
+		@changeModel = {{@changeModel}}
+		@isMaintenanceDetailsShown = {{this.showEditMaintenancePane}}
+		@closeScheduleMaintenanceForm={{@closeScheduleMaintenanceForm}}
+		@defaultFieldsWithCustomLabel = {{@defaultFieldsWithCustomLabel}}
+		@onScheduleMaintenanceSaved = {{this.scheduleMaintenanceCloseOrSaveAction}}
+	/>
+{{/if}}

@@ -1,0 +1,186 @@
+<div class="flex f-justify-space-between mt10 mb10" data-test-id="dropdown-container">
+	<BasicDropdown
+		class="view-dropdown"
+		@renderInPlace={{true}} as |dropdown|>
+		<dropdown.trigger class="bold flex f-align-center cursor-pointer" data-test-id="dropdown-trigger">
+			<div class="flex f-direction-column">
+				<span class="flex selected-view" data-test-id="selected-view">
+					{{t (concat "fs.knowledge_insights.cues." this.view)}} ({{this.totalItems}})
+					{{svg-jar "chevron-down" class="dropdown-arrow"}}
+				</span>
+				<span class="helptext" data-test-id="dropdown-helptext">
+					{{t "fs.knowledge_insights.info" }}
+					<a href={{this.learnMoreLink}} target="_blank" rel="noopener noreferrer" data-test-id="learn-more-link">
+						{{t "fs.common.learn_more"}}
+					</a>
+				</span>
+			</div>
+		</dropdown.trigger>
+		<dropdown.content data-test-id="dropdown-content">
+			<ul role="menu">
+				<li class="basic-dropdown-item {{this.isAssignedActive}}" role="menuitem"
+					{{on 'click' (fn this.toggleView "assigned" dropdown)}} data-test-id="dropdown-item-assigned">
+					{{t "fs.knowledge_insights.cues.assigned" }}
+				</li>
+				<li class="basic-dropdown-item {{this.isUnassignedActive}}" role="menuitem"
+					{{on 'click' (fn this.toggleView "unassigned" dropdown)}} data-test-id="dropdown-item-unassigned">
+					{{t "fs.knowledge_insights.cues.unassigned" }}
+				</li>
+			</ul>
+		</dropdown.content>
+	</BasicDropdown>
+	{{#if this.refreshedOn}}
+		<p class="flex f-align-center refresh-timestamp" data-test-id="refresh-timestamp">
+			{{svg-jar "scheduled" class="refreshed-on-info-icon"}}
+			{{t "fs.knowledge_insights.refreshed_on" date=(moment-format this.refreshedOn 'ddd, DD MMM')}}
+		</p>
+	{{/if}}
+</div>
+
+<UiComponents::EmberTableWrapper data-test-id="ember-table-wrapper" @addLoadingClassWhen={{this.fetchInsights.isRunning}} as |tableWrapper|>
+	<tableWrapper.table
+		@class="knowledge-base-table"
+		@config={{this.moduleConfig}}
+		@canCustomizeColumns={{false}}
+		@module={{this.moduleConfig.modulePlural}}
+		@columns={{this.columns}}
+		@rows={{this.cues}}
+		@meta={{this.entity.meta}}
+		@skipBottomPagination={{true}}
+		@customRowSelectionCheckbox={{true}}
+		@renderSelectAllCheckBox={{false}}
+		@disableSelectAllCheckbox={{true}}
+		@canUpdatePerPage={{false}}
+		@tableSortType="header"
+		@rowClickCallback={{this.rowClickCallback}}
+		@isDataLoading={{this.fetchInsights.isRunning}}
+		@tableLoadingTitle={{t (concat "fs." this.modulePlural ".loading_title")}}
+		@tableTitle={{t (concat "fs." this.modulePlural ".table_title")}}
+	/>
+	<tableWrapper.defaultState @enable={{this.showEmptyState}} data-test-id="empty-state">
+		<AppComponents::EmptyState @imgUrl="/a/assets/images/empty-states/empty-cues.svg"
+			@emptyMessage={{this.emptyMessage}} />
+	</tableWrapper.defaultState>
+</UiComponents::EmberTableWrapper>
+
+{{#if (and this.hasCues (not (or this.fetchCueDetails.isRunning this.fetchInsights.isRunning)))}}
+	<div class="flex f-justify-center" data-test-id="pagination-container">
+		<UiComponents::Pagination
+			@pageBasedType={{true}}
+			@paginationClass={{"ember-pagination-new"}}
+			@page={{this.page}}
+			@showPaginationDetails={{false}}
+			@onPageChange={{this.setPageNav}}
+			@showLegend={{true}}
+			@showPageNavDropdown={{false}}
+			@perPage={{this.perPage}}
+			@count={{this.meta.total_items}}>
+		</UiComponents::Pagination>
+	</div>
+{{/if}}
+
+{{#if this.toggleCueDetailsModal}}
+	<UiComponents::UiModal 
+		data-test-id="cue-details-modal"
+		@toggleModal={{this.toggleCueDetailsModal}}
+		@defaultModal={{false}}
+		@modalTitle={{this.selectedMode.switchToMode.title}}
+		@modalClassBindings="cue-details-modal"
+		@showSubmit={{false}}
+		@cancelText={{t "fs.common.cancel" }}
+		@closeOnOutsideClick={{true}}
+		@closeOnEscape={{true}}
+		@closeAction={{this.closeDetailsCallback}}
+		@sideModalDirection="right" as |modal|>
+		<modal.header>
+			<div class="flex f-justify-space-between">
+				<span data-test-id="selected-cue-text" class="title">{{this.selectedCueDetails.summary_text}}</span>
+				<div class="flex f-justify-space-between">
+					{{#if (eq this.view this.views.ASSIGNED)}}
+						<div class="flex f-align-center assigned-info">
+							<AppComponents::AvatarUser
+								@size='small'
+								@name={{this.selectedCueDetails.responder_name}}
+							/>
+							<span class="responder-name">{{this.selectedCueDetails.responder_name}}</span>
+							<div class="divider"></div>
+							<LinkTo @route="tickets.show.index" @model="{{this.selectedCueDetails.ticket_display_id}}" class="btn-link" target="_blank">
+								#{{this.selectedCueDetails.human_display_id}}
+							</LinkTo>
+						</div>
+					{{else}}
+						<button type="button" class="btn flex f-justify-center assign-agent-btn" {{on "click" this.openAssignAgent}}>
+							<span class="flex f-align-center assign-to-agent">
+								{{svg-jar "assign-agent" class="ember-svg size-20 mr4"}}
+								{{t 'fs.knowledge_insights.assign_to_agent'}}
+							</span>
+						</button>
+					{{/if}}
+					<div class="flex">
+						<button id="cue-upvote" data-test-id="cue-upvote" type="button" class="feedback-btn helpful {{if (eq this.selectedCueDetails.feedback.is_helpful true) "selected"}} {{if (eq this.view "assigned") "disable"}}" {{on 'click' (fn this.updownVote "up")}}>
+							{{svg-jar "upvote" class="upvote"}}
+							<EmberTooltip @targetId="cue-upvote">{{ t "fs.solutions.article.helpful" }}</EmberTooltip>
+						</button>
+						<button id="cue-downvote" data-test-id="cue-downvote" type="button" class="feedback-btn not-helpful {{if (eq this.selectedCueDetails.feedback.is_helpful false) "selected"}} {{if (eq this.view "assigned") "disable"}}" {{on 'click' (fn this.updownVote "down")}}>
+							{{svg-jar "downvote" class="downvote"}}
+							<EmberTooltip @targetId="cue-downvote">{{ t "fs.solutions.article.not_helpful" }}</EmberTooltip>
+						</button>
+					</div>
+				</div>
+			</div>
+		</modal.header>
+		<modal.body>
+			{{#if this.fetchCueDetails.isRunning}}
+				<AppComponents::LoadingSpinner />
+			{{else}}
+				<div class="flex f-direction-column modal-body">
+					<span class="info">
+						{{this.description}}
+					</span>
+					<p>{{this.selectedCueDetails.mentions_count}} {{t 'fs.knowledge_insights.mentions_details' }}</p>
+					<UiComponents::Tabs @tabClass="tab-list" @activeTabIndex="0" as |tabComponent|>
+						<tabComponent.pane @elementId="0" @title="Sample tickets">
+							<div class="flex f-direction-column">
+								{{#each this.selectedCueDetails.tickets.details as |item|}}
+									<div class="flex list-item">
+										<LinkTo @route="tickets.show.index" @model={{item.ticket_display_id}} target="_blank">{{item.subject}}</LinkTo>
+										{{concat "#" item.human_display_id}}
+									</div>
+								{{/each}}
+							</div>
+						</tabComponent.pane>
+					</UiComponents::Tabs>
+				</div>
+			{{/if}}
+		</modal.body>
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.cueHelpfulModal}}
+	<UiComponents::UiModal 
+		data-test-id="cue-helpful-modal"
+		@toggleModal={{this.cueHelpfulModal}}
+		@closeOnOutsideClick={{true}}
+		@closeOnEscape={{true}}
+		@closeAction={{this.closeFeedbackCallback}}
+		@showCancel={{false}}
+		@hasOverlay={{false}}
+		@modalClassBindings="cue-helpful-modal"
+		@modalTitle={{t "fs.solutions.insights.cues.cue_helpful.status" }}
+		@submitButtonClassBindings="btn"
+		@submitText={{t "fs.form.button.submit" }}
+		@submitAction={{this.cueHelpful}}
+		@confirmModal={{true}}>
+		<div class="comments">{{t "fs.solutions.insights.cues.cue_helpful.comments" }}</div>
+		<Textarea id="cue-feedback" @value={{this.feedbackMessage}} class="feedback" />
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.showAssignToAgent}}
+	<ModuleSolutions::Insights::KnowledgeCues::Cue::ResolveCue
+		@modalOptions={{this.assignToAgentModalProperties}}
+		@onAssignSuccessful={{this.setAssignedView}}
+		@cueModel={{this.cueModel}}
+		@cue={{this.selectedCueDetails}}
+	/>
+{{/if}}

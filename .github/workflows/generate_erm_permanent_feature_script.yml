@@ -1,0 +1,152 @@
+
+# ==========================================================================================================================================
+# ERM Permanent Features Auto-Migration Generator
+# ==========================================================================================================================================
+#
+# Automatically generates pre-migration files for new permanent ERM 
+# features which is already available in any one of the account modes.
+#
+# PROCESS:
+#   1. Triggers on PR changes to config/erm.yml or config/erm/**.yml
+#   2. Merges prestaging branch for baseline comparison
+#   3. Detects new permanent features (which are available in one of the account modes) with 'account_type: all' and generates migrations
+#   4. Commits all migration files and schema.rb in single atomic commit
+#
+# GENERATED/UPDATED FILES: db/migrate/{version}_add_{feature_name}_to_erm_cache.rb, db/schema.rb
+# DEPENDENCIES: scripts/erm_permanent_feature_processor.rb, lib/account_features.rb, config/erm.yml, config/erm/**.yml
+# ==========================================================================================================================================
+
+name: CI
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+    paths:
+      - 'config/erm.yml'
+      - 'config/erm/**.yml'
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  process_erm_permanent_features:
+    name: 'Generate migrations for ERM permanent features'
+    runs-on: [fs-shared]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+
+      - name: Fetch latest base branch
+        run: |
+          git fetch origin ${{ github.base_ref }}
+
+      - name: Merge base branch into local branch
+        run: |
+          git config user.name "freshservice-runway"
+          git config user.email "freshservice-runway@freshworks.com"
+          
+          echo "🔍 Finding common base commit with ${{ github.base_ref }}..."
+          BASE_COMMIT=$(git merge-base ${{ github.head_ref }} origin/${{ github.base_ref }})
+          if [ -z "$BASE_COMMIT" ]; then
+              echo "❌ No common base commit found. Merge manually."
+              echo "early_exit=true" >> $GITHUB_ENV
+              echo "early_exit_reason=Missing base commit" >> $GITHUB_ENV
+              exit 1
+          fi
+          
+          echo "🔄 Merging ${{ github.base_ref }} into current branch..."
+          if git merge --no-commit --no-ff origin/${{ github.base_ref }}; then
+              echo "✅ Merge successful. No conflicts detected."
+          else
+              echo "❌ Merge conflict detected!"
+              git merge --abort
+              git reset --hard
+              echo "early_exit=true" >> $GITHUB_ENV
+              echo "early_exit_reason=Merge conflict detected" >> $GITHUB_ENV
+              exit 1
+          fi
+          
+          echo "✅ Merge completed successfully!"
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4.2'
+
+      - name: Process ERM permanent features
+        run: |
+          if ruby scripts/erm_permanent_feature_processor.rb; then
+            echo "ERM permanent features processed successfully"
+          else
+            echo "Error processing ERM permanent features"
+            echo "Error processing ERM permanent features" >> $GITHUB_STEP_SUMMARY
+            echo "Mandatory Check. Can't be bypassed. Kindly check with Merin Jose(merin.jose@freshworks.com) / Seetharaman Chandramouli(seetharaman.chandramouli@freshworks.com)" >> $GITHUB_STEP_SUMMARY
+            echo "Confluence Link: (https://confluence.freshworks.com/pages/viewpage.action?pageId=557027038)" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
+      - name: Process migration files
+        id: process_migrations
+        run: |
+          # Find only new migration files for ERM permanent features
+          migration_files=$(git ls-files --others --exclude-standard db/migrate/*_add_*_to_erm_cache.rb 2>/dev/null || true)
+          
+          if [ -z "$migration_files" ]; then
+            echo "No new migration files found"
+            echo "has_migrations=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          echo "has_migrations=true" >> $GITHUB_OUTPUT
+          
+          # Convert migration files to a properly formatted string for GitHub output
+          migration_files_encoded=$(echo "$migration_files" | tr ' ' '\n' | paste -sd ',' -)
+          echo "migration_files=$migration_files_encoded" >> $GITHUB_OUTPUT
+        
+          echo "Found migration files for ERM permanent features"
+
+      - name: Commit and push changes
+        if: steps.process_migrations.outputs.has_migrations == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          
+          git config user.name "freshservice-runway"
+          git config user.email "freshservice-runway@freshworks.com"
+          
+          migration_files_encoded="${{ steps.process_migrations.outputs.migration_files }}"
+          
+          # Convert comma-separated migration files back to space-separated for processing
+          migration_files=$(echo "$migration_files_encoded" | tr ',' ' ')
+          
+          # Stage all migration files and schema.rb
+          for migration_file in $migration_files; do
+            if [ -f "$migration_file" ]; then
+              git add "$migration_file"
+            fi
+          done
+          
+          if [ -f "db/schema.rb" ]; then
+            git add db/schema.rb
+          fi
+          
+          # Create commit with message
+          migration_list=$(echo "$migration_files" | tr ' ' '\n' | sed 's/^/- /')
+          git commit -m "Generate migrations for ERM permanent features" \
+                     -m "" \
+                     -m "Generated migration files:" \
+                     -m "$migration_list" \
+                     -m "" \
+                     -m "Updated schema.rb version"
+          
+          echo "Pushing changes to branch"
+          git push origin ${{ github.head_ref }}

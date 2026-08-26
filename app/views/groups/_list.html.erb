@@ -1,0 +1,200 @@
+<% if(@groups.blank?) %>
+   <%= content_tag(:div, t('itil.agent_groups.index.no_data'), :class => "no-row")%>
+<% else %>
+<table class="table table-striped">
+  <% onb_groups = onboarding_groups %>
+  <% @groups.each do |group| %>
+    <% is_restricted_group = current_account.secret_groups_enabled? && group.restricted %>
+    <% is_approval_required_group = group.approval_required %>
+    <% admin_approval = nil %>
+    <%  if is_approval_required_group
+          admin_approval = group.approval_module_mappings.admin_actions.requested.first
+        end 
+    %>
+    <tr data-id="<%= group.id %>">
+      <td>
+        <% groups_url = resource_locator('agent_group', :edit,  id: group.id ) %>
+        <%= link_to(CGI.unescapeHTML(group.name), groups_url, :class => "item_info",:data => { :pjax=> "#body-container"}) %>
+        <% if is_restricted_group %>
+          <div class="restricted-group"><%= t("js_translations.restricted_group") %></div>
+        <% end %>
+        <div class="muted"><%= group.description ? CGI.unescapeHTML(group.description) : '' %></div>
+      </td>
+      <td class="text-right">
+        <%= link_to t('edit'), groups_url, :class => "btn btn-mini", :data => {:pjax=> "#body-container"} if current_user.privilege?(:manage_agents, options: { ignore_if_splitup_disabled: true }) %>
+        <%  confirmation_text = (onb_groups["agent"].include?(group.id) ? 'itil.requester_groups.onboarding_grp_delete': 'itil.requester_groups.delete_info' ) %>
+        <% if current_user.privilege?(:delete_agent, options: { ignore_if_splitup_disabled: true }) %>
+          <span <%if is_approval_required_group && admin_approval.present? %> class="tooltip"  data-original-title="<div class='awaiting-approval-tooltip'><span class='awaiting-approval-tooltip-text'><%= t("js_translations.awaiting_#{admin_approval.action_type}_approval_tooltip") %></span></div>"  data-html="true" <% end %>>
+            <span class="delete-group icon-trash <%= 'disabled' if is_approval_required_group && admin_approval.present? %>" data-id="<%= group.id %>" data-group-name="<%= group.name %>" data-onboard-group="<%= onb_groups["agent"].include?(group.id) %>" data-restricted-group="<%= is_restricted_group %>" data-approval-required-group= "<%= is_approval_required_group %>" <%if is_approval_required_group %>data-group-ticket-count = "<%= group.tickets.count%>"<%end%> data-ocs="<%= group.ocs_schedule_id.present? && current_account.features_included?(:oncall_scheduling) %>"></span>
+          </span>
+        <% end %>
+      </td>
+    </tr>
+  <% end %>
+</table>
+<% end %>
+
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+<a  id="group-delete-confirm"
+    class="hide"
+    data-backdrop="static"
+    data-target="#group-delete-confirm-modal"
+    data-submit-class="btn btn-danger",
+    data-close-label="<%= t("cancel") %>"
+    data-width="512px"
+    data-classes="modal-medium"
+    data-title="<%= t("itil.requester_groups.delete_group") %>"
+    rel="freshdialog">
+</a>
+<div id="group-delete-confirm-modal" class="hide" >
+  <div id="group-delete-info">
+    <p class="normal-group hide">
+      <%= t("itil.requester_groups.delete_info") %>
+    </p>
+    <p class="ocs-group hide">
+      <%= t("group.ocs_group_remove") %>
+    </p>
+    <p class="e-onboard-group hide">
+      <%= t("itil.requester_groups.onboarding_grp_delete") %>
+    </p>
+    <ul id="combined-warnings" class="hide">
+      <li class="restricted-group hide">
+        <%= t("itil.requester_groups.restricted_group_delete") %>
+      </li>
+      <li class="onboard-restricted hide">
+        <%= t("itil.requester_groups.restricted_onboarding_group") %>
+      </li>
+      <li class="ocs-group-combined hide">
+        <%= t("group.ocs_group_remove") %>
+      </li>
+    </ul>
+    <ul id="approval-required-combined-warnings" class="hide">
+      <li>
+        <div class="banner-content fs-banner warning" id="delete-rest-group-warning"></div>
+      </li>
+      <div id="approval-required-warnings">
+        <li>
+          <%= t("itil.requester_groups.delete_approval_required_group_info") %>
+        </li>
+        <li class="onboard-restricted hide">
+          <%= t("itil.requester_groups.restricted_onboarding_group") %>
+        </li>
+        <li class="ocs-group-combined hide">
+          <%= t("group.ocs_group_remove") %>
+        </li>
+      </div>
+    </ul>
+    <% if current_account.ws_data_migration? %>
+      <p class="migration-tool-impact-info hide">
+        <%= t("group.delete_group_migration_tool_impact_v2") %>
+      </p>
+	  <div id="migration-tool-impact-shimmer" class="shimmer-loader">
+	  	<div class="shimmer-row"></div>
+	  	<div class="shimmer-row"></div>
+	  </div>
+    <% end %>
+  </div>
+</div>
+
+<%= javascript_tag do %>
+var groupData, $confirmModal, $combinedWarnings, groupId, $combinedApprovalWarnings;
+
+jQuery("#agent-group-list .delete-group").off('click').on('click', function(e) {
+    groupData = jQuery(this).data();
+    $confirmModal = jQuery("#group-delete-confirm-modal");
+    $combinedWarnings = jQuery("#combined-warnings");
+    $combinedApprovalWarnings = jQuery("#approval-required-warnings");
+
+	if(<%= current_account.ws_data_migration? %>) {
+		jQuery('.migration-tool-impact-info').addClass('hide');
+		jQuery('#migration-tool-impact-shimmer').addClass('hide');
+		if(!<%= msp_enabled? %>) {
+			jQuery('.migration-tool-impact-info').addClass('hide');
+			jQuery('#group-delete-confirm-modal-submit').attr('disabled', true);
+			jQuery('#migration-tool-impact-shimmer').removeClass('hide');
+			privateApiAjax({
+				url: API_V2_PATH + '/data-migration-mappings?agent_group_id=' + groupData.id,
+				type: 'GET',
+				dataType: 'json',
+				contentType: 'application/json',
+				success: function(response) {
+					if(response.data_migration_mappings.length > 0) {
+						jQuery('.migration-tool-impact-info').removeClass('hide');
+					}	
+				},
+				complete: function() {
+					jQuery('#group-delete-confirm-modal-submit').attr('disabled', false);
+					jQuery('#migration-tool-impact-shimmer').addClass('hide');
+				}
+			});
+		}
+		
+	}
+
+    if(groupData.restrictedGroup && !groupData.approvalRequiredGroup) {
+      $confirmModal.find(".normal-group, .e-onboard-group, #approval-required-combined-warnings, .ocs-group").addClass("hide");
+      $confirmModal.find("#combined-warnings, .restricted-group").removeClass("hide");
+      $confirmModal.find(".onboard-restricted").toggleClass("hide", !groupData.onboardGroup);
+      $confirmModal.find(".ocs-group-combined").toggleClass("hide", !groupData.ocs);
+      $combinedWarnings.toggleClass("restricted-onboard-group", (groupData.onboardGroup || groupData.ocs));
+    } else if(groupData.approvalRequiredGroup){
+      $confirmModal.find(".normal-group, .e-onboard-group, #combined-warnings, .ocs-group").addClass("hide");
+      $confirmModal.find("#approval-required-combined-warnings").removeClass("hide");
+      jQuery("#delete-rest-group-warning").html(
+        I18n.t('js_translations.deactivation.rest_group_delete_warning', { count: groupData.groupTicketCount })
+      );
+      $confirmModal.find(".onboard-restricted").toggleClass("hide", !groupData.onboardGroup);
+      $confirmModal.find(".ocs-group-combined").toggleClass("hide", !groupData.ocs);
+      $combinedApprovalWarnings.toggleClass("restricted-onboard-group", (groupData.onboardGroup || groupData.ocs));
+    } else if(groupData.onboardGroup) {
+      $confirmModal.find(".normal-group, #combined-warnings, #approval-required-combined-warnings, .ocs-group").addClass("hide");
+      $confirmModal.find(".e-onboard-group").removeClass("hide");
+      if(groupData.ocs) {
+        $confirmModal.find(".ocs-group").removeClass("hide");
+      }
+    }else {
+      $confirmModal.find(".e-onboard-group, #combined-warnings, #approval-required-combined-warnings").addClass("hide");
+      $confirmModal.find(".normal-group").removeClass("hide");
+      if(groupData.ocs) {
+        $confirmModal.find(".ocs-group").removeClass("hide");
+      }
+    }
+
+    jQuery("#group-delete-confirm").click();
+    deleteGroupModalSubmitLabel = groupData.approvalRequiredGroup ? I18n.t("js_translations.proceed")  : I18n.t("js_translations.delete")
+    jQuery("#group-delete-confirm-modal-submit").text(deleteGroupModalSubmitLabel); 
+});
+
+jQuery(document).on("click.agent_group_list", "#group-delete-confirm-modal-submit", function() {
+    groupId = groupData.id;
+    var adminAgentGroupsUrl = '/admin/agent_groups/'+groupId;
+    groupContainer = jQuery("tr[data-id="+"'"+groupId+"']")
+    jQuery("#group-delete-confirm-modal").modal("hide");
+    jQuery.ajax({
+      url: '/ws/<%= Workspace.current.try(:display_id) %>'+adminAgentGroupsUrl,
+      type: 'POST',
+      data: {
+        '_method':'delete'
+      },
+      success: function(){
+        if(groupData.approvalRequiredGroup){
+         groupContainer.find(".delete-group").addClass('disabled')
+         ItilUtil.showToastr(I18n.t('js_translations.approval_required_group_delete', {'group_name': groupData.groupName}),"success");
+
+         groupContainer.find('.delete-group').parent().attr({
+         'title': '<div class="awaiting-approval-tooltip"><span class="awaiting-approval-tooltip-text">'+I18n.t("js_translations.awaiting_delete_restricted_group_approval_tooltip")+'</span></div>',
+         'data-html': 'true', class: 'tooltip'});
+        }
+        else
+        { 
+          groupContainer.remove();
+          ItilUtil.showToastr("<%= t('itil.requester_groups.group_deleted') %>","success");
+        }
+      }
+    });
+});
+
+jQuery(document).on("pjax:start.agent_group_list", function() {
+    jQuery(document).off(".agent_group_list");
+});
+<% end %>

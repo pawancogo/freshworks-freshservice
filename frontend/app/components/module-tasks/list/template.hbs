@@ -1,0 +1,259 @@
+{{page-title (t "fs.modules.tasks")}}
+
+<AppLayout::PageWrapper
+	{{did-update (fn this.onViewChange @modelParams.view) @modelParams.view}}
+	class="module-tasks new-layout" as |section|>
+
+	<section.content class={{if this.showSidebar "page-content-with-sidebar"}}>
+
+		{{#if (and (not this.tasksService.isViewLoading) @modelView)}}
+			<UiComponents::CommonModule::ViewList
+				@config               = {{this.moduleConfig}}
+				@callback             = {{this.listPageCallback}}
+				@modelParams          = {{@modelParams}}
+				@selectedView         = {{@modelView}}
+				@dataLoaded           = {{not this.isDataLoading}}
+				@saveSkippedViews     = {{this.saveSkippedViews}}
+				@filtersListLoaded    = {{this.filtersListLoaded}}
+				@filtersListCallback  = {{this.filtersListCallback}}
+				@resetViewQueryParams = {{@resetViewQueryParams}} as |data|>
+				{{#if (and @modelView (not this.isAgentsGroupsFetchPending))}}
+					<UiComponents::CommonModule::ViewActions
+						@config              = {{this.moduleConfig}}
+						@callback            = {{this.listPageCallback}}
+						@modelParams         = {{@modelParams}}
+						@selectedView        = {{@modelView}}
+						@skipWorkspaceCheck = {{true}}
+						@saveSkippedViews    = {{this.saveSkippedViews}}
+						@moduleViews         = {{data.moduleViews}}
+						@updateViews         = {{data.updateViews}}
+						@updateEditableViews = {{data.updateEditableViews}}
+						@resetViewQueryParams= {{@resetViewQueryParams}}
+						@workspaceId         = {{this.currentWorkspaceId}}
+						@workspaceChoices    = {{this.workspaceChoices}} />
+				{{/if}}
+			</UiComponents::CommonModule::ViewList>
+		{{/if}}
+
+		{{#if this.isInitDataLoading }}
+			<UiComponents::Shimmer @type="table" @isLoading={{this.isInitDataLoading}} />
+		{{else}}
+			<div class="tickets-table-wrapper entity-table-wrapper">
+				<UiComponents::EmberTableWrapper @addLoadingClassWhen = {{this.isDataLoading}} as |tableWrapper|>
+					<tableWrapper.bulkActionsToolbar @enable={{this.canPerformBulkActions}} as |selectedRows resetSelectionCallback|>
+
+						{{!--  1. Assign To --}}
+
+						<UiComponents::AssignTo
+							@assignToButton               = {{true}}
+							@skipPrivilegeCheck           = {{true}}
+							@selectedRows                 = {{selectedRows}}
+							@resetSelectionCallback       = {{resetSelectionCallback}}
+							@highlightedRow               = {{this.highlightedRow}}
+							@agentKey                     = {{this.agentKey}}
+							@options                      = {{hash canEdit=true module=this.module}}
+							@onBulkAssignSuccessCallback  = {{this.onBulkAssignSuccessCallback}}
+							@modulePlural                 = {{this.modulePlural}}
+							@showUpdateMultipleUrl        = {{true}}
+							@workspaceIds                 = {{if (has-temp-feature "msp_ws_multi_select") this.workspaceIdsInFilter}}
+						/>
+
+						{{#if (gt selectedRows.length 0) }}
+							{{!--  2. Mark as complete --}}
+
+							<ModuleTasks::List::BulkActions::MarkAsComplete
+								@selectedRows                 =	{{selectedRows}}
+								@resetSelectionCallback       = {{resetSelectionCallback}}
+								@onBulkActionSuccessCallback  = {{this.onBulkActionSuccessCallback}}
+							/>
+
+							{{!--  3. Delete--}}
+							<ModuleTasks::List::BulkActions::Delete
+								@selectedRows                      = {{selectedRows}}
+								@resetSelectionCallback            = {{resetSelectionCallback}}
+								@onSuccessCallback                 = {{perform this.fetchModelContent}}
+								@highlightedRow                    = {{this.highlightedRow}}
+								@module                            = {{this.module}}
+								@modulePlural                      = {{this.modulePlural}}
+								@updateModalData                   = {{this.updateFromModalCallback}}
+								@openFailureModal				   = {{this.openBulkFailedTasksModal}}
+							/>
+
+							{{!-- Bulk Update --}}
+							{{#if this.filteredFieldsLoading}}
+								<UiComponents::Shimmer @type="single-line"/>
+							{{else}}
+								<button data-test-id="bulk-update" type="button" class="btn" onclick={{this.showBulkActionModal}}>
+									{{t "fs.common.bulk_update"}}
+								</button>
+							{{/if}}
+							{{#if this.bulkActionsModal}}
+								<UiComponents::BulkActions::Form
+									@url                            = {{this.moduleConfig.urls.bulkUpdate}}
+									@allowBulkUpdate                = {{this.moduleConfig.allowBulkUpdate}}
+									@module                         = {{this.module}}
+									@modulePlural                   = {{this.modulePlural}}
+									@moduleCustomFields             = {{this.moduleCustomFields}}
+									@skipCFRemovalForCustomFields   = {{true}}
+									@excludeNullInRequest           = {{true}}
+									@modalClassBindings 						= "task-list-bulk-update-modal"
+									@agentKey                       = {{this.agentKey}}
+									@idKey                          = "id"
+									@moduleErrorStringPath          = "fs.tasks.bulk_actions.error_codes"
+									@failedEntities                 = {{this.openBulkFailedTasksModal}}
+									@openDetailsPage                = {{this.openTaskDetailsView}}
+									@selectedRows                   = {{selectedRows}}
+									@bulkActionFields               = {{this.bulkActionFields}}
+									@toggleModal                    = {{this.bulkActionsModal}}
+									@hideReply                      = {{true}}
+									@updateModal                    = {{this.updateFromModalCallback}}
+									@onBulkActionSuccessCallback    = {{perform this.fetchModelContent}}
+									@selectedView                   = {{@modelView}}
+									@workspaceIds                   = {{this.workspaceIdsInFilter}}
+								/>
+							{{/if}}
+
+						{{/if}}
+					</tableWrapper.bulkActionsToolbar>
+
+					{{!-- TABLE BODY SECTION --}}
+					<tableWrapper.table
+						@class                    = "tasks-list-table"
+						@columnCustomizerClass    = "tasks-column-customizer"
+						@sortBy                   = {{this.sortBy}}
+						@sortDirection            = {{this.dir}}
+						@sortPaginate             = {{this.sortPaginate}}
+						@tableSortType            = "header"
+						@config                   = {{this.moduleConfig}}
+						@module                   = {{this.module}}
+						@columns                  = {{this.columns}}
+						@rows                     = {{this.model}}
+						@meta                     = {{this.meta}}
+						@setPageNav               = {{this.setPageNav}}
+						@perPageRecords           = {{this.perPage}}
+						@page                     =	{{this.page}}
+						@headers                  = {{this.headers}}
+						@isRowEditable            = {{true}}
+						@columnCustomizerCallback = {{this.columnCustomizerCallback}}
+						@rowClickCallback         = {{this.rowClickCallback}}
+						@isDataLoading            = {{this.isInitDataLoading}}
+						@onHeaderColumnResize     = {{this.onHeaderColumnsResize}}
+						@shortcutsHandler         = {{this.keyboardShortcutHandler}}
+						@enableDragDropFreezeColumns  = {{this.enableDragDropFreezeColumns}}
+						@tableLoadingTitle            = {{t (concat "fs." this.modulePlural ".loading_title")}}
+						@tableTitle                   = {{t (concat "fs." this.modulePlural ".table_title")}}
+						@noRowSelectable              = {{true}}
+						@canUpdatePerPage             = {{false}}
+						@enableResize                 = {{true}}
+						@isComponentDataLoading		  	= {{this.isComponentDataLoading}}
+						@renderSelectAllCheckBox      = {{this.canPerformBulkActions}}
+						@customRowSelectionCheckbox   = {{true}}
+					/>
+
+					{{!-- TABLE DEFAULT/EMPTY STATE SECTION --}}
+					<tableWrapper.defaultState @enable={{this.showTableDefaultState}}>
+						<img alt="" src="/a/assets/images/empty-states/empty-tickets.svg">
+						<p class="empty-state-msg">
+							{{t "fs.tickets.default.no_tickets_in_view"}}
+						</p>
+					</tableWrapper.defaultState>
+
+				</UiComponents::EmberTableWrapper>
+
+				{{#if this.bulkActionFailedTasksModal}}
+					<ModuleTasks::List::BulkActions::FailedItems
+						@bulkFailedItems      = {{this.bulkFailedItemsInfo}}
+						@toggleModal          = {{this.bulkActionFailedTasksModal}}
+						@bulkSelectedItems    = {{this.bulkSelectedItems}}
+						@closeAction    	  = {{this.closeFailedItemsModal}}
+						@modalTitle		  	  = {{this.failedItemsModalTitle}}
+					/>
+				{{/if}}
+
+				{{#if this.openTaskDetailsModal}}
+					<UiComponents::CommonModule::Tabs::Tasks::Modal
+						@moduleName={{this.moduleName}}
+						@currentTask={{this.modalTask}}
+						@modalAction={{this.modalAction}}
+						@callback={{this.onTaskModalClosed}}
+						@parentModel = {{this.parentModel}}
+						@listInstance = {{this}}
+						@taskList={{this.model}}
+						@taskListView={{true}}
+						@taskIndex={{this.modalTaskIndex}}
+						@updateModalTaskIndex={{this.updateModalTaskIndex}}
+						@includeTaskable={{true}}
+						@hidePagination={{this.hidePagination}}
+					/>
+				{{/if}}
+
+				{{!-- Placing the beacon after main content load --}}
+				<InteractivityBeacon />
+			</div>
+		{{/if}}
+
+		{{!--
+			Filter toggle button is placed here, after the table, as per tab order,
+			though this is visually placed inside the table options toolbar (via css)
+		--}}
+		{{#unless this.isInitDataLoading}}
+			<UiComponents::TippyTooltip @text={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}>
+				<button
+					id="view-query-form-trigger"
+					type="button"
+					aria-label={{t (concat "fs.common.module_views." (if this.showSidebar "hide_view_query_form" "show_view_query_form"))}}
+					class="btn btn-icon {{if this.showSidebar "active" }}"
+					{{on "click" this.toggleSidebar}}
+					{{did-insert this.onFilterToggleInsert}}>
+					{{svg-jar "filter-icon" class="ember-svg size-16"}}
+				</button>
+			</UiComponents::TippyTooltip>
+		{{/unless}}
+
+	</section.content>
+
+	{{#if this.showSidebar}}
+		<section.sidebar>
+			{{#if (and (not this.tasksService.isViewLoading) this.selectedView (not this.isAgentsGroupsFetchPending) this.fetchAllTaskableFields.lastPerformed.isFinished)}}
+				<div {{did-insert (perform this.loadFormSchema)}}>
+					{{#if this.loadedFormSchema}}
+						<UiComponents::CommonModule::ViewQueryForm
+							@formType					= {{this.modulePlural}}
+							@config						= {{this.moduleConfig}}
+							@callback			 		= {{this.viewQueryFormCallback}}
+							@modelParams				= {{@modelParams}}
+							@selectedView				= {{this.selectedView}}
+							@customFilteredFieldNames	= {{this.filteredFields}}
+							@customFormSchema 			= {{this.formSchema}}
+							@skipWsModuleFetchFields 	= {{true}}
+							@triggerFormSchemaRefresh	= {{this.triggerFormSchemaRefresh}}
+							@onFieldChange 	={{this.onFieldChange}}
+							@updateModelInNextRunLoop = {{true}}
+							@statusChoices = {{this.statusChoices}}
+						as |viewForm|>
+							<viewForm.header>
+								<FormFields::PowerSelectField
+									@label				= {{this.taskType.label}}
+									@propertyName		= {{this.taskType.name}}
+									@object				= {{this.taskTypeData}}
+									@onFieldChange  	= {{this.onTaskableUpdate}}
+									@optionLabelPath	= "value"
+									@optionValuePath	= "id"
+									@options			= {{this.taskType.choices}}
+									@renderInPlace		= {{true}}
+									@hintFieldName		= {{this.taskType.name}}
+									@hint				= {{this.taskHint}}
+									@fieldClasses       = "form-field task-type"
+									@fieldNameToHintComponentMap={{this.moduleConfig.fieldNameToHintComponentMap}} />
+							</viewForm.header>
+						</UiComponents::CommonModule::ViewQueryForm>
+					{{else}}
+						<UiComponents::Shimmer @count={{8}} @colorType="dark" />
+					{{/if}}
+				</div>
+			{{else}}
+				<UiComponents::Shimmer @count={{8}} @colorType="dark" />
+			{{/if}}
+		</section.sidebar>
+	{{/if}}
+</AppLayout::PageWrapper>

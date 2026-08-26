@@ -1,0 +1,63 @@
+<%= javascript_tag do %>
+	jQuery(document).ready(function(){
+		var workspace_id, type;
+		var tagScope = '<%= defined?(scope) ? scope : '#template_data_tags, #helpdesk_tags,#tags_name, #user_tag_names' %>';
+		<% if (defined?(templates) &&  templates ) ||  (defined?(create_tag)) %>
+			<% if tag_item %>
+				var tag_values = "<%= escape_javascript(tag_item) %>".split(",");
+			<% else %>
+				var tag_values = [];
+			<% end %>
+		<% else %>
+			var tag_values= "<%= get_tag_values(tag_item) %>".split(",");
+		<% end %>
+		<% if (defined?(item) && item) %>
+			type = "<%= item.is_a?(User) ? 'User' : 'Helpdesk::Ticket' %>";
+			workspace_id = <%= item.is_a?(User) || !(item.try(:workspace_id)) ? Workspace::GLOBAL_WORKSPACE_DISPLAY_ID : item.workspace_id %>;
+		<% end %>
+		var create_tag = <%= defined?(create_tag) ? create_tag : true%>;
+		setTicketTags(tag_values, create_tag, tagScope, workspace_id, type);
+	});
+
+	function setTicketTags(tag_values, create_tag, tagScope, item_workspace_id, type) {
+		if (tag_values == null)
+			return;
+		var hash_val = [];
+		tag_values.each(function(item, i){ hash_val.push({ id: item, text: item }); });
+	  	var options = {
+	    	multiple: true,
+	    	data: hash_val,
+	    	quietMillis: 500,
+	    	ajax: { 
+	    	  	url: '/search/autocomplete/tags',
+	    		dataType: 'json',
+	    	  	data: function (term) {
+	    	    	return { q: term, workspace_id: item_workspace_id, taggable_type: type };
+	    		},
+	      		results: function (data) {
+	        		var results = [];
+	        		jQuery.each(data.results, function(i, item){
+	        			var result = unescapeHtml(item.value);
+	        			results.push({ id: result, text: result });
+	        		});
+	      			return { results: results }
+	     		}
+	    	},
+	    	initSelection : function (element, callback) {
+	    		callback(hash_val);
+	    	}
+	    	
+	  	}
+	  	if (create_tag)
+	  	{
+	  		options.createSearchChoice = function(term, data) {
+	    		//Check if not already existing & then return
+	    		if (jQuery(data).filter(function() {
+	    		    return this.text.localeCompare(term)===0; }).length===0
+	      		)
+	      		return { id: term, text: term };
+	    	}
+	  	}
+	  	jQuery(tagScope).select2(options);
+	}
+<%end%>

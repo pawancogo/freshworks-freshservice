@@ -1,0 +1,722 @@
+<%= render partial: "admin/workflows/paginated/hbs_helpers" %>
+
+<script type="text/javascript">
+  jQuery(document).ready(function(){
+    var container = jQuery('.workflow-list-wrapper');
+    container.off('.workflowList');
+
+    var listTitleMap = {}, wfSettings;
+    var elements = {
+      executionLogsLink: jQuery('#execution_logs'),
+      listTitle: container.find('.title'),
+      main: container.find('main'),
+      moduleLinks: container.find('.modules li'),
+      typeLinks: container.find('.types li'),
+      trashLink: container.find('.trash-view').closest('li'),
+      tabContent: container.find('.tab-content'),
+      renderBtn: container.find('.reorder-btn'),
+      newWorkflowBtn: jQuery('#new-workflow'),
+
+      <% if show_ws_tab %>
+        workspaceTab: container.find('.workspace-tabs'),
+        globalworkspaceLink: container.find('.global-ws-link').closest('li'),
+        localworkspaceLink: container.find('.local-ws-link').closest('li'),
+      <% end %>
+    };
+
+    handleTabChange = function() {
+      page = 1;
+      jQuery('.pagination-container, .pager-container').html('');
+      jQuery('.actions-container').removeClass('filter-applied');
+      filterData = {};
+      draftData = {};
+      jQuery('.search-workflow').val('').trigger('change')
+        .next('.search-clear').addClass('hide');
+      elements.renderBtn.addClass('hide');
+      jQuery('.actions-container').attr('data-view', 'all');
+
+      fetchWorkflows(page, perPage, function(res) {
+        fetchUsers().then(function() {
+          renderWorkflows(res.workflows);
+          <% if show_ws_tab %>
+            if (typeof res.meta.total_global_workflow_entries !== "undefined") {
+              jQuery('.workspace-tabs .global-ws-link .total-count').html(res.meta.total_global_workflow_entries ? `<span class="">${res.meta.total_global_workflow_entries}</span>` : '');
+              jQuery('.workspace-tabs .local-ws-link .total-count').html(res.meta.total_entries ? `<span class="">${res.meta.total_entries} </span>` : '');
+            }
+          <% end %>
+
+          setReorderBtnState(res.workflows);
+
+          new Paginator({
+            containerSelector: '.pagination-container',
+            pagerContainerSelector: '.pager-container',
+            perPage: perPage,
+            perPageOptions: <%= PerPageCountValidation::ALLOWED_VALUES.to_json.html_safe %>,
+            totalCount: +res.meta.total_entries,
+            isPager: true,
+            isPagination: true,
+            pagerTemplate: HBSUtils.getTemplate('paginator/pager'),
+            paginationTemplate: HBSUtils.getTemplate('paginator/pagination'),
+            fetchData: fetchWorkflows,
+            onPageChange: function(pageNumber) {
+              page = pageNumber;
+            },
+            onPerPageChange: function(perPageCount) {
+              perPage = perPageCount;
+              localStorage.setItem("workflowPerPage", perPage);
+            }
+          });
+        });
+      });
+    };
+
+    init();
+
+    function init() {
+      setTitleMap();
+      attachEvents();
+      handleWaasAssetWorkflow();
+      initView();
+    }
+    function handleWaasAssetWorkflow() {
+      window.isWaasBasedAssetWorkflow = moduleType === 'asset' && window.isWaasAssetWorkflowEnabled;
+      container.toggleClass('waas-asset-workflow', window.isWaasBasedAssetWorkflow);
+       elements.trashLink.toggleClass('hide-trash', window.isWaasBasedAssetWorkflow);
+       elements.executionLogsLink.toggleClass('hide', window.isWaasBasedAssetWorkflow);
+       elements.newWorkflowBtn.css('marginLeft', window.isWaasBasedAssetWorkflow ? 'auto' : '');
+       <% if show_ws_tab %>
+        if (window.isWaasBasedAssetWorkflow) {
+          elements.workspaceTab.toggleClass('hide', window.isWaasBasedAssetWorkflow);
+        }
+      <% end %>
+    }
+
+    function attachEvents() {
+      if(isSubflowEnabled){
+        container.on('click.workflowList', '.modules a.toggle-list', function() {
+          var el = jQuery(this);
+          if (!el.hasClass('collapsed')) {
+            return;
+          }
+
+          // Determine the selected module type
+          moduleType = el.parent().data('module');
+          moduleId = moduleIdMap[moduleType];
+          jQuery('#workflow-dropdown [data-value="workflow"]').show();
+          
+          var isSoftwareUserModule = moduleType === 'application_user';
+        
+          isAlertModule = moduleType === 'alert';
+          if (isAlertModule){
+            jQuery('#workflow-dropdown [data-value="subflow"]').hide()
+          } else {
+            jQuery('#workflow-dropdown [data-value="subflow"]').show()
+          }
+          container.toggleClass('alert-module', isAlertModule);
+
+          var tabsContainer = el.closest('[data-tabs="tabs"]');
+          var workflowType = el.siblings('.module-types').find('li').first();
+          // remove trash if selected
+          container.find('.other-links .trash-view').removeClass('active');
+          // close the current open li and open the selected li
+          tabsContainer.find('li .active').removeClass('active');
+          tabsContainer.find('.toggle-list:not(.collapsed)').addClass('collapsed');
+          el.removeClass('collapsed');
+          workflowType.addClass('active');
+          setWorkflowType(workflowType.find('a').attr('data-type'));
+        
+          if (isSoftwareUserModule) {
+            toggleEventWorkflowLinkForApplicationFlow(true);
+          } else {
+            toggleEventWorkflowLinkForApplicationFlow(false);
+          }
+    
+          handleAlertModule();
+          handleWaasAssetWorkflow();
+          if (isTrashView) {
+            isTrashView = false;
+            elements.trashLink.removeClass('active');
+            setWorkflowType('event');
+          }
+          setContentView();
+        });
+
+        container.on('click.workflowList', '.modules .module-types a', function() {
+          // event listener for workflow types inside a module
+
+          var el = jQuery(this);
+          if (el.hasClass('active')) {
+            return;
+          }
+
+          moduleType = container.find('.toggle-list:not(.collapsed)').data('module');
+          moduleId = moduleIdMap[moduleType];
+          
+          container.find('.modules .module-types li.active').first().removeClass('active');
+          el.parent().addClass('active');
+          if (isTrashView) {
+            isTrashView = false;
+            elements.trashLink.removeClass('active');
+            setWorkflowType('event');
+          } else {
+            setWorkflowType(el.data('type'));
+          }
+          setContentView();
+        });
+
+        jQuery(document).on('click.workflowList', '#new-workflow-subflow', function(e) {
+          if (e.isTrigger) return;
+          e.stopPropagation();
+          var $dropdown = jQuery('#workflow-dropdown');
+          $dropdown.toggle();
+        });
+
+        jQuery(document).on('click.workflowList', '#workflow-dropdown .dropdown-item', function(e) {
+          e.preventDefault();
+          jQuery('#workflow-dropdown li.active').removeClass('active');
+          jQuery(this).addClass('active')
+          jQuery('#workflow-dropdown').hide();
+          jQuery('#new_workflow_btn').trigger('click');
+        });
+
+        jQuery(document).on('click.workflowList', function() {
+          jQuery('#workflow-dropdown').hide();
+        });
+      } else {
+        container.on('click.workflowList', '.toggle-list', function(e) {
+          jQuery(this).toggleClass('collapsed');
+        });
+
+        container.on('click.workflowList', '.modules[data-tabs="tabs"] a', function() {
+        var el = jQuery(this);
+          if (el.parent('li').hasClass('active')) {
+            return;
+          }
+
+          // Determine the selected module type
+          moduleType = el.parent().data('module');
+          moduleId = moduleIdMap[moduleType];
+          
+          var isSoftwareUserModule = moduleType === 'application_user';
+        
+          isAlertModule = moduleType === 'alert';
+          window.isWaasBasedAssetWorkflow = moduleType === 'asset' &&  <%= Account.current.itam_powered_from_device42? %>;
+          container.toggleClass('alert-module', isAlertModule);
+          el.closest('[data-tabs="tabs"]').find('li').removeClass('active');
+          el.parent().addClass('active');
+        
+          if (isSoftwareUserModule) {
+            toggleEventWorkflowLinkForApplicationFlow(true);
+          } else {
+            toggleEventWorkflowLinkForApplicationFlow(false);
+          }
+    
+          handleAlertModule();
+          handleWaasAssetWorkflow();
+          if (isTrashView) {
+            isTrashView = false;
+            elements.trashLink.removeClass('active');
+            setWorkflowType('event');
+          }
+          setContentView();
+        });
+      }
+      handleAlertModule()
+      handleWaasAssetWorkflow();
+
+      container.on('click.workflowList', '.types a', function(e) {
+        setWorkflowType(jQuery(this).data('type'));
+        if (isTrashView) {
+          isTrashView = false;
+          elements.trashLink.removeClass('active');
+          setModuleType('ticket');
+        }
+        setContentView();
+      });
+
+      container.on('click.workflowList', '.trash-view', function(e) {
+        isTrashView = true;
+        container.removeClass('alert-module');
+        if (isSubflowEnabled) {
+          container.find('.modules .module-types .active').removeClass('active');
+          container.find('.modules .toggle-list:not(.collapsed)').addClass('collapsed');
+          jQuery(this).addClass('active');
+        } else {
+          elements.moduleLinks.removeClass('active');
+          elements.typeLinks.removeClass('active');
+          elements.trashLink.addClass('active');
+        }
+        setContentView();
+      });
+
+      container.on('change.workflowList', '#workflows-select-all', function(e, skip) {
+        jQuery('.actions-container .actions').toggleClass('show-trash-actions', this.checked);
+        if (skip) return;
+        jQuery('.trash-workflow .trash-select input').attr('checked', this.checked).trigger('change', 'skip');
+      });
+
+      container.on('change.workflowList', '.trash-select input', function(e, skip) {
+        if (skip) return;
+        if (this.checked) {
+          if (!jQuery('#workflows-select-all')[0].checked) {
+            jQuery('#workflows-select-all').attr('checked', true).trigger('change', 'skip');
+          }
+        } else {
+          if (!jQuery('.trash-select input:checked').length && jQuery('#workflows-select-all')[0].checked) {
+            jQuery('#workflows-select-all').attr('checked', false).trigger('change', 'skip');
+          }
+        }
+      });
+
+      <% if show_ws_tab %>
+        container.on('click.workflowList', '.workspace-tabs a', function(e) {
+          activeWsId = +jQuery(this).data('workspace-id');
+          handleTabChange();
+        });
+      <% end %>
+    }
+
+    function setTitleMap() {
+      <% workflow_types.each do |type| %>
+        <% modules.each do |mod| %>
+         listTitleMap["<%= "#{type}-#{mod}" %>"] = "<%= (Account.current.itam_powered_from_device42? && mod == 'asset') ? t("admin.workflow.inventory") : t("admin.workflow.#{mod}") %> - <%= t("#{workflow_type_translation_key(type)}") %>";
+        <% end %>
+      <% end %>
+    }
+
+    function handleAlertModule() {
+      isAlertModule = moduleType === 'alert';
+      container.toggleClass('alert-module', isAlertModule);
+      if(isAlertModule) {
+        elements.trashLink.addClass('hide-trash');
+      } else {
+        elements.trashLink.removeClass('hide-trash');
+      }
+      <% if show_ws_tab %>
+        elements.workspaceTab.toggleClass('hide', isAlertModule);
+      <% end %>
+      
+      if (isAlertModule && workflowType === 'schedule') {
+        setWorkflowType('event');
+      }
+    }
+
+    function setContentView() {
+      <% if show_ws_tab %>
+        if (activeWsId !== currentWsId) {
+          activeWsId = currentWsId;
+          elements.globalworkspaceLink.removeClass('active');
+          elements.localworkspaceLink.addClass('active');
+        }
+      <% end %>
+
+      if (isTrashView) {
+        elements.listTitle.text('<%= t("admin.workflow.trash") %>');
+        elements.main.addClass('trash-content');
+      } else {
+        elements.listTitle.text(listTitleMap[`${workflowType}-${moduleType}`]);
+        elements.main.removeClass('trash-content');
+      }
+
+      handleTabChange();
+    }
+
+    function toggleCreateButton() {
+      const isSubflow = workflowType === 'subflow';
+      const isSubflowsEnabled = isSubflowEnabled && subflowsFeatureEnabled;
+      const isSubflowDisabledModule = ['asset', 'alert'].includes(moduleType);
+      jQuery('#new-workflow')
+          .toggle(!isSubflowsEnabled || isSubflowDisabledModule || isSubflow)
+          .text(isSubflowsEnabled ? "<%= t("create") %>" : "<%= t("admin.workflow.workflow_new") %>")
+          .toggleClass("disabled", isSubflowEnabled && isSubflow && subflowsInGracePeriod);
+      jQuery('#new-workflow-subflow').toggle(isSubflowsEnabled && !isSubflowDisabledModule && !isSubflow);
+    }
+
+    function togglePlaceholderValue() {
+      const wfSearchInput = jQuery('.search-workflow');
+      const placeholderValue = workflowType === 'subflow'
+          ? "<%= t('admin.workflow.subflow_search_placeholder') %>"
+          : "<%= t('admin.workflow.search_placeholder') %>";
+
+      wfSearchInput.attr('placeholder', placeholderValue);
+    }
+
+    function setWorkflowType(type) {
+      workflowType = type;
+      container.attr('data-list-for', workflowType);
+      elements.typeLinks.removeClass('active');
+      if(!isSubflowEnabled){
+        container.find(`.types [data-type="${workflowType}"]`).closest('li').addClass('active');
+      }
+
+      // Update UI based on workflow type
+      toggleCreateButton();        // Show/hide create buttons
+      togglePlaceholderValue();    // Update search input placeholder
+    }
+
+    function setModuleType(type) {
+      moduleType = type;
+      moduleId = moduleIdMap[moduleType];
+      elements.moduleLinks.removeClass('active');
+      if (!isSubflowEnabled){
+        container.find(`.modules li[data-module="${moduleType}"]`).addClass('active');
+      }
+    }
+
+    function processUsers(response) {
+      usersMap = {};
+      response.agents.forEach(function(user) {
+        usersMap[user.id] = user.name;
+      });
+      usersMap[WORKFLOW_SYSTEM_USER.id] = WORKFLOW_SYSTEM_USER.name;
+    }
+    function toggleEventWorkflowLinkForApplicationFlow(isDisabled) {
+      var $eventWorkflowLink = jQuery('.types[data-tabs="tabs"] a[data-type="event"]');
+      var $eventWorkflowLi = $eventWorkflowLink.closest('li');
+      
+      if (isDisabled) {
+        $eventWorkflowLink.addClass('disabled');
+        $eventWorkflowLi.addClass('disabled');
+        setWorkflowType('schedule');
+      } else {
+        $eventWorkflowLink.removeClass('disabled');
+        $eventWorkflowLi.removeClass('disabled');
+      }
+  }
+    function fetchUsers() {
+      return new Promise(function(resolve, reject) {
+        if (usersMap) return resolve();
+        privateApiAjax({
+          url: API_V2_PATH + '/bootstrap/agents_groups',
+          type: 'GET',
+          success: function(response) {
+            processUsers(response);
+            resolve();
+          },
+          error: function(err) {
+            reject(err);
+          }
+        }, true);
+      });
+    }
+
+    function reloadPageToRefresh() {
+      var url = new URL(window.location);
+      url.searchParams.set('workflow_type', workflowType);
+      url.hash = `${moduleType}_automator`;
+      var newUrl = url.toString();
+      if (window.location.href !== newUrl) {
+        window.location.href = newUrl;
+      } else {
+        window.location.reload();
+      }
+    }
+
+    renderWorkflows = function(workflows, filterMode) {
+      var notCurrentWs = activeWsId !== currentWsId;
+      var subflowEditDisabled = workflowType === "subflow" && subflowsInGracePeriod;
+      elements.tabContent.html(HBSUtils.getTemplate(`workflows/${isTrashView ? 'trash_list' : 'list'}`)({
+        workflows, workflowType, moduleType,
+        notCurrentWs, usersMap, filterMode, subflowEditDisabled, isWaasBasedAssetWorkflow
+      }));
+      jQuery('.actions-container').attr('data-count', workflows.length);
+      if (isTrashView) {
+        jQuery('.trash-warning').toggleClass('hide', !workflows.length);
+        jQuery('#workflows-select-all, .empty-trash-btn').attr('disabled', notCurrentWs);
+      } else {
+        jQuery('.subflow-warning').toggleClass('hide', !(workflows.length && moduleType !== 'asset'));
+      }
+
+      <%# init toggle to activate/deactivate %>
+      elements.tabContent.find('.toggle-workflow-state').hide().itoggle({
+        checkedLabel: 'On',
+        uncheckedLabel: 'Off'
+      }).change(function(event) {
+        event.preventDefault();
+        var inputEl = jQuery(this);
+        var isChecked = inputEl.prop('checked');
+        if (isAlertModule || (isWaasBasedAssetWorkflow)) {
+          var workflowRow = inputEl.closest('.workflow-row');
+          privateApiAjax({
+            url: WORKFLOW_APIS.findById.replace('{module_id}', MODULE_CONSTANTS[moduleType]).replace('{id}', workflowRow.data('id')).replace('{workspace_id}', currentWsId),
+            type: 'PUT',
+            dataType: 'json',
+            data: ItilUtil.jsonStringifyWrapper({
+              status: isChecked ? WORKFLOW_STATES_ENUM.IN_PROGRESS : WORKFLOW_STATES_ENUM.INACTIVE,
+              token: workflowRow.data('token'),
+              name: workflowRow.data('name'),
+              workflow_type: WORKFLOW_TYPE_ENUM.EVENT
+            }),
+            success: function(data) {
+              reloadPageToRefresh();
+            },
+            error: function(err){
+              toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+            }
+          });
+        } else {
+          var form = inputEl.closest('form');
+          jQuery.ajax({
+            url: form.attr('action'),
+            type: 'PATCH',
+            dataType: 'json',
+            data: {
+              wf_base: {
+                status: isChecked ? WORKFLOW_STATES_ENUM.ACTIVE : WORKFLOW_STATES_ENUM.INACTIVE
+              }
+            },
+            success: function(data) {
+              reloadPageToRefresh();
+            },
+            error: function(err){
+              toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+            }
+          });
+        }
+      });
+
+      setTimeout(function() {
+        // set updated row Highlight
+        var flashWorkflowRow = elements.tabContent.attr('flash-tr-id');
+        if (flashWorkflowRow !== '') {
+          var row = jQuery('#'+flashWorkflowRow);
+          if (row.length) {
+            row.addClass('record_highlight');
+            var offset = 130; // fixed header height
+            var elementPosition = row[0].getBoundingClientRect().top + window.pageYOffset;
+            var offsetPosition = elementPosition - offset;
+            window.scrollTo({
+              top: offsetPosition,
+              behavior: 'smooth'
+            });
+          }
+        }
+      });
+
+      // reset row Highlight
+      setTimeout(function() {
+        elements.tabContent.attr('flash-tr-id', '');
+        jQuery('.record_highlight').removeClass('record_highlight');
+      }, 2000);
+    }
+
+    function fetchWorkflows(page, perPage, callback, renderList) {
+      elements.tabContent.html('<div class="loading-box active"></div>');
+      var url;
+      if (isTrashView) {
+        // As the alert module trash list is not supported, passing 1 as moduleId to skip the module-specific alert path.
+        url = WORKFLOW_APIS.trashList(1, activeWsId, perPage, page);
+        jQuery('#workflows-select-all').attr('checked', false).trigger('change', 'skip');
+      } else {
+        url = WORKFLOW_APIS.list(moduleId, workflowType, activeWsId, perPage, page);
+      }
+      privateApiAjax({
+        url,
+        type: 'GET',
+        success: function(res) {
+          if (renderList) {
+            return renderWorkflows(res.workflows);
+          }
+          callback(res);
+        },
+        error: function (err) {
+          var errorRes = JSON.parse(err.responseText);
+          if ((errorRes || {}).code === 'access_denied') {
+            toastr.error(errorRes.message);
+          } else {
+            toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+          }
+        }
+      });
+    }
+
+    function setReorderBtnState(workflows) {
+      if (isTrashView) return;
+      if (activeWsId !== currentWsId) return;
+      if (['schedule', 'subflow'].includes(workflowType)) return;
+
+      var activeCount = 0;
+      for (var workflow of workflows) {
+        if (workflow.status === statusIdMap.active) {
+          activeCount++;
+          if (activeCount > 1) {
+            break;
+          }
+        }
+      }
+
+      if (activeCount !== 0) {
+        elements.renderBtn
+          .attr('href', `/ws/${activeWsId}/admin/automators/reorder?module_type=${moduleType}`)
+          .removeClass('hide')
+          .toggleClass('disabled', activeCount === 1);
+      }
+    }
+
+    function initView() {
+      // set meta from URL
+
+      // window.location.hash eg: #ticket_automators
+      var _moduleType;
+      if (window.location.hash.length) {
+        _moduleType = window.location.hash.replace('#', '').split('_')[0];
+        if (_moduleType !== 'trash') {
+          if(_moduleType === 'application') {
+            toggleEventWorkflowLinkForApplicationFlow(true);
+            _moduleType = 'application_user';
+          }
+          if (_moduleType && <%= modules.to_json.html_safe %>.includes(_moduleType)) {
+            setModuleType(_moduleType);
+            handleAlertModule();
+            handleWaasAssetWorkflow();
+          } else if (!isSubflowEnabled) {
+            container.find(`.modules li[data-module="${moduleType}"]`).addClass('active');
+          }
+        }
+      } else if (!isSubflowEnabled) {
+        container.find(`.modules li[data-module="${moduleType}"]`).addClass('active');
+      }
+
+      if (_moduleType === 'trash') {
+        jQuery('.trash-view').trigger('click');
+      } else {
+        // window.location.search eg: workflow_type=schedule
+        var _workflowType = new URLSearchParams(window.location.search).get('workflow_type');
+        if (_workflowType && <%= workflow_types.to_json.html_safe %>.includes(_workflowType)) {
+          setWorkflowType(_workflowType);
+        }
+
+        setContentView();
+      }
+
+      if(isSubflowEnabled) {
+        var moduleContainer = container.find(`.modules li[data-module="${moduleType}"]`);
+        moduleContainer.find('a.toggle-list').removeClass('collapsed');
+        if(_workflowType){
+          moduleContainer.find(`.module-types li[workflow-type="${_workflowType}"]`).addClass('active');
+        } else {
+          moduleContainer.find('.module-types li').first().addClass('active');
+        }
+      }
+
+      // create workflow form
+      <%
+        effective_asset_type_id = defined? asset_type_id ? asset_type_id : ''
+        assets_options = get_workflow_ci_options(Account.current.ci_types.visible, effective_asset_type_id)
+        default_assets_option_text = "<option value=#{Admin::WorkflowsHelper::ALL_ASSETS_ID}>#{I18n.t('cmdb.items.filters.default.all_assets')}</option>"
+        if Account.current.itam_powered_from_device42?
+          all_asset_options_text = assets_options.html_safe
+        else
+          all_asset_options_text = (default_assets_option_text + assets_options).html_safe
+        end
+      %>
+
+      var data = {
+        task_parent_entities: JSON.parse(unescapeHtml('<%= task_parent_entities.to_json %>')),
+        asset_type_id: unescapeHtml('<%= effective_asset_type_id %>'),
+        assets_options: '<%= escape_javascript(all_asset_options_text) %>',
+        workflowTypes: <%= workflow_types.to_json.html_safe %>,
+        modules: <%= modules.to_json.html_safe %>,
+        module_icon_map: <%= module_icon_map.to_json.html_safe %>,
+        page_type: 'create',
+        workspace_id: <%= Workspace.current.try(:display_id) || false %>
+      }
+      jQuery('#new_workflow_sidemodal').append(JST['workflow/templates/create_form_enhanced'](data));
+
+      // modal forms & events
+      var modalService = new WorkflowModalService();
+      modalService.bindEvents();
+
+      jQuery(document).on('click', '.create-workflow', function() {
+          jQuery('#workflow-dropdown li.active').removeClass('active');
+          jQuery(this).addClass('active');
+          jQuery('#new_workflow_btn').trigger('click');
+      });
+
+      var forms = jQuery('.workflow-service-form');
+      for(var i=0; i < forms.length; i++) {
+        jQuery(forms[i]).validate({
+          focusInvalid: false,
+          errorPlacement: function(error, element){
+            jQuery(element).after(error);
+            var name_error = element.parents('form').find('.workflow_name_error');
+            if(name_error.is(':visible')){
+              name_error.addClass('hide');
+            }
+          }
+        });
+      }
+
+      window.wsDetails = {
+        workspace_data: {
+          current: <%= Workspace.current.try(:display_id) || false %>,
+          global: <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>
+        }
+      };
+
+      setTimeout(() => {
+        // open new form
+        var openCreate = new URLSearchParams(window.location.search).get('create');
+        if (openCreate == 'true') {
+          jQuery('#new_workflow_btn').trigger('click');
+        }
+      });
+      toggleCreateButton();
+    }
+
+    jQuery(document).on('click.modal_service', '#workflow-settings-link', function(e){
+      var modalPreset = function(data) {
+        jQuery('#workflow-settings-btn').trigger('click');
+        
+        var modal = jQuery('#workflow-settings-modal');
+        modal.find('#enable-non-blocking-approvals').prop("checked",data.non_blocking_approval).trigger("change");
+      }
+      if(!wfSettings) {
+        privateApiAjax({
+          url: API_V2_PATH + "/automation/workflows/settings",
+          type: 'GET',
+          success: function(response) {
+            if(response.workflow_settings) {
+              wfSettings = response.workflow_settings;
+              modalPreset(wfSettings);
+            }
+          },
+          error: function(error) {
+            ItilUtil.showToastr(I18n.t('js_translations.common.something_went_wrong'), 'error');
+          }
+        });
+      }else {
+        modalPreset(wfSettings);
+      }
+    });
+
+    jQuery(document).on('click.modal_service', '#workflow-settings-modal-submit', function(e){
+      e.preventDefault();
+      e.stopPropagation();
+      var modal = jQuery('#workflow-settings-modal');
+      var data = {
+        non_blocking_approval: modal.find('#enable-non-blocking-approvals').prop('checked')
+      }
+      var resetModal = function() {
+        modal.find('#enable-non-blocking-approvals').prop("checked", wfSettings.non_blocking_approval).trigger("change");
+      }
+      
+      privateApiAjax({
+        url: API_V2_PATH + "/automation/workflows/update-settings",
+        type: 'PUT',
+        data:  ItilUtil.jsonStringifyWrapper({
+          non_blocking_approval: modal.find('#enable-non-blocking-approvals').prop('checked')
+        }),
+        success: function(response) {
+          wfSettings = data;
+          jQuery('#workflow-settings-modal-cancel').trigger('click');
+          ItilUtil.showToastr(I18n.t('js_translations.workflow_apps.unblock_' +  (data.non_blocking_approval ? 'enabled' : 'disabled') +'_toast'), 'success');
+        },
+        error: function(error) {
+          resetModal();
+          ItilUtil.showToastr(I18n.t('js_translations.common.something_went_wrong'), 'error');
+        }
+      });
+    });
+  });
+</script>

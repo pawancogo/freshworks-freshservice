@@ -1,0 +1,1 @@
+//= require app/fe_logger.js

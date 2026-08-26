@@ -1,0 +1,296 @@
+<%
+  actors_hash = current_account.employee_onboarding_form.actors
+  is_internal = @onboarding_request.check_internal?(@actor_id)
+  items_visible = @curr_actor.items_visible
+  items_present = !@initiator_hash[:item_data].empty?
+%>
+
+<div id="dom-templates">
+  <div data-template="fields-and-values">
+    <div class="field-label" title="{{title}}">
+      {{name}}
+    </div>
+    <div class="field-value" data-field-type="{{type}}" title="{{val}}">
+      {{value}}
+    </div>
+  </div>
+
+  <div data-template="items">
+    <div class="item-display">
+      <div>
+        <div class="item-name">{{name}}</div>
+        <div class="item-name">{{quantity}}</div>
+        <div class="item-name">{{cost}}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<div class="catalog-request clearfix" id="eob-stakeholder-form">
+    <div class="container">
+        <div id="initiator_display">
+            <div id="fields-list"></div>
+            <% if items_visible %>
+                <div id="items-list">
+                    <div class="item-display">
+                        <div>
+                            <div class="field-value"><%= I18n.t('support.employee_onboarding.items_selected', initiator: @initiator_hash[:name] ) %></div>
+                            <div class="field-value"><%= I18n.t('js_translations.business_rules.fields.quantity') %></div>
+                            <div class="field-value"><%= I18n.t('support.employee_onboarding.index.price') %></div>
+                        </div>
+                    </div>
+                    <div class="list-items">
+                    </div>
+                </div>
+            <% end %>
+            <% if items_present %>
+                <div class="item-total">
+                    <div><%= t('total_price') %></div>
+                    <div class="total-amount" id="sidebar-total-cost"></div>
+                </div>
+            <% end %>
+        </div>
+        <div class="main-display">
+        <%# Fields section %>
+        <div class="fields-wrapper">
+            <%= form_tag('', id: "hrDataForm", class: "generic_custom_fields_form") do |f| %>
+                <%= render :partial => 'itil/custom_fields/itil_drag_drop_custom_fields',
+                        :locals => {:ul_id => 'hr-form', :ul_class => 'custom-fields',
+                                    :display_container_id => 'hr-custom-item-field-form',
+                                    :field_delete_warning_text => t('js_translations.employee_onboarding.errors.field_delete_warning')} %>
+            <% end %>
+        </div>
+
+        <%# Items section %>
+        <% if @items.present? %>
+            <div class="price-bar">
+                <span class="pull-left"><b><%= I18n.t('support.employee_onboarding.onboarding_items') %></b></span>
+                <% if is_internal %>
+                    <span class="price-text">
+                        <b><%= I18n.t("support.employee_onboarding.total_text") %> : <span id='total-cost'>0</span></b>
+                    </span>
+                <% end %>
+            </div>
+
+            <div class="item-wrapper">
+                <ul class="itemslist">
+                    <% @items.each_with_index do |item, index| %>
+                        <li class="item-content custom-fields <%= "no-fields" unless item[:fields].present? %> single-items subitem expanded">               
+                                <div class="toggle ">
+                                    <div class="preview_pic imgwrap">
+                                        <%= image_tag item[:icon_url], :class => "img" %>
+                                    </div>
+                                    <div class="details">
+                                        <span class="name"> <%= item[:name] %> </span>
+                                        <div>
+                                            <div class="section-title"><%= I18n.t('js_translations.business_rules.fields.quantity') %></div>
+                                            <div id="quantity-selector-<%= item[:id] %>" class="quantity-selector">
+                                                <div class="quantity"><%= (item.key?(:additional_data) && item[:additional_data].present?) ? "#{item[:additional_data]["quantity"]}" : "-" %> </div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div class="section-title"><%= I18n.t("support.employee_onboarding.index.price") %></div>
+                                            <div class="price-wrapper">
+                                                <span class="price"><%= item[:cost].nil? ? "-" : "#{@currency_symbol}#{item[:cost]}" %></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="acc-icon arrow-up"></div>
+                                </div>
+
+                                <ul class="item-fields wrapper <%= "hide" unless item[:fields].present? %>" id="<%= item[:id] %>" >
+                                    <%= form_tag('', id: "hrDataForm", class: "generic_custom_fields_form") do |f| %>
+                                    <%= render :partial => 'itil/custom_fields/itil_drag_drop_custom_fields',
+                                                :locals => {:ul_id => "awaiting-item-#{item[:id]}", :ul_class => 'custom-fields',
+                                                            :display_container_id => "custom-item-field-form-#{item[:id]}",
+                                                            :field_delete_warning_text => t('js_translations.employee_onboarding.errors.field_delete_warning')} %>
+                                    <% end %>
+                                </ul>
+                        </li>
+                    <% end %>
+                </ul>
+            </div>
+        <% end %>
+    </div>
+    </div>
+
+  </div>
+
+</div>
+
+<script type="text/javascript">
+
+    // Notes: no pagination for items and fields
+
+    jQuery(function ($) {
+        var catalog_field_type_map = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>;
+        var initiatorValues = <%= @initiator_hash.to_json.html_safe %>;
+        var $container = $('#eob-stakeholder-form');
+        // Location Options for Location Lookup Fields
+        var locationLfOptions = <%= location_tree(current_account.cmdb_locations.arrange(:order => :name)).to_json.html_safe %>;
+        var currencySymbol = <%= @currency_symbol.to_json.html_safe %>;
+
+        // Initiator fields rendering
+        (function initiatorFieldsDisplay(){
+            $("#dom-templates").hide();
+            var domt = new DOMtemplates('#dom-templates');
+            var $initcont = $("#initiator_display");
+
+            if(!initiatorValues.field_data.length && !initiatorValues.item_data.length){
+                $initcont.hide();
+                return;
+            }
+
+            var attachments = {};
+            var fieldsDOM = initiatorValues.field_data.filter(function(x){return x.value}).map(function(field){
+                var isAttachmentType = catalog_field_type_map[field.type] === 'custom_attachment';
+                // If the field is an array make it as a comma separated string, since it will be used to escape quotes if it is in a string format
+                if(Array.isArray(field.value) && !isAttachmentType) {
+                    field.value = field.value.join(', ');
+                }
+                var value = field.value;
+                if(isAttachmentType) {
+                    if (!window.attachmentField) return '';
+                    attachments[field.name] = field.value;
+                    field.value = field.name;
+                } else if(catalog_field_type_map[field.type] == 'custom_url') {
+                    field.value = $(value).text();
+                    value = ellipsize(field.value,30);
+                } else if(catalog_field_type_map[field.type] !== 'custom_paragraph') {
+                    value = ellipsize(field.value,30);
+                }
+                return domt.compile('fields-and-values',
+                    {
+                        name: field.label,
+                        title: field.label,
+                        val: (typeof field.value == 'string') ? PortalUtil.escapeQuotes(field.value) : field.value,
+                        value: value,
+                        type: catalog_field_type_map[field.type]
+                    }
+                );
+            });
+
+            if (initiatorValues.item_data.length) {
+                var itemsDOM = initiatorValues.item_data.map(function (item) {
+                    var $itemDOM = domt.compile('items', {
+                    id: item.id,
+                    name: ellipsize(item.name, 21),
+                    title: item.name,
+                    quantity: (item.additional_data && item.additional_data.quantity)|| '-',
+                    cost: item.cost ? (currencySymbol + item.cost) : '-'
+                    });
+                    if (!item.cost) {
+                        $itemDOM.find('.price').text('-');
+                    }
+                    return $itemDOM;
+                }
+                )
+            } else {
+                var itemsDOM = "<div class='field-label'><%= I18n.t('support.employee_onboarding.no_items') %></div>";
+            }
+            var totalPrice = initiatorValues.item_data.filter(function(item){
+                return item.cost;
+            }).reduce(function(totalCost,item){
+                var itemQty = item.additional_data && item.additional_data.quantity || 1;
+                return totalCost + (parseInt(item.cost) * parseInt(itemQty));
+            },0);
+            $('#fields-list').html(fieldsDOM);
+            $('#items-list .list-items').html(itemsDOM);
+            $('#sidebar-total-cost').text(currencySymbol + totalPrice.toFixed(2));
+
+            jQuery('[data-field-type="custom_attachment"]').each(function(){
+                var attachmentsDOM = '';
+                attachments[this.title].forEach(function(attachment){
+                    attachmentsDOM += '<div class="attachment-item">' +
+                    '<img src="<%= asset_path("itil/eob/file-gray.svg") %>" class="attachment-icon" aria-hidden="true" alt="' + attachment.name + '">' +
+                    '<div class="attachment-name ellipsis ml8" title="' + attachment.name + '">' + attachment.name + '</div>' +
+                    '<a class="attachment-download" target="_blank" href="' + attachment.canonical_path + '?download=true">' +
+                    '<img class="attachment-download" src="<%= asset_path("portal_v2/download-hover.svg") %>">' +
+                    '</a>' +
+                    '</div>';
+                });
+                if (attachmentsDOM) {
+                    attachmentsDOM = '<div class="attachment-field-list">' + attachmentsDOM + '</div>';
+                } else {
+                    attachmentsDOM = '--';
+                }
+                jQuery(this).html(attachmentsDOM);
+            });
+        })();
+
+
+        function ellipsize( str, len ){
+            if(typeof str != "string" || str.length < len) return str;
+            return str.slice(0,len-3)+"...";
+        }
+
+        function DOMtemplates( DOMScope ){
+            this.templates = {};
+            var self = this;
+
+            //populating templates once for all
+            $(DOMScope).find("[data-template]").each(function(){
+                var key = $(this).data('template');
+                var DOM = $(this);
+                self.templates[key] = DOM;
+            });
+
+            //Compiling each time
+            this.compile = function( templateName, pholders ){
+                var html = this.templates[templateName].html();
+                Object.keys(pholders).each(function (key) {
+                    html = html.replace("{{"+key+"}}",pholders[key]);
+                });
+                return $(html);
+            }
+        }
+
+        // Renders fields/items form based on config
+        function renderFieldItemsForm(section, customJson, requestedJson) {
+            customJson = typeof customJson === 'string' ? JSON.parse(customJson) : customJson
+            var fieldTypeMap = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>;
+            // Location Options for Location Lookup Fields
+            var fieldOptions = { "parent_div_class": "", "enabled": false, "location_lf_options": locationLfOptions };
+            if (section === "FIELDS") {
+                //Displaying values based on mapped to field IDs.
+                fieldOptions['id_value_mapping'] = true;
+                OnboardingPublicFormUtils.renderform('#hr-form', customJson, fieldOptions, fieldTypeMap, requestedJson);
+            } else if (section === "ITEMS") {
+                //Displaying values based on mapped to field names. Behaviour by default as per generic_form_builder.
+                fieldOptions['id_value_mapping'] = false;
+                var totalCost = 0;
+                $.each(customJson, function (i, item) {
+                    OnboardingPublicFormUtils.renderform('#awaiting-item-' + item.id, item.fields, fieldOptions, fieldTypeMap, requestedJson[item.id], item);
+                    var itemQty = (item.additional_data && item.additional_data.quantity) || 1;
+                    totalCost = totalCost + (item.cost ? parseInt(item.cost) * parseInt(itemQty) : 0);
+                });
+                $container.find('#total-cost').text(currencySymbol + totalCost);
+            }
+        }
+        renderFieldItemsForm('FIELDS', <%= @fields.to_json.html_safe %>, <%= @field_data.to_json.html_safe %>);
+
+        renderFieldItemsForm('ITEMS', <%= @items.to_json.html_safe %>, <%= @item_data.to_json.html_safe%>);
+
+        // Items accordion
+        $container.find('.toggle').on('click', function (e) {
+            e.preventDefault();
+            var $fields = $(this).siblings('.item-fields');
+            if($fields.hasClass('hide')){
+                return;
+            }
+            if (!$fields.is(':visible')) {
+                $(this).removeClass('collapsed').addClass('expanded');
+                $(this).find('.acc-icon').removeClass('arrow-down').addClass('arrow-up');
+                $fields.slideDown();
+            } else {
+                $fields.slideUp(function () {
+                    $(this).parent().removeClass('expanded').addClass('collapsed');
+                    $(this).parent().find('.acc-icon').removeClass('arrow-up').addClass('arrow-down');
+                });
+            }
+            return false;
+        });
+
+    });
+</script>

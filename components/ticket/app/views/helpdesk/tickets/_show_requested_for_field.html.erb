@@ -1,0 +1,102 @@
+<% type_visible = Helpdesk::TicketField.is_type_visible?(current_account) %>
+<% if ((@item.new_record? && current_account.is_service_request_visible? ) || @item.service_request? || type_visible) %>
+	<li class="default_requested_for field">
+		<%= label_tag :requested_for_email, t('catalog.service_request.form.requested_for')%>
+		<%= text_field_tag :requested_for_email, @item.requested_for_user.try(:get_info), :class => "requester", "data-requester-check" => false, "data-current-user" => "", "data-initial-requester" => @item.requested_for_user.try(:get_info), "data-initial-requesterid" => @item.new_record? ? "" : @item.requested_for %>
+		<input id="requested_for_id" value = "<%= @item.requested_for_user.try(:id) %>" name="requested_for_id" type="hidden">
+		<div class="autocomplete-container autocomplete"></div>
+	<%= javascript_tag do %>
+
+		jQuery("#requested_for_email").autocomplete({
+			appendTo: ".autocomplete-container",
+			autoFocus: true,
+			source: function (request, response) {
+				jQuery("#requested_for_id").val("");
+	        	jQuery.ajax({
+		            url: "/search/autocomplete/requesters",
+		            data: {
+		                q: request.term
+		            },
+		            success: function (data) {
+		            	if(data.results.length > 0) {
+		            		jQuery("#requested_for_email").removeClass("requester");
+		            	}
+	                	response(jQuery.map(data.results, function (item) {
+		                    return {
+		                        name: item.value,
+		                        id: item.id,
+		                        value: item.details
+		                    }
+	                	}));
+	                	if(data.results.length > 0) {
+		                	var timer = setInterval(function(){
+		                		if(jQuery(".autocomplete-container ul li:hidden").length > 0) {
+		                			if(jQuery("#requested_for_email:focus").length == 0) {
+		                				jQuery("#requested_for_email").addClass("requester");
+		                				jQuery("#requested_for_email").valid();
+		                				clearInterval(timer);
+	                				}
+	                			}
+		                	}, 750);
+	                	}
+	            	}
+	        	});
+	    	},
+	    	select: function (event, ui) {
+		    	jQuery("#requested_for_email").data("initialRequester", ui.item.value);
+		    	jQuery("#requested_for_email").data("initialRequesterid", ui.item.id);
+		    	jQuery("#requested_for_id").val(ui.item.id);
+		    	populate_department(ui.item.id);
+			},
+		}).data("autocomplete")._renderItem = function (ul, item) {
+			jQuery(ul).removeAttr("class");
+	        return jQuery("<li></li>")
+	        	.data("item.autocomplete", item)
+	            .append("<a>" + escape_tags(item.value) + "</a>")
+	            .appendTo(ul);
+		}
+	<%end%>
+	</li>
+	<%= javascript_tag do %>
+		jQuery("#requested_for_email").closest('form').bind("submit", function(event){
+			if(window.isRequestType(jQuery("#helpdesk_ticket_ticket_type").val())) {
+				jQuery("#requested_for_email").addClass("requester");
+				if( jQuery("#helpdesk_ticket_email").valid() && jQuery.trim(jQuery("#requested_for_email").val()) == "") {
+					//when copied, copy all data attributes to validate various use-cases including phone contacts
+					jQuery("#requested_for_email").data("partialRequesterList", jQuery("#helpdesk_ticket_email").data("partialRequesterList"));
+					jQuery("#requested_for_email").data("requesterCheck", jQuery("#helpdesk_ticket_email").data("requesterCheck"));
+					jQuery("#requested_for_email").data("currentUser", jQuery("#helpdesk_ticket_email").data("currentUser"));
+					jQuery("#requested_for_email").data("initialRequester", jQuery("#helpdesk_ticket_email").data("initialRequester"));
+		    		jQuery("#requested_for_email").data("initialRequesterid", jQuery("#helpdesk_ticket_email").data("initialRequesterid"));
+					jQuery("#requested_for_email").val(jQuery("#helpdesk_ticket_email").val());
+					jQuery("#requested_for_id").val(jQuery("#helpdesk_ticket_requester_id").val());
+				}
+			}
+		});
+		jQuery(document).ready(function(){
+			if(!window.isRequestType(jQuery("#helpdesk_ticket_ticket_type").val())){
+				jQuery(".default_requested_for.field").hide();
+				//to skip validations
+				jQuery("#requested_for_email").val("").removeClass("requester");
+				jQuery("#requested_for_id").val("");
+			}
+			jQuery("li.default_requested_for.field").remove().insertAfter(jQuery("li.default_requester.field"));
+			<% if type_visible %>
+				jQuery("#helpdesk_ticket_ticket_type").change(function(){
+					if(window.isRequestType(jQuery(this).val())) {
+						jQuery(".default_requested_for.field").show();
+						//to validate form input
+						jQuery("#requested_for_email").addClass("requester");
+					}
+					else {
+						jQuery(".default_requested_for.field").hide();
+						jQuery(".default_requested_for.field label.error").remove();
+						//to skip validations
+						jQuery("#requested_for_email").val("").removeClass("requester");
+						jQuery("#requested_for_id").val("");
+					}
+				});
+			<%end%>
+		});
+	<%end%>
+<%end%>

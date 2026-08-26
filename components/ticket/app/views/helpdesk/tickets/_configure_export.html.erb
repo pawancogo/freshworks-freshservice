@@ -1,0 +1,169 @@
+<%= form_tag({:action => :export_csv, :a=>params[:a], :i=>params[:i] }, { :method => :post, :id => 'exportFilter', :class => "form-horizontal" }) do %>
+  <input type="hidden" name="data_hash" value="" />
+	<ul class="configure_export">
+		<li class="control-group">
+				<label class="control-label"><strong><%= t("export_data.select_format") %></strong></label>
+				<div class="controls">
+					<label class="radio inline">
+						<%= radio_button_tag(:format, "csv", true) %>
+						<%= t('export_data.csv') %>
+					</label>
+					<label class="radio inline">
+						<%= radio_button_tag(:format, "xlsx", false) %>
+						<%= t('export_data.xls') %>
+					</label>
+				</div>
+		</li>
+		<li class="control-group">
+			<label class="control-label"><%=t('export_data.filter_label_agent').html_safe%> </label>
+			<div class="controls">
+				<%= select_tag "ticket_state_filter", options_for_select(TicketConstants::STATES_HASH.map {|k,v|  [I18n.t("export_data.#{v}"),k]}, [:created_at]), {:class => "select2","data-minimum-results-for-search" => "1000"} %>
+				<%= select_tag "date_filter", options_for_select(TicketConstants::CREATED_BY_VALUES.map { |i| [I18n.t("export_data.#{i[1]}"), i[2]] }), :class => "select2","data-minimum-results-for-search" => "1000" %>
+				<div class="date-filter-info">
+					<span class="ficon-info-small"></span>
+					<div class="filter-info-message"><%= t('export_data.date_export_info', filter_module: t("group.capping_tickets")) %></div>
+				</div>
+			</div>
+		</li>
+		<div class="controls hide" id="datepicker">
+			<input type="text" id="start_date" date="" name="start_date" class="text auto" size="15" />&nbsp;-
+			<input type="text" id="end_date" date="" class="text auto" name="end_date" size="15" />
+		</div>
+		<hr/>
+		<li class="control-group">
+			<label>
+				<strong><%= t('export_data.select_header') %></strong>&nbsp;or&nbsp;<a id="export_all"><%=t('solution.articles.select_all')%></a> <a id="export_deselectall" class="hide"><%=t('solution.articles.deselect_all')%></a>
+			</label>
+				<div class="info-highlight error hide" id="err_no_fields_selected"><%= t('export_data.no_fields_selected') %> </div>
+				<div class="threecol-form" id="ticket_fields">
+		 			<% @csv_headers.each do |head| %>
+		 			  	<div class="item <%= head[:type] %>">
+			  				<label class="checkbox prime"> 
+			    				<%= check_box_tag "export_fields[#{head[:value]}]", head[:label], head[:selected], "data-name" => (head[:alias] || head[:value]) %> 
+									<label><%= CustomTranslate.label(head[:label]).html_safe %></label>														
+			  				</label>
+			  				<%if head[:levels]%>
+				  				<div class="tree_line">
+					  				<% head[:levels].each do |level| %>
+						  				<label class="checkbox level"> 
+						    				<%= check_box_tag "export_fields[#{level[:name]}]", level[:label], false, "data-name" => (level[:alias] || level[:name])  %> 
+												<%= CustomTranslate.label(level[:label]).html_safe %>
+						  				</label>
+						  			<% end %>
+					  		   </div>
+					  		<%end%>
+	  			    </div>	
+		 			<% end %>
+				</div>
+		<li>
+	</ul>	
+<%end%>
+<%= javascript_tag do %>
+	// For Select all/none functionality 
+	jQuery('#toggle_checks').on('change', function () {
+		jQuery('[id^=export_fields]').prop('checked', jQuery(this).is(":checked"));
+	});
+ 
+	function handleCancel(){
+	 	jQuery('#err_no_fields_selected').addClass('hide');
+	  	if(jQuery("#export-submit").hasClass("disabled")){
+	  		jQuery("#export-submit").removeClass("disabled").removeAttr("disabled");
+	  	}
+	}
+
+	jQuery("#ticket_fields input[type='checkbox']").change(function(){
+  		if(jQuery(this).is(":checked")){
+  			handleCancel();
+  		}
+	});
+
+	jQuery('#export_all').click(function(){
+		jQuery(this).hide();
+		jQuery('#export_deselectall').show();
+		jQuery("#ticket_fields input[type='checkbox']").each(function(){
+			jQuery(this).attr('checked', true);
+		});
+		handleCancel();
+	});
+	jQuery('#export_deselectall').click(function(){
+		jQuery(this).hide();
+		jQuery('#export_all').show();
+		jQuery("#ticket_fields input[type='checkbox']").each(function(){
+			jQuery(this).attr('checked', false);
+		});
+	});
+
+	//For toggling select all/none checkbox when toggling fields -->
+	jQuery('[id^=export_fields]').on('change', function () {
+		var count = 0;
+		jQuery('[id^=export_fields]').each(function(i,ele){ if(ele.checked) count++; });
+		jQuery('#toggle_checks').prop('checked', (jQuery('[id^=export_fields]').length == count));
+	});
+
+  jQuery("#exportFilter").submit(function () {  
+
+	if (jQuery('#ticket_fields :checked').length == 0) {
+		jQuery('#err_no_fields_selected').removeClass('hide');
+		return false;
+	} else {
+		jQuery('#err_no_fields_selected').addClass('hide');
+		
+	 	getFilterData();
+		jQuery("#exportFilter input[name=data_hash]").val(query_hash.fs_toJSON());
+		jQuery("#ExportToCSV").prop('disabled', 'disabled').switchClass("uiButton", "sloading loading-small", 0);
+		setTimeout(function(){
+			active_dialog.dialog("close");
+			jQuery("#ExportToCSV").removeAttr('disabled', 'disabled').switchClass("sloading-small", "uiButton", 0);
+		}, 1000);
+	}
+  });
+
+  jQuery('#export-cancel').click(function(ev){
+  	handleCancel();
+  	jQuery("#datepicker").hide();
+  	ev.preventDefault();
+  });
+  
+  jQuery("#date_filter").change(function(){
+  	jQuery("#datepicker").toggle(jQuery("#date_filter").val() == "<%=TicketConstants::CREATED_BY_KEYS_BY_TOKEN[:custom_filter]%>");
+  	jQuery("#start_date").val("<%= formated_date(1.month.ago,{:format => :short_day_separated, :include_year => true, :translate => false})%>");
+	jQuery("#end_date").val("<%= formated_date(Time.now,{:format => :short_day_separated, :include_year => true, :translate => false})%>");
+  });
+
+  jQuery("div.nested_field label.prime :checkbox").change(function(ev){  	
+  	_condition = jQuery(this).prop("checked");
+  	jQuery(this).parent().siblings().find(":checkbox").attr('checked', _condition);
+  });
+
+  var date_today = new Date();
+  jQuery(document).ready(function() {
+		var dates = jQuery( "#start_date, #end_date" ).datepicker({
+			changeMonth: true, 
+			changeYear: true,
+			numberOfMonths: 3,
+			showButtonPanel: true,
+			maxDate: (new Date()).toString("d MMM, yyyy"),
+			showOn: "both", 
+			dateFormat: getDateFormat('datepicker'),
+			disabled: false,
+			onSelect: function( selectedDate ) {
+				var option = this.id == "start_date" ? "minDate" : "maxDate",
+					instance = jQuery( this ).data( "datepicker" ),
+					date = jQuery.datepicker.parseDate(
+						instance.settings.dateFormat ||
+						jQuery.datepicker._defaults.dateFormat,
+						selectedDate, instance.settings );
+				dates.not( this ).datepicker( "option", option, date );
+				jQuery(this).prop("date", date);
+			}
+		});
+		if(window.ticket_view_pref=="table"){
+			window.ticket_table_view_const.updatedSavedColsInExport();
+		}
+		jQuery(document).off(".exportCol").on("shown.exportCol", "#export", window.ticket_table_view_const.updatedSavedColsInExport);
+	});
+	jQuery("#start_date, #end_date").bind('keypress keyup keydown', function(ev) {
+   	ev.preventDefault();
+   	return false;
+  });
+<% end %>

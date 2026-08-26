@@ -1,0 +1,141 @@
+<%
+	default_field_order = [
+			"default_priority", "default_status",
+			"default_source", "default_ticket_type",
+			"default_urgency", "default_impact",
+			"default_group",
+			"default_agent",
+			"default_department",
+			"default_category",
+			"default_planned_start_date",
+			"default_planned_end_date",
+			"default_planned_effort"
+	]
+
+  default_fields = []
+  custom_fields = []
+  section_container = ""
+  show_ml_prediction = @ticket.show_prediction?
+  ticket_config = @ticket.ml_tfs_attributes
+%>
+<% ticket_fields_with_picklists(preload_nested: true, workspace: @ticket.workspace).each do |field|
+	next if field.section_field? || field.field_type.eql?("custom_content")
+if field.visible_in_view_form?
+		if field.is_default_field?
+			field_value = @ticket.send(field.field_name)
+      field_name_sym = field.field_name.to_sym
+      field.ml_prediction = ticket_config[:fields][field.field_name] if show_ml_prediction && (field_value.nil? ||([:priority, :urgency, :impact].include?(field_name_sym) and field_value.eql?(TicketConstants::DEFAULT_VALUES_OF_FIELDS[field_name_sym])))
+		else
+			field_value = @ticket.custom_field_value(field.name)
+		end
+    dom_type    = default_hidden_fields.include?(field.field_type) ? "dropdown" : field.dom_type
+    if Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type)
+      field_value = nested_ticket_field_value(@ticket, field)
+      field.ml_prediction = ml_predicted_nested_field_values(@ticket, field) if show_ml_prediction && (field_value[:category_val].nil? || (current_account.component_pagination? && field_value[:category_val][:val].blank?))
+    end
+		field_label = ticket_field_label(field).html_safe
+   		field_html = construct_ticket_element(form_builder, :helpdesk_ticket, field, field_label, dom_type, field.required, field_value, '', false, false)
+    if field.has_section?
+      section_container = construct_section_fields(form_builder, field, false, @ticket, !@ticket.new_record?)
+      sections_html = content_tag(:li, section_container.html_safe)
+    end
+		if field.is_default_field?
+      default_fields << [ field.field_type , field_html ]
+    else
+      custom_fields << field_html
+      custom_fields << sections_html
+    end
+  end
+end
+default_fields.sort! {|x,y| default_field_order.index(x.first) <=> default_field_order.index(y.first) }
+
+%>
+<% default_fields.each do |field| %>
+  <%= field.last %>
+<% end %>
+<% custom_fields.each do |field| %>
+  <%= field %>
+<% end %>
+<%= javascript_tag do %>
+  <% if params[:template_form] and @ticket.ticket_status.deleted? %>
+    jQuery("#helpdesk_ticket_status")
+    .append('<option disabled="disabled" value = "<%= @ticket.status %>"> <%= @ticket.status_name %> </option>')
+    .val("<%=@ticket.status%>")
+  <% end %>
+  //adding feature based source option if the features is not present
+  <% src_hash = TicketConstants.feature_sources%>
+  <% if @ticket.source.in?(src_hash.keys) and !current_account.features_included?(src_hash[@ticket.source]) %>
+    jQuery("#helpdesk_ticket_source")
+    .append('<option value = "<%= @ticket.source %>"> <%= @ticket.source_name %> </option>')
+    .val("<%=@ticket.source%>")
+  <%end%>
+  <% if [TicketConstants::SOURCE_KEYS_BY_TOKEN[:alerts], TicketConstants::SOURCE_KEYS_BY_TOKEN[:firehydrant]].include?(@ticket.source) %>
+    jQuery("#helpdesk_ticket_source").prop('disabled',true);
+    jQuery("#helpdesk_ticket_ticket_type").prop('disabled', true);
+  <% else %>
+    jQuery("#helpdesk_ticket_source option[value='<%=TicketConstants::SOURCE_KEYS_BY_TOKEN[:alerts]%>']").remove();
+    jQuery("#helpdesk_ticket_source option[value='<%=TicketConstants::SOURCE_KEYS_BY_TOKEN[:firehydrant]%>']").remove();
+  <% end %>
+<% end %>
+<%= render :partial => '/helpdesk/tickets/show/tags' %>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+<% unless privilege?(:edit_ticket_properties,@ticket) %>
+  <%= javascript_tag do %>
+    jQuery('#custom_ticket_form').find(':input').attr('disabled', 'disabled');
+  <% end %>
+<% end %>
+<script type="text/javascript">
+  edit_privilege = <%= privilege?(:edit_ticket_properties,@ticket) %>;
+  jQuery(document).ready(function(){
+    jQuery("#custom_ticket_form .dynamic_sections").on("change", function(e){
+      change_dynamic_sections(this, edit_privilege);
+      var tkt_status = jQuery('#helpdesk_ticket_status');
+      if(tkt_status.val() == "5"){
+        tkt_status.val(tkt_status.val()).trigger('change');
+      }
+      ItilUtil.handleEllipsis();
+    }).trigger('change');
+
+    jQuery('#ml_prediction').on('change', function(e){
+      e.preventDefault();
+      var state = jQuery(this).prop('checked');
+      privateApiAjax({
+        url: API_V2_PATH + '/ticket_field_suggester/toggle_for_ticket',
+        type: 'POST',
+        dataType: 'json',
+        data: ItilUtil.jsonStringifyWrapper({
+          state: state,
+          display_id: parseInt(TICKET_DETAILS_DATA.displayId)
+        }),
+        success: function(){
+          if(state){
+            window.location.reload();
+          }else{
+            // on prediction disable, remove all ml related DOM
+            TicketFieldsPredictor.setTicketFieldValues(false);
+            TicketFieldsPredictor.updateTicketSidebar(false);
+          }
+        },
+        error: function(){
+          toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+        }
+      })
+    });
+
+    if(!edit_privilege){
+      jQuery('.clear_date_time.active').removeClass('active');
+    }
+    ItilUtil.handleEllipsis('#TicketProperties');
+    <% if show_ml_prediction %>
+		$LAB
+		.script(LAB_URL_LIST.ml_tfs)
+		.wait(function () {
+				TicketFieldsPredictor.init_tfs(<%= show_ml_prediction %>);
+			});
+    <% end %>
+    jQuery('#TicketPropertiesFields').find('.field.nested_field, .field.dropdown_blank, .field.dropdown').find('label').on('click', function(e) {
+      e.preventDefault();
+      jQuery(this).parent().children('.select2').select2('open');
+    });
+  });
+</script>

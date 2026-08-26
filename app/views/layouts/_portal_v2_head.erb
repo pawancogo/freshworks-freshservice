@@ -1,0 +1,238 @@
+<% if !skinned_page %>
+  <%= csrf_meta_tag %>
+<% else %>
+  <script type="text/javascript">
+    jQuery(document).ready(function(){
+      jQuery('body').show();
+    });
+  </script>
+<% end %>
+<%= portal_fav_ico %>
+<%= portal_access_varibles %>
+
+<%= render 'layouts/shared/i18n', module_name: 'portal' %>
+
+<link href="<%= support_v2_theme_url %>" media="screen" rel="stylesheet" type="text/css">
+<%# TODO: Version for caching %>
+<% if skinned_page %>
+  <%= stylesheet_link_tag_with_rtl :'cdn/portal_classic_override' %>
+<% end %>
+<%= stylesheet_link_tag_with_rtl :'cdn/portal_v2_print',  :media => "print" %>
+
+<% # CSAT enhanced stylesheet; (While removing the erm flag, this style should be included inside portal_v2/main.scss and removed here) %>
+<%= stylesheet_link_tag_with_rtl :'cdn/csat-response' %>
+
+<% if params['builder'] %>
+  <%= stylesheet_link_tag "cdn/portal_v2_builder" %>
+<% end %>
+
+<title><%= "#{@page_title} : #{@portal.name}" %></title>
+
+<% # Google font url if present %>
+<%= portal_fonts %>
+
+<% # Added nomodule attr so modern browsers wont fetch these IE polyfills  %>
+<%= javascript_include_tag :'cdn/portal_v2_ie_polyfill', :nomodule => "nomodule" %>
+
+<%= javascript_tag do %>
+
+  var USER_INFO, PORTAL, FEATURES, TEMP_FLAGS, LOGIN, HOME_DATA, PAGE_DATA, ASSET_PATH, IRIS_DATA, EOB_EOF_DATA, HAS_ADMIN_PRIVILEGE;
+  var DATE_FORMATS = <%= AccountConstants::DATA_DATEFORMATS.to_json.html_safe %>;
+  var NOTIFICATIONS_DATA = {};
+  <% unless skinned_page %>
+    HOME_DATA = <%= home_data %>;
+    PAGE_DATA = <%= page_data %>;
+    HTTP_STATUS = <%= Rack::Utils::SYMBOL_TO_STATUS_CODE[http_status] %>;
+  <% end %>
+  ASSET_PATH = <%= asset_path_list.to_json.html_safe %>;
+
+  API_V2_PATH = "<%= API_V2_PATH %>";
+  
+  D42_URL = '<%= $d42_url %>';
+  
+  FEATURES = <%= features_json %>;
+
+  EOB_EOF_DATA = {
+    onboarding: <%= current_account.features_included?(:employee_onboarding) && current_account.employee_onboarding_form.present? && current_account.employee_onboarding_form.active %>,
+    offboarding: <%= current_account.features_included?(:offboarding) && current_account.employee_offboarding_form.present? && current_account.employee_offboarding_form.active %>
+  }
+
+  TEMP_FLAGS = {
+    "ATTACHMENT_40MB_LIMIT_ENABLED": <%=  Account.current.attachment_40mb_limit? || false %>,
+    "sharing_ticket" : true,
+    "lazy_load_dropdown_options": <%= current_account.ticket_custom_lookup? %>,
+    "is_delegate_eob_eof": <%= !current_account.skip_delegate_eob_eof? %>,
+    "solution_folder_hierarchy_erm": true,
+    "skip_portal_update_fields_filter": <%= current_account.skip_portal_update_fields_filter? %>,
+    "agent_ticket_sharing": true,
+    "portal_v2_enhancement": true,
+    "not_old_sandbox": <%= !current_account.old_sandbox? %>,
+    "allow_attachment_in_bundle_items": <%= current_account.itsm_sr_item_attachment? %>,
+    "limit_bundle_requests_enabled": <%= current_account.limit_bundle_requests_enabled? %>,
+    "aurora_search": <%= current_account.itsm_aurora_search? %>,
+    "is_category_hierarchy_allowed":  <%= current_account.itsm_category_hierarchy? || false %>,
+    "esm_jnys_br_for_sr_items": <%= current_account.esm_jnys_br_for_sr_items? || false %>,
+  };
+  
+  <% # ---- Logged In Params -----
+    if current_user %>
+    USER_INFO =  <%= user_info_json %>;
+    IRIS_DATA = {
+      iris_jwt_token: '<%= current_user.iris_jwt_token %>',
+      iris_agent: <%= current_user.helpdesk_agent %>,
+      user_notification_preference : <%= user_notification_prefs.to_json.html_safe %>
+    };
+    NOTIFICATIONS_DATA["access_new_gen_pm"] = <%= current_user.access_new_gen_pm? %>;
+    HAS_ADMIN_PRIVILEGE = <%= current_user.privilege?(:admin_tasks) %>;
+    requester_has_no_department = Boolean(<%= current_user.customer? && current_user.department_ids.blank? %>);
+    restrict_share_ticket = requester_has_no_department && Boolean(<%= current_account.msp_enabled? || current_account.ticket_sharing_department_search? %>);
+    USER_TIMEZONE = "<%= ActiveSupport::TimeZone::MAPPING[current_user.time_zone] %>";
+    SUBSCRIPTION_URL = "<%= current_user.privilege?(:manage_account) ? current_account.subscription_url : '' %>";
+    IS_ACCOUNT_SUSPENDED = Boolean(<%= !current_account.active? %>);
+  <% end %>
+
+  var RECAPTCHA_CONST = {
+    siteKey: "<%= current_account.recaptcha_site_key %>",
+    serverUrl: "<%= Recaptcha.configuration.api_server_url %>",
+    invisibleRecaptcha: <%= current_account.legacy_recaptcha? %>
+  }
+  
+  var FREDDY_AI_AGENT = {
+    registryUrl: "<%= raw mfe_registry_url %>"
+  }
+
+  <% if !skinned_page %>
+    LOGIN = {
+      siteKey: "<%= @show_recaptcha ? current_account.recaptcha_site_key : "" %>",
+      "menu.svg": "<%= asset_path("portal_v2/menu.svg")%>",
+      "avatar.svg": "<%= asset_path("portal_v2/avatar.svg")%>",
+      "fallback.svg": "<%= asset_path("portal_v2/fallback.svg")%>"
+    };
+
+  <% else %>
+    LOGIN = {
+      "menu.svg": "<%= asset_path("portal_v2/menu.svg")%>",
+      "avatar.svg": "<%= asset_path("portal_v2/avatar.svg")%>",
+      "fallback.svg": "<%= asset_path("portal_v2/fallback.svg")%>"
+    };
+  <% end %>
+
+  <%
+    extensions = current_account.whitelisted_attachment_extensions
+    extensions << '' if current_account.allow_empty_extension?
+  %>
+  var ALLOWED_ATTACHMENT_TYPES = <%= extensions.to_json.html_safe %>;
+
+  PORTAL = {
+    logo               : "<%= portal_info.logo_url.html_safe %>",
+    linkback_url       : "<%= portal_info.linkback_url %>",
+    date_format        : "<%= AccountConstants::DATEFORMATS[current_account.date_format]%>",
+    time_format        : "<%= current_account.time_format%>",
+    account_timezone   : "<%= ActiveSupport::TimeZone::MAPPING[current_account.time_zone]%>",
+    logged_in          : <%= portal_info.has_user_signed_in %>,
+    profile_edit       : "<%= portal_info.profile_url %>",
+    logout_url         : "<%= portal_info.logout_url %>",
+    fresh_id           : "<%= sanitize(Freshid::Config.login_url(freshid_authorize_callback_url(host: current_account.full_domain, params: {hd: @portal.host}, protocol: ((Rails.env.development? || Rails.env.test?) ? 'http' : 'https')), freshid_logout_url))%>",
+    currency           : "<%= current_account.currency_symbol %>",
+    onboarding_enabled : <%= portal_info.includes_feature?(:employee_onboarding) %>,
+    flash              : <%= sanitize((@user_session ? { user: @user_session.errors } : flash.to_h).to_json) %>,
+    sso_enabled        : <%= portal_info.includes_feature?(:sso_enabled) %>,
+    contact_information : <%= sanitize_json(portal_info.contact_info) %>,
+    copyrights         : <%= current_account.paid? %>,
+    show_sharers       : <%= current_account.features_included?(:requester_share_tickets) %>,
+    switch_to_agent_portal : <%= portal_info.switch_to_agent_portal? %>,
+    multi_workspace_mode : <%= Workspace.multi_workspace_mode? %>,
+    global_workspace_display_id : <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>,
+    primary_workspace_display_id : <%= Workspace::PRIMARY_WORKSPACE_DISPLAY_ID %>,
+    first_mapped_ws_id : <%= current_account.multiple_portals_itsm_enabled? ? (current_portal.first_mapped_ws_id.presence || 'null') : Workspace::PRIMARY_WORKSPACE_DISPLAY_ID %>,
+    show_documents : <%= !current_account.subscription_from_cache.starter? %>,
+    workspace_list: <%= current_account.ws_logo_from_cache.to_json().html_safe %>,
+    customise_portal_url: "<%= customize_portal_path(current_account.main_portal_from_cache) %>",
+    explore_agent_portal: <%= portal_info.has_user_signed_in && current_account.primary_trial_account? && current_user.agent? %>,
+    has_initiate_journey_access: <%= !@is_guest_user && initiate_journey_access? %>,
+    has_journey_requests: <%= journey_requests? %>,
+    is_guest_user: <%= !!@is_guest_user %>,
+    in_colors_and_fonts: <%= !!params['fonts'] %>,
+    support_email: "<%= Freshservice::Support.email %>"
+  }
+
+  FEATURES.msp = portal.mode === 'msp';
+
+  var SEC_KEYS = {
+    froala: "<%= FROALA_CONFIG[:secret] %>"
+  }
+
+  PORTAL.is_ticket_public_share_config_enabled = <%= current_account.account_additional_settings_from_cache.ticket_sharing_configs[:ticket_sharing_public_url] %>;
+
+  <% if @current_page_token == :password_reset && !(@password_policy.nil? || @password_policy.new_record?)%>
+    var PASSWORD_POLICY = <%= sanitize(@password_policy.to_json) %>;
+  <% end %>
+
+  <% unless skinned_page %>
+    var LAB_URL_LIST = {
+      prism: "<%= asset_path('cdn/prism.js') %>",
+      serializeJson: "<%= asset_path('cdn/serialize_json.js') %>",
+      d42_associate_side_pane: "<%= asset_path('cdn/d42_associate_side_pane.js') %>",
+    };
+    window.loadD42AssociateSidePaneWithImport = function(config) {
+      import(config.d42Url).then(function(remoteModule) {
+        if (window.initD42AssociateSidePane) { window.initD42AssociateSidePane(config, remoteModule); }
+      }).catch(function(err) { console.error('Error loading D42 remote:', err); });
+    };
+  <% end %>  
+
+  var CLOUD_INTEGRATIONS = <%= integrations %>;
+  var BUSINESS_RULES_CDN = '<%= asset_path("cdn/portal_v2_business_rules.js") %>',
+      CSAT_RESPONSE_CDN = '<%= asset_path("cdn/portal_v2_csat_response_head.js") %>',
+      ITIL_ASSET_ASSOCIATION_CDN = '<%= asset_path("cdn/itil_asset_associate_v2.js") %>';
+  var UTIL_DATA = {
+    timeFormats : <%= FsTimeFormat.time_format_mappings.to_json.html_safe %>
+  };
+  Object.assign(PORTAL, portal);
+
+  var CUSTOM_PAGES= <%= layout_and_pages %>;
+  I18n.custom_translations = CUSTOM_PAGES["translations"] || {};
+  I18n.portal_primary_locale = "<%= current_portal.language %>";
+  var isPortalDesignerEnabled = <%= current_account.portal_designer? %>;
+
+  var FORM_OPTIONS = {
+    max_attachment_size_limit : <%= AccountConstants.max_attachment_size_limit %>,
+    field_type_map : <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>
+  }
+<% end %>
+
+<%= render 'shared/workspace_icons' %>
+
+<%= javascript_include_tag :"cdn/support_v2_lang/#{I18n.locale.to_s.downcase}" %>
+<% if !skinned_page %>
+
+  <%= render 'shared/portal_v2_customization_overrides' %>
+  
+  <% if params['builder'] %>
+    <%= javascript_include_tag "cdn/portal_v2_builder" %>
+  <% elsif params['fonts'] %>
+    <%= javascript_include_tag "cdn/portal_v2_colors_and_fonts" %>
+  <% else %>
+    <%= javascript_include_tag "cdn/portal_v2_head" %>
+  <% end %>
+  
+<% else %>
+  <%= javascript_include_tag :'cdn/portal_v2_files_for_v1' %>
+<% end %>
+
+<% if current_user&.active? && current_portal.va_enabled? && !skinned_page %>
+  <link rel="preload" href="<%= raw mfe_registry_url %>/registry.json" as="fetch" crossorigin>
+<% end %>
+
+<% if params['fonts'] %>
+  <% if @child_portal_preview %>
+    <%= stylesheet_link_tag "cdn/portal_v2_pointer_events" %>
+  <% end %>
+  <link href=<%=Support::FontsHelper::ALL_GOOGLE_FONTS_URL%> rel='stylesheet' type='text/css'>
+<% end %>
+<script type="text/javascript">
+  // Added crypto-js to create a hashval param for profile image api call in notifications
+  jQuery(document).ready(function() {
+    jQuery.getScript("<%= asset_path('cdn/crypto-js.js') %>");
+  })
+</script>

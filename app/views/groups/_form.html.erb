@@ -1,0 +1,517 @@
+	<% 
+		is_agent_assignability_enabled = current_account.agent_assignability_enabled?
+		is_secret_groups_enabled = current_account.secret_groups_enabled?
+		is_msp = current_account.msp?
+		is_disable_esm_bf_mandate_key_enabled = current_account.disable_esm_bf_mandate_key_exists?
+		resource = 'agent_group'
+		index_resource_location = resource_locator(resource.pluralize, :index)
+		can_edit_agent_group = current_user.privilege?(:manage_agents)
+		is_business_agent = User.current.business_agent?
+		restricted_group_link = Freshservice::Kbase.fetch_link(key: 'agent_group', modifiers: ['restricted_group'])
+		if is_secret_groups_enabled
+			ticket_notify_event = Workspace.current.email_notifications.find_by(notification_type: EmailNotification::NEW_TICKET)
+			is_ticket_email_notify_enabled = ticket_notify_event.present? && ticket_notify_event.agent_notification && ticket_notify_event.agents.exists?
+			if @group.approval_required?
+				is_awaiting_disable_restriction_approval_present = @group.awaiting_disable_restriction_approval.present?
+				is_awaiting_disable_add_agent_approval_present = @group.awaiting_disable_add_agent_approval.present?
+				is_awaiting_disable_approval_present = is_awaiting_disable_restriction_approval_present || is_awaiting_disable_add_agent_approval_present
+				awaiting_disable_approval = ( is_awaiting_disable_restriction_approval_present ? @group.awaiting_disable_restriction_approval.first : @group.awaiting_disable_add_agent_approval.first ) if is_awaiting_disable_approval_present
+			end
+		end
+		selected_auto_assign_tickets_option = case @group.ticket_assign_type
+			when Group::TICKET_ASSIGN_TYPE[:intelligent_assignment] then t('group.assignment_policies')
+			when Group::TICKET_ASSIGN_TYPE[:round_robin] then t('group.round_robin')
+			else t('ticket.none')
+		end
+		selected_ticket_assign_type_value = @group.ticket_assign_type || Group::TICKET_ASSIGN_TYPE[:default]
+		showAssignmentPolicyOption = feature?(:route_iq) && current_account.itsm_irp_group_trigger?
+  %>
+	<% content_for :header_title do %>
+		<%= generate_breadcrumbs(params, nil, :no_sticky_header => true, :show_button => false, :page_title => title, :back_text => t('itil.requester_groups.agent_group'),back_url: resource_locator('agent_groups', :index)) %>
+	<% end %>
+	<%= form_for(@group, :url => @group.id.present? ? resource_locator(resource , :index) : index_resource_location, :html => {:id => "group_form"}) do |f|  %>
+	  <%= f.error_messages %>
+	  <%= generate_breadcrumbs(params, f, :ignore_path => true, :page_title => title, :cancel_url=> resource_locator('agent_groups', :index), :submit_btn_additional_classes => can_edit_agent_group ? '' : 'disabled') %>
+	  <div class="row-fluid group-management">
+	  		<% if @group.awaiting_delete_restricted_group_approval.present? %>
+	  		<div class="delete-approval-actions">
+		  		<div class='banner-content fs-banner warning'>
+		  			<%= t("group.delete_grp_approval_pending_info") %><a class="group-approval-reminder-link delete-approval-wrapper" data-group-id=<%= @group.id %> data-html="true"  data-approvable-mapping-id=<%=@group.awaiting_delete_restricted_group_approval.first.id %>><%= t("group.send_approval_reminder_link") %></a><span class='delete-approval-reminder-sent hide'><%= t('js_translations.approval_reminder_sent') %></span> / <a class="disable-restricted-mode-approval-cancel-link delete-approval-wrapper" data-html="true" data-group-id=<%= @group.id %> data-approvable-type=<%= @group.awaiting_delete_restricted_group_approval.first.action_type%> data-approvable-mapping-id=<%=@group.awaiting_delete_restricted_group_approval.first.id %>> <%= t("group.cancel_approval_link") %> </a>
+		  		</div>
+		  	</div>
+		  	<% end %>
+				 <div class="group-details-container">
+				  <div class="content-container">
+	 				<div class="label-container">
+	 					<%= f.label :name, "#{t('group.name') + "<span class='required_star'>*</span>"}".html_safe , :class => "control-label" %>
+	 				</div>
+					<div class="field">
+						<%= f.text_field :name , :class => "text required span12",  :disabled => !can_edit_agent_group, :placeholder => t('group.name'), :maxlength => "255", :value => @group.name ? CGI.unescapeHTML(@group.name) : '' %>
+					</div>
+
+	 			 	<div class="label-container">
+	 			 		<%= f.label :description, "#{t('group.description')}".html_safe, :class => "control-label" %>		 			 		
+	 			 	</div>
+
+					  <div class="field ">
+						 <%= f.text_area :description , :class => "text smallpara span12",  :disabled => !can_edit_agent_group, :placeholder => t('group.description').html_safe, :value => @group.description ? CGI.unescapeHTML(@group.description) : '' %>
+					  </div>
+				  	  
+				  	  <% if feature?(:multiple_business_hours) %>
+		 			 	<div class="label-container">
+		 			 		<%= f.label :business_calendar, "#{t('group.business_calendar')}".html_safe, :class => "control-label" %>
+		 			 	</div>
+					    <div class="field">
+					  	<input type="hidden" id="business_calendar" <%='select2-disabled' unless can_edit_agent_group%> name="group[business_calendar]" data-placeholder = "<%= t("group.select_business_calendar") %>"/>
+					    </div>
+					    
+							<div id="bh-info-msg" class="mt10 hide">
+								<i class="ficon-info_icon pull-left mb10 mr5 mt1"></i>
+								<span class="fsize-12 muted"><%= (pcr_disabled_content_change("js_translations.business_calendar_info_msg_new")).html_safe %></span>
+							</div>
+
+					   <% end %>
+						<% unless is_msp %>
+							<div class="label-container business-function-label">
+								<%= f.label :business_function, "#{t('group.business_function') + (is_disable_esm_bf_mandate_key_enabled ? "" : "<span class='required_star'>*</span>") }".html_safe, :class => "control-label" %>
+							</div>
+							<div class="business-function-note"><%= t("group.business_function_note") %></div>
+							<div id="business-function-container">
+								<div class="dropdown-container">
+									<% business_function = @group.business_function || Group.fetch_business_function(Workspace.current) %>
+									<% business_function_options = current_account.esm_cloud_type? ? Group::NON_IT_BUSINESS_FUNCTION_VALUES : Group::BUSINESS_FUNCTION_VALUES %>
+									<%= f.select_tag "group[business_function]", "<option></option>".html_safe<<options_for_select(business_function_options.map {|k, v| [v, k.to_s]}, business_function ), { :class => "#{'required' unless is_disable_esm_bf_mandate_key_enabled} select2", "data-placeholder"=> "- -", :disabled => !can_edit_agent_group } %>
+								</div>
+							</div>
+						<% end %>
+
+						<% if current_account.restricted_groups_enabled_esm_or_non_esm_account? %>
+							<div class="restrict-group-approval-container">
+								<div class="restrict-group">
+									<i class="ficon-private"></i>
+									<div>
+										<p id="restricted-group-title"><%= t("js_translations.restricted_group") %></p>
+										<p id="restricted-group-desc"><%= t("group.restricted_group_description") %> <a href="<%= restricted_group_link %>" rel="noreferrer noopener" target="_blank"><%= t("group.restricted_group_support_link") %></a></p>
+										<div id="group-approval" class="<%= 'hide' unless @group.restricted %>">
+											<span>
+												<div id='group-approval-checkbox'><%= f.check_box :approval_required, :value => @group.approval_required, :checked => @group.approval_required, :disabled => @group.admin_approvals_pending? || !can_edit_agent_group %></div>
+												<label class ="auto-assign auto-assign-toggle <%= 'disabled' if @group.admin_approvals_pending? || !can_edit_agent_group %>"  id="enable_restricted_group_approval"><%=t('js_translations.approval_required') %></label>
+											</span>
+										</div>
+										<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+										<a 	id="enable-restricted-group-approval"
+												data-backdrop="static"
+												data-target="#enable-restricted-group-approval-confirm" 
+												data-submit-label="<%= t("proceed") %>"
+												data-submit-class="btn btn-primary"
+												data-close-label="<%= t("cancel") %>"
+												data-width="512px"
+												data-classes="modal-medium"
+												data-title="<%= t("group.enable_restricted_group_approval") %>"
+												rel="freshdialog">
+										</a>
+										<div id="enable-restricted-group-approval-confirm" class="hide">
+											<%= t("group.enable_restricted_group_approval_info") %>
+										</div>
+									</div>
+									<div>
+										<span>
+											<%= f.check_box :restricted, :value => @group.restricted, :checked => @group.restricted, :rel => "toggle" , :disabled => @group.admin_approvals_pending? || !can_edit_agent_group %>
+										</span>
+									</div>
+								</div>
+								<% if is_awaiting_disable_approval_present %>
+									<div class="approval-actions">
+										<span class="awaiting-approval tooltip" data-offset="-7" data-html="true" title="<div class='awaiting-approval-tooltip'><span class='awaiting-approval-tooltip-text'><%= is_awaiting_disable_restriction_approval_present ? t('js_translations.awaiting_disable_restriction_approval_tooltip') : t('js_translations.awaiting_disable_approval_tooltip') %></span></div>">
+										<span class="awaiting-approval-text"><%= t('js_translations.awaiting_approval') %></span>
+										</span>
+										<span class="approval-actions-wrapper">
+											<a class="group-approval-reminder-link tooltip" data-offset="-5" title="<div class='group-approval-reminder-tooltip'><%= t('js_translations.approval_reminder_tooltip') %></div>" data-html="true" data-group-id=<%= @group.id %> data-approvable-type=<%= awaiting_disable_approval.action_type%> data-approvable-mapping-id=<%= awaiting_disable_approval.id %>>
+												<i size="22" class="ficon-send-reminder fsize-22"></i>
+												<span class='approval-sent hide'><i class='icon-ok approval-sent-icon'></i><%= t('js_translations.common.sent') %></span>
+											</a>
+											<a class="disable-restricted-mode-approval-cancel-link tooltip" data-offset="-5" title="<div class='group-approval-cancel-tooltip'><%=t('js_translations.withdraw_approval') %></div>" data-html="true" data-group-id=<%= @group.id %> data-approvable-type=<%= awaiting_disable_approval.action_type%> data-approvable-mapping-id=<%= awaiting_disable_approval.id %>>
+												<span class="ficon-circle-cross"></span>
+											</a>
+										</span>
+									</div>
+                <% end %>
+             	</div>
+							<input type="hidden" id="leader_list" name="group[leader_list]"/>
+							<% if is_ticket_email_notify_enabled %>
+								<div id="ticket-create-notify" class="<%= 'hide' unless @group.restricted %>"></div>
+							<% end %>
+							<div id="restrict-mode-disable-banner" class="hide"></div>
+							<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+							<a id="disable-restricted-group"
+								data-backdrop="static"
+								data-target="#disable-restrict-group-confirm" 
+								data-submit-label="<%= t("common.disable") %>"
+								data-submit-class="btn btn-danger"
+								data-close-label="<%= t("cancel") %>"
+								data-width="512px"
+								data-classes="modal-medium"
+								data-title="<%= t("group.disabling_restricted_group") %>"
+								rel="freshdialog">
+						  	</a>
+							<div id="disable-restrict-group-confirm" class="hide">
+								<%= t("group.disable_restricted_group_info") %>
+							</div>
+						<% end %>
+					  <% if (!is_agent_assignability_enabled && feature?(:round_robin)) %>
+						<div class='label-container auto-assignment' id='enable_auto_assignment'>
+						 <label class ="auto-assign auto-assign-toggle" id="enable_auto_assignment"><%=t('group.enable_auto_assignment') %></label>
+				     		<span class='field auto-assignment-field auto-assign-toggle'>
+							<%= f.check_box :ticket_assign_type, :value => '1', :checked => @group.ticket_assign_type == Group::TICKET_ASSIGN_TYPE[:round_robin],
+							:disabled => !can_edit_agent_group, :rel => "toggle" %>
+							</span>
+						</div>
+					  <% end %>
+				 	</div>
+				 </div>
+
+				<div class="manage-agent-container container-border clear">
+						<div class="content-container">
+						 <label class="control-label container-title"><%=t('group.add_agents').html_safe%></label>
+					 	 <div class="field select-agent <% if !is_agent_assignability_enabled %> no-radio-btn <%end%>">
+						 <% if is_agent_assignability_enabled %>
+						    <div class="agent-type-selector controls no-width">
+							   <div class="member">
+							     <input type="radio" name='group_agent_type' id="group_member" checked <%='disabled' unless can_edit_agent_group%>>
+						    	 <label for='group_member'><%=t('group.member')%></label>
+								 <p class="agent-type-helptext"><%=t('group.member_helptext')%></p>
+						       </div>
+						       <div class="observer">
+							     <input type="radio" name='group_agent_type' id="group_observer" <%='disabled' unless can_edit_agent_group%>>	
+								 <label for='group_observer'><%=t('group.observer')%></label>
+								 <p class="agent-type-helptext"><%=t('group.observer_helptext')%></p>
+							   </div>									
+						     </div>
+								<input type="hidden" id="observer_list" name="group[observer_list]"/>
+								<input type="hidden" id="member_list" name="group[member_list]"/>
+							 <% end %>
+			 				<input type="hidden" id="agent_list" class="span12" <%='select2-disabled' unless can_edit_agent_group%>
+						 data-placeholder = "<%= t("group.search_placeholder").html_safe %>"/>
+							<a class="btn disabled" id="add_agents_list">
+								<%= t('group.add_button') %>
+							</a> 
+							<input type="hidden" id="combined_list" name="group[agent_list]"/>
+							<div class="clear"></div>
+						</div>
+						<% if is_secret_groups_enabled %>
+							<div id="leader-info-banner" class="hide"></div>
+							<p class="leader-error hide"><%= t("group.add_leader") %></p>
+						<% end %>
+						<% if is_agent_assignability_enabled %>
+								<div class='hide' id="member_table">
+									<% if feature?(:round_robin) && !showAssignmentPolicyOption %>
+										<div class='label-container container-title auto-assignment'>
+											 <label class ="auto-assign auto-assign-toggle"><%=t('group.enable_auto_assignment') %></label>
+												<span class='field auto-assignment-field auto-assign-toggle'>
+													<%= f.check_box :ticket_assign_type, :value => '1', :checked => @group.ticket_assign_type == Group::TICKET_ASSIGN_TYPE[:round_robin],
+														:rel => "toggle", :disabled => !can_edit_agent_group %>
+												</span>
+										</div>
+									<% end %>
+									<% if showAssignmentPolicyOption %>
+										<div class='label-container auto-assign-tickets-container'>
+											<label class ="auto-assign-tickets-label"><%=t('group.auto_assign_tickets_via') %></label>
+											<div class="btn-group auto-assign-tickets-dropdown">
+												<h3 class="selected-auto-assign-tickets-option" data-toggle="dropdown">
+													<span class="selected-auto-assign-tickets-option-text"><%= selected_auto_assign_tickets_option %></span>
+													<span class="ficon-caret-down"></span>
+										  		</h3>
+												<ul class="dropdown-menu">
+													<%
+														auto_assign_options = [
+															{ type: :intelligent_assignment, label: 'group.assignment_policies', description: 'group.assignment_policies_description', has_manage_link: true },
+															{ type: :round_robin, label: 'group.round_robin', description: 'group.round_robin_description' },
+															{ type: :default, label: 'ticket.none' }
+														]
+													%>
+													<% auto_assign_options.each do |option|
+														is_selected = Group::TICKET_ASSIGN_TYPE[option[:type]] == selected_ticket_assign_type_value
+													%>
+													<li class="auto-assign-tickets-option<%= ' selected' if is_selected %>" data-value="<%= Group::TICKET_ASSIGN_TYPE[option[:type]] %>">
+														<div class="option-info">
+															<div class="option-label">
+																<span class="option-label-text"><%=t(option[:label]) %></span>
+																<% if option[:type] == :intelligent_assignment %>
+																	<span class="new-tag"><%=t('admin.surveys.index.new') %></span>
+																<% end %>
+															</div>
+															<% if option[:description] %>
+																<div class="option-description">
+																	<%=t(option[:description]) %>
+																	<% if option[:has_manage_link] %>
+																		<a class="manage-assignment-policies-link" target="_blank" rel="noopener noreferrer" href="/ws/<%= Workspace.current.display_id %>/a/admin/policies-rules/ticket-assignment-policy" onclick="event.stopPropagation()">
+																		<%=t('admin.skills.index.manage_label') %>
+																		<i class="ficon-new_window1"></i>
+																		</a>
+																	<% end %>
+																</div>
+															<% end %>
+														</div>
+														<i class="<%= 'hide' unless is_selected %> ficon-checkmark-thick"></i>
+													</li>
+												<% end %>
+												</ul>
+											</div>
+											<input type="hidden" id="route_iq_ticket_assign_type" name="group[ticket_assign_type]" value="<%= selected_ticket_assign_type_value %>"/>
+										</div>
+					 				 <% end %>
+									<h4 class='sub-title'><%= t('group.member_title')%></h4> 
+									<ul class="agent_list_table member_list_table" id="member_table_list">
+									</ul>
+								</div>
+								<div class='hide' id="observer_table">
+										<div class='label-container container-title auto-assignment'>
+											<label class= "auto-assign auto-assign-toggle"><%=t('group.observer_group_notification') %></label>
+												<span class='field auto-assignment-field auto-assign-toggle'>
+													<%= f.check_box :observer_notification, :value => '1', :checked => @group.observer_notification,
+														:rel => "toggle", :disabled => !can_edit_agent_group %>
+												</span>
+										</div>
+									<h4 class='sub-title'><%= t('group.observer_title')%></h4>
+									<ul class="agent_list_table observer_list_table" id="observer_table_list">
+									</ul>
+								</div>
+							
+						<% else %>
+								<div class='hide' id="all_groups_table">
+							  <ul class="agent_list_table all_groups_table" id="all_groups_table_list">
+							  </ul>
+							 </div>
+						<% end %>
+							<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+							<a  id="detach-agent-group-confirm"
+							    class="hide"
+							    data-backdrop="static"
+							    data-target="#detach-agent-group-confirm-modal"
+							    data-submit-label="<%= t("proceed") %>",
+							    data-close-label="<%= t("cancel") %>"
+							    data-width="512px"
+								data-classes="modal-medium"
+							    rel="freshdialog">
+							</a>
+							<div id="detach-agent-group-confirm-modal" class="hide" >
+							  <ul id="group-detach-info">
+									<li id="group-detach-info-unassign"></li>
+									<li id="group-detach-info-assign"></li>								
+									<%if @group.ocs_schedule_id && current_account.features_included?(:oncall_scheduling)%>
+                    <li>
+										  <%= t("itil.agent_group.remove_group_ocs_note") %>
+                    </li>
+									<% end %>
+							  </ul>
+							</div>
+			 			</div>		 
+		 			 <% 
+						account_id =  @group.account_id
+						if account_id.nil?
+							account_id = current_account.id
+						end
+						 @exclude_list = @group.excluded_agents(current_account) %>
+					<%  
+						if(@exclude_list.nil? ||@exclude_list.size == 0)
+							showagent = "display:none"
+						end 
+					%>
+				</div>
+			<div class="field group-escalation-container container-border">
+				<div class="content-container">
+				<div class="label-container">
+					<label class="control-label container-title"><%=t('group.automations') %></label>
+				</div>
+				<ul class="unstyled group-ticket-assign">
+					<li class="row-fluid">
+						<span class="group-text-align"><%=t('group.info4')%></span>
+						<%= f.select :assign_time , Group::ASSIGNTIME.collect{|name,val| [I18n.t("group.assigntime.#{name}"),val]}, {}, { :class => 'select2', :disabled => !can_edit_agent_group } %>
+					</li>
+					<li class="row-fluid">
+						<span class="group-text-align"> <%= t('group.escalation_email_to') %> </span>
+							<input type="hidden" id="escalate_to" name="group[escalate_to]" <%='select2-disabled' unless can_edit_agent_group%>
+						data-placeholder = "<%= t("group.select_an_agent") %>"/>
+					</li>
+				</ul>
+				</div>
+			</div>
+		 </div>
+	 
+<% end %>
+
+<% 
+	all_agents = []
+	non_selected_agents_list = @exclude_list.select("users.id,coalesce(concat(users.name,' ',users.string_uc02), users.name) as name, users.email, users.work_schedule_id")
+	if non_selected_agents_list
+	  non_selected_agents_list.each do |req|
+	    all_agents << {id: "#{req.id}",
+	                  value: "#{escape_javascript(req.name)}",
+	                  text: name_email(req),
+			  		  work_schedule_name: req.work_schedule&.name
+			}
+	  end
+	end
+	member_agents, observer_agents, pending_leaders = get_awaiting_approval_agents(@group)
+	selected_agents = member_agents + observer_agents
+	agents = @group.agents.includes(:work_schedule).select("users.id, users.email, coalesce(concat(users.name,' ',users.string_uc02), users.name) as name, users.work_schedule_id, agent_groups.observer")
+	if agents
+		 agents.each do |req|
+			next if pending_leaders.include?(req.id)
+		 	escaped_name, escaped_email = escape_javascript(req.name), escape_javascript(req.email)
+			temp_agent = { id: "#{req.id}", value: "#{escaped_name}", text: name_email(req), work_schedule_name: req.work_schedule&.name }
+		 	selected_agents << temp_agent
+		 	unless "#{req.observer}".to_bool  
+				member_agents << temp_agent
+	    else
+				observer_agents << temp_agent
+	    end
+	  end
+	end 
+%>
+
+<%= javascript_include_tag :'cdn/esm-utils' %>
+<script type="text/javascript">
+
+jQuery(document).ready(function() {
+ 
+  jQuery('[select2-disabled]').prop('disabled', true)
+  jQuery('#bh-info-msg').addClass('hide');
+  $LAB.script(LAB_URL_LIST.user_forms).wait(function(){ 
+
+	if(jQuery.browser.msie) {
+		jQuery("#agent_list").removeAttr("data-placeholder");
+	}
+
+  	var options = {
+	  elementId: '#agent_list',
+	  all_non_selected_options: <%= all_agents.to_json.html_safe %>,
+	  all_selected_options: <%= selected_agents.to_json.html_safe %>,
+	  selected_observer_options: <%= observer_agents.to_json.html_safe %>,
+	  selected_member_options: <%= member_agents.to_json.html_safe %>,
+	  leader_list: <%= @group.leaders.map(&:id).concat(pending_leaders).to_json %>,
+	  formName: "#group_form",
+	  group_name: "<%= @group.name %>",
+	  group_id: "<%= @group.id %>",
+	  isApprovalRequired: <%= @group.approval_required %>,
+	  isNested: <%= is_agent_assignability_enabled %>,
+	  isSecretGroupsEnabled: <%= is_secret_groups_enabled %>,
+	  disableRemoveAndConvert: <%= !can_edit_agent_group %>,
+	  isAgentGroupPage: true,
+	  intelligentAssignmentflagEnabled: <%= current_account.itsm_agent_availability? %>
+	}
+	var select2ConstructRow = new select2RowConstruct();
+	select2ConstructRow.init(options);
+
+	<% if is_secret_groups_enabled %>
+		jQuery("#leader-info-banner").fsBanner({
+			content: "<p class='leader-info-text'><%= t('group.leader_info_text') %><a href='<%= restricted_group_link %>' rel='noopener noreferrer' target='_blank' class='learn-why'> <%= t('group.learn_why') %></a></p>",
+			canClose: false,
+			type: 'info',
+		});
+		<% if is_ticket_email_notify_enabled %>
+			jQuery("#ticket-create-notify").fsBanner({
+				content: "<%= escape_javascript(t('group.ticket_create_warning_info', create_ticket_notify_link: resource_locator('email_notification', :edit,  id: ticket_notify_event.id, type: 'agent_template', notification_type: 'ticket' ))).html_safe %>",
+				canClose: false,
+				type: 'warning'
+			});
+		<% end %>
+	<% end %>
+<%
+	account_id =  @group.account_id || current_account.id
+	technicians, escalate_to = get_technicians_and_escalate_to(account_id, @group.escalate_to)
+%>
+jQuery('#escalate_to').select2({
+	multiple: false,
+	data: <%=technicians.to_json.html_safe%>,
+	initSelection : function (element, callback) {
+        callback(<%= escalate_to.to_json.html_safe %>);
+    }
+});
+
+jQuery("#escalate_to").select2("val",'<%=@group.escalate_to%>');
+
+<%  if feature?(:multiple_business_hours) %>
+<%
+	calendar = []
+	calendar_ws_map = {}
+	Workspace.current.business_calendar.each do |bc|
+		calendar << "{id: '#{bc.id}',
+                  value: '#{escape_javascript(bc.name)}',
+                  text: '#{escape_javascript(bc.name)}'}"
+    calendar_ws_map[bc.id] = bc.workspace_id
+	end
+
+	selected_bc = []
+	if @group.business_calendar
+		selected_bc << "{id: '#{@group.business_calendar.id}',
+                  value: '#{escape_javascript(@group.business_calendar.name)}',
+                  text: '#{escape_javascript(@group.business_calendar.name)}'}"
+    end
+
+%>
+
+jQuery("#business_calendar").select2("val","<%=@group.business_calendar && @group.business_calendar.id%>");
+
+<% unless is_msp %>
+	var $businessFunctionDropdown = jQuery('#group_business_function'),
+			$groupForm = jQuery('#group_form');
+
+	$businessFunctionDropdown.on("change", function(){
+		$groupForm.validate().element( "#group_business_function" );
+	});
+<% end %>	
+
+jQuery('.bf-banner-info .ficon-cross-1').on("click", function(){
+	jQuery(this).parents('.bf-banner-info').addClass('hide');
+});
+
+jQuery('#business_calendar').select2({
+	multiple: false,
+	minimumResultsForSearch: 1000, //Keep high search value to shut off search box. Couldnt find a better way.
+	data: [<%=calendar.join(",").html_safe%>],
+	initSelection : function (element, callback) {
+		var data = {id: "<%=@group.business_calendar && @group.business_calendar.id%>", text: "<%=@group.business_calendar && @group.business_calendar.name%>"};
+        callback(data);
+    }
+});
+
+
+jQuery("#business_calendar").select2("val","<%=@group.business_calendar && @group.business_calendar.id%>");
+
+<% if feature?(:multiple_business_hours) %>
+    // Show info msg
+    var setBHInfoURL = function(elm){
+        var bh_id = elm.val();
+        if(bh_id){
+            var origUrl = "<%= admin_business_calendars_path%>" + "/" + bh_id + "/edit";
+            var current_workspace_id = calendar_ws_map[bh_id]
+            var url = ESM_UTILS.url_generator(current_workspace_id, origUrl);
+            jQuery('#bh-info-msg').removeClass('hide').find('a').attr('href', url);
+        }
+        else
+            jQuery('#bh-info-msg').addClass('hide')
+    }
+    var businessCalSelect = jQuery('#business_calendar');
+	businessCalSelect.change(function() {
+		setBHInfoURL(jQuery(this));
+	});
+    setBHInfoURL(businessCalSelect);
+<% end %>
+
+<% end %>
+});
+});
+var calendar_ws_map = <%= calendar_ws_map.to_json.html_safe %>
+
+<% if showAssignmentPolicyOption %>
+	jQuery('.auto-assign-tickets-dropdown').on('click', '.auto-assign-tickets-option', function() {
+		jQuery('.auto-assign-tickets-option').removeClass('selected');
+		jQuery('.auto-assign-tickets-option .ficon-checkmark-thick').addClass('hide');
+		jQuery(this).addClass('selected');
+		jQuery(this).find('.ficon-checkmark-thick').removeClass('hide');
+		jQuery('.selected-auto-assign-tickets-option-text').text(jQuery(this).find('.option-label .option-label-text').text());
+		jQuery('#route_iq_ticket_assign_type').val(jQuery(this).data('value'));
+	});
+<% end %>
+</script>

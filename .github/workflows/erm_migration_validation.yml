@@ -1,0 +1,354 @@
+name: CI
+
+on:
+  pull_request:
+    paths:
+      - config/erm.yml
+      - config/erm/**.yml
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  OWNER: ${{ github.repository_owner }}
+  REPO: ${{ github.event.repository.name }}
+  PR_NO: ${{ github.event.pull_request.number }} 
+  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+  ERM_YML_FILES: config/erm.yml config/erm/**.yml
+  FILE_PATH: fs-ci-data/itildesk_reviewers.json
+  AWS_ACCOUNT_ID: 442227716440 # freshservice-staging AWS account ID
+  AWS_BUCKET: fs-automation
+  ERM_MIGRATION_SRE_REVIEWERS: '["aarvind_fwinc","rraajasekar_fwinc","kkanagaraj_fwinc"]'
+
+concurrency:
+  group: erm-migration-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  ERM_Migration_Validation:
+    runs-on: [fs-shared]
+
+    steps:
+      # Checkout the code
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+
+      # Extract the keys from the ERM YAML file and check for flags with migration
+      - name: Extract Keys from ERM YAML
+        id: extract_keys
+        run: |
+          set -e
+
+          git fetch --no-tags --prune --depth=1 origin prestaging
+
+          flags=()
+
+          # Function to process a single ERM file
+          process_erm_file() {
+            local file_path="$1"
+            local file_name=$(basename "$file_path")
+            
+            echo "Processing $file_path..."
+            
+            # Create diff for this specific file
+            git --no-pager diff origin/prestaging -- "$file_path" > "${file_name}.diff"
+            
+            # Extract migration lines for this file
+            grep -nE '^\+.*(pre_migration: true|post_migration: true)' "${file_name}.diff" > "${file_name}_migration_lines.txt" || true
+            
+            if [ ! -s "${file_name}_migration_lines.txt" ]; then
+              echo "No migration lines found in $file_path"
+              return
+            fi
+            
+            echo "Migration lines detected in $file_path:"
+            cat "${file_name}_migration_lines.txt"
+            
+            while IFS= read -r entry; do
+              diff_lineno=$(echo "$entry" | cut -d: -f1)
+              line=$(echo "$entry" | cut -d: -f2-)
+
+              echo "-----------------------------"
+              echo "Processing line $diff_lineno from $file_path"
+
+              hunk_header=$(head -n "$diff_lineno" "${file_name}.diff" | tac | grep -m1 '^@@' || true)
+
+              if [ -z "$hunk_header" ]; then
+                echo "No hunk header found for line $diff_lineno, skipping..."
+                continue
+              fi
+
+              # Parse the hunk header to get starting line in new file
+              # Format: @@ -648,6 +648,7 @@
+              new_start=$(echo "$hunk_header" | sed -E 's/^@@ -[0-9,]+ \+([0-9]+),[0-9]+ @@.*/\1/')
+
+              # Calculate line offset inside hunk
+              hunk_offset=$(( diff_lineno - $(grep -nF "$hunk_header" "${file_name}.diff" | cut -d: -f1) ))
+
+              # Exact YAML line number = hunk start + offset
+              yaml_line=$((new_start + hunk_offset - 1))
+              echo "Corresponding YAML line: $yaml_line in $file_path"
+
+              # Backtrack from exact line in YAML to find the nearest parent key
+              flag=$(head -n "$yaml_line" "$file_path" | tac | grep -m1 -E '^[ ]{2}[a-zA-Z0-9_]+:' | sed -E 's/^[ ]*([a-zA-Z0-9_]+):.*/\1/')
+              echo "Backtracked flag: $flag"
+
+              if [ -n "$flag" ]; then
+                flags+=("$flag")
+              fi
+            done < "${file_name}_migration_lines.txt"
+          }
+
+          # Process main erm.yml file
+          if [ -f "config/erm.yml" ]; then
+            process_erm_file "config/erm.yml"
+          fi
+
+          # Process all theme files in config/erm/
+          for erm_file in config/erm/*.yml; do
+            if [ -f "$erm_file" ]; then
+              process_erm_file "$erm_file"
+            fi
+          done
+
+          echo "-----------------------------"
+          
+          if [ ${#flags[@]} -eq 0 ]; then
+            echo "No flag names found."
+            echo "keys=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # Deduplicate and create a comma-separated list
+          unique_flags=$(printf "%s\n" "${flags[@]}" | sort -u | tr '\n' ',' | sed 's/,$//')
+
+          echo "Flags with migration detected: $unique_flags"
+          echo "keys=$unique_flags" >> $GITHUB_OUTPUT
+
+      # Add comment to PR if keys are present and no existing commenent exists
+      - name: Add Comment to PR if Keys are Present
+        if: ${{ steps.extract_keys.outputs.keys != '' }}
+        run: |
+
+          keys="${{ steps.extract_keys.outputs.keys }}"
+          keys_array=($(echo "$keys" | tr ',' '\n' | grep -v '^$'))
+          echo "Keys: ${keys_array[*]}"
+
+          echo "Owner: $OWNER"
+          echo "Repo: $REPO"
+          echo "PR Number: $PR_NO"
+
+          COMMENT="Please ensure that the ERM migration production readiness is validated before marking DoD as mentioned in the below confluence:
+          **Confluence Link**: [ERM Migration Production Readiness Validation](https://confluence.freshworks.com/display/FRES/ERM+Migration+Production+readiness+Validation)"
+
+          
+          existing_comments=$(curl -L \
+                        -H "Accept: application/vnd.github+json" \
+                        -H "Authorization: Bearer $GITHUB_TOKEN" \
+                        -H "X-GitHub-Api-Version: 2022-11-28" \
+                        https://api.github.com/repos/$OWNER/$REPO/issues/$PR_NO/comments)
+          echo "Existing comments: $existing_comments"
+
+          json_payload=$(jq -n --arg body "$COMMENT" '{body: $body}')
+          echo "JSON Payload: $json_payload"
+
+          if echo "$existing_comments" | grep -q "ERM migration production readiness is validated"; then
+            echo "Comment already exists. Skipping..."
+          else
+            response=$(curl -L -w "%{http_code}" -o response_body.txt \
+                              -X POST \
+                              -H "Accept: application/vnd.github+json" \
+                              -H "Authorization: Bearer $GITHUB_TOKEN" \
+                              -H "X-GitHub-Api-Version: 2022-11-28" \
+                              https://api.github.com/repos/$OWNER/$REPO/issues/$PR_NO/comments \
+                              -d "$json_payload")
+            [[ "$response" -eq 201 ]] && echo "Comment added successfully." || { echo "Failed to add comment. HTTP response code: $response"; echo "Response body:"; cat response_body.txt; }
+          fi
+      
+      # Check for missing migration files
+      - name: Check for Missing Files
+        if: ${{ steps.extract_keys.outputs.keys != '' }}
+        run: |
+          keys="${{ steps.extract_keys.outputs.keys }}"
+          keys_array=($(echo "$keys" | tr ',' '\n' | grep -v '^$'))
+          echo "Keys: ${keys_array[*]}"
+
+          missing_files=""
+
+          for key in "${keys_array[@]}"; do
+            file_path="lib/erm/migrate/${key}.rb"
+            if [ ! -f "$file_path" ]; then
+              echo "Error: No file named '${key}.rb' found in lib/erm/migrate"
+              missing_files="${missing_files}${key},"
+            else
+              echo "File '${key}.rb' exists in lib/erm/migrate"
+            fi
+          done
+
+          if [ -n "$missing_files" ]; then
+            echo "The following migration files are missing: ${missing_files%,}"
+            echo "missing_files=${missing_files%,}" >> $GITHUB_OUTPUT
+            echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+            echo -e "Mandatory CI. Can't be bypassed. If irrelevant failure, reach out to TD owners in #fs-td-ppl channel.Kindly check with B R Aishwarayaa Laxmi / Gobinath Durairaj\n"
+            echo -e "Rerun intake bot after getting exception: \033[1;34m'rerun intake_bot'\033[0m in the PR.\n"
+            echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/ERM+Migration+Validation\033[0m\n"
+            exit 1
+          else
+            echo "All required migration files are present."
+            echo "missing_files=" >> $GITHUB_OUTPUT
+          fi
+
+      #Retrieve Reviewers File from S3
+      - name: Retrieve Reviewers File from S3
+        if: ${{ steps.extract_keys.outputs.keys != '' }}
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/get_s3_file@main
+        with:
+          account_id: ${{ env.AWS_ACCOUNT_ID }}
+          bucket: ${{ env.AWS_BUCKET }}
+          file_path: ${{ env.FILE_PATH }}
+          output_file: itildesk_reviewers.json
+      
+      #Fech reviewers from JSON
+      - name: Fetch Reviewers
+        if: ${{ steps.extract_keys.outputs.keys != '' }}
+        id: fetch_reviewers
+        uses: ./.github/actions/fetch-reviewers
+        with:
+          reviewer_file_name: itildesk_reviewers.json
+          base_branch: ${{ github.event.pull_request.base.ref }}
+
+      # Get approvers list from the PR 
+      - name: Get Approvers List
+        if: ${{ steps.extract_keys.outputs.keys != '' }}
+        id: approvers_list
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/get_approvers@main
+        with:
+          github_token: ${{ env.GITHUB_TOKEN }}
+          github_owner: ${{ env.OWNER }}
+          github_repo: ${{ env.REPO }}
+          pr_no: ${{ env.PR_NO }}
+      
+      # Check for Tech Arch Approval
+      - name: Check Tech Arch Approval
+        if: ${{ steps.extract_keys.outputs.keys != '' }}
+        id: tech_arch_approval
+        uses: actions/github-script@v7
+        with:
+          script: |
+              const techArchsString = '${{ steps.fetch_reviewers.outputs.tech_archs }}';
+              console.log('Tech Archs Raw String:', techArchsString);
+              let techArchs = JSON.parse(${{ steps.fetch_reviewers.outputs.tech_archs }}).backend;
+              console.log('Tech Archs:', techArchs);
+
+              techArchs = techArchs.filter(techArch => techArch !== '${{ env.PR_AUTHOR }}');
+              console.log('Tech Archs (After Removing PR Author):', techArchs);
+
+              const currentApproversString = '${{ steps.approvers_list.outputs.current_approvers }}';
+              console.log('Raw Current Approvers:', currentApproversString);
+
+              const currentApprovers = JSON.parse(currentApproversString);
+              console.log('All Approvers:', currentApprovers);
+
+              const techArchApproved = currentApprovers.some(approver => techArchs.includes(approver));
+              const statusDetails = {
+                owner: '${{ env.OWNER }}',
+                repo: '${{ env.REPO }}',
+                sha: '${{ github.event.pull_request.head.sha }}',
+                context: 'ERM Migration / Approval Status',
+                target_url: '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+              };
+
+              if (techArchApproved) {
+                console.log("✅ Tech Arch approval is present.");
+                await github.rest.repos.createCommitStatus({
+                  ...statusDetails,
+                  state: 'success',
+                  description: 'Tech Arch approval is present.'
+                });
+                return "success";
+              } else {
+                console.log("❌ Tech arch approval mandatory since migrations are present for the ERM Flag.");
+                await github.rest.repos.createCommitStatus({
+                  ...statusDetails,
+                  state: 'failure',
+                  description: 'Tech Arch approval not present.'
+                });
+                core.setFailed("Kindly get tech arch approvals from the following reviewers: " + techArchs.join(", "));
+              }
+      #Check whether PR Author is also a SRE reviewer, if event is pull_request
+      - name: Check whether PR Author is also a SRE reviewer
+        if: ${{ steps.extract_keys.outputs.keys != '' && steps.tech_arch_approval.outcome == 'success' }}
+        id: reviewers_to_request
+        uses: actions/github-script@v7
+        with:
+          script: |
+              const leadReviewers = JSON.parse('${{ env.ERM_MIGRATION_SRE_REVIEWERS }}');
+              const prAuthor = '${{ env.PR_AUTHOR }}';
+              console.log('Lead Reviewers:', leadReviewers);
+              console.log('PR Author:', prAuthor);
+
+              const reviewersList = leadReviewers.filter(reviewer => reviewer !== prAuthor);
+              console.log('Current filtered SRE Reviewers:', reviewersList);
+
+              return JSON.stringify(reviewersList);
+
+      # Request SRE Reviewers  if event is pull_request
+      - name: Request SRE Reviewers
+        if: ${{ steps.extract_keys.outputs.keys != '' && steps.tech_arch_approval.outcome == 'success' }}
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/request_reviewers@main
+        with:
+          github_token: ${{ env.GITHUB_TOKEN }}
+          reviewers: ${{ steps.reviewers_to_request.outputs.result }}
+          github_owner: ${{ env.OWNER }}
+          github_repo: ${{ env.REPO }}
+          pr_no: ${{ env.PR_NO }}
+      
+      # Verify Required SRE reviewers have approved
+      - name: Check SRE Tech Arch Approval
+        id: sre_tech_arch_approval
+        if: ${{ steps.extract_keys.outputs.keys != '' && steps.tech_arch_approval.outcome == 'success' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+
+              const ermMigrationSreReviewers = JSON.parse('${{ env.ERM_MIGRATION_SRE_REVIEWERS }}');
+              console.log('ERM Migration SRE Reviewers:', ermMigrationSreReviewers);
+
+              const currentApproversString = '${{ steps.approvers_list.outputs.current_approvers }}';
+              console.log('Current Approvers:', currentApproversString);
+
+              let currentApprovers = JSON.parse(currentApproversString);
+              console.log('All Approvers:', currentApprovers);
+
+              currentApprovers = currentApprovers.filter(approver => approver !== '${{ env.PR_AUTHOR }}');
+              console.log('All Approvers (After Removing PR Author):', currentApprovers);
+
+              const sreApprovalPresent = ermMigrationSreReviewers.some(reviewer => currentApprovers.includes(reviewer));
+              console.log('SRE Approval Present:', sreApprovalPresent);
+
+              const statusDetails = {
+                owner: '${{ env.OWNER }}',
+                repo: '${{ env.REPO }}',
+                sha: '${{ github.event.pull_request.head.sha }}',
+                context: 'ERM Migration / Approval Status',
+                target_url: '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+              };
+
+              if (sreApprovalPresent) {
+                console.log("✅ SRE Tech Arch approval is present.");
+                await github.rest.repos.createCommitStatus({
+                  ...statusDetails,
+                  state: 'success',
+                  description: 'SRE Tech Arch approval is present.'
+                });
+                return "success";
+              } else {
+                console.log("❌ SRE Tech Arch approval not present.");
+                await github.rest.repos.createCommitStatus({
+                  ...statusDetails,
+                  state: 'failure',
+                  description: 'SRE Tech Arch approval not present.'
+                });
+                core.setFailed("SRE Tech Arch approval not present. Kindly get approval from the following reviewers: " + ermMigrationSreReviewers.join(", "));
+              }

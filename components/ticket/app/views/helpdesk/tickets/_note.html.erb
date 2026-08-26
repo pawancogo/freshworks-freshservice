@@ -1,0 +1,82 @@
+<% note_view_id = "note_view_"+note.id.to_s() 
+ notedetails  = "note_details_#{note.id.to_s()}" 
+ forward_note_id = "cnt-fwd-#{note.id.to_s()}"
+ edit_id = "edit-#{note.id.to_s()}" 
+ notable_object = @ticket || @parent
+ %>
+<div id="<%= note_view_id %>" class="description count <%= cycle('stripe', '') %>">  
+   	<a name="<%= "note#{note.id}" %>"></a>
+   	<div class="conversation-sprite">
+			<% if note.private_note? %>	 
+				<span class="image note-private tooltip" title='<%= t(".private_note") %>'></span>
+			<% elsif note.public_note? %>
+				<span class="image note-public tooltip" title='<%= t(".public_note") %>'></span>
+			<% elsif note.inbound_email? %>
+				<span class="image email-receive tooltip" title='<%= t(".inbound_email") %>'></span>
+			<% elsif note.fwd_email? %>
+				<span class="image email-forward tooltip" title='<%= t("forwarded_email") %>'></span>
+			<% elsif note.outbound_email? %>
+				<span class="image email-reply tooltip" title='<%= t(".outbound_email") %>'></span>
+			<% end %>
+		</div> 
+		<div class="actions">
+		<% if privilege?(:manage_tickets) && !@show_public_page %>
+        <% if privilege?(:edit_note, note, true) %>
+			    <%= link_to_function(t("edit"), "jQuery('##{notedetails}').hide(); jQuery('##{edit_id}').show().trigger('afterShow');", {:class => "slim-button"}) if(note.note? && note.user && note.user.agent?) %>
+        <% end %>
+        <% if !note.private && privilege?(:forward_ticket,notable_object) %>
+	        <%= link_to_function(t("fwd_to"), "jQuery('##{forward_note_id}').show().trigger('afterShow');invokeRedactor('#{forward_note_id}-body')", {:class => "slim-button"}) %>
+        <% end %>
+	      <% if note.incoming && privilege?(:merge_or_split_ticket,notable_object) %>
+	        <%= link_to t('ticket.split_ticket'), { action: :split_the_ticket , note_id: note.id }, method: :post, class: "slim-button tooltip", title: t(".split_this_as_new_ticket"), data: { confirm: t(".split_ticket_confirm") } if note.can_split? %>
+	      <% end %>
+	    <% if privilege?(:edit_conversation,notable_object) %>
+	     	<%= link_to( "", helpdesk_ticket_note_path(notable_object.display_id, note.id), :method => :delete, :class => "close-button",  data: {:confirm => t(".delete_note")} ) if(note.user && note.user.agent?) %>   
+        <% end %>
+      <% end %>
+    </div>
+	
+	<div class="user_details">    
+		<%= user_avatar(note.user, :thumb, "preview_pic" , { :width => "36px", :height => "36px" }) if note.user %>
+    	<%= t(".posted_on", :user_name => link_to_user(note.user, { workspace_id: notable_object.workspace_id }), :note_date => formated_date(note.created_at) ).html_safe %>
+		<br>
+		<%  if privilege?(:manage_tickets) &&  !@show_public_page   
+			conv_info = conversation_info(note) %>
+			<%= content_tag :span, h(truncate(conv_info, :length => 100)),
+					:rel => "hover-popover", 
+					"data-placement" => "below",
+					"data-content" => conv_info.length > 100 ? conversation_popover_details(note) : "" %>
+		<% end %>
+  </div> 
+  	<div id='<%= notedetails %>'>
+	  	<div class="details">
+			<div class="request_mail reset-colors-in-dark-theme">
+				<% 
+			       	notes = note.body_html		       
+			       	notes = "<span class='"+note.survey_remark.survey_result.get_small_img_class+"' style='float:left;margin-top:-11px;'></span>"+notes unless note.survey_remark.nil?
+				%>			
+				<%= notes.html_safe %>
+			</div>
+		</div>
+      <% if note.all_attachments.present? || note.cloud_files.present? %>
+          <div class="attachment-info-wrapper">
+				<span><strong><%= pluralize(note.all_attachments.size + note.cloud_files.size, t('attachment'), t('attachments'))%></strong></span>
+				<span class="attachment-tooltip tooltip" data-placement="right" title="<%= t('helpdesk.tickets.attachments_virus_scan_info') %>"><i class="icon-info"></i></span>
+		</div>
+          <% unless note.all_attachments.empty? %>
+            <%= attachment_container(note.all_attachments,true,"ticket",nil) %>
+          <% end %>
+          <% unless note.cloud_files.empty? %>
+            <%= attachment_container(note.cloud_files, true, "cloud_file", nil) %>
+          <% end %>
+        <% end %>
+	  </div>
+
+	<%= content_tag :div, "", :id => "#{edit_id}", :class => "hide", :rel => "remote", 
+							"data-remote-url" => edit_helpdesk_ticket_note_path(notable_object.display_id, note.id) %>
+    <%= content_tag :div, "", :id => forward_note_id, :class => "request_panel note-forward-form hide", :rel => "remote", 
+					"data-remote-url" => forward_conv_helpdesk_ticket_path({ 
+												:id => notable_object.display_id, 
+												:note_id => note.id }) %>
+</div> 
+

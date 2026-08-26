@@ -1,0 +1,123 @@
+<% 
+  subscription = @account.subscription_from_cache
+  eligible_for_business_agent_addon = @account.allowed_to_add_esm_addon?
+  esm_cloud_plan = @account.esm_cloud_type?
+  config_plan_name = SubscriptionPlan.formatted_plan_display_name(@config[:subscription_plan_id])
+  cloud_change_helper = Billing::Helper::CloudTypeChangeHelper.new(subscription, @config[:subscription_plan_id]) if @config[:subscription_plan_id] && !esm_cloud_plan
+  # esm_to_itsm = cloud_change_helper&.esm_to_itsm?
+  esm_to_itsm = false
+  cb_ba_addon_plan = cloud_change_helper&.cb_ba_addon_plan?
+  plan_change_dump = cloud_change_helper&.hash_dump
+  mismatches = @account.downgrade_count_mismatch(plan_change_dump)
+  itim_plan = SubscriptionPlan::ITIM_PLANS.keys.include?(@account.subscription_from_cache.subscription_plan_id)
+  d42_consumptions = @account.itim_usage_details if @account.fsitim_addon_enabled?
+  is_msp_plan = @account.subscription.core?
+  removed_itim_plan = @config[:fsitim].present? && @config[:fsitim].to_i > 0
+  agent_type = (eligible_for_business_agent_addon || cb_ba_addon_plan) ? Ubx::Constants::AGENT_TYPE[:it_agent] : Ubx::Constants::AGENT_TYPE[:agent]
+%>
+<div>
+  <% next_renewal_at = subscription.next_renewal_at.to_fs(:long_day).squeeze(' ') %>
+  <% email_body = is_msp_plan ? "body_msp" : "body" %>
+  <% fsitim_plan_content = @account.subscription_from_cache.trial? ? t('js_translations.downgrade_policy.fsitim_plan_name', plan_name: 'Enterprise') : t('js_translations.downgrade_policy.fsitim_plan_name', plan_name: 'Growth') %>
+  <% email_plan_name = @account.fsitim_addon_enabled? && itim_plan ? t('freshservice_plan') : t('plan') %>
+  <%= t("accounts.cancel.subscription_change_request_reminder.email.#{email_body}", user_name: @account.admin_first_name, domain: @account.full_domain, next_renewal_at: next_renewal_at).html_safe %>
+  <div><%= @account.esm_to_itsm_downgrade_request_content("", mismatches, plan_change_dump) if esm_to_itsm%></div>
+  <% if mismatches.present? && !is_msp_plan%>
+    <% agent_mismatch = esm_cloud_plan ? "body_downgrade_esm" : "body_downgrade" %>
+    <div><%= t("accounts.cancel.subscription_change_request_reminder.email.#{agent_mismatch}") %></div>
+  <% end %>
+  <div>
+    <div>
+      <%= t('accounts.cancel.subscription_changes_scheduled.email.your_current_subscription') %>: <br/>
+      <ul>
+        <li><%= email_plan_name %>: <%= SubscriptionPlan.formatted_plan_display_name(subscription.subscription_plan_id) %></li>
+        <li><%= t('billing_period') %>: <%= Billing::Subscription::BILLING_PERIOD_TEXT[subscription.renewal_period] %></li>
+        <% if !esm_cloud_plan && !is_msp_plan%>
+          <li><%= t("js_translations.downgrade_policy.#{agent_type}") %>: <%= subscription.agent_limit %> </li>
+          <% if eligible_for_business_agent_addon %>
+            <li><%= t('js_translations.downgrade_policy.business_agents') %>: <%= @account.subscribed_business_agent_licenses %></li>
+          <% end %>
+          <% if itim_plan %>
+            <% if @account.fsitim_addon %>
+              <li><%= t('js_translations.downgrade_policy.fsitim_plan') %>: <%= t('js_translations.downgrade_policy.fsitim_plan_value_content', plan_name: d42_consumptions[:plan_name].to_s.camelcase, fsitim_addon_quantity: @account.fsitim_addon[:quantity], total_paid_asset_units: (@account.fsitim_addon[:quantity].to_i * 500)) %></li>
+            <% elsif @account.fsitim_addon_enabled? %>
+              <li><%= t('js_translations.downgrade_policy.fsitim_plan') %>: <%= fsitim_plan_content %> </li>
+            <% else %>
+              <li><%= t('js_translations.downgrade_policy.assets') %>: <%= @account.subscription_from_cache.itil_subscription.asset_limit ||  t('accounts.unlimited_assets') %> </li>
+            <% end %>
+          <% end %>
+          <% if subscription.fr_project_plan? %>
+            <li><%= t('subscription.requester_pm_licenses') %>: <%= subscription.requester_pm_total_licenses %></li>
+          <% end %>
+        <% elsif is_msp_plan %>
+          <li><%= t('js_translations.downgrade_policy.it_agents') %>: <%= subscription.agent_limit %></li>
+        <% elsif esm_cloud_plan %>
+          <li><%= t('js_translations.downgrade_policy.agents') %>: <%= subscription.agent_limit %></li>
+        <% else %>
+          <li><%= t('js_translations.downgrade_policy.business_agents') %>: <%= subscription.agent_limit %></li>
+        <% end %>
+        <% if subscription.sandbox_plan? %>
+          <li><%= t('js_translations.downgrade_policy.sandbox_instances') %>: <%= @account.subscribed_sandbox_licenses %></li>
+        <% end %>
+        <% if subscription.copilot_plan? %>
+          <li><%= t('js_translations.downgrade_policy.freddy_copilot') %>: <%= @account.subscribed_freddy_addon_licenses(:freddy_copilot)%></li>
+        <% end %>
+      </ul>
+    </div>
+
+    <div>
+      <%= t('accounts.cancel.subscription_changes_scheduled.email.your_modified_subscription') %>: <br/>
+      <ul>
+        <li><%= email_plan_name %>: <%= config_plan_name %></li>
+        <li><%= t('billing_period') %>: <%= Billing::Subscription::BILLING_PERIOD_TEXT[@config[:billing_cycle]] %></li>
+        <% if (!esm_cloud_plan || esm_to_itsm) && !is_msp_plan %>
+          <li><%= t("js_translations.downgrade_policy.#{agent_type}") %>: <%= @config[:agent_limit] %></li>
+          <% if eligible_for_business_agent_addon %>
+            <li><%= t('js_translations.downgrade_policy.business_agents') %>: <%= @config[:business_agents] %><br/>
+                <%= t('js_translations.downgrade_policy.plan_downgrade_with_business_agents') %>
+            </li>
+          <% elsif esm_to_itsm %>
+            <li><%= t('js_translations.downgrade_policy.business_agents') %>: <%= @config[:business_agents] %><br/>
+          <% end %>
+          <% if SubscriptionPlan::ITIM_PLANS.keys.include?(@config[:subscription_plan_id]) %>
+            <% if @account.fsitim_addon  || @config[:fsitim] >0 %>
+              <% if removed_itim_plan %>
+                <li><%= t('js_translations.downgrade_policy.fsitim_plan') %>: <%= t('js_translations.downgrade_policy.fsitim_plan_value_content', plan_name: @config[:fsitim_plan_name].to_s.camelcase, fsitim_addon_quantity: @config[:fsitim], total_paid_asset_units: (@config[:fsitim] * 500)) %></li>
+              <% end %>
+            <% elsif @account.fsitim_addon_enabled? %>
+              <li><%= t('js_translations.downgrade_policy.fsitim_plan') %>: <%= fsitim_plan_content %> </li>
+            <% elsif @config[:asset_size] && @config[:asset_size] > 0 %>
+              <li><%= t('js_translations.downgrade_policy.assets') %>: <%= @config[:asset_size] || t('accounts.unlimited_assets') %> </li>
+            <% end %>
+          <% end %>
+          <% if subscription.fr_project_plan? && @config[:requester_pm_total_licenses] && @config[:requester_pm_total_licenses] > 0 %>
+            <li><%= t('subscription.requester_pm_licenses') %>: <%= @config[:requester_pm_total_licenses] %></li>
+          <% end %>
+        <% elsif is_msp_plan %>
+          <li><%= t('js_translations.downgrade_policy.it_agents') %>: <%= @config[:agent_limit] %></li>
+        <% elsif esm_cloud_plan %>
+          <li><%= t('js_translations.downgrade_policy.agents') %>: <%= @config[:agent_limit] %></li>
+        <% else %>
+          <li><%= t('js_translations.downgrade_policy.business_agents') %>: <%= @config[:agent_limit] %></li>
+        <% end %>
+        <% if subscription.sandbox_plan? %>
+          <li><%= t('js_translations.downgrade_policy.sandbox_instances') %>: <%= @config[:sandbox].to_i %></li>
+        <% end %>
+        <% if subscription.copilot_plan? %>
+          <li><%= t('js_translations.downgrade_policy.freddy_copilot') %>: <%=  @config[:copilot].to_i %></li>
+        <% end %>
+      </ul>
+    </div>
+  </div>
+
+
+  <br/>
+  <% if esm_to_itsm && cb_ba_addon_plan %>
+    <div><%= t('js_translations.downgrade_policy.esm_to_itsm.email_footer_note') %> <a href='<%= t('essentials_plan.plan_switch_learn_more_url') %>' target=_blank><%= t('js_translations.downgrade_policy.esm_to_itsm.learn_more_about_impacts') %></a></div>
+    <br/>
+  <% end %>
+  <div><%= t('accounts.cancel.cancel_request_modal.get_in_touch_for_query') %></div>
+  <br/>
+  <div><%= t('accounts.cancel.email_content.regards') %></div>
+  <%= t('accounts.cancel.email_content.freshservice_team') %>
+</div>

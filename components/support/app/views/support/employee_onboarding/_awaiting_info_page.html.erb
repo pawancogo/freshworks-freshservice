@@ -1,0 +1,214 @@
+<%
+  actors_hash = current_account.employee_onboarding_form.actors
+%>
+<script>
+  var attachmentField = true;
+</script>
+<div id="onboarding-awaiting-info-wrapper">
+  <div class="breadcrumb">
+    <a href="<%= support_home_path %>"><%= I18n.t('header.tabs.home') %></a>
+    <a href="<%= support_employee_onboarding_index_path %>"><%= I18n.t("support.employee_onboarding.title") %></a>
+  </div>
+  <div class="awaiting-info-header">
+
+    <%= link_to t('general.cancel_request'), cancel_support_employee_onboarding_path, :class => "btn hide-in-mobile", method: 'put' %>
+  </div>
+  <div class="awaiting-info-section">
+
+    <div class="left-section">
+      <div class="fields-wrapper">
+        <%= form_tag('', id: "hrDataForm", class: "generic_custom_fields_form") do |f| %>
+          <%= render :partial => 'itil/custom_fields/itil_drag_drop_custom_fields',
+                     :locals => {:ul_id => 'hr-form', :ul_class => 'custom-fields',
+                                 :display_container_id => 'hr-custom-item-field-form',
+                                 :field_delete_warning_text => t('js_translations.employee_onboarding.errors.field_delete_warning')} %>
+        <% end %>
+      </div>
+      <div class="items-wrapper">
+        <% @items.each do |item| %>
+          <div class="item-content <%= "no-fields" unless item[:fields].present? %> expanded">
+            <div class="item">
+              <div class="item-title">
+                <div class="left"><div class="img-wrapper"><%= image_tag item[:icon_url], :class => "img" %></div></div>
+                <div class="right">
+                  <div class="name ellipsis"><%= item[:name] %></div>
+                  <div class="cost <%= 'hide' if item[:cost].nil? %>">
+                    <span><%= I18n.t("support.employee_onboarding.index.price") %></span>
+                    <span class="price"><%= @currency_symbol %><%= item[:cost] %></span>
+                  </div>
+                </div>
+                <div class="right-most"><div class="ficon-arrow-up <%= "hide" unless item[:fields].present? %>"></div></div>
+              </div>
+            </div>
+            <div class="item-fields <%= "hide" unless item[:fields].present? %>" id="<%= item[:id] %>" >
+              <%= form_tag('', id: "hrDataForm", class: "generic_custom_fields_form") do |f| %>
+                <%= render :partial => 'itil/custom_fields/itil_drag_drop_custom_fields',
+                           :locals => {:ul_id => "awaiting-item-#{item[:id]}", :ul_class => 'custom-fields',
+                                       :display_container_id => "custom-item-field-form-#{item[:id]}",
+                                       :field_delete_warning_text => t('js_translations.employee_onboarding.errors.field_delete_warning')} %>
+              <% end %>
+            </div>
+          </div>
+        <% end %>
+      </div>
+    </div>
+
+    <div class="right-section">
+      <div class="title"><%= I18n.t("support.employee_onboarding.index.filter.awaiting") %></div>
+
+      <% @reminder_status.each do |actor_id, status_info| %>
+        <% next if status_info[:status].nil? %>
+          <div class="actor-details-container">
+            <div class="actor-details">
+              <div class="actor">
+                <div class="actor-img">
+                  <%= @onboarding_request.check_internal?(actor_id) ?
+                          user_avatar(User.find_by(id: @onboarding_request.get_actor_field_value(actor_id))):unknown_user_avatar %>
+                  </div>
+                <div class="actor-info">
+                  <div class="name"><%= actors_hash[actor_id] %></div>
+                </div>
+              </div>
+              <div class="status">
+                <%= render :partial => "actor_onb_request_status", :locals => { :actor_id => actor_id } %>
+              </div>
+            </div>
+            <% if !current_account.skip_delegate_eob_eof? && status_info[:delegatee] %>
+              <div class="delegation-info-banner">
+                <div class="alert alert-page alert-info">
+                    <span class="ficon-info-small"></span>
+                    <span class="delagtion-info"><%= I18n.t("js_translations.eob_eof_common.delegation_info_banner", delegator: actors_hash[actor_id], delegatee: status_info[:delegatee].name, delegatee_email: status_info[:delegatee].email).html_safe %></span>
+                </div>
+              </div>
+            <% end %>
+          </div>
+      <% end %>
+
+      <div id="items_requested">
+        <% unless @items.length == 0 %>
+          <div class="price-calc section-title">
+            <div>
+              <div>
+                <%= t("support.catalog.items_requested") %>
+                <% unless @items.length == 0 %>
+                  <span>(<%= @items.length %>)</span>
+                <% end %>
+              </div>
+              <div><%= I18n.t("catalog.item.quantity_full") %></div>
+              <div><%= I18n.t("support.employee_onboarding.index.price") %></div>
+            </div>
+          </div>
+        <% end %>
+        <% @items.each do |item| %>
+          <div class="price-calc">
+            <div>
+              <div>
+                <span class="name" title="<%= CGI.escape_html(item[:name]).html_safe %>"><%= item[:name].html_safe %></span>
+              </div>
+              <div class="quantity"><%= (item.key?(:additional_data) && item[:additional_data].present?) ? "#{item[:additional_data]["quantity"]}" : "-" %> </div>
+              <%= content_tag(:div, item[:cost] ? "#{@currency_symbol} #{item[:cost]}" : "-", :class => "price") %>
+            </div>
+          </div>
+        <% end %>
+        <div class="total">
+          <div class="total-title">
+            <%= t("support.catalog.total").upcase %>
+          </div>
+          <div class="total-amount" id="total-cost">
+            <%= "#{@currency_symbol} #{@total_cost}" %>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <%= link_to t('general.cancel_request'), cancel_support_employee_onboarding_path, :class => "btn cancel-req-btn show-in-mobile", method: 'put' %>
+  </div>
+</div>
+
+<script type="text/javascript">
+
+    // Notes: no pagination for items and fields
+
+    jQuery(function ($) {
+
+        var $container = $('#onboarding-awaiting-info-wrapper');
+        // Location Options for Location Lookup Fields
+        var locationLfOptions = <%= location_tree(current_account.cmdb_locations.arrange(:order => :name)).to_json.html_safe %>;
+        $('#notice').hide();
+
+        // Send reminder
+        $container.find('.send-reminder').on('click', function () {
+            var $this = $(this);
+            $this.addClass('disabled');
+
+            var failureMsg = "<%= I18n.t("support.employee_onboarding.index.try_again") %>";
+            function displayStatus(msg) {
+                if(msg) {
+                  toastr.error(msg);
+                }
+            }
+
+            var params = {"actor": $(this).data("id")};
+            $.ajax({
+                url: '<%= send_reminder_support_employee_onboarding_path(@onboarding_request) %>',
+                data: JSON.stringify(params),
+                type: 'PUT',
+                contentType: 'application/json',
+                dataType: 'json',
+                success: function (data) {
+                    PortalUtil.pageScrollTop();
+                    $this.removeClass('ficon-send-reminder').text("<%= I18n.t("support.employee_onboarding.index.reminder_sent_tip") %>");
+                    displayStatus(data.message);
+                },
+                error: function(){
+                    $this.removeClass('disabled');
+                    displayStatus(failureMsg);
+                }
+            });
+
+        });
+
+        // Renders fields/items form based on config
+        function renderFieldItemsForm(section, customJson, requestedJson) {
+            var fieldTypeMap = <%= Catalog::ItemFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>;
+            // Location Options for Location Lookup Fields
+            var fieldOptions = { "parent_div_class": "", "enabled": false, "location_lf_options": locationLfOptions };
+            if (section === "FIELDS") {
+                //Displaying values based on mapped to field IDs.
+                fieldOptions['id_value_mapping'] = true;
+                OnboardingPublicFormUtils.renderform('#hr-form', customJson, fieldOptions, fieldTypeMap, requestedJson);
+            } else if (section === "ITEMS") {
+                //Displaying values based on mapped to field names. Behaviour by default as per generic_form_builder.
+                fieldOptions['id_value_mapping'] = false;
+                $.each(customJson, function (i, item) {
+                    OnboardingPublicFormUtils.renderform('#awaiting-item-' + item.id, item.fields, fieldOptions, fieldTypeMap, requestedJson[item.id], item);
+                });
+            }
+        }
+
+        renderFieldItemsForm('FIELDS', <%= @fields.to_json.html_safe %>, <%= @field_data.to_json.html_safe %>);
+
+        renderFieldItemsForm('ITEMS', <%= @items.to_json.html_safe %>, <%= @item_data.to_json.html_safe%>);
+
+        // Items accordion
+        $container.find('.item-content').on('click', function (e) {
+            e.preventDefault();
+            var $fields = $(this).find('.item-fields');
+            if($fields.hasClass('hide')){
+                return;
+            }
+            if (!$fields.is(':visible')) {
+                $(this).removeClass('collapsed').addClass('expanded');
+                $(this).find('.right-most > div').removeClass('ficon-arrow-down').addClass('ficon-arrow-up');
+                $fields.slideDown();
+            } else {
+                $fields.slideUp(function () {
+                    $(this).parent().removeClass('expanded').addClass('collapsed');
+                    $(this).parent().find('.right-most > div').removeClass('ficon-arrow-up').addClass('ficon-arrow-down');
+                });
+            }
+            return false;
+        });
+
+    });
+</script>

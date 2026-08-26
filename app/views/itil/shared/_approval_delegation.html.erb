@@ -1,0 +1,345 @@
+<%
+  is_new_form = @delegate.nil?
+  is_delegate_eob_eof = !current_account.skip_delegate_eob_eof?
+  is_eob_enabled = current_account.features_included?(:employee_onboarding) && current_account.employee_onboarding_form.present? && current_account.employee_onboarding_form.active
+  is_eof_enabled = current_account.features_included?(:offboarding) && current_account.employee_offboarding_form.present? && current_account.employee_offboarding_form.active
+  is_eob_eof_not_enabled = !is_eob_enabled && !is_eof_enabled
+  is_delegate_and_eob_eof_not_enabled = is_delegate_eob_eof && is_eob_eof_not_enabled
+  delegate_desc = if (!is_delegate_eob_eof || is_delegate_and_eob_eof_not_enabled)
+                    t("profile.delegate_info")
+                  elsif (is_eob_enabled && is_eof_enabled)
+                    t("portal.profile.delegate_eob_eof_info")
+                  elsif (is_eob_enabled && !is_eof_enabled)
+                    t("portal.profile.delegate_eob_info")
+                  elsif (is_eof_enabled && !is_eob_enabled)
+                    t("portal.profile.delegate_eof_info")
+                  end
+%>
+<% is_disable = is_new_form ? '' : 'disabled' %>
+  <h4 class="heading title <%= is_new_form ? 'new_delegation' : '' %>"> <%=  (is_delegate_eob_eof && (is_eob_enabled || is_eof_enabled)) ?  t("portal.profile.delegate_settings") : t("profile.delegate_approvals")  %>  <a href='javascript:void(0)'  id="edit_del_btn" class="edit_delegation <%= is_new_form ? 'hide' : '' %>"> <%=  t("profile.delegate_edit")  %> </a></h4>
+  <label class="info-data"> <%=  delegate_desc  %> </label>
+  <% if @approval_rest_grp_leader %>
+    <div class='banner-content fs-banner info'><%= t("profile.rest_group_approval_delegation_info") %></div>
+  <% end %>
+<%= form_for :delegate, :url => {controller: "/profiles", action: "create_delegate"}, html: { id: "delegate_form", class: "approval_delegation_form hide", rel: 'validate'} do |f| %>
+<input type="hidden" class="hide" value = "<%= @delegate.try(:id) %>" name = "delegate[id]">
+  <div class="row-fluid">
+    <%= f.label :delegatee_id, required_star(t("profile.delegate_to")) %>
+      <%= f.text_field :delegatee_id , :class => "required #{is_disable}", :placeholder => t("profile.select_delegatee") %>
+      <label class="is_contract hide"> <%=  t("profile.delegate_permission")  %> </label>  
+  </div>
+  <div class="row-fluid time_cont">
+    <div>
+      <label><%= t("profile.delegate_from") %><sup class="required_star">*</sup></label>
+      <div class="date_time_box <%=is_disable%>">
+        <%= f.text_field :start_date , :class => "datepair date required #{is_disable}", :placeholder => 'DD-MM-YYYY', :value => '' %>
+        <input class="datepair time required <%=is_disable%>" type='text' value='' placeholder="HH:MM" id='delegate_start_time'>
+      </div>
+    </div>
+    <div>
+      <%= f.label :end_date, t("profile.delegate_until") %>
+      <div class="date_time_box">
+        <span class="clear_date_time"><%= t('profile.clear') %></span>
+        <%= f.text_field :end_date , :class => 'datepair date', :placeholder => 'DD-MM-YYYY'%>
+        <input class="datepair time" type='text' placeholder="HH:MM" id='delegate_end_time'>
+      </div>
+    </div>
+  </div>
+  <div class="row-fluid">
+    <%= f.label :Notes, t("profile.delegate_notes") %>
+  <%= f.text_area :notes%>
+  </div>
+  <div class="row-fluid delegate_btn">
+    <input class="btn btn-primary pull-right" type='button' data-action="<%= is_new_form ? 'create_delegate' : 'update_delegate'%>" id="create_delegate" value="<%= is_new_form ? t("profile.create_delegate") : t("profile.update_delegate") %>"/>
+    <input class="btn pull-right <%= is_new_form ? '' : 'hide' %>" type='button' id="cancel_delegate" value="<%= t("profile.cancel_delegate") %>"/>
+  </div>
+<% end %>
+
+<div class="delegate_info <%= is_new_form ? 'hide' : '' %>">
+  <div class="row-fluid">
+    <label class="info-data"><%= t("profile.delegated_to") %> :</label>
+    <label id='delegate_to'></label>
+    <label class="hide tooltip ellipsis" id='delegate_email' data-placement='left'></label>
+  </div>
+  <div class="row-fluid">
+     <label class="info-data" id='delegate_time_label'></label>
+     <label id='delegate_duration'></label>
+  </div>
+  <div class="row-fluid delegate_btn">
+    <input class="btn pull-right <%= is_new_form ? 'hide' : '' %>" type='button' id ='destroy_delegate' data-action="destroy_delegate" value="<%= t("profile.destroy_delegate") %>"/>
+  </div>
+</div>
+<%= javascript_tag do %> 
+    var delegate_obj = <%= @delegate.to_json.html_safe %>,
+        cur_user = <%= current_user.id %>,
+        current_user_time = "<%= Time.zone.now.iso8601 %>",
+        url_map = {
+          create_delegate : '/profiles/create_delegate',
+          update_delegate : '/profiles/update_delegate',
+          destroy_delegate : '/profiles/destroy_delegate'
+        },
+        delegate_form = "#delegate_form",
+        date_format,
+        display_date_format,
+        date_format_object = {
+          "us" : "MMM DD YYYY",
+          "non_us" : "DD MMM YYYY",
+          "japan" : "YYYY DD MMM"
+        },
+        delegate_during_txt = '<%= t("profile.delegated_during") %>',
+        delegate_from_txt = '<%= t("profile.delegated_from") %>',
+        selected_delegatee = {};
+        if(delegate_obj != (undefined || null) && Object.keys(delegate_obj).length){ 
+          <%if !is_new_form %> 
+            selected_delegatee.id = <%= @delegate.delegatee.id %> ;
+            selected_delegatee.name = '<%= @delegate.delegatee.name %>' ;
+            selected_delegatee.email = '<%= @delegate.delegatee.email %>' ;
+          <%end%>
+           jQuery("#delegate_delegatee_id").val(selected_delegatee.name + ' <' + selected_delegatee.email +'>');
+          selected_delegatee.notes = delegate_obj.delegation.notes;
+        }else{
+          jQuery(document).ready(function(){
+            setSelect2();
+          });
+        }
+        
+    function setSelect2(){  
+      jQuery('#delegate_delegatee_id').select2({
+        minimumInputLength: 2,
+        
+        allowClear: true,
+        maximumSelectionSize: 1,
+        ajax: {
+         url: '/search/autocomplete/agents_and_requesters.json',
+          type: 'GET',
+          data: function (term) {
+            return {
+                q: term, // search term
+            };
+          },
+          results: function (data) {
+            /* if there is no agent then we didn't show the Agent in the list, there should be atleast one agent otherwise we didn't show the Agent label there */
+            if(data[0] && data[0].children.length === 1 && (data[0].children[0].id === cur_user || (data[0].children[0].email.indexOf('system-noreply@') != -1))){
+              data.splice(0,1);
+            }
+            /* if there is no requester then we didn't show the requester in the list, there should be atleast one requester otherwise we didn't show the requester label there */
+            if(data[1] && data[1].children.length === 1 && (data[1].children[0].id === cur_user || (data[1].children[0].email.indexOf('system-noreply@') != -1))){
+              data.splice(1,1);
+            }
+            /* removing current user from data */
+            for(var i=0; i<data.length; i++){
+              for(var j=0; j<data[i].children.length; j++){
+                if((data[i].children[j].id == cur_user) || (data[i].children[j].email && (data[i].children[j].email.indexOf('system-noreply@') != -1))){
+                  data[i].children.splice(j,1);
+                }
+              }
+            }
+            return {results: data};
+          }
+        },
+        formatResult: reqOptions,
+        formatSelection: getReqOptions,
+        specialFormatting: true 
+      });  
+    }
+    
+    function getReqOptions(state){
+      selected_delegatee  = state;
+      return state.name;
+    }
+    function reqOptions(state){     
+      if(!state.id) {
+        return '<span class="cursor-default">'+ state.text + '</span>';
+      }
+      else { 
+        return state.name+'<p>' + (state.email ?  state.email  : '')+'</p>';
+      }
+    }
+
+    function init_date(){
+      datetime_pair_automation("#delegate_start_date", "#delegate_start_time", "#delegate_end_date", "#delegate_end_time", {"minStart": true});
+      jQuery("#delegate_start_date,#delegate_end_date").datepicker({dateFormat : window.getDateFormat('form_datepicker')}).attr('placeholder', date_format);
+    }
+    function set_date_time(_start, _end){
+      var whole_start,
+      time_start,
+      whole_end = null,
+      time_end = null,
+      diff_time = 0,
+      is_next_day = false;
+
+      <% if load_updated_jquery_plugins? %>
+        whole_start = moment(delegate_obj.delegation.start_date).utcOffset(delegate_obj.delegation.start_date);
+        time_start = moment(delegate_obj.delegation.start_date).utcOffset(delegate_obj.delegation.start_date).format(current_user_time_format['moment']);
+      <% else %>
+        whole_start = moment(delegate_obj.delegation.start_date).zone(delegate_obj.delegation.start_date);
+        time_start = moment(delegate_obj.delegation.start_date).zone(delegate_obj.delegation.start_date).format(current_user_time_format['moment']);
+      <% end %>
+
+      // Set start date and time using datepicker
+      jQuery("#delegate_start_date").datepicker('setDate', whole_start.toDate());
+      jQuery("#delegate_start_time").val(time_start);
+
+      jQuery('.clear_date_time').removeClass('active');
+      if(delegate_obj.delegation.end_date){
+        <% if load_updated_jquery_plugins? %>
+          whole_end = moment(delegate_obj.delegation.end_date).utcOffset(delegate_obj.delegation.end_date);
+          time_end = moment(delegate_obj.delegation.end_date).utcOffset(delegate_obj.delegation.end_date).format(current_user_time_format['moment']);
+        <% else %>
+          whole_end = moment(delegate_obj.delegation.end_date).zone(delegate_obj.delegation.end_date);
+          time_end = moment(delegate_obj.delegation.end_date).zone(delegate_obj.delegation.end_date).format(current_user_time_format['moment']);
+        <% end %>
+
+        diff_time = moment(whole_end).diff(moment(whole_start),'days');
+        is_next_day = moment(moment(whole_end).startOf('day')).isAfter(moment(moment(whole_start).startOf('day')));
+
+        // Set end date and time using datepicker
+        jQuery("#delegate_end_date").datepicker('setDate', whole_end.toDate());
+        jQuery("#delegate_end_time").val(time_end);
+        jQuery('.clear_date_time').addClass('active');
+      }
+      set_info_data(moment(whole_start).format(display_date_format), ((diff_time == 0 && !is_next_day) ? (time_start + " - " + time_end) : moment(whole_end).format(display_date_format)),((diff_time == 0 && !is_next_day) ? true : false));
+    }
+    function set_info_data(_start, _end,_isFrom){
+      var is_from = jQuery("#delegate_end_date").val() || false;
+      jQuery("#delegate_to").text(selected_delegatee.name).attr('title',selected_delegatee.name);
+      if(selected_delegatee.email.length){
+        jQuery('#delegate_email').text('<'+selected_delegatee.email+'>').removeClass('hide').attr('title',selected_delegatee.email);  
+      }
+      if(!is_from){
+        jQuery("#delegate_time_label").text(delegate_from_txt);
+        jQuery("#delegate_duration").text(_start);
+      }else{
+        jQuery("#delegate_time_label").text(delegate_during_txt);
+        jQuery("#delegate_duration").text(_start + (_isFrom ? " , " : " - ") + _end);
+      }
+    }
+    /* this function calls, after submitting the new delegate data for changing the user ui view */
+    function post_creation(bck_sdt,bck_edt){
+      var start_date = jQuery("#delegate_start_date").datepicker('getDate'),
+          end_date = jQuery("#delegate_end_date").datepicker('getDate');
+      var diff = moment(end_date).diff(moment(start_date),'days');
+      var is_next_day = false;
+      var is_next_day = moment(moment(end_date).startOf('day')).isAfter(moment(moment(start_date).startOf('day')));
+      jQuery("#delegate_form").hide();
+      jQuery(".delegate_info, #destroy_delegate").show();
+      jQuery("#delegate_start_date,#delegate_start_time").addClass('disabled').parents('.date_time_box').addClass('disabled');
+      jQuery("#edit_del_btn").show().parents('h4').removeClass('new_delegation');
+      set_info_data(moment(start_date).format(display_date_format),((diff == 0 && !is_next_day) ? (jQuery("#delegate_start_time").val() + " - " + jQuery("#delegate_end_time").val()) : moment(end_date).format(display_date_format)),((diff == 0 && !is_next_day) ? true : false));
+      jQuery("#delegate_start_date").val(bck_sdt);
+      jQuery("#delegate_end_date").val(bck_edt);
+      jQuery('#delegate_delegatee_id').select2('destroy');
+    }
+    /* clear fields and set them in initilal state */
+    function post_delete(){
+      jQuery('.header > .top_nav_bg').removeAttr('style');
+      jQuery(".delegate_info,#delegate_form").hide();
+      jQuery("#delegate_start_date,#delegate_start_time").removeClass('disabled').parents('.date_time_box').removeClass('disabled');
+      jQuery("#delegate_delegatee_id").val('').removeClass('disabled');
+      jQuery("#edit_del_btn").hide().parents('h4').addClass('new_delegation');
+      jQuery("#delegate_end_date,#delegate_end_time,[name='delegate[id]'],#delegate_notes").val('');
+      jQuery("#delegate_start_date").datepicker('setDate',new Date());
+      jQuery("#delegate_start_time").val(moment().format(current_user_time_format['moment']));
+      jQuery("#create_delegate").data('action','create_delegate');
+      jQuery("#create_delegate").val('<%= t("profile.create_delegate")%>');
+      jQuery("#cancel_delegate").show();
+      jQuery('.clear_date_time').removeClass('active');
+      setSelect2();
+    }
+
+    function attach_handlers(){
+      jQuery(document).ready(function(){
+        date_format = window.getDateFormat('datetime_placeholder');
+        display_date_format = date_format_object[jQuery('html').data('dateFormat')];
+        
+        // Initialize datepicker first
+        init_date();
+        
+        // If we have delegate data, set the dates
+        if(delegate_obj != (undefined || null) && Object.keys(delegate_obj).length){
+          set_date_time();
+        }
+      });
+
+      jQuery("body").on('click',".new_delegation",function(){
+        jQuery(".approval_delegation_form").show();
+        jQuery(this).removeClass('new_delegation');
+        /* add value attr with value for testing help */
+        jQuery('.date_time_box').find('#delegate_start_date').attr("value",jQuery('#delegate_start_date').val()).end().find('#delegate_start_time').attr("value",jQuery('#delegate_start_time').val());
+      });
+      /* cancel the delegation */
+      jQuery("#cancel_delegate").click(function(e){
+        jQuery(".approval_delegation_form").hide();
+        if(jQuery('#delegate_delegatee_id').hasClass('disabled')){
+          jQuery('.delegate_info,#destroy_delegate,#edit_del_btn').show();
+          jQuery('#delegate_end_date, #delegate_end_time').val('');
+          jQuery('#delegate_notes').attr('value', selected_delegatee.notes);
+          jQuery(".date_time_box:eq(1)+ .error").hide();
+          set_date_time(); 
+        }else{
+          jQuery("#edit_del_btn").parents('h4').addClass('new_delegation');
+          jQuery("#delegate_form .error, label.is_contract").hide();
+          post_delete();
+        }
+      });
+      /* when we edit any existing delegater */
+      jQuery("#edit_del_btn").on('click',function(){
+        jQuery("#create_delegate").data('action','update_delegate');
+        jQuery("#create_delegate").val('<%= t("profile.update_delegate") %>');
+        jQuery("#cancel_delegate,.approval_delegation_form").show();
+        jQuery(".delegate_info,#destroy_delegate").hide();
+        jQuery(this).hide();
+        jQuery("#delegate_delegatee_id").val(selected_delegatee.name +' <' + (selected_delegatee.email || '')+'>').addClass('disabled');
+        
+      });
+      /* user should have role of contract */ 
+      jQuery("#delegate_delegatee_id").on('change',function(){
+        var _val = this.value;
+        jQuery("label.is_contract").hide();
+        if(!selected_delegatee.helpdesk_agent && (_val == selected_delegatee.id) && !selected_delegatee.contract_privilege){
+          jQuery("label.is_contract").show();
+        }
+      });
+      /* this function calls on creating/update/delete or turn off the delegate */
+      jQuery("#create_delegate,#destroy_delegate").click(function(e){
+              var _url = url_map[jQuery(this).data('action')],
+            _this = jQuery(delegate_form),
+          _clone,
+          _btn = jQuery(this);
+        if(!_this.valid())
+          return false;
+        _clone = _this.clone();
+        _clone.find("#delegate_end_date").val(moment(jQuery("#delegate_end_date").datepicker('getDate')).format("DD-MM-YYYY") + " " + _clone.find("#delegate_end_time").val() );
+        _clone.find("#delegate_start_date").val(moment(jQuery("#delegate_start_date").datepicker('getDate')).format("DD-MM-YYYY") + " " + _clone.find("#delegate_start_time").val() );
+        var delegatee_id = selected_delegatee.id;
+        _clone.find("#delegate_delegatee_id").val(parseInt(delegatee_id));
+        if(jQuery(this).data('action')=='create_delegate')
+          type = 'POST'
+        else if (jQuery(this).data('action')=='update_delegate')
+          type = 'PUT'
+        else
+          type = 'DELETE'
+        _btn.addClass('disabled').attr('disabled','disabled');
+        jQuery.ajax({
+          url: _url,
+          type: type,
+          data: _url.indexOf('destroy') > -1 ? { "id" : _clone.find("[name='delegate[id]']").val() } : _clone.serialize(),
+          success: function(data){
+            delegate_obj = data;
+            _btn.removeClass('disabled').removeAttr('disabled');
+            jQuery("label.is_contract").hide();
+            if(data.delegate)
+              jQuery("[name='delegate[id]']").val(data.delegation.id);
+            if(_url.indexOf('destroy') > -1){
+              post_delete();
+              jQuery(".delegate-header").hide();
+            }else{
+              selected_delegatee.notes = data.delegation.notes;
+              post_creation(jQuery("#delegate_start_date").val(),jQuery("#delegate_end_date").val());
+            }
+          }
+        });
+      });
+    }
+    attach_handlers();
+<% end %>

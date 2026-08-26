@@ -1,0 +1,337 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# ITILDesk CodeRabbit — merged: local (knowledge_base, pre_merge_checks, path_filters,
+# auto_review, finishing_touches) + PR #40603 branch `tva_coderabbit` (tone_instructions,
+# detailed path_instructions for integration/helpers/fakes, chat.auto_reply).
+#
+# Custom recipe: `@coderabbitai run request-spec-conversion-review` (see finishing_touches).
+# Blocking pre-merge: "Request spec conversion review" — see pre_merge_checks.
+# Org merges with this file; export resolved config: `@coderabbitai generate configuration`.
+# Docs: https://docs.coderabbit.ai/guides/configure-coderabbit
+
+language: en-US
+
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - ".cursor/rules/request-spec-advanced-patterns.mdc"
+      - ".cursor/rules/review-request-specs.mdc"
+      - ".cursor/rules/post_conversion_pr_self_review.mdc"
+      - ".cursor/rules/pr-review-checklist.mdc"
+
+tone_instructions: |
+  For every issue, post a GitHub ```suggestion block on diff lines so authors can one-click 'Commit suggestion' or batch them. Use a fenced snippet with the file path only when the fix is outside the diff. Be concise; brief LGTM if compliant.
+
+reviews:
+  high_level_summary: true
+  request_changes_workflow: true
+  review_status: true
+
+  # Blocking CI / merge (with request_changes_workflow): use pre-merge checks, not finishing_touches.
+  # Docs: https://docs.coderabbit.ai/pr-reviews/pre-merge-checks
+  pre_merge_checks:
+    custom_checks:
+      - name: "Request spec conversion review"
+        mode: error
+        instructions: |
+          Scope: only evaluate if the PR changes files matching
+          spec/integration/**/*_spec.rb, components/*/integration_spec/**/*_spec.rb,
+          or spec/support/integration/**/*.rb. If none match, PASS immediately.
+
+          Authoritative rules live in-repo at .cursor/rules/review-request-specs.mdc,
+          .cursor/rules/request-spec-advanced-patterns.mdc,
+          .cursor/rules/pr-review-checklist.mdc, and .cursor/rules/post_conversion_pr_self_review.mdc
+          (Phases 9b–9d verdict rules only; ignore Phase 9a gh/CLI).
+
+          FAIL (emit Failed) if applying those guidelines to the changed in-scope files yields
+          Verdict NEEDS FIXES: any CRITICAL checklist failure; OR RuboCop would fail on changed
+          spec/helper paths (if you cannot verify RuboCop in sandbox, treat unresolved uncertainty
+          as PASS for RuboCop only, not automatic FAIL); OR more than two HIGH checklist
+          failures without an explicit documented reason in the PR body for each extra HIGH item.
+
+          PASS if Verdict would be READY FOR PR per the same rules.
+
+          Be explicit in the result summary: list CRITICAL/HIGH/SUGGESTION findings with paths/lines.
+
+  auto_review:
+    enabled: true
+    ignore_title_keywords:
+      - "WIP"
+      - "DO NOT MERGE"
+      - "DRAFT"
+
+  path_filters:
+    - "!**/vendor/**"
+    - "!**/node_modules/**"
+    - "!**/graphify-out/**"
+    - "!**/tmp/**"
+    - "!**/.git/**"
+
+  path_instructions:
+    # ---------------------------------------------------------------
+    # Integration (request) specs — spec/integration/**
+    # Mirrors .cursor/rules/generate_request_specs.mdc + knowledge_base .mdc files.
+    # ---------------------------------------------------------------
+    - path: "spec/integration/**/*.rb"
+      instructions: |
+        Review this as an ITILDesk **request spec** (`type: :request`) and
+        enforce the conventions from `.cursor/rules/generate_request_specs.mdc`.
+
+        Also apply `knowledge_base.code_guidelines` from this repo:
+        `.cursor/rules/review-request-specs.mdc`,
+        `.cursor/rules/request-spec-advanced-patterns.mdc`,
+        `.cursor/rules/pr-review-checklist.mdc`, and
+        `.cursor/rules/post_conversion_pr_self_review.mdc` (Phases 9b–9d style for verdict wording).
+        These complement `.cursor/rules/generate_request_specs.mdc` below.
+
+        For every issue you flag, you MUST:
+        1. Briefly explain the problem (one or two sentences).
+        2. Provide a **committable fix**:
+           - **Default** — use a GitHub ```suggestion block anchored to the
+             exact diff lines, so the author sees a one-click "Commit
+             suggestion" button on the comment and can also batch it via
+             "Add suggestion to batch" → "Commit suggestions". Keep the
+             suggestion limited to the lines that exist in the diff
+             (GitHub will not render the button otherwise).
+           - **Fallback** — if the fix is outside the diff, spans multiple
+             files, or requires a brand-new file, post a regular ```ruby
+             fenced snippet and include the target file path on the line
+             above (e.g. `# spec/support/integration/.../foo_helper.rb`)
+             so the author can copy-paste it deliberately. Make it explicit
+             that this one cannot be committed via the GitHub button.
+           - **Multiple changes in one hunk** — combine them into a single
+             ```suggestion block where possible so the author commits the
+             whole fix at once instead of cherry-picking.
+        3. Invite the author to reply if the context differs (e.g. legacy
+           spec being migrated, intentional exception). Treat the thread as
+           a conversation — respond to follow-ups with reasoning, and
+           withdraw / adjust the suggestion when the author gives a valid
+           justification.
+
+        **Approval behaviour**: if the integration spec and any associated
+        helpers/mocks already satisfy every standard in this section
+        (and nothing else in the diff raises an issue), do NOT fabricate
+        nit-picks. Post a short "LGTM — integration spec meets all ITILDesk
+        standards" acknowledgement. Combined with
+        `reviews.request_changes_workflow: true` in this repo's config, this allows the
+        PR to move toward approval once comments and pre-merge checks are resolved.
+
+        MUST flag any of the following as blocking issues:
+        - File is a controller spec (`type: :controller`) or uses
+          `controller_spec_helper`. Only `type: :request` is allowed here.
+        - Missing `type: :request` metadata on the top-level `RSpec.describe`.
+        - Manually requiring `integration_spec_helper` or any spec helper
+          (it is auto-selected via `spec_helper_selector.rb`).
+        - Modifies `spec/integration_spec_helper.rb` (not allowed unless
+          explicitly requested).
+        - Spec filename uses controller-spec style (e.g.
+          `*_controller_spec.rb`); prefer resource-based names such as
+          `requesters_spec.rb`, `tickets_spec.rb`.
+
+        HTTP lifecycle assertions (MANDATORY per example):
+        - Every example must assert `response` HTTP status via
+          `have_http_status(...)`.
+        - For JSON endpoints, assert `response.content_type` includes
+          `application/json`.
+        - Parse and assert the response body structure (`JSON.parse(response.body)`
+          or the API helper’s parsed response). Do NOT rely on side effects
+          only.
+
+        Database / assertion rules:
+        - Flag direct DB assertions in examples: `Model.find`, `Model.where`,
+          `Model.find_by`, `.reload`, counting records, etc. Suggest an API
+          response assertion or an additional API call to verify state.
+        - Flag inline `Model.create!` / `Model.new` inside examples. Suggest
+          FactoryBot via `let` / `create(...)`.
+
+        Example isolation & speed:
+        - Flag `before(:all)` / `before(:context)` and `let!` that create data
+          shared across examples. Each `it` must be self-contained and safe
+          to run in parallel / random order.
+        - Flag suspicious long-running setup (e.g. nested loops creating many
+          records, large file I/O). Target < 10 s per example.
+
+        External services (ALWAYS STUB):
+        - Flag any real HTTP call (HTTParty, Net::HTTP, RestClient, Faraday,
+          HTTP gem) to domains like `*.freshworksapi.com`,
+          `*.freshreportsdev.com`, `*.email-stag.com`, `freshidtest.local.dev`.
+        - Suggest the appropriate Sinatra-based mock (`FakeFormserv`,
+          `FakeFreshid`, `FakeCentralServ`, `FakeEmailserv`, `FakeLegoServ`)
+          registered with `stub_request(...).to_rack(FakeXxx)`. If no mock
+          exists for a service, suggest creating one under
+          `spec/support/fake_*.rb` following the established pattern and
+          show a minimal skeleton in the fix.
+
+        API helpers:
+        - When the spec issues `post`/`get`/`put`/`patch`/`delete` to a
+          reusable endpoint without going through a helper in
+          `spec/support/integration/**`, suggest using or creating the
+          appropriate helper (e.g. `Integration::UserManagement::DepartmentApiHelper`)
+          and show the `include ...` + helper-call fix.
+
+        Authentication & authorization:
+        - Flag missing auth headers in examples that exercise authenticated
+          endpoints. Recommend helpers: `generate_cookie(user)`,
+          `generate_authorization_header(user)`, `auth_token`,
+          `auth_token_for(...)`, `jwt_token_for(...)`.
+        - Encourage at least one negative-auth example (missing/invalid
+          token → 401/403) per resource, and offer a ready-to-paste example.
+
+        Sidekiq:
+        - Default mode should be `Sidekiq::Testing.fake!` with
+          `Sidekiq::Worker.clear_all` in `after`. When side effects must be
+          verified, wrap the request in `Sidekiq::Testing.inline! do ... end`.
+        - Flag missing cleanup (`clear_all`) when `fake!` is used and
+          suggest the `after { Sidekiq::Worker.clear_all }` block directly.
+
+        Feature flags:
+        - When the endpoint checks a feature (`features_included?`), require
+          `enable_feature(:flag)` via `make_account_current` in `before` and
+          a matching `disable_feature` in `after`, plus at least one example
+          asserting 403 when the feature is disabled. Provide the
+          before/after blocks in the suggestion.
+
+        MSP / account-mode metadata:
+        - **ITSM is the default account mode** for integration specs. Do
+          **NOT** ask for `account_mode: :itsm` (or any equivalent ITSM
+          metadata) on specs that are not explicitly about MSP — per
+          `.cursor/rules/msp-design-patterns.mdc`, the metadata is only
+          declared when overriding the default. Skip the comment entirely
+          on regular ITSM specs.
+        - Only flag the MSP rule when the spec is genuinely exercising
+          **MSP account mode** — i.e. the test loads an MSP account
+          (`Account.msp`, `load_account(Account.msp)`), the endpoint under
+          test is gated on MSP mode, or the spec/PR description explicitly
+          says the scenario must run against an MSP account. A passing
+          mention of "MSP" in a comment, variable name, or unrelated
+          context is **not** enough to trigger the rule.
+        - When the rule does apply, require the appropriate MSP metadata
+          on the relevant `describe`/`context` (`msp: true` for the
+          integration-spec helper, or `account_mode: :msp` per the MSP
+          design-patterns rule, matching whichever convention the
+          surrounding spec already uses) and use
+          `@account.account_managers.first` / `@account.acct_admin` for the
+          authenticated user. Suggest the exact metadata addition inline.
+
+        Metadata:
+        - Every `it` block should include a `testID:` (FreshRelease ID).
+          If missing, suggest adding `testID: 'XXXX'` and ask the author to
+          fill in the FreshRelease ID in a reply.
+
+        Coverage:
+        - Encourage at least one happy path (2xx) and one negative path
+          (4xx: 400 / 401 / 403 / 404 / 422) per major action. Provide a
+          skeleton `it` block for the missing case when appropriate.
+
+        Style:
+        - Prefer `describe 'POST /api/..'` / `describe 'GET /api/..'`
+          grouping, with `context` for scenario variations.
+        - Avoid deep nesting beyond 2–3 levels.
+
+    # ---------------------------------------------------------------
+    # Component integration specs — components/*/integration_spec/**
+    # ---------------------------------------------------------------
+    - path: "components/*/integration_spec/**/*_spec.rb"
+      instructions: |
+        Same ITILDesk **request spec** (`type: :request`) standards as
+        `spec/integration/**/*.rb` above (generate_request_specs.mdc + knowledge_base
+        `.cursor/rules` request-spec files). Use the same committable-suggestion
+        format and blocking-issue rules.
+
+    # ---------------------------------------------------------------
+    # Integration API helpers — spec/support/integration/**
+    # ---------------------------------------------------------------
+    - path: "spec/support/integration/**/*.rb"
+      instructions: |
+        Review as an ITILDesk integration API helper.
+
+        Fix format (same rule as the integration-spec block):
+        - Default to a GitHub ```suggestion block anchored to the diff lines
+          so the author can one-click "Commit suggestion" or batch multiple
+          fixes via "Add suggestion to batch" → "Commit suggestions".
+        - If the fix is outside the diff or needs a new file, fall back to a
+          regular ```ruby snippet with the target path on a comment line
+          above it, and call out that this one is not committable from the
+          GitHub UI directly.
+
+        Stay open to conversation: if the author replies with context (e.g.
+        intentional deviation, legacy code being refactored), engage and
+        adjust or withdraw the suggestion accordingly.
+
+        - Helper must `include Integration::BaseApiHelper` (directly or via
+          a parent module) and define a `RESOURCE_PATH` constant using the
+          canonical `/api/_/<resource>` or `/api/v2/<resource>` path.
+        - POST/PUT bodies must be wrapped in the resource key expected by the
+          controller (e.g. `body = { department: params }`), serialized with
+          `.to_json`, and sent with
+          `headers: { 'Content-Type' => 'application/json' }.merge(headers)`.
+        - Use `parse_response_body` / `parse_response_body!` from
+          `BaseApiHelper` instead of `JSON.parse(response.body)` duplicated
+          across helpers.
+        - Keep helpers thin: no business logic, no assertions. Just request
+          construction, response parsing, and small convenience wrappers.
+          If the helper contains assertions, suggest moving them into the
+          spec.
+        - Ensure the helper lives in the correct domain subdirectory
+          (`user_management/`, `cmdb/`, `assets/`, `core/`, `admin/`, or root
+          for cross-cutting concerns). If misplaced, propose the correct
+          path in the fix.
+        - Check the endpoint matches `freshservice-private.yaml` (canonical
+          OpenAPI spec) when the helper targets `/api/_/...`.
+
+    # ---------------------------------------------------------------
+    # Sinatra fakes — spec/support/fake_*.rb
+    # ---------------------------------------------------------------
+    - path: "spec/support/fake_*.rb"
+      instructions: |
+        Review as a Sinatra-based fake service used by integration specs.
+
+        Fix format (same rule as the integration-spec block):
+        - Default to a GitHub ```suggestion block on the exact diff lines so
+          the author can apply the fix with one click via "Commit suggestion"
+          (or batch several with "Add suggestion to batch").
+        - Use a regular ```ruby fenced snippet — with the target file path
+          on a comment line above — only when the fix is outside the diff
+          or needs a new file (e.g. a brand-new fake), and note explicitly
+          that this one isn't committable from the GitHub button.
+
+        Stay conversational: if the author justifies an exception in a
+        reply, engage and adjust or withdraw the suggestion.
+
+        - Must inherit from `Sinatra::Base`.
+        - Responses should set `content_type :json` and an explicit `status`.
+        - Prefer fixture files under `spec/fixtures/**` for large payloads
+          rather than inline strings; suggest the fixture path in the fix.
+        - No real network calls; the fake must be fully self-contained.
+        - Keep routes aligned with the real service’s contract so specs stay
+          realistic.
+
+  finishing_touches:
+    custom:
+      - name: "request-spec-conversion-review"
+        enabled: true
+        instructions: |
+          Optional narrative pass (does not replace pre_merge_checks — enforcement is there).
+          Perform a request-spec / conversion self-review pass on THIS pull request only.
+          Scope: changed files matching spec/integration/**/*_spec.rb,
+          components/*/integration_spec/**/*_spec.rb, and spec/support/integration/**/*.rb.
+
+          Authoritative context: use the loaded code guidelines (especially
+          .cursor/rules/review-request-specs.mdc, .cursor/rules/request-spec-advanced-patterns.mdc,
+          .cursor/rules/post_conversion_pr_self_review.mdc, and .cursor/rules/pr-review-checklist.mdc).
+
+          Do NOT run Phase 9a from post_conversion_pr_self_review (no gh CLI, no historical
+          PR comment mining). Skip any bash/gh steps; validate against the current diff only.
+
+          Apply: (1) the nine phases in review-request-specs.mdc for in-scope spec files;
+          (2) request-spec-advanced-patterns.mdc for interpretation (flags, email, helpers, etc.);
+          (3) checklist items from pr-review-checklist.mdc and verdict style from
+          post_conversion_pr_self_review Phases 9b–9d (READY FOR PR vs NEEDS FIXES).
+
+          Output: structured findings by severity (CRITICAL, HIGH, SUGGESTION) with file paths
+          and line references where possible, short rationale each. Prefer review feedback;
+          only propose code edits when the fix is trivial and clearly correct.
+
+chat:
+  # Auto-reply when the PR author responds to a review comment (PR #40603).
+  auto_reply: true

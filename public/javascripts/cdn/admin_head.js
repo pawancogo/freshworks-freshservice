@@ -1,0 +1,1 @@
+//= require admin/requester_groups.js

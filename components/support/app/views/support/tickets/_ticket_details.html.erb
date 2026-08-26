@@ -1,0 +1,280 @@
+<%
+  show_ws_field = false
+  if Workspace.multi_workspace_mode?
+    ws_field = Helpdesk::TicketField.find_by(name: 'workspace_id')
+    show_ws_field = ws_field.visible_in_portal
+  end
+%>
+
+<%= javascript_include_tag :'cdn/handlebars' if show_ws_field %>
+
+<section>
+  <% req_item = @ticket.get_requested_loaner_item if current_account.features_included?(:service_catalog) && @ticket.loaner_service_request? %>
+  <% unless !current_account.ham_enabled? || ((c_items = (req_item || @ticket).config_items.exclude_archived_ws.select(:name)) && c_items.blank?) %>
+    <div class="sidebar-tktdtls" data-field-section='config_item_ids'>
+      <h3> <%= t('itil.ticket.attach_asset_details') %> </h3>
+      <% c_items.each do |f| %>
+        <div><%= f.name %></div>
+      <% end %>
+    </div>
+  <% end %>
+  <% if current_account.itam_powered_from_device42? && (req_item || @ticket).device42_cmdb_requests.length %>
+    <div class="sidebar-tktdtls" data-field-section='config_item_ids'>
+      <h3> <%= t('itil.ticket.cmdb') %> </h3>
+      <div id="d42_asset_list"></div>
+    </div>
+  <% end %>
+</section>
+<section class="widget" id="ticket-sidebar-details" data-archived=<%= @ticket.archive_ticket? %> >
+  <input id="approval_status" type="hidden" value= <%= @ticket.approval_status ? @ticket.approval_status : Itil::Approval::APPROVAL_KEYS_BY_TOKEN[:not_requested] %> >
+  <h3 class="lead"><%= t('portal.tickets.details') %></h3>
+  <% edit_field_present = false %>
+  <%
+    has_business_rules = @has_business_rules.present?
+    visible_ticket_fields = @visible_ticket_fields
+  %>
+  <%= form_for @ticket, :url => {:action => "update", :controller => "support/tickets"},
+               :html => {:id => 'portal_ticket_form', :rel => "validate"}, method: :put do |f| %>
+    <% if show_ws_field %>
+      <div id="ticket-field-<%= ws_field.name %>" data-field-section="<%= ws_field.field_name %>">
+        <%= ticket_field_container f,:helpdesk_ticket, ws_field, ticket_field_form_value(ws_field, @ticket) %>
+      </div>
+    <% end %>
+    <% visible_ticket_fields.each do |field|
+      next if field.section_field? || field.field_type.eql?("custom_content")
+     %>
+      <% @field_value = field_display_value(field, @ticket)
+         field_element_class = ""
+         field_element_class = "hide" if field.visible_in_view_form? && has_business_rules && @br_show_hide_fields.include?(field.field_name)
+         field.editable_in_portal = field.editable_in_portal && !@ticket.archive_ticket?
+      %>
+      <div id="ticket-field-<%= field.name %>" class="<%= field_element_class %>" data-field-section="<%= field.field_name %>">
+        <% if field.visible_in_view_form? %>
+          <% if field.editable_in_portal
+               edit_field_present = true %>
+            <%= ticket_field_container f, :helpdesk_ticket, field, ticket_field_form_value(field, @ticket) %>
+          <% elsif field.visible_in_portal %>
+            <% if @field_value.present? %>
+              <% if has_business_rules
+                   edit_field_present = true %>
+                <%= ticket_field_container f, :helpdesk_ticket, field, ticket_field_form_value(field, @ticket) %>
+              <% else %>
+                <%= ticket_label :helpdesk_ticket, field %>
+                <div class="lead-small">
+                  <%= simple_format(@field_value.to_s) %>
+                </div>
+                <% if Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type) %>
+                  <div class="tabbed">
+                    <% field.nested_ticket_fields.each do |ff|
+                      _nest_field_value = field_display_value(ff, @ticket)
+                       if _nest_field_value.present?   %>
+                      <%= label_tag "helpdesk_ticket_#{ff[:name]}", "#{t(ff.label_in_portal)}".html_safe,
+                                    :class => "control-label #{ff.name}-label" %>
+
+                      <div class="lead-small"><%= _nest_field_value %></div>
+                    <% end %>
+                    <% end %>
+                  </div>
+                <% end %>
+              <% end %>
+            <% end %>
+          <% end %>
+        <% end %>
+      </div>
+      <% if field.has_section?
+           field.picklist_values.includes(:section => [:section_fields => [:base_field]]).each do |picklist|
+             next if picklist.section.blank?
+             if field.editable_in_portal  %>
+				      <textarea class="section-ticket-field-<%= picklist.id %> hide">
+        <% end %>
+				      	<div class="ticket_section">
+			        	<% picklist.section_ticket_fields.each do |section_tkt_field| 
+                      next if section_tkt_field.field_type.eql?("custom_content")%>
+                      <div data-field-section="<%= section_tkt_field.field_name %>">
+                       <%
+                        section_tkt_field.editable_in_portal = section_tkt_field.editable_in_portal  && !@ticket.archive_ticket?
+
+                        if section_tkt_field.visible_in_view_form?
+                         if section_tkt_field.editable_in_portal
+                           edit_field_present = true
+                           field_html = (ticket_field_container f, :helpdesk_ticket, section_tkt_field, ticket_field_form_value(section_tkt_field, @ticket), picklist.id.to_s) %>
+												<%= field.editable_in_portal ? field_html.gsub("</textarea>", "&lt/textarea&gt") : (@field_value == picklist.value ? field_html : nil) %>
+											<% elsif section_tkt_field.visible_in_portal && @field_value == picklist.value
+                           section_field_value = field_display_value(section_tkt_field, @ticket)
+                           if section_field_value.present? %>
+													<%= ticket_label :helpdesk_ticket, section_tkt_field %>
+                                  <div class="lead-small">
+														<%= simple_format(section_field_value.to_s) %>
+													</div>
+                                  <% if section_tkt_field.field_type == "nested_field" %>
+														<div class="tabbed">
+															<% section_tkt_field.nested_ticket_fields.each do |ff|
+																 _nest_field_value = field_display_value(ff, @ticket)
+																	if _nest_field_value.present? %>
+																	<%= label_tag "helpdesk_ticket_#{ff[:name]}", 
+																	"#{t(ff.label_in_portal)}".html_safe,
+																	:class => "control-label #{ff.name}-label" %>
+																	<div class="lead-small"><%= _nest_field_value %></div>
+																<% end
+																end %>
+														</div>
+													<% end 
+													end 
+												end
+							      	end %>
+                    </div>
+		      			<% end %>
+							  </div>
+		      		<% if field.editable_in_portal %>
+				      </textarea>
+				    	<% end  
+		      	end
+		      end %>
+
+		<% end %>
+    <input type="hidden" name="helpdesk_ticket[ticket_type]" value="<%= @ticket.ticket_type %>">
+    <% if edit_field_present && !@ticket.archive_ticket? %>
+			<div class="form-actions">
+				<%= f.submit t('update'), :class => "btn btn-small btn-primary" %>
+			</div>
+		<% end %>
+	<% end %>
+</section>
+<%= render partial: "/helpdesk/tickets/render_lookup", locals: {
+    email: @ticket.requester && @ticket.requester.email,
+    subject: @ticket.subject
+}%>
+<script type="text/javascript">
+	var ccEmails = '<%=@ticket.ticket_cc_emails%>', restoreCcEmails = [];;
+  var isD42Enabled = Boolean(<%= current_account.itam_powered_from_device42? %>);
+
+  var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+	jQuery(document).ready(function(){
+    if (isD42Enabled) {
+      getAssociatedDetails();
+    }
+    $LAB.script("<%= asset_path('cdn/serialize_json.js') %>");			
+    if(isWLMEnabled) {
+			if(jQuery('#helpdesk_ticket_planned_start_date_date').length && jQuery('#helpdesk_ticket_planned_end_date_date').length) {
+				datetime_pair_automation('#helpdesk_ticket_planned_start_date_date', '#helpdesk_ticket_planned_start_date_time', '#helpdesk_ticket_planned_end_date_date', '#helpdesk_ticket_planned_end_date_time');
+			}
+		}
+	  jQuery(".dynamic_sections").on("change", function(e){
+	      var id;
+	      var selected = jQuery(this).find(':selected');
+	      if (selected.length > 0){
+	        id = selected.data().id;
+	      }
+
+	      var section = jQuery(this).parent().parent().next();
+	      if(section.hasClass('ticket_section')){
+	        section.remove();
+	      }
+
+	      var element = jQuery('.section-ticket-field-'+id).parent();
+	      if(element.length != 0) {
+	        jQuery(jQuery('.section-ticket-field-'+id).val()
+	              .replace(new RegExp('&lt', 'g'), '<')
+	              .replace(new RegExp('&gt', 'g'), '>'))
+	            .insertAfter(jQuery("#"+this.id).parent().parent());
+
+	          if(jQuery('.ticket_section').find('select').length){
+	            jQuery('.ticket_section').find('select').select2({minimumResultsForSearch: 10});
+	          }
+	      }
+        var ticketCustomLookupFlag = <%= current_account.ticket_custom_lookup? %>;
+        var ticketFieldExternal = {
+          email: '<%= defined?(@ticket.requester.email) && @ticket.requester.email %>',
+          subject: '<%= defined?(@ticket.subject) && @ticket.subject %>'
+        }
+        window.LookupUtils && LookupUtils.lookupAutocompleteChoices(ticketCustomLookupFlag, ticketFieldExternal);
+	  }).trigger('change');
+	  jQuery(".ticket_cc, .note_cc").popover({
+        delayOut: 300,
+        trigger: 'hover',
+        placement: 'below',
+        offset: 5,
+        html: true,
+        template: '<div class="popover-ticket-cc"><div class="dbl_left arrow"></div><div class="hover_card inner"><div class="content cc-popover"><div></div></div>',
+        content: function(){
+          return jQuery(this).data("content");
+        }
+      });
+    jQuery('#ticket-toolbar a[href="#add-people"]').on('click.addPeople',function() {
+      // Adding setTimeout for the modal window to open.
+      // Changing the modal trigger options in tickets/show.portal will not be reflected in customised accounts.
+      setTimeout(addPeopleValidation, 100);
+	});
+	jQuery("#cc-sharer-content").off('click.sharerShow').on('click.sharerShow', '.sharer-emails', showOptions);
+	jQuery("#cc-sharer-content").off('click.ccShow').on("click.ccShow", '.cc-emails', showOptions);
+	jQuery("#ticket-show").on('click', function(e){
+		var $openModals = jQuery('.cc-options.open');
+		if($openModals.length && (!jQuery(e.target).closest('.cc-emails').length && !jQuery(e.target).closest('.sharer-emails').length)){
+			toggleCCSharer($openModals.closest('.cc-emails'), $openModals, false);
+		}
+  });
+  
+  function showOptions(moreclickEvent) {
+    if(jQuery(moreclickEvent.target).closest('.cc-options').length==0){
+      var self = jQuery(this), expanded = self.hasClass('expanded');
+      toggleCCSharer(self, self.find('.cc-options'), !expanded);
+      if(!expanded) self.find('.cc-options').focus();
+    }
+  }
+
+  function toggleCCSharer(ccSharerContainer, optContainer, state){
+      ccSharerContainer.toggleClass("expanded");
+      optContainer.toggleClass("open", state);
+  }
+
+  function getAssociatedDetails() {
+    var inventoryItems = <%= (req_item || @ticket).device42_cmdb_requests.map {|el| { id: el.item_id, item_type: el.item_type }} %>;
+    PortalUtil.loadDevice42Associations(inventoryItems, '#d42_asset_list');
+  }
+
+  <% if show_ws_field %>
+    setTimeout(function(){
+      jQuery('#helpdesk_ticket_workspace_id').attr('disabled', 'disabled');
+      PortalUtil.redefineWsSelect2('#helpdesk_ticket_workspace_id');
+    })
+  <% end %>
+});
+
+// Enable Submit Button in Add People Modal only if the value is changed
+function addPeopleValidation() {
+  jQuery('#add-people-submit').removeAttr('data-submit').addClass('disabled');
+  jQuery('#ticket-toolbar a[href="#add-people"]').off('click.addPeople');
+
+  jQuery("#cc_emails").on('change', function(ev) {
+    if(ev.added) {
+    restoreCcEmails.push(ev.added.id)
+    } else if(ev.removed){
+      restoreCcEmails = restoreCcEmails.filter(function(email){
+        return email !== ev.removed.id
+      }) 
+    }
+    allowSubmitAction(jQuery(this).val() != ccEmails);
+  });
+  jQuery('#sharer-ids').on('change', function() {
+    allowSubmitAction(jQuery(this).val().length);
+  })
+
+  function allowSubmitAction(cond) {
+    if(cond) {
+      jQuery('#add-people-submit').attr('data-submit', 'modal').removeClass('disabled');
+    } else {
+      jQuery('#add-people-submit').removeAttr('data-submit', 'modal').addClass('disabled');
+    }
+  }
+}
+
+</script>
+<% if has_business_rules %>
+  <%
+    rules_filters = {form_type: :edit_form, user_type: :requester}
+    form_options = {formSelector: '#portal_ticket_form', submitSelector: '#helpdesk_ticket_submit', moduleName: 'helpdesk_ticket', form_type: 'edit_form'}
+    @current_entity = @ticket
+  %>
+  <%= render partial: "support/shared/business_rules_validator",
+             locals: {rules_filters: rules_filters, form_fields: visible_ticket_fields, form_options: form_options} %>
+<% end %>

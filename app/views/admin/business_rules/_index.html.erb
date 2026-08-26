@@ -1,0 +1,434 @@
+<% content_for :layoutType do %>admin-page business_rule_page<% end %>
+<%= javascript_include_tag :'cdn/business_rules' %>
+<%= stylesheet_link_tag_with_rtl :'cdn/business_rule_admin' %>
+<% br_change = Workspace.current.itil_enabled? && !User.current.business_agent? %>
+<% business_rules_for_problem_enabled = Workspace.current.itil_enabled? && !User.current.business_agent? && Account.current.itsm_problem_business_rule? %>
+<% service_item_enabled = Account.current.features_included?(:service_catalog) || false %>
+<% show_service_request_rules = Admin::BusinessRulesHelper.show_service_request_rules? %>
+<% global_workspace_id = Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>
+<% current_workspace_id = Workspace.current.try(:display_id) || false %>
+<%# Match ApiV2RoutesController#invalid_ws_for_task_business_rule — not Workspace.mode_based_workspace_id (workflows/search semantics). %>
+<% allowed_workspace_id = Workspace.single_workspace_mode ? Workspace.primary_workspace.display_id : Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>
+<% task_business_rules_config_allowed = !User.current.business_agent? && Account.current.itsm_task_business_rule? && allowed_workspace_id == current_workspace_id %>
+<% ticket_task_business_rules_enabled = task_business_rules_config_allowed %>
+<% change_problem_task_business_rules_enabled = Workspace.current.itil_enabled? && task_business_rules_config_allowed %>
+<% task_business_rules_enabled = ticket_task_business_rules_enabled || change_problem_task_business_rules_enabled %>
+<% rules_hash =  Admin::BusinessRulesHelper.fetch_all_business_rules %>
+<% reorder_business_rules = Admin::BusinessRulesHelper.fetch_reorder_business_rules %>
+<% ticket_rules_count =  rules_hash[:ticket].size %>
+<% if br_change %>
+<% change_rules_count =  rules_hash[:change].size %>
+<% end %>
+<% if business_rules_for_problem_enabled %>
+  <% problem_rules_count = rules_hash[:problem].size %>
+<% end %>
+<% if task_business_rules_enabled %>
+  <% ticket_task_rules_count = rules_hash[:ticket_task].size %>
+  <% change_task_rules_count = rules_hash[:change_task].size %>
+  <% problem_task_rules_count = rules_hash[:problem_task].size %>
+  <% total_task_br_count = ticket_task_rules_count + change_task_rules_count + problem_task_rules_count %>
+<% end %>
+<% service_request_rules_count =  rules_hash[:service_request].size %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :page_title => t('js_translations.business_rules.title'), :force_admin => true, :show_button => false, :no_sticky_header => true, back_text: (t('admin.home.index.policies_rules') if current_account.itsm_policy_grouping? ), back_url: (url_generator('/a/admin/policies-rules') if current_account.itsm_policy_grouping?)) %>
+<% end %>
+<div class="br_index esm-page-wrap">
+  <div class="br_title_bar breadcrumbs_header title" id="br_title_bar">
+  </div>
+  <% if ticket_rules_count > 0 || (br_change && change_rules_count > 0) || (business_rules_for_problem_enabled && problem_rules_count > 0) || (task_business_rules_enabled && total_task_br_count > 0) || (show_service_request_rules && service_request_rules_count > 0)  %>
+  <div class="br_content">
+    <div class="br_menu">
+      <ul class="custom-tabs" data-tabs="tabs">
+        <li>
+          <a class="ficon-tickets" href="#" data-href="#ticket_rules" data-toggle="tab" data-module="ticket"><%= t("admin.workflow.ticket") %>
+            <span class="total-count pull-right mr10"> <%= ticket_rules_count %> </span>
+          </a>
+        </li>
+        <% if br_change %>
+        <li>
+          <a class="ficon-changes" href="#" data-href="#change_rules" data-toggle="tab" data-module="change"><%= t("admin.workflow.change") %>
+            <span class="total-count pull-right mr10"> <%= change_rules_count %> </span>
+          </a>
+        </li>
+        <% end %>
+        <% if business_rules_for_problem_enabled %>
+          <li>
+            <a class="ficon-problems" href="#" data-href="#problem_rules" data-toggle="tab" data-module="problem"><%= t("admin.workflow.problem") %>
+              <span class="total-count pull-right mr10"> <%= problem_rules_count %> </span>
+            </a>
+          </li>
+        <% end %>
+        <% if task_business_rules_enabled %>
+          <li>
+            <a class="ficon-task_dashboard_new" href="#" data-href="#tasks_rules" data-toggle="tab" data-module="task"><%= t("js_translations.business_rules.tasks") %>
+              <span class="total-count pull-right mr10"> <%= total_task_br_count %> </span>
+            </a>
+          </li>
+        <% end %>
+        <% if show_service_request_rules %>
+          <li>
+            <a class="ficon-service_catalog" href="#" data-href="#service_request_rules" data-toggle="tab" data-module="service_request"><%= t("admin.workflow.service_items") %>
+              <span class="total-count pull-right mr10"> <%= service_request_rules_count %> </span>
+            </a>
+          </li>
+        <% end %>
+      </ul>
+    </div>
+    <div class="br_div" id="br-container">
+      <!-- Tickets BR rule -->
+      <% ticket_business_rules = reorder_business_rules[:ticket]%>
+      <%= render partial: "/admin/business_rules/list", locals: {
+        total_rules_count: ticket_rules_count,
+        rules_count: ticket_business_rules.size,
+        br_list_items: ticket_business_rules,
+        title: :name,
+        disabled: :is_default,
+        br_type: 'ticket',
+        reorder_url: url_generator('/business_rules/reorder')
+      } %>
+      <!-- Changes BR rule -->
+      <% if br_change %>
+      <% change_business_rules = reorder_business_rules[:change] %>
+      <%= render partial: "/admin/business_rules/list", locals: {
+        total_rules_count: change_rules_count,
+        rules_count: change_business_rules.size,
+        br_list_items: change_business_rules,
+        title: :name,
+        disabled: :is_default,
+        br_type: 'change',
+        reorder_url: url_generator('/change_business_rules/reorder')
+      } %>
+      <% end %>
+      <% if show_service_request_rules %>
+       <% service_request_business_rules = reorder_business_rules[:service_request] %>
+       <% item_ids = service_request_business_rules.map(&:item_id) %>
+      <%= render partial: "/admin/business_rules/list", locals: {
+        total_rules_count: service_request_rules_count,
+        rules_count: service_request_business_rules.size,
+        br_list_items: service_request_business_rules,
+        title: :name,
+        disabled: :is_default,
+        br_type: 'service_request',
+        reorder_url: url_generator('/service_request_business_rules/reorder'),
+        catalog_items: Account.current.catalog_items.where(id: item_ids)&.pluck(:id, :name).to_h&.merge!({-1 => I18n.t('catalog.list.title')}),
+        default_item: I18n.t('catalog.list.title')
+      } %>
+      <% end %>
+
+      <% if business_rules_for_problem_enabled %>
+        <% problem_business_rules = reorder_business_rules[:problem] %>
+        <%= render partial: "/admin/business_rules/list", locals: {
+          total_rules_count: problem_rules_count,
+          rules_count: problem_business_rules.size,
+          br_list_items: problem_business_rules,
+          title: :name,
+          disabled: :is_default,
+          br_type: 'problem',
+          reorder_url:  "/itil-business-rule" + url_generator('/problem/configs/reorder')
+        } %>
+      <% end %>
+      <% if task_business_rules_enabled %>
+        <!-- Tasks container with sub-tabs -->
+        <div id="tasks_rules" class="hide">
+          <!-- Sub-tabs for different task types -->
+          <ul class="tabs nav-tabs">
+            <% if ticket_task_business_rules_enabled %>
+              <li>
+                <a href="#" data-task-type="ticket_task"><%= t("js_translations.business_rules.ticket_task") %>
+                  <span class="total-count"> <%= ticket_task_rules_count %> </span>
+                </a>
+                <div class="active-indicator"></div>
+              </li>
+            <% end %>
+            <% if change_problem_task_business_rules_enabled %>
+              <li>
+                <a href="#" data-task-type="change_task"><%= t("js_translations.business_rules.change_task") %>
+                  <span class="total-count"> <%= change_task_rules_count %> </span>
+                </a>
+                <div class="active-indicator"></div>
+              </li>
+              <li>
+                <a href="#" data-task-type="problem_task"><%= t("js_translations.business_rules.problem_task") %>
+                  <span class="total-count"> <%= problem_task_rules_count %> </span>
+                </a>
+                <div class="active-indicator"></div>
+              </li>
+            <% end %>
+          </ul>
+          <!-- Sub-tabs content -->
+          <% if ticket_task_business_rules_enabled %>
+            <% ticket_task_business_rules = reorder_business_rules[:ticket_task] %>
+            <%= render partial: "/admin/business_rules/list", locals: {
+              total_rules_count: ticket_task_rules_count,
+              rules_count: ticket_task_business_rules.size,
+              br_list_items: ticket_task_business_rules,
+              title: :name,
+              disabled: :is_default,
+              br_type: 'ticket_task',
+              reorder_url:  "/itil-business-rule" + url_generator('/ticket_task/configs/reorder'),
+              reorder_title: I18n.t("js_translations.business_rules.reorder.ticket_task_reorder")
+            } %>
+          <% end %>
+          <% if change_problem_task_business_rules_enabled %>
+            <% change_task_business_rules = reorder_business_rules[:change_task] %>
+            <%= render partial: "/admin/business_rules/list", locals: {
+              total_rules_count: change_task_rules_count,
+              rules_count: change_task_business_rules.size,
+              br_list_items: change_task_business_rules,
+              title: :name,
+              disabled: :is_default,
+              br_type: 'change_task',
+              reorder_url:  "/itil-business-rule" + url_generator('/change_task/configs/reorder'),
+              reorder_title: I18n.t("js_translations.business_rules.reorder.change_task_reorder")
+            } %>
+            <% problem_task_business_rules = reorder_business_rules[:problem_task] %>
+            <%= render partial: "/admin/business_rules/list", locals: {
+              total_rules_count: problem_task_rules_count,
+              rules_count: problem_task_business_rules.size,
+              br_list_items: problem_task_business_rules,
+              title: :name,
+              disabled: :is_default,
+              br_type: 'problem_task',
+              reorder_url:  "/itil-business-rule" + url_generator('/problem_task/configs/reorder'),
+              reorder_title: I18n.t("js_translations.business_rules.reorder.problem_task_reorder")
+            } %>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+  </div>
+<% else %>
+    <div class="br_no_rules">
+      <%= image_tag "itil/admin/business_rule.svg" %>
+      <p><%= t('admin.business_rules.no_rule') %></p>
+    </div>
+  <% content_for :sidebar do -%>
+    <%= render partial: "/admin/business_rules/helpbar" %>
+  <% end %>
+<% end %>
+</div>
+<script>
+  jQuery(document).ready(function($) {
+    var srRuleCount = <%=service_request_rules_count%>;
+    var ticketRuleCount = <%= ticket_rules_count %>;
+    var changeRuleCount = <%= br_change ? change_rules_count : 0 %>;
+    var problemRuleCount = <%= business_rules_for_problem_enabled ? problem_rules_count : 0 %>;
+    var ticketTaskRuleCount = <%= task_business_rules_enabled ? ticket_task_rules_count : 0 %>;
+    var changeTaskRuleCount = <%= task_business_rules_enabled ? change_task_rules_count : 0 %>;
+    var problemTaskRuleCount = <%= task_business_rules_enabled ? problem_task_rules_count : 0 %>;
+    var brChange = <%= br_change %>;
+    var changeProblemTaskBusinessRulesEnabled = <%= change_problem_task_business_rules_enabled %>;
+    var businessRulesForProblemEnabled = <%= business_rules_for_problem_enabled %>;
+    var taskBusinessRulesEnabled = <%= task_business_rules_enabled %>;
+    var lazyLoadingEnabled = businessRulesForProblemEnabled || taskBusinessRulesEnabled;
+    var lazyLoadedModules = ['task', 'problem'];
+    var serviceItemEnabled = <%= service_item_enabled %>;
+    var showServiceRequestRules = <%= show_service_request_rules %>;
+    var businessAgentType = <%= User.current.business_agent? %>;
+    brUtil.notOldSandbox = <%= !Account.current.old_sandbox? %>;
+
+    <%
+      items_scoper = Workspace.current.catalog_items.active
+      items_json = items_scoper.pluck(:id, :name).to_h.to_json.html_safe
+    %>
+    var catalogItems = <%= items_json %>;
+
+    var current_workspace_id =  <%= current_workspace_id %>
+    var esm_data = { current_workspace_id: <%= current_workspace_id%>, global_workspace_id: <%=global_workspace_id%> }
+    var BUSINESS_RULE_CONFIG_CONSTANT = {
+      ticket: {
+        pageType: TICKET_BUSINESS_RULE_CONSTANTS.LIST,
+        ruleData: { count: <%= ticket_rules_count %> },
+        metaData: jQuery.extend({ brListContainer: '#ticket_br_list' }, esm_data),
+        constantKey: TICKET_BUSINESS_RULE_CONSTANTS
+      },
+      change: {
+        pageType: CHANGE_BUSINESS_RULE_CONSTANTS.LIST,
+        ruleData: { count: changeRuleCount },
+        metaData: jQuery.extend({ brListContainer: '#change_br_list' ,brChange: brChange, businessAgentType: businessAgentType }, esm_data),
+        constantKey: CHANGE_BUSINESS_RULE_CONSTANTS
+      },
+      problem: {
+        pageType: PROBLEM_BUSINESS_RULE_CONSTANTS.LIST,
+        ruleData: { count: problemRuleCount },
+        metaData: jQuery.extend({ brListContainer: '#problem_br_list', businessRulesForProblemEnabled: businessRulesForProblemEnabled }, esm_data),
+        constantKey: PROBLEM_BUSINESS_RULE_CONSTANTS
+      },
+      ticket_task: {
+        pageType: TICKET_TASK_BUSINESS_RULE_CONSTANTS.LIST,
+        ruleData: { count: ticketTaskRuleCount },
+        metaData: jQuery.extend({ brListContainer: '#ticket_task_br_list', taskBusinessRulesEnabled: taskBusinessRulesEnabled }, esm_data),
+        constantKey: TICKET_TASK_BUSINESS_RULE_CONSTANTS
+      },
+      change_task: {
+        pageType: CHANGE_TASK_BUSINESS_RULE_CONSTANTS.LIST,
+        ruleData: { count: changeTaskRuleCount },
+        metaData: jQuery.extend({ brListContainer: '#change_task_br_list', taskBusinessRulesEnabled: taskBusinessRulesEnabled }, esm_data),
+        constantKey: CHANGE_TASK_BUSINESS_RULE_CONSTANTS
+      },
+      problem_task: {
+        pageType: PROBLEM_TASK_BUSINESS_RULE_CONSTANTS.LIST,
+        ruleData: { count: problemTaskRuleCount },
+        metaData: jQuery.extend({ brListContainer: '#problem_task_br_list', taskBusinessRulesEnabled: taskBusinessRulesEnabled }, esm_data),
+        constantKey: PROBLEM_TASK_BUSINESS_RULE_CONSTANTS
+      },
+       service_request: {
+        pageType: SR_BUSINESS_RULE_CONSTANTS.LIST,
+        ruleData: { count: srRuleCount},
+        metaData: jQuery.extend({ brListContainer: '#service_request_br_list', catalogItems: catalogItems, brChange: brChange}, esm_data),
+        constantKey: SR_BUSINESS_RULE_CONSTANTS
+      }
+    }
+    var allowedModuleType = businessAgentType ? ['ticket'] : ['ticket', 'change', 'problem', 'task'];
+    if(showServiceRequestRules) {
+      allowedModuleType.push('service_request');
+    }
+    var moduleType = "<%=params[:module]%>";
+
+    // URL mapping: ticket_task/change_task/problem_task URLs map to 'task' module
+    var taskModules = ['ticket_task', 'change_task', 'problem_task'];
+    var isTaskModule = function(type) {
+      return taskModules.includes(type);
+    };
+    var activeTaskType = 'ticket_task';
+    if (isTaskModule(moduleType)) {
+      activeTaskType = moduleType;
+      moduleType = 'task'; // Select the Tasks main tab
+    }
+
+    var $activeTab;
+
+    if (lazyLoadingEnabled) {
+      var loadedModulesBRs = {}; // Track which modules have been loaded
+      var currentActiveModule = null; // Track the currently active tab
+
+      var showModuleIfActive = function(type) {
+        if (currentActiveModule === 'task' && isTaskModule(type) && type === activeTaskType) {
+          // For task, check if tasks module is active and this is the active task type
+          $('#' + type + '_rules').show();
+        } else if (!isTaskModule(type) && type === currentActiveModule) {
+          $('#' + type + '_rules').show();
+        }
+      };
+
+      var loadModuleBRs = function(type) {
+        if (loadedModulesBRs[type]) {
+          // Already loaded or loading
+          showModuleIfActive(type);
+          return;
+        }
+        
+        var configObj = BUSINESS_RULE_CONFIG_CONSTANT[type];
+        if(type === 'change' && !brChange) return;
+        if(type === 'problem' && !businessRulesForProblemEnabled) return;
+        if(isTaskModule(type) && !taskBusinessRulesEnabled) return;
+        
+        loadedModulesBRs[type] = true;
+        
+        // Show loader
+        $('#' + type + '-loader').removeClass('br-loader-hidden');
+        $('#' + type + '_rules').hide();
+        
+        // Callback to hide loader when loading is complete
+        configObj.metaData.onBRLoadComplete = function() {
+          $('#' + type + '-loader').addClass('br-loader-hidden');
+          showModuleIfActive(type);
+        };
+
+        // Error callback
+        configObj.metaData.onBRLoadError = function() {
+          $('#' + type + '-loader').addClass('br-loader-hidden');
+          toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+        };
+        
+        new BusinessRuleConfig(configObj.pageType, configObj.ruleData, null, configObj.metaData, configObj.constantKey);
+      };
+
+      // Load the initial module based on URL parameter or default to first module
+      var initialModule = (allowedModuleType.indexOf(moduleType) !== -1) ? moduleType : allowedModuleType[0];
+      currentActiveModule = initialModule;
+
+      if (taskBusinessRulesEnabled && initialModule === 'task') {
+        loadModuleBRs(activeTaskType);
+      } else {
+        loadModuleBRs(initialModule);
+      }
+    } else {
+      // Load all modules upfront (when lazy loading is disabled)
+      allowedModuleType.forEach(function(type) {
+        var configObj = BUSINESS_RULE_CONFIG_CONSTANT[type];
+        if(type === 'change' && !brChange) return;
+        if(lazyLoadedModules.includes(type)) return;
+        new BusinessRuleConfig(configObj.pageType, configObj.ruleData, null, configObj.metaData, configObj.constantKey);
+      });
+    }
+    // Render the header template that includes the create new dropdown
+    var brHeaderTemplate = HBSUtils.getTemplate('business_rule/header')({brChange: brChange, serviceItemEnabled: serviceItemEnabled && showServiceRequestRules, businessRulesForProblemEnabled: businessRulesForProblemEnabled, taskBusinessRulesEnabled: taskBusinessRulesEnabled, changeProblemTaskBusinessRulesEnabled: changeProblemTaskBusinessRulesEnabled, is_global: current_workspace_id == esm_data.global_workspace_id, is_workspace_allowed: current_workspace_id == <%= allowed_workspace_id %>, br_url: ESM_UTILS.url_generator(current_workspace_id, '/admin/business_rules'), change_url: ESM_UTILS.url_generator(current_workspace_id, '/admin/change_business_rules'), problem_url: ESM_UTILS.url_generator(current_workspace_id, '/admin/problem_business_rules'), ticket_task_url: ESM_UTILS.url_generator(current_workspace_id, '/admin/ticket_task_business_rules'), change_task_url: ESM_UTILS.url_generator(current_workspace_id, '/admin/change_task_business_rules'), problem_task_url: ESM_UTILS.url_generator(current_workspace_id, '/admin/problem_task_business_rules')});
+    jQuery("#br_title_bar").html(brHeaderTemplate);
+
+    var toggleBRSubTab = function(containerSelector, taskType) {
+      activeTaskType = taskType;
+
+      // Show container
+      $(containerSelector).show();
+      // Hide all sub-tab panes
+      $(containerSelector).find('.tab-pane').hide();
+
+      // Update sub-tab active state
+      $(containerSelector + ' .tabs.nav-tabs li').removeClass('active');
+      $(containerSelector + ' .tabs.nav-tabs a[data-task-type="' + taskType + '"]').parent().addClass('active');
+
+      // Activate main tab item
+      $('.br_menu .custom-tabs').find('li.active').removeClass('active');
+      $('.br_menu .custom-tabs').find('a[data-module="task"]').parent().addClass('active');
+
+      loadModuleBRs(taskType);
+    };
+
+    var toggleTabPane = function ($activeTab) {
+      var targetPanId = $activeTab.data('href');
+      
+      // Load the module if it hasn't been loaded yet
+      if (lazyLoadingEnabled) {
+        var targetModule = $activeTab.data('module');
+        currentActiveModule = targetModule;
+        // Hide all other tabs before switching
+        $('#br-container').find('.tab-pane').not(targetPanId).hide();
+
+        if (taskBusinessRulesEnabled) {
+          $('#tasks_rules').hide();
+          if (targetModule === 'task') {
+            toggleBRSubTab('#tasks_rules', activeTaskType);
+            return;
+          }
+        }
+        loadModuleBRs(targetModule);
+      }
+      
+      $('.br_menu .custom-tabs').find('li.active').removeClass('active');
+      $('#br-container').find('.tab-pane.active').removeClass('active');
+      $('#br-container').find(targetPanId).addClass('active');
+      $activeTab.parent().addClass('active');
+    }
+    $activeTab = (allowedModuleType.indexOf(moduleType) !== -1)
+      ? $('.br_menu .custom-tabs').find('a[data-module="'+ moduleType +'"]')
+      : $('.br_menu .custom-tabs').find('a[data-module="ticket"]');
+
+    $('.br_menu .custom-tabs').on('click', 'a[data-toggle="tab"]', function (e) {
+      e.preventDefault();
+      toggleTabPane($(this));
+    });
+
+    // Sub-tab click handler for task types
+    $('#tasks_rules .tabs.nav-tabs').off('click', 'a').on('click', 'a', function (event) {
+      event.preventDefault();
+      var taskType = $(this).data('task-type');
+      toggleBRSubTab('#tasks_rules', taskType);
+    });
+
+    toggleTabPane($activeTab);
+
+    //Trigger copilot nudge from query param
+    window.activateNudgeFromUrl && window.activateNudgeFromUrl();
+  });
+</script>

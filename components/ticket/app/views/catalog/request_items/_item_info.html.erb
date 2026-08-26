@@ -1,0 +1,211 @@
+<% 
+  edit_ticket_privilege = privilege?(:edit_ticket_properties,@service_request)
+%>
+<div id="sr-head-container">
+  <div class="item-info sr-head">
+    <span id="item_name"><%= requested_item.item.name.html_safe%> </span>
+    <% if requested_item.item.is_quantity_visible? %>
+      <span id="item_qty"><div><%= t('catalog.service_request.form.quantity') %></div><div><%= "#{requested_item.quantity}" %></div></span>
+    <% end %>
+    <% if requested_item.item.is_cost_visible? %>
+      <span id="item_cost"><div><%= t('catalog.item.cost') %></div><div><%= "#{@currency_symbol}  #{"%.2f" % requested_item.requested_item_cost}" %></div></span>
+    <% end %>
+    
+  </div>
+  <div class="pull-right btn-group sr-links">
+    <span id=<%= "item_stage_#{requested_item.id}" %> class="item_stage">
+      <div><%= t('catalog.item.stage') %></div>
+      <div class="dropdown custom_dropdown field">
+        <%stage = requested_item.loaned? ? Catalog::RequestedItem.loaner_requested_item_stage_names_by_key[requested_item.stage] : Catalog::RequestedItem.requested_item_stage_names_by_key[requested_item.stage]%>
+        <% if edit_ticket_privilege && current_account.features_included?(:service_catalog) && !@service_request.spam? && !@service_request.is_closed_or_deleted? && !requested_item.item.deleted? %>
+          <a class="sr_stage_options" data-toggle="dropdown" data-req-Id=<%= "stage_#{requested_item.id}" %> ><span class="stage_text"><%= stage %></span><span class="caret"></span></a>
+          <ul class="dropdown-menu sr_stage_options_dropdown" role="menu" id="" data-srId="<%= requested_item.id %>" data-loaned=<%=requested_item.loaned? %> >
+            <% stage_options = requested_item.loaned? ? Catalog::RequestedItem.loaner_requested_item_stage_options : Catalog::RequestedItem.requested_item_stage_options%>
+            <% stage_options.each do |opt|%>
+            <li><a class="stage_option_update" data-val="<%=opt[1]%>" data-stage-text="<%= opt[0] %>" ><%= opt[0] %></a></li>
+            <% end %>
+          </ul>
+        <% else %>
+          <div class="item_stage_text"><%= stage %></div>
+        <% end %>
+      </div>
+    </span>
+    <span class="fulfill_req">
+      
+      <% requested_item_fulfilled = requested_item.stage == Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:fulfilled] %>
+      <% fulfill_btn_class = (@service_request.closed? || requested_item_fulfilled) ? "disabled" : "" %>
+      <% if current_user.can_fulfill_service_request? && requested_item.permanent? && requested_item.item.ci_type %> 
+        <span class="fl_item <%= fulfill_btn_class %>" id=<%= "fulfill_req_#{requested_item.id}" %> data-ci-type="<%= requested_item.item.ci_type_id %>" 
+          data-product-id='<%= requested_item.item.product_id%>' 
+          data-requested-item-id='<%= requested_item.id %>'
+          data-ticket-id='<%= @service_request.display_id %>'>
+            <button class="btn btn-tertiary"><%= t('catalog.item.fulfill_request') %></button>
+        </span>
+      <% elsif current_user.can_fulfill_service_request? && requested_item.software? %>
+        <% is_managed = requested_item.item.application && requested_item.item.application.status_id == Cmdb::Application::STATUS_CODES.key(:managed) %>
+        
+        <span class="fulfil-software <%= fulfill_btn_class %>" id=<%= "fulfill_req_#{requested_item.id}" %>
+          data-software-id='<%= is_managed ? requested_item.item.product_id : '' %>'
+          data-software-name='<%= is_managed ? requested_item.item.application.name : ''%>'
+          data-requested-item-id='<%= requested_item.id %>'
+          data-ticket-id='<%= @service_request.display_id %>'>
+            <button class="btn btn-tertiary"><%= t('catalog.item.fulfill_request') %></button>
+        </span>
+      <% end %>
+
+    </span>
+    <div class="dropdown more-options-req-tab" data-field-section="edit_service_item">
+        <a class="ficon-more pull-right more-options-dropdown" data-toggle="dropdown"></a>
+        <ul class="dropdown-menu sr_item_dropdown" role="menu" >
+            <% if edit_ticket_privilege && current_account.features_included?(:service_catalog) && !@service_request.spam? && !@service_request.is_closed_or_deleted? && !requested_item.item.deleted? %>
+              <li data-tab-name="edit"><%= link_to_remote t('itil.shared.edit'), :url => fetch_requested_item_catalog_request_item_path(:id => @service_request.display_id, :service_request_id => @service_request.id, :requested_item_id => requested_item.id), :update => "req_item_edit_form_#{requested_item.id}", :method => :get, :before => "event.stopPropagation();jQuery(this).parents('.sr_item_dropdown').prev('.more-options-dropdown').trigger('click');jQuery('#req_item_values_#{requested_item.id}').hide();", :loading => "loading_box('#req_item_edit_form_#{requested_item.id}')", :html => {:id => "req_item_edit_btn_#{requested_item.id}", :class => ""} %></li>
+            <% end %>
+            <% unless requested_item.is_parent
+               show_delete = edit_ticket_privilege && (@service_request.is_closed_or_deleted? || @service_request.resolved? || @service_request.approval_requested_or_approved?) ? false : true %>
+               <% if show_delete %>
+              <li data-tab-name="delete"><%= link_to_remote t('delete'), :url => detach_requested_item_catalog_request_item_path(:id => requested_item.id, :service_request_id => @service_request.id), :method => :delete, :before => "if(!confirm('Are you sure?')) return false; event.stopPropagation();jQuery(this).attr('disabled', true);", :success => "if(request.responseJSON['status']){var item_size = jQuery('#requested_items').find('div.info_container').size(); jQuery('#requested_item_info_#{requested_item.id}').fadeOut('slow', function(){jQuery(this).remove();}); jQuery('#requested_itemsCount').html(' (' + (item_size-1) + ')'); jQuery(document).trigger('ticket_requested_items_change', {'item_id': #{requested_item.item_id}, 'action': 'delete'});}" %></li>
+              <% end %>
+            <% end %>
+        </ul>
+    </div>
+  </div>
+</div>
+<div id="req_item_values_<%= requested_item.id%>" class="catalog-fields-show sr-content">
+  <hr class="separator desc_separator"></hr>
+  <%if defined?(load_edit_form)%>
+    <%= render :partial => "/catalog/request_items/catalog_fields_show", :locals => {:requested_item => requested_item.reload, :fields => requested_item.item.agent_fields }%>
+  <%else%>
+    <%= render :partial => "/catalog/request_items/catalog_fields_show", :locals => {:requested_item => requested_item, :fields =>  requested_item.item.agent_fields }%>
+  <%end%>
+</div>
+<div id="req_item_edit_form_<%= requested_item.id %>">
+  <% if defined?(load_edit_form) %>
+    <% if defined?(update_error) %>
+      <div id="update_failed_message" class='alert notice'>
+        <% unless defined?(br_error_msg) %>
+          <% if defined?(invalid_id_error_message) %>
+            <%= invalid_id_error_message %>
+          <% else %>
+            <%= t("ticket.loaner_update_failed", item_name: requested_item.item.name) %>
+          <% end %>
+        <% else %>
+          <%= br_error_msg %>
+        <% end %>
+        <a class='close' href="#"></a>
+      </div>
+    <% end %>
+    <%= render partial: "/catalog/shared/requested_item_edit_form", locals: {can_edit_requested_item: can_edit} %>
+  <% end %>
+</div>
+<script>
+ jQuery(document).ready(function(){
+   var imgsCount = jQuery('.catalog-fields-table .short_desc img').length, loadedImgCount = 0;
+  // Adding Readmore only when all the images in the description are loded
+  jQuery('.catalog-fields-table .short_desc img').on('load',function(){
+    loadedImgCount++;
+    if(loadedImgCount == imgsCount) {
+      ItilUtil.setViewMoreWithAutoHeight('.catalog-fields-table .short_desc', { collapsedHeight: 30 });
+    }
+  });
+  <%if defined?(load_edit_form)%>
+    jQuery('#req_item_values_<%= requested_item.id%>').hide();
+    jQuery("#update_failed_message .close").click(function(event){
+      event.preventDefault();
+      jQuery("#update_failed_message").remove();
+    });
+  <%end%>
+  var allAccordion = jQuery('#service-req-accordion .sr-content').addClass("display-none");
+  if(jQuery('#service-req-accordion').children().length < 2)
+    jQuery('#service-req-accordion .item-info').addClass('no_arrow');
+  jQuery('.sr-content:eq(0)').addClass("display-block").removeClass("display-none");
+  jQuery('#sr-head-container:eq(0)').addClass("active");
+  ItilUtil.setViewMoreWithAutoHeight('.catalog-fields-table .short_desc', { collapsedHeight: 30 });
+  //jQuery('.sr-head span:not(eq(0))').addClass("display-none-not-imp");
+  jQuery('.sr-head span').addClass("display-none-not-imp");
+  jQuery('.sr-head span:eq(0)').removeClass("display-none-not-imp");
+ 	jQuery('#sr-head-container.active span').addClass("display-in-block").removeClass("display-none-not-imp");
+  jQuery('#service-req-accordion .sr-head').off('click').on('click',function() {
+    allAccordion.addClass("display-none").removeClass("display-block");
+    jQuery(this).parent().next('.sr-content').addClass("display-block").removeClass("display-none");
+    jQuery('.sr-head').parent('#sr-head-container').removeClass('active').addClass('non-active');
+    jQuery(this).parent().addClass('active').removeClass('non-active');
+    jQuery('#sr-head-container.active span').addClass("display-in-block").removeClass("display-none-not-imp");
+   // jQuery('.sr-head.non-active span:not(eq(0))').removeClass("display-in-block").addClass("display-none-not-imp");
+    jQuery('#sr-head-container.non-active span').removeClass("display-in-block").addClass("display-none-not-imp");
+    jQuery('#sr-head-container.non-active span:eq(0)').addClass("display-in-block").removeClass("display-none-not-imp");
+    ItilUtil.setViewMoreWithAutoHeight('.catalog-fields-table .short_desc', { collapsedHeight: 30 });
+    if(!imgsCount)
+      ItilUtil.setViewMoreWithAutoHeight('.catalog-fields-table .short_desc', { collapsedHeight: 30 });
+    return false;
+  });
+
+  var _this,service_request_id;
+  loaner_cancelled_stage = "<%= Catalog::RequestedItem::LOANER_REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:cancelled] %>";
+  permanent_cancelled_stage = "<%= Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:cancelled] %>";
+  permanent_fulfilled_stage = "<%= Catalog::RequestedItem::REQUESTED_ITEM_STAGE_KEYS_BY_TOKEN[:fulfilled] %>";
+  service_request_id = "<%= @service_request.id %>";
+  stage_update_success_message = "<%= t('catalog.category.item.stage_update_success') %>";
+  stage_update_error_message = "<%= t('catalog.category.item.stage_update_error') %>";
+  jQuery('.stage_option_update').off('click').on('click',function(){
+    _this = jQuery(this);
+    stage_option_ul = _this.parents('.sr_stage_options_dropdown');
+    sr_data = {"requested_item_id":stage_option_ul.data('srid'),"stage":_this.data('val'),"service_request_id":service_request_id,"stage_text":_this.data('stage-text')};
+    if(stage_option_ul.data('loaned') ? (_this.data('val') == loaner_cancelled_stage) : (_this.data('val') == permanent_cancelled_stage)){
+      jQuery('#cancellation_reason_btn').trigger('click');
+    }
+    else{
+      makeRequest(sr_data);
+    } 
+  });
+  jQuery('.more-options-req-tab .more-options-dropdown').each(function(item){
+    if(jQuery(this).siblings('.sr_item_dropdown').find('li').length == 0)
+      jQuery(this).hide();
+  });
+ });
+ function makeRequest(sr_data){
+    jQuery.ajax({
+      url: "/catalog/request_items/"+<%= @service_request.display_id %>+"/update_stage",
+      type: 'PATCH',
+      dataType: 'json',
+      data: sr_data,
+      success: function(data) {
+        if(data.success){
+          refreshCI();
+          jQuery('[data-req-Id="stage_'+sr_data.requested_item_id+'"] .stage_text').text(sr_data.stage_text);
+          const fulfillButton = jQuery('#fulfill_req_' + sr_data.requested_item_id);
+          fulfillButton.toggleClass('disabled',  sr_data.stage == permanent_fulfilled_stage);
+
+          if(stage_option_ul.data('loaned') ? (sr_data.stage == loaner_cancelled_stage) : (sr_data.stage == permanent_cancelled_stage)){
+            if(jQuery('#catlalog-fields-table-'+sr_data.requested_item_id+' .cancellation_reason').length !==0){
+              jQuery('#catlalog-fields-table-'+sr_data.requested_item_id+' .cancellation_reason pre').text(sr_data.cancellation_remarks);
+            }else{
+              jQuery('#catlalog-fields-table-'+sr_data.requested_item_id+' tbody > tr:first').before('<tr class="cancellation_reason"><td colspan="2"><label><%= t('catalog.service_request.form.stage_cancel_reason')%></label><pre>'+sr_data.cancellation_remarks+'</pre></td></tr>');
+            }
+          }
+          else{
+            jQuery('#catlalog-fields-table-'+sr_data.requested_item_id+' .cancellation_reason').remove();
+          }
+          ItilUtil.showToastr(stage_update_success_message,'success');
+        }
+        else{
+          ItilUtil.showToastr(stage_update_error_message,'error');
+        }
+      },
+      error: function(err){
+        ItilUtil.showToastr(stage_update_error_message,'error');
+      }
+    });
+  }
+ <%if requested_item.loaned?%>
+    jQuery('#requested_items .add-iteam-border ').hide();
+    <%unless defined?(load_edit_form)%>
+      refreshCI();
+      refreshStatusBox();
+    <%end%>
+<%else%>
+    var href=jQuery('#requested_items .add-iteam-border a').attr('href');
+    if(href.indexOf('restrict_loaner=true') < 0)
+      href = href + "?restrict_loaner=true";
+    jQuery('#requested_items .add-iteam-border a').attr('href',href);
+ <%end%>
+</script>

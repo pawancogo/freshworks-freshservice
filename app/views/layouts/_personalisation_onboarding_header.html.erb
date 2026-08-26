@@ -1,0 +1,51 @@
+<%
+  current_plan = current_account.plan_name
+  plan_display_name = current_account.display_name
+  buy_now_url = current_account.manage_subscription_url
+
+  if BaseRedis.key_exists?(Redis::RedisKeys::ENABLE_HIDDEN_ENTERPRISE_PRICING) && current_plan.in?([:enterprise])
+   # redirect to compare plan url
+    buy_now_url += "?manageTrial=true&cp=true"
+  end
+%>
+
+<div id="personalisation-header" class="<%= 'dual-banner-mode' if dew_migration_banner_enabled? && (current_user&.agent? && !dew_migration_info_dismissed?) %>">
+  <div class="personalisation-header-details">
+    <p><%= CustomTranslate.by_cloud_strategy("onboarding_personalisation.trial_left", no_of_trial_days: current_account.subscription_from_cache.trial_days, plan: plan_display_name).html_safe %></p>
+    <a class="buy-freshservice-btn" href="<%=buy_now_url%>" target="_blank"><%= CustomTranslate.public_send(current_account.esm_cloud_type? ? "by_cloud_strategy" : "by_strategy", 'onboarding_personalisation.buy') %></a>
+    <% if trigger_demo_chat? %>
+      <% if current_account.grow_calendly_req_demo? %>
+        <%= render(:partial => '/itil/getting_started/request_demo') %>
+      <% else %>
+        <button class="req-demo-btn btn" type="button" id="request-demo-button"><%= t('js_translations.user_onboarding.req_demo') %></button>
+      <% end %>
+    <% elsif can_request_demo? %>
+      <button class="req-demo-btn btn get-demo <%= 'disabled' if current_account.demo_request? %>" type="button"><%= current_account.demo_request? ? t('user_onboarding.product_guide.demo_req') : t('js_translations.user_onboarding.req_demo') %>
+      </button>
+    <% end %>
+  </div>
+  <div class="personalisation-header-info">
+    <% if current_user.active? && !current_user.primary_email.verified? %>
+      <% email = current_user.email %>
+      <div class='onboarding-email-verification' id="onboarding-email-verification" data-email-id="<%= email %>" data-activation-url='<%= send_invite_activation_path(current_user) %>'></div>
+    <% end %>
+    <a href="/a/onboarding" class="setup-explore-btn">
+      <span><%= t('onboarding_personalisation.setup') %></span>
+      <span class="personalisation-progress">
+        <%# element to mark the progress in the progress bar %>
+        <span class="completed"></span>
+      </span>
+    </a>
+  </div>
+</div>
+
+<script type="text/javascript">
+  API_V2_PATH = "<%= API_V2_PATH %>";
+  privateApiAjax({
+    url: API_V2_PATH + '/getting-started/account/get-progress',
+    type: 'GET',
+    success: function(data){
+      jQuery('.personalisation-progress .completed').width(data['progress_percentage'] + '%');
+    }
+  });
+</script>

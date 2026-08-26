@@ -1,0 +1,127 @@
+<div id="due-by-element-parent">
+  <% renamed_label = Itil::ChangeField.change_fields_custom_labels %>
+  <%= render partial: 'itil/shared/workspace_summary' %>
+	<div class="item-summery">
+		<span class="ticket-label" title="<%=renamed_label[:status]%>"><%= renamed_label[:status] %></span>
+		<span class="change-summary-pane" title="<%= @item.status_name%>">
+			<%= @item.status_name.html_safe %>
+			<% if current_account.change_sla_policy_enabled? %>
+				<%if @item.status == Itil::ChangeConstants::CLOSED && @item.closed_at && @item.due_by %>
+					<%if @item.closed_at > @item.due_by %>
+						(<%= t('change_fields.due_by.late') %>)
+					<% else %>
+						(<%= t('change_fields.due_by.on_time') %>)
+					<% end %>
+				<% end %>
+			<% end %> 
+		</span>
+	</div>
+	<div class="item-summery" >
+		<span class="ticket-label" title="<%=renamed_label[:priority]%>"><%= renamed_label[:priority] %></span>
+	 	<span class="change-summary-pane" title="<%= @item.priority_name %>">
+	 	<i class="priority_block <%=Itil::ChangeConstants::PRIORITY_NAMES_BY_KEY[@item.priority]  %>"></i><%= @item.priority_name.gsub('&amp;','&') %></span>
+	</div>
+	
+	<div class="item-summery">
+		<% status = @item.approval_status ? Itil::Approval.translate_status_by_key(@item.approval_status) : Itil::Approval.translate_status_by_token(:not_requested)%>
+		<span class="ticket-label" title="Approval"><%= t('ticket.approval').html_safe %></span>
+		<span title="Approval status" id="item_approval_status">
+			<span class="itil-status-<%= status.gsub(" ","-").downcase %>"><%= status %></span>
+		</span>
+		<% unless is_assumed_user? %>
+		<div id="approval_container">
+				<% @approval = @item.approvals.where(:member_id => current_user.id, :level_id => @item.approval_level).first %>
+			<%= render :partial => "itil/shared/approval_status", :locals =>{:item => @item} unless @approval.blank? %>
+		</div>
+		<% end %>
+	</div>
+	<% if current_account.change_sla_policy_enabled? && @item.due_by %>
+		<% isSLATimerOn = @item.status.in?(Account.current.change_status_id_by_sla_timer_from_cache[:on]) %>
+		<div class="item-summery <%= isSLATimerOn ? 'display-flex' : 'change-details-dueby' %>">
+			<% if @item.status == Itil::ChangeConstants::CLOSED %>
+				<% if @item.resolution_time_by_bhrs %>
+					<span class="ticket-label"><%= t('ticket.resolution_hours') %></span>
+					<i class='icon-stopwatch mr4 mb2'></i>
+					<span><%= resolution_time_in_words %></span>
+				<% end %>
+			<% else %>
+				<% if isSLATimerOn %>
+					<%= render :partial => "due_by", :formats => [:html], :object => @item.due_by %>
+				<% else %>
+					<span class="sla-paused"><%= t('change_fields.due_by.sla_paused') %></span>
+					<span class="sla-paused-time"><%= t('tickets_past_due_by_live', :time => distance_of_time_in_words(Time.zone.now, @item.sla_timer_stopped_at), :timestamp => @item.sla_timer_stopped_at.to_i).html_safe %></span>
+					<i class="ficon-info_icon tooltip fsize-16" title="<%= t('change_fields.due_by.sla_paused_at', time_words: formated_date(@item.sla_timer_stopped_at)) %>"></i>
+				<% end %> 
+			<% end %>
+		</div>
+	<% end %>
+	<% if @item.planned_start_date %>
+		<div class="item-summery">
+		    	<span class="ticket-label" title="<%= renamed_label[:planned_start_date]%>"><%= renamed_label[:planned_start_date] %></span>
+		    	<span>
+		        	<%= formated_date(@item.planned_start_date, {:include_year => true}) %>
+		     	</span>
+		    </span>
+		    <% if @item.planned_end_date %>
+		    	<span class="ticket-label" title="<%= renamed_label[:planned_end_date]%>"><%= renamed_label[:planned_end_date] %></span>
+			    <span>
+		          	<%= formated_date(@item.planned_end_date, {:include_year => true}) %>
+		     	</span>
+			<% end %>	    
+		</div>
+	<% end %>
+	<% if can_show_associations? && show_change_associtaions_tab? %>
+		<div class="item-summery changeproblemrelease">
+	      	<a href="javascript:void(0)" id="view-change-associations-link"><%= t('itil.ticket.view_associations').html_safe %></a>
+	    </div>
+	<% end %>
+	<div class="item-summery change-window-info hide">
+			<hr class="mt10 mb5">
+		  	<label title="<%= renamed_label[:change_window] %>"><%= renamed_label[:change_window] %></label>
+		  	<div>
+			  	<% button_text = @item.change_window_id ? t('change') : t('add') %>
+			  	<p id="itil_change_window_value" data-value="<%=@item.change_window_id%>">
+			  		<a href="/itil/maintenance_windows/<%= @item.change_window_id%>"><%= @item.change_window_name%></a>
+			  	</p>
+			  	<p id="itil_change_window_mismatch" class="hide error">
+			  		<%= t('change_fields.update.window_mismatch', window_type: Itil::ChangeField.change_fields_custom_labels[:change_window]) %><i class="ficon-info_icon fsize-14 ml5 tooltip" title="<%= t('change_fields.update.window_mismatch_msg', window_type: Itil::ChangeField.change_fields_custom_labels[:change_window]) %>"></i>
+			  	</p>
+          <%if privilege?(:edit_changes, @item)%>
+				<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+				<a id="itil_change_update_change_window_id" class="btn-link <%= 'disabled' if @item.status == Itil::ChangeConstants::CLOSED%>" rel="freshdialog" data-target="#trigger_change_window" data-close-on-submit="true" title="<%= I18n.t("add") %> <%= (CGI::escapeHTML(renamed_label[:change_window])).gsub('&amp;', '&') %>" data-width="480px" data-classes="auto-height modal-medium" data-close-label="<%= t('cancel')%>" data-submit-label="<%= t('done')%>"><%= button_text %></a>
+          <% end %>
+			  	<div id="trigger_change_window" class="pt10 pb20 hide">
+					<select id="itil_change_change_window_id" class="w100"></select>
+	           	</div>
+		  	</div>
+			</div>
+	<% if current_account.change_sla_policy_enabled? && @item.due_by %>
+		<%= render :partial => "due_date"  %>
+	<% end %>
+</div>
+
+<script type="text/javascript">
+	var change_details_data = {
+		created_on: new Date("<%= @item.created_at.strftime("%B %e, %Y %H:%M") %>"),
+		display_id: "<%= @item.display_id %>",
+		due_date_options: {
+			today: "<%= Time.zone.now.end_of_day.iso8601 %>",
+			tomorrow: "<%= (Time.zone.now + 1.day).end_of_day.iso8601 %>",
+			this_week: "<%= Time.zone.now.end_of_week(start_day = :sunday).iso8601 %>",
+			next_week: "<%= (Time.zone.now.end_of_week(start_day = :sunday) + 1.week).iso8601 %>",
+			this_month: "<%= Time.zone.now.end_of_month.iso8601 %>"
+		},
+		time_zone: "<%= Time.zone.formatted_offset %>",
+		due_by: "<%= @item.due_by %>"
+	};
+ 	jQuery('.top_panel_summary .status_info').html("<%= escape_javascript(render :partial => '/itil/changes/change_header_summary') %>");
+ 	jQuery(document).ready(function($){ 
+	    jQuery("#view-change-associations-link").on("click", function() {
+	      	jQuery('#change_tabs .tabs li a[href="#associations"]').trigger('click');
+	    });
+	});
+ </script>
+ <% if current_account.change_sla_policy_enabled? && @item.due_by %>
+	<%= javascript_include_tag :'cdn/app/change_details_due_by' %>
+	<% end %>
+	

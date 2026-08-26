@@ -1,0 +1,97 @@
+<link href="https://assets.calendly.com/assets/external/widget.css" rel="stylesheet">
+<script src="https://assets.calendly.com/assets/external/widget.js" type="text/javascript" async></script>
+<%
+  day_of_trial  = Date.today.mjd - current_account.subscription_from_cache.created_at.to_date.mjd
+  is_third_day_trial = day_of_trial == 3
+%>
+
+<div class="calendly-demo-chat">
+  <button type="button" class="btn" id="calendly-request-demo">
+    <img src="/assets/avatar.svg" /> 
+    <span><%=t('user_onboarding.request_demo.schedule_demo')%></span>
+  </button>
+  <div class="req-demo-tooltip">
+    <div class="image-wrap">
+      <img src="/assets/user_onboarding/demo.svg" /> 
+    </div>
+    <p class="req-demo-desc"><%=t('user_onboarding.request_demo.book_demo_desc')%></p>
+  </div>
+  <button class="hide" type="button" id="request-demo-button"></button>
+</div>
+
+
+<%= javascript_tag do %>
+  jQuery(document).ready(function() {
+    var isRequestInProgress = false;
+    var $button = jQuery("#calendly-request-demo");
+    
+    $button.click(function(event) {
+      event.preventDefault();
+      
+      // Prevent multiple simultaneous API calls
+      if (isRequestInProgress) {
+        return;
+      }
+      
+      isRequestInProgress = true;
+      $button.prop('disabled', true);
+      
+      privateApiAjax({
+        url: '<%= API_V2_PATH %>/getting-started/account/calendly-invite-url',
+        type: 'GET',
+        success: function(resp){
+          var eventDetail = resp.event_details.find(function (item) {
+            return item.event_name === "30 Minute Meeting";
+          })
+          if (eventDetail && eventDetail.event_url) {
+             Calendly.initPopupWidget({
+              url: eventDetail.event_url,
+              prefill: {
+                name: '<%= current_user.name %>',
+                email: '<%= current_user.email %>'
+              }
+            });
+            jQuery('.calendly-overlay').append(`<p class="talk-to-us"><%=t('user_onboarding.request_demo.chat_option').html_safe %></p>`);
+          } else {
+            jQuery("#request-demo-button").trigger('click');
+          }
+        },
+        error: function(err){
+          console.error(err);
+          jQuery("#request-demo-button").trigger('click');
+        },
+        complete: function() {
+          // Re-enable button after request completes (success or error)
+          isRequestInProgress = false;
+          $button.prop('disabled', false);
+        }
+      });
+    });
+
+    jQuery(document).on('click', '.chat-with-us', function() {
+      jQuery(".calendly-popup-close").click();
+    });
+
+    // On the third day of trial, show the hover image on page load
+    function showHoverImage() {
+      <% if is_third_day_trial %>
+        if (!(localStorage.getItem('request-demo-tooltip-shown') === 'true')) {
+          jQuery('.req-demo-tooltip').addClass('show');
+          localStorage.setItem('request-demo-tooltip-shown', true);
+          jQuery(document).on('click', hideTooltip);
+        }
+      <% else %>
+        if (localStorage.getItem('request-demo-tooltip-shown')) {
+          localStorage.removeItem('request-demo-tooltip-shown');
+          jQuery(document).off('click', hideTooltip);
+        }
+      <% end %>
+    }
+
+    function hideTooltip() {
+      jQuery('.req-demo-tooltip').removeClass('show');
+    }
+
+    showHoverImage();
+  });
+<% end %>

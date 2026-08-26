@@ -1,0 +1,220 @@
+<%
+  var clientInfoRenderFields = ['add_note'];
+  if(data == undefined){
+    var data = {};
+    var edit = false;
+  }else{
+    var edit = true;
+  }
+
+  var note_id = data.identity && data.identity.split('add_note')[1];
+  var data_body = DOMPurify.sanitize(data['body_html_add_note' + note_id]);
+  var canRenderTemplatedSelect2 = isMspModule && clientInfoRenderFields.includes(obj.name);
+  var entityMeta = context.store && context.store.entity_meta;
+  var getAgentInfoWithClient = function(agentId) {
+    return entityMeta && entityMeta.note_agents && entityMeta.note_agents[agentId]
+  }
+  var formatResult = function (state) {
+    var agent = getAgentInfoWithClient(state.id)
+    if(canRenderTemplatedSelect2 && agent) {
+      return JST[WORKFLOW_CONSTANTS.TEMPLATE_PATH_LIST['dropdown_option_with_msp_client']]({ data: agent });
+    } 
+    // return plain text
+    return state.text
+  };
+  
+  var formatSelection = function (state) {
+    var agent = getAgentInfoWithClient(state.id)
+    if(canRenderTemplatedSelect2 && agent) {
+      return WF_UTILS.selectedOptionWithClient(agent);
+    }
+    // return without formatted text
+    return state.text;
+  }
+  
+  var showPrivateNoteCheckbox = function() {
+    var action_performed_on = jQuery('#action_performed_on').val();
+    if(workflow_module === 'ticket' || action_performed_on === 'associated_tickets' || action_performed_on === 'parent_ticket' || (workflow_module === 'change' && context.is_rfc_enabled) || (action_performed_on === 'parent_change' && context.is_rfc_enabled)) {
+      jQuery('.add_as_private_note').show();
+    }
+  }
+
+  var isAlertModule = workflow_module === 'alert';
+  var alertNoteField = jQuery('#action_performed_on').val() === 'alert';
+
+  if(edit){
+    var editDataFunc = function(id, data){
+      var note = jQuery('.workflow-note[data-id="'+id+'"]');
+      var $addNoteSelect = note.find('select[name="value_add_note"]');
+
+      $addNoteSelect
+          .select2('val', data['value_add_note'+note_id] ? data['value_add_note'+note_id] : '');
+
+      // Iterate through the reader or any multilevel data and set the select2 with reader data
+      var selectData = $addNoteSelect.select2('data');
+      var list = [];
+
+      if(data.readers){
+        jQuery.each(data.readers, function(i, e) {
+          if(!context.handleInvalidMultilevelCases(e, obj)) {
+              var opt = {
+              'css': '',
+              'id': e.name,
+              'locked': false,
+              'text': e.name,
+              'parent': WF_UTILS.getFieldType(e.node_id) || '',
+              'name': e.name,
+              'value': e.value,
+              'parentID': e.parentID
+            }
+            list.push(opt);
+          }
+        });
+      }
+
+      if (data.sr_lookup_fields){
+        jQuery.each(data.sr_lookup_fields, function(id, lookups){
+          var itemId = id;
+          jQuery.each(lookups, function(v, e){
+            var lookup_opt ={
+            'name': e.name,
+            'value': e.value,
+            'text': e.name,
+            'type': 'sr_lookup_option',
+            'itemId': itemId,
+            'id': e.name
+          }
+          list.push(lookup_opt);
+        });
+        });
+      }
+
+      if (data.lookup_data){
+        list = list.concat(data.lookup_data);
+      }
+      selectData = _.filter(selectData, function(field) { return field.css != 'multilevel' })
+      // By default, on page render, select2 plugin is initialized to the select element
+      // We destroy the existing plugin and attach multistage plugin
+      $addNoteSelect.select2('destroy');
+      $addNoteSelect.multistageSelect2({minimumResultsForSearch: -1});
+      $addNoteSelect.select2('data', selectData.concat(list))
+
+
+      note.find('textarea').val(data_body);
+
+      var is_private = data['private_add_note'+note_id] || (workflow_module === 'change' && !data['public_add_note'+note_id]) || false;
+      note.find('input[name="private_add_note"]').attr('checked', is_private);
+      
+      showPrivateNoteCheckbox();
+    }
+    setTimeout(editDataFunc.bind(this, obj._formid, data), 100);
+  }
+  else {
+    setTimeout(showPrivateNoteCheckbox);
+  }
+
+  // Filter Reader fields based on Action RHS field types
+  _.each(obj.choices, function(choice, index) {
+    if((choice[4] != 'ticket_fields' && choice[4] != 'change_fields') && choice[2] == 'multilevel') {
+        choice[3] = contextNodeService.filterReaderFieldsOnTypes(choice[3], obj);
+      }
+  });
+%>
+
+<div class="row-fluid workflow filter-form workflow-note" data-id="<%= id %>">
+  <% if(!isAlertModule) { %>
+    <div class="span12">
+      <label><%= translate('to') %></label>
+      <% if(!window.IS_WORKFLOW_CLIENT_RENDER) {%>
+      <select name="value_add_note" class= '<%= canRenderTemplatedSelect2 ? "select2 templated-dropdown" : "select2" %>' multiple>
+        <% if(obj.choices.length != 0){ %>
+          <% obj.choices.each(function(e){ %>
+          <!-- eg: e = ["R1", "R1 - Read from Change Approver"(label), "multilevel", fields(array of object - fields inside a business object)] -->
+            <option 
+              class="<%= e[2] || '' %>"
+              data-info="<%- (e[3] && JSON.stringify(e[3]) || '') %> "
+              value="<%- e[0] %>">
+              <%- e[1] %>
+            </option> 
+          <% }); %>
+        <% } %>
+      <% } else {%>
+        <input type="hidden" name="value_add_note" class="select2" multiple />  
+      <% } %>
+      </select>
+    </div> 
+  <% } %>      
+
+  <div class="span12 note_description expandable-redactor">
+    <label for="note_description_<%= id %>"><%= alertNoteField ? translate('task_note') : translate('description') %><span class="required_star">*</span></label>
+    <a class="l_placeholder"><%= translate('insert_placeholder') %></a>
+    <textarea name="body_html_add_note"  id="note_description_<%= id %>" class=" insert-placeholder-target add-note-wf ca_content_body required_redactor"> <%- WF_UTILS.normalizeValueForTemplates(data_body, true) %></textarea>
+  </div>
+
+  <div class="span12 add_as_private_note hide">
+    <input class="checkbox" type="checkbox" name="private_add_note" value="true"><%= translate('add_as_private_note') %>
+  </div>
+</div>
+<%
+  setTimeout(function(){
+    if(!edit) {
+      jQuery('[data-id="'+id+'"] select').multistageSelect2({minimumResultsForSearch: -1});
+    }
+    if(!isAlertModule && window.IS_WORKFLOW_CLIENT_RENDER) {
+      var addNoteTo = jQuery('[data-id="'+id+'"] input[name="value_add_note"]');
+      addNoteTo.multistageSelect2({
+        minimumInputLength: 2,
+        multiple: true,
+        allowClear: true,
+        ajax: {
+          url: obj.data_url,
+          dataType: 'json',
+          data: function (term) {
+            return {
+              q: term
+            };
+          },
+          results: function(data) {
+            var results = _.map(data.results, function(result) {
+              return {
+                id: result.user_id,
+                text: result.value,
+                value: result.value
+              };
+            });
+            return {results: results};
+          }
+        }
+      });
+      if(data && data.identity) {
+        var resultIds = data['value_' + data.identity];
+        var ids = resultIds.split(',');
+        var values = [];
+        ids.forEach(function(id) {
+          var agent = _.find(agents, function(agent) { return agent[0] == id });
+          if(agent && agent[1]) {
+            values.push({
+              id: Number(id),
+              text: agent[1],
+              value: agent[1]
+            });
+          }
+        });
+        addNoteTo.select2('data', values).trigger('change');
+      }
+    }
+
+    if(canRenderTemplatedSelect2) {
+      // multistageSelect2 with custom formatter
+      jQuery('[data-id="'+id+'"] select.templated-dropdown').multistageSelect2({
+        minimumResultsForSearch: -1,
+        formatResult: formatResult,
+        formatSelection: formatSelection,
+        matcher: function(term, text, element) {
+          return element.attr('value').toUpperCase().indexOf(term.toUpperCase()) >= 0;
+        }
+      });
+    }
+    invokeRedactor('workflow-note[data-id="'+id+'"] .add-note-wf', "cnt-note", "class");
+  }, 100);
+%>

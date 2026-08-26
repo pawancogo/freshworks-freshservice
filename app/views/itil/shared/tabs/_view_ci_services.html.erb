@@ -1,0 +1,206 @@
+<%# CMDB Item and other initialization %>
+<%
+  requests = @item.cmdb_impacted_service_requests.exclude_archived_ws({ join_table: :item, association_name: 'cmdb_config_items'}).includes(item: [:agent, :department, :location])
+  assets_count = requests.length
+  view_assets = view_cmdb?
+  edit_privilege = edit_privilege?(@item)
+%>
+<div id="cmdb-service-request-container" class="cmdb-request-container ticket-associated-asset-section">
+
+  <%= render partial: 'itil/shared/tabs/list_ci_services', locals: {requests: requests, assets_count: assets_count} %>
+</div>
+
+<% if view_assets && edit_privilege %>
+  <div class="ficon-plus-0 lightgrey ci-add-link <%= 'hide' if (assets_count == 0 || current_account.ci_types.services.disabled?) %>">
+    <button id="add_ci_service" class="itil_item second_add_link" data-field-section="config_item_ids"> <%= t('cmdb.add_service') %></button>
+  </div>
+<% end %>
+
+<div class="clear"></div>
+<%# SideModal Wrapper for Association %>
+<div class="sideModal-wrapper hide impacted-services-wrapper" id="sideModal-wrapper">
+  <a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+  <div class="sideModal">
+    <div class="associate-ci">
+      <div class="header-sideModal">
+        <h2 class="attach-heading"><%= t('cmdb.add_service') %></h2>
+      </div>
+      <div id="itil-item-list">
+        <div class="sideModal-content itil_item second_add_link modal-body"></div>
+      </div>
+      <div class="footer-sideModal">
+        <button type="reset" class="btn close-sideModal-btn" id="associate-ci-service-close"><%= t('itil.ci_type.close') %></button>
+        <button type="submit" class="disabled btn btn-primary" id="associate-ci-service-submit"><%= t('itil.ci_type.submit') %></button>
+      </div>
+      <div id="associate-error-list" class="hide">
+        <div class="server-error"></div>
+        <div id="something-went-wrong"><%= t('cmdb.applications.list.SAM_list_ajax_error') %></div>
+        <div class="please-try-later"><%= t('cmdb.applications.list.please_try_later') %></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+    var model_name = "change";
+    var impactedServicesWrapper = jQuery('.impacted-services-wrapper');
+    jQuery(document).ready(function ($) {
+
+        var serviceSideModal = new sideModal();
+
+        jQuery("body").off("click", "#add_ci_service, #itil_service_sec").on("click", "#add_ci_service, #itil_service_sec", function (e) {
+            e.preventDefault();
+            var associate_ci_url = "<%= list_ci_items_for_module_cmdb_items_path({ ci_type: Account.current.ci_types.services.id, impacted_services: true }) %>";
+            if (jQuery('body').find('.sideModal-wrapper.impacted-services-wrapper').length > 1) {
+                jQuery('body').find('.sideModal-wrapper.impacted-services-wrapper:last').remove();
+            }
+
+            jQuery("#associate-ci-service-submit").addClass("disabled");
+
+
+            // Disabling Association Button
+            jQuery(this).addClass('disabled');
+            var _ci_button = this
+
+            jQuery.ajax(
+                {
+                    url: associate_ci_url,
+                    type: 'GET',
+                    dataType: 'json',
+
+                    success: function (data) {
+
+                        if (data.success) {
+
+                            serviceSideModal.initialize('impacted-services-wrapper');
+                            impactedServicesWrapper.find('.sideModal .sideModal-content').html(data.content);
+                            impactedServicesWrapper.find('.sideModal-content, .footer-sideModal').show();
+                        } else {
+                            window.location.href = document.URL;
+                        }
+                    },
+
+                    error: function (error) {
+                        serviceSideModal.initialize('impacted-services-wrapper');
+                        impactedServicesWrapper.find('.sideModal-content, .footer-sideModal').hide();
+                        impactedServicesWrapper.find('#associate-error-list').show();
+                    },
+
+                    complete: function () {
+                        jQuery(_ci_button).removeClass('disabled');
+                    }
+                }
+            );
+
+        });
+
+
+        //    Event to remove content on close to fix overlapping Select2 in Asset SideModal
+        jQuery(document).off('click.closeServiceSideModal').on('click.closeServiceSideModal', '.impacted-services-wrapper .close-sideModal, .impacted-services-wrapper #associate-ci-service-close', function (e) {
+            impactedServicesWrapper.find('.sideModal .sideModal-content').empty();
+
+        });
+
+
+        jQuery("body").off('click.impactedServicesInput').on('click.impactedServicesInput', '.impacted-services-wrapper input:checkbox[name=config_items]', function (e) {
+            jQuery("#associate-ci-service-submit").toggleClass('disabled', (impactedServicesWrapper.find('input:checkbox[name=config_items]:checked').length <= 0));
+        });
+    });
+
+
+    //    Form Submit
+    jQuery("body").off('click.impactedServicesSubmit').on('click.impactedServicesSubmit', '#associate-ci-service-submit', function (e) {
+        e.preventDefault();
+
+        var selectedServices = impactedServicesWrapper.find('input:checkbox[name=config_items]:checked')
+        var cmdbItemIds = []
+
+        selectedServices.each(function () {
+            cmdbItemIds.push(jQuery(this).val());
+        });
+        jQuery.ajax(
+            {
+                url: "<%= attach_ci_itil_change_path({ id: @item.display_id }) %>",
+                type: 'PUT',
+                dataType: 'html',
+                data: {
+                    "itil_change": {
+                        "cmdb_requests_attributes": {
+                            "type": <%= Cmdb::Request::ITEM_TYPE[:cmdb_service] %>,
+                            "item_ids": cmdbItemIds.uniq().join()
+                        }
+                    }
+                },
+
+                beforeSend: function () {
+                    loading_box("#cmdb-service-request-container");
+                    jQuery('#associate-ci-service-close').trigger('click');
+                },
+
+                success: function (data) {
+                    jQuery('#cmdb-service-request-container').html(data);
+                    afterAddOrRemove()
+                },
+
+                error: function (data) {
+                    toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+                },
+
+                complete: function () {
+                    add_no_ci_row(impactedServicesWrapper.find("#itil-item-list .modal-body").find('table#ci_items_table tbody'));
+                }
+            }
+        )
+    });
+
+    // on Changing Service Type
+    jQuery('body').off('change.serviceType').on('change.serviceType', '.impacted-services-wrapper #ci_type_id', function (e) {
+        jQuery.ajax(
+            {
+                url: "<%= fetch_selected_ci_items_cmdb_items_path %>",
+                data: {"ci_type": jQuery(this).val(), "impacted_services": true},
+                beforeSend: function () {
+                    jQuery("#ci_items_table, #ci_items_table_filter").hide();
+                    jQuery(".ci-loading").show();
+                    jQuery('#associate-ci-service-submit').addClass('disabled');
+                },
+                success: function (data) {
+                    jQuery('#ci-container').html(data);
+                    jQuery(".ci-loading").hide();
+                    jQuery("#ci_items_table_filter").show();
+                    jQuery("#search_filter").val("");
+                    var item_table = jQuery("#itil-item-list .modal-body").find('table#ci_items_table tbody');
+                    add_no_ci_row(item_table);
+                }
+            }
+        )
+    });
+
+    // Select all Services
+    jQuery('body').off('change.selectAllServices').on('change.selectAllServices', "#add_assets_select_all", function () {
+        var checkedAll = (jQuery(this).prop("checked") && (jQuery('.impacted-services-wrapper input:checkbox[name=config_items]').length > 0))
+        impactedServicesWrapper.find('input:checkbox[name=config_items]').prop('checked', checkedAll);
+        jQuery("#associate-ci-service-submit").toggleClass("disabled", !checkedAll);
+    });
+
+
+    //   Additional Functions
+    function add_no_ci_row(item_table) {
+        item_table.find('tr.no-ci').remove();
+        if (item_table.find('tr:visible').length == 0)
+            item_table.append("<tr class='no-ci' id='no_ci_data'><td colspan='4'><div class='no-assets'></div><div class='pagination-centered no-assets-text'><b><%= t(ci_type_to_asset_type('cmdb.no_assets_msg_1')) %></b></div><div class='pagination-centered no-assets-text'><%= t('cmdb.no_assets_msg_2') %></div></td></tr>")
+    }
+
+    function remove_service_from_table(row) {
+        row.closest('tr').remove();
+        afterAddOrRemove()
+    }
+
+    function afterAddOrRemove() {
+        var rows = jQuery('div#ci_services').find('table tr').length;
+        var rowPresent = (rows > 0);
+        jQuery('#ci_servicesCount').text('(' + rows + ')').toggleClass('hide', !rowPresent).toggle(rowPresent)
+        jQuery('#add_ci_service').parent().toggle(rowPresent);
+        jQuery('#service_empty_notes').toggleClass('hide', rowPresent);
+    }
+</script>

@@ -1,0 +1,101 @@
+<% content_for :sidebar do %>
+  <%= render :partial => "helpnote" %>
+<% end %>
+<% dep_name_according_to_msp = msp_content_change('itil.departments.title') %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :no_sticky_header => true, :show_button => false, :page_title => dep_name_according_to_msp, :title => msp_content_change('itil.department.new')) %>
+<% end %>
+<div class="departments_home_page pb1">
+  <div class="department_main_tab">
+    <div id="sticky_header" class="tkt-details-sticky">
+      <%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => msp_content_change('itil.departments.title'), :no_sticky_header => true, :show_button => false) %>
+      <% if privilege?(:manage_department) %>
+        <div class="buttons_container pull-right">
+            <span class='import-departments-form' id='import_departments'> <%= t('import_agents.import') %> </span>
+            <span class='export-departments-btn' id='export_departments'> <%= t('export') %> </span>
+            <%= link_to(msp_content_change('itil.department.new'), new_itil_department_path, :class => "btn btn-primary", :"data-pjax" => "#body-container") %>
+        </div>
+      <% end %>
+      <div class="clear"></div>
+    </div>
+  </div>
+  <% if @departments.size.zero? %>
+    <div class="list-noinfo">
+      <span><%= msp_content_change("itil.departments.none") %> <%= link_to msp_content_change('itil.departments.create'), new_itil_department_path  %></span>
+    </div>
+  <% else %>
+    <div class="itil_department_list">
+      <table class="row-fluid">
+        <tr>
+          <th><%= msp_content_change('itil.departments.name') %></th>
+          <th><%= msp_content_change('itil.departments.department_head') %></th>
+          <th><%= I18n.t('itil.departments.prime_user') %></th>
+          <th></th>
+        </tr>
+        <% @departments.each do |department| %>
+          <tr>
+            <td><%= link_to(CGI.unescapeHTML(department.name), itil_department_path(department), :class => "item_info tooltip", :title => department.description.nil? ? '' : truncate(CGI.unescapeHTML(department.description), length: 75) ) %></td>
+            <td><%= department.head.blank? ? "---" : h(department.head && department.head.name)%></td>
+            <td><%= department.prime_user.blank? ? "---" : h(department.prime_user && department.prime_user.name)%></td>
+            <td>
+              <% if privilege?(:manage_department)%>
+                <%= link_to "&nbsp;".html_safe, edit_itil_department_path(department), :class => "icon-pencil-3", :title => t('edit') %>
+              <%end%>
+              <%if privilege?(:delete_department)%>
+                <%= link_to "&nbsp;".html_safe, department, :method => :delete, :class => "trash icon-trash", :"freshdialog-confirm" => msp_content_change('itil.departments.info1'), :"data-submit_label" => "#{t('general.confirm')}", :"data-cancel_label" => "#{t('general.cancel')}", :"data-title" => msp_content_change('itil.departments.delete_department'), :"data-targetid" => "delete-warning" %>
+              <%end%>
+            </td>
+          </tr>
+        <% end %>
+      </table>
+    </div>
+  <% end %>
+
+  <div class="sideModal-wrapper hide import-departments-form" id="sideModal-wrapper">
+    <a href="javascript:void(0)" class="ficon-close close-sideModal"></a>
+    <div class="sideModal">
+      <%= render :partial => "import_departments" %>
+    </div>
+  </div>
+  <div class="sideModal-wrapper hide export-departments-form" id="sideModal-wrapper">
+    <span class="ficon-close close-sideModal"></span>
+    <div class="sideModal">
+      <%= render partial: "configure_export", locals: { csv_headers: department_export_allowed_fields, dep_title: dep_name_according_to_msp } %>
+    </div>
+  </div>
+  <%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+  <%= will_paginate @departments, :renderer => BootstrapPaginationRenderer,
+                    :previous_label => (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+                    :next_label => (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+                    :class => "pagination pagination-centered" %>
+
+</div>
+<script type="text/javascript">
+    jQuery('document').ready(function() {
+      var sidepanel = new sideModal();
+      jQuery('body').off(".importExportDepartment");
+      jQuery('body').on('click.importExportDepartment', '#import_departments',function() {
+          jQuery.ajax({
+              url: 'import_fields/department',
+              type: 'GET',
+              dataType: 'json',
+              success: function(responseText){
+                  if(!responseText.is_import_running) {
+                      sidepanel.initialize('import-departments-form');
+                  } else {
+                      ItilUtil.flashMsg('<%= t('flash.import.already_running')%>');
+                  }
+              }
+          });
+      });
+
+      jQuery('body').on('click.importExportDepartment', '#export_departments',function(){
+          sidepanel.initialize('export-departments-form');
+      });
+
+      jQuery(document).on("pjax:start", function() {
+          sidepanel.destroy('import-departments-form');
+          sidepanel.destroy('export-departments-form');
+      })
+    });
+</script>

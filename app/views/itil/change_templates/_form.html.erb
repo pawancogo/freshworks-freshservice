@@ -1,0 +1,143 @@
+<%= f.error_messages %>
+<div class="change-template-form">
+ 	<ul class="template-details">
+ 		<li>
+ 			<%= f.label :name, "#{t('title')}<span> *</span>".html_safe , :class => "required" %>
+			<%= f.text_field :name , :value => "#{@tkt_template.name}".html_safe, :class => "text required", :placeholder => t('change_templates.name') %>
+ 		</li>
+ 		<li>
+ 			 <%= f.label :description, t('description'), :class => "" %>
+			 <%= f.text_area :description , :value => "#{@tkt_template.description}".html_safe, :class => "text smallpara", :placeholder => t('change_templates.description').html_safe  %>
+ 		</li>
+ 		<li class="availabilty-check">
+			<%= f.fields_for :accessible do |access| %>
+				<label class="availability-label"><%=t('ticket_templates.visibility.available_for').html_safe%> :</label>
+				<div class="availability-controls">
+				<div class="inline">
+					<label class="radio" id="group_agents">
+						<%= access.radio_button  :access_type, Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups],{:onclick =>"toggleGroup(this.value)" , :class => "radio" , :checked => Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups]== @tkt_template.accessible.access_type} %>
+						<%= t('ticket_templates.visibility.groups') %>
+					</label>
+				</div>
+				<div class="inline">
+					<label class="radio" id="all_agents">
+						<%= access.radio_button  :access_type, Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:all], {:onclick =>"toggleGroup(this.value)",:class => "radio" ,:checked => Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:all]== @tkt_template.accessible.access_type } %>
+						<% if Workspace.multi_workspace_mode? %>
+						  <%= t('ticket_templates.visibility.all_agents_in_ws', ws_name: Workspace.current.name) %>
+						<% else %>
+						  <%= t('ticket_templates.visibility.all_agents') %>
+						<% end %>
+					</label>
+				</div>
+				<div class="mt5" id="accessible_group">
+					<%= bound_context = Workspace.bound_identifier(Workspace.current || current_account)
+						access.select_tag("itil_form_template[accessible_attributes][group_ids]", options_for_select(bound_context.groups_from_cache.collect{ |group| [CGI.unescapeHTML(group['name']), group['id']] }, {:selected=>@tkt_template.accessible.groups.collect{|group| group.id} ,:include_blank => true}), {:multiple => true, :class => "select2 span5", :size => 4, :placeholder => "#{t('ticket_templates.visibility.select_groups')}"}) %>
+				</div>
+				</div>
+			<%end%>
+		</li>
+	</ul>
+	<div class='change-form-title'>
+		<h3 class="lead">Change Form</h3>
+	</div>
+	<ul class="compose-new-change">
+ 		<%= render :partial => "change_form", :object => f, :locals => { :is_edit => is_edit  , :f => f} %>
+ 		<li>
+	      <%= render(:partial => "/itil/shared/helpdesk_attachment_form" ,:locals => {:nsc_param => "template_data" , :attach_id => "change_template"}) %>
+	    </li>
+	    <% unless @tkt_template.attachments.empty? and @tkt_template.cloud_files.empty? %>
+		    <li>
+		      <div class="attachments-wrap clearfix">
+		        <div class="attachment-info-wrapper">
+		          <span><strong><%= pluralize(@item.attachments.size + @item.cloud_files.size, t('attachment'), t('attachments'))%></strong></span>
+		          <span class="attachment-tooltip tooltip" title="<%= t('helpdesk.tickets.attachments_virus_scan_info') %>"><i style="color:#999" class="icon-info"></i></span>
+		        </div>
+		        <ul class="attachment_list">
+		            <% @tkt_template.attachments.each do |attached| %> 
+		            	<%= attachment_list(attached, true, "change_template",nil) %>
+		            <% end %>
+		            <% @tkt_template.cloud_files.each do |cloud_file| %> 
+		            	<%= attachment_list(cloud_file, true, "cloud_file",nil) %>
+		          	<% end %>
+		        </ul>
+		      </div>
+		    </li>
+		<% end %>
+	</ul>
+</div>
+
+<div class="new_planning_section" data-domhelper-name="new_planning_section">
+  <%= render :partial => "new_change_planning_section", :locals => { :mod => "changes", :name => "Planning" ,:template_form => true,:template => true , :item => @tkt_template, :clone_template => (defined?(cl_template) ? cl_template : nil) }%>
+</div>
+<%= render :partial => "itil/changes/planning_section_template"%>
+
+<%= javascript_tag do %>
+	function toggleGroup(access_id){
+		if (access_id == '<%=Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups]%>')
+		{
+			jQuery('#accessible_group').show();
+			jQuery('#accessible_group select').select2();
+		}
+		else
+		{
+			jQuery('#accessible_group').hide();
+			jQuery('#accessible_group select').select2('val', '')
+		}
+	}
+	jQuery(document).ready(function(){
+		toggleGroup(<%=@tkt_template.accessible.access_type%>);
+
+		if (!<%=privilege?(:manage_change_templates)%>)
+		{
+			jQuery('#all_agents,#group_agents,#only_me').children().attr('disabled','disabled');
+			jQuery('#all_agents,#group_agents').addClass("muted");
+		}
+		jQuery(".remove_shared_attachment").on("click", function(){
+			id=jQuery(this).attr("id");
+			jQuery(this).parent().append('<input type="hidden" value="'+id+'" name="remove_attachments[]">');
+			jQuery("#itil_attachment_"+id).addClass("hide");
+		});
+
+		//Autofocus on first field
+		jQuery('#itil_change_template_name').focus();
+
+		//Planned Start and End Date Validation
+		datetime_pair_automation("#template_data_planned_start_date_date","#template_data_planned_start_date_time","#template_data_planned_end_date_date","#template_data_planned_end_date_time");
+
+		var options = {
+			error_msg: ['<%= I18n.t("itil.change.fields.start_if_end")%>' ],
+			button_id : '#itil_form_template_submit'
+		};
+
+		datetime_pair_validation("#template_data_planned_start_date_date","#template_data_planned_start_date_time","#template_data_planned_end_date_timend_date_date","#template_data_planned_end_date_time", options);
+	});
+	jQuery(window).on('load', function(){
+	  jQuery("#template_data_group_id").trigger('change');
+	});
+
+  handleEmptyOptionStyle = function() {
+    var eleList = jQuery(".change-template-form select option[value='']").addClass("dd-placeholder");
+    eleList.parent('select').select2({
+      minimumResultsForSearch: 10,
+      formatSelection: formatBlankOption
+    });
+
+    function formatBlankOption(state, optionElm, escapeMarkup) {
+      if (state.id === ""){
+        optionElm.addClass('dd-placeholder');
+      } else {
+        optionElm.removeClass('dd-placeholder');
+      }
+      return state ? escapeMarkup(state.text) : undefined;
+    }
+  };
+
+  jQuery(document).ready(function(ev) {
+    setTimeout(function() {
+      handleEmptyOptionStyle()
+    }, 100);
+  });
+  jQuery('.modern-ui .compose-new-change .attach_file label, .modern-ui .compose-new-ticket .attach_file label').on('click', function () {
+    jQuery('.attach_file .uploader input[name="emptyfile"]').click();
+  });
+<% end %>

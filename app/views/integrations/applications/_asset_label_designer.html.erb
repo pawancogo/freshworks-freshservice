@@ -1,0 +1,536 @@
+<%
+inputs = (@installed_application && @installed_application[:configs][:inputs]) || {}
+for key in [:ald_qrcode_values, :ald_barcode_values, :ald_text_values, :ald_image_values]
+  if inputs[key]
+    inputs[key] = inputs[key].html_safe
+  end
+end
+%>
+<table id="label_settings">
+    <tr>
+      <td>
+        <label><%= t("integrations.asset_label_designer.form.label_dimension")%></label>
+      </td>
+      <td>
+        <label for="configs_labels_per_row" class=""><%= t("integrations.asset_label_designer.form.labels_per_row") %></label>
+      </td>
+      <td>
+         <label for="configs_space_between_labels" class=""><%= t("integrations.asset_label_designer.form.space_between_labels") %></label>
+      </td>
+    </tr>
+    <tr>
+        <td>
+          <label for="configs_label_width" class="ald_labels">W</label>
+          <input type="text" id="ald_label_width" class="ald_width ald_inputs" name="configs[label_width]" data-dimension="width" value="<%= inputs.fetch(:label_width,'') %>" />
+          <label for="configs_label_height" class="ald_labels">H</label>
+          <input type="text" id="ald_label_height" class="ald_height ald_inputs" name="configs[label_height]" data-dimension="height" value="<%=  inputs.fetch(:label_height,'') %>" />
+          <span class="ald-units"><%= t("integrations.asset_label_designer.form.inches")%></span>
+        </td>
+        <td>
+          <input type="text" id="ald_labels_per_row" class="ald_labels_per_row_labels ald_inputs" name="configs[labels_per_row]" value="<%=  inputs.fetch(:labels_per_row,'') %>" />
+        </td>
+        <td>
+          <input type="text" id="configs_space_between_labels" class="ald_space_bw_labels ald_inputs" name="configs[space_between_labels]" value="<%=  inputs.fetch(:space_between_labels,'') %>" /><span class="ald-units">mm</span>
+        </td>
+    </tr>
+</table>
+<input type="hidden" id="ald-barcode-values" class="txt-field" name="configs[ald_barcode_values]" value='<%= inputs.fetch(:ald_barcode_values,"") %>' />
+<input type="hidden" id="ald-qrcode-values" class="txt-field" name="configs[ald_qrcode_values]" value='<%= inputs.fetch(:ald_qrcode_values,"") %>' />
+<input type="hidden" id="ald-text-values" class="txt-field" name="configs[ald_text_values]" value='<%= inputs.fetch(:ald_text_values,"") %>' />
+<input type="hidden" id="ald-image-values" class="txt-field" name="configs[ald_image_values]" value='<%= inputs.fetch(:ald_image_values,"") %>' />
+
+<div id="ald-customisation-section">
+  <div id="ald-components-section">
+    <div id="ald_barcode" class="ald_barcode ald-draggable ficon-barcode" data-ald-comp="ald-barcode">
+    </div>
+    <div id="ald_qrcode" class="ald_qrcode ald-draggable ficon-qrcode" data-ald-comp="ald-qrcode">
+    </div>
+    <div id="ald_image" class="ald_image ald-draggable ficon-picture" data-ald-comp="ald-image"></div>
+    <div id="ald_text" class="ald_text ald-draggable ficon-sr_text" data-ald-comp="ald-text"></div>
+  </div>
+  <div id="ald-save-error" class="error hide"></div>
+  <div id="ald-droppable-section">
+    <div id="ald-margin" class="hide"></div>
+    <div id="ald-droppable">
+    </div>
+  </div>
+</div>
+
+<%= javascript_include_tag :'cdn/placeholder' %>
+<div class="placeholder-info" id="ald-text-place-dialog">    
+  <button type="button" class="close" id="ald_placeholder_close"></button>
+  <h3 class="title"><%=t('automations.available_placeholders')%></h3>
+  <div class="intro"><%=t("integrations.asset_label_designer.placeholder_desc")%>.</div>
+  <div id="placeholder-list-1" class="placeholder-list" rel='mouse-wheel' data-scroll-speed="10">
+    <%= placeholder_list(asset_label_placeholders) %>
+  </div> 
+</div>
+
+<script type="text/javascript">
+  jQuery(function ($) {
+    //Variable Declaration
+    $('#ConfigureApplication,#InstallApplication').find('#sticky_header').addClass('ald-sticky-header');
+    var droppableOffset,draggableOffset,eleToAppend,compDragged,prefilled_barcode,prefilled_text,prefilled_image,assetQrUrl,assetBarcodeUrl,text_placeholder,image_placeholder,no_image_error,no_barcode_component_error,barcode_already_added;
+    assetBarcodeUrl = '<%=AssetHelper.cdn_url("itil/cmdb/barcode.png")%>';
+    assetQrUrl = '<%=AssetHelper.cdn_url("itil/cmdb/qrcode.png")%>';
+    text_placeholder = "<%= t('integrations.asset_label_designer.form.insert_placeholder_text')%>";
+    image_placeholder = "<%= t('integrations.asset_label_designer.form.insert_placeholder_image')%>";
+    no_image_error = "<%= t('integrations.asset_label_designer.form.no_image_error')%>";
+    no_barcode_component_error = "<%= t('integrations.asset_label_designer.form.no_barcode_component_error')%>";
+    barcode_already_added = "<%= t('integrations.asset_label_designer.form.barcode_already_added')%>";
+
+    //Prefilled values from DB    
+    prefilled_qr = <%= inputs[:ald_qrcode_values].presence || {} %>;
+    prefilled_barcode = <%= inputs[:ald_barcode_values].presence || {} %>;
+    prefilled_text = <%= inputs[:ald_text_values].presence || {} %>;
+    prefilled_image = <%= inputs[:ald_image_values].presence || {} %>;
+
+    //Prefilled templateScript
+    $(".ald-draggable").draggable({
+      revert: "invalid",
+      helper: 'clone',
+      cursor: "crosshair",
+    });
+    
+    $("#ald_label_height,#ald_label_width").each(function(){
+      if($(this).val().length != 0){
+        //Installation
+        $('#ald-droppable').css($(this).attr('data-dimension'),(inchToPixel($(this).val())+'px'));
+      }else{
+        $('#ald_label_height').val(2);
+        $('#ald_label_width').val(4);
+        prefilled_barcode = {"x":84,"y":3,"H":133,"W":200};
+        prefilled_text = {"x":60,"y":145,"H":40,"W":268,"text_value":"{{asset.display_name}} - {{asset.asset_tag}}"};
+      }
+    });
+
+    function prefill_component(){
+      if(!jQuery.isEmptyObject(prefilled_barcode)){
+        addDroppedClass('#ald_barcode');
+        $('#ald-droppable').append(getPrefilledEle('barcode'));
+
+        $('#ald-droppable #ald_barcode img')
+        .css({
+          'height': prefilled_barcode.H,
+          'width': prefilled_barcode.W
+        });
+        setComponentAndApplyEvents('barcode',$('#ald-droppable #ald_barcode'),prefilled_barcode);
+      }
+       if(!jQuery.isEmptyObject(prefilled_qr)){
+        addDroppedClass('#ald_qrcode');
+        $('#ald-droppable').append(getPrefilledEle('qrcode'));
+
+        $('#ald-droppable #ald_qrcode img')
+        .css({
+          'height': prefilled_qr.H,
+          'width': prefilled_qr.W
+        });
+        setComponentAndApplyEvents('qrcode',$('#ald-droppable #ald_qrcode'),prefilled_qr);
+      }
+
+      if(!jQuery.isEmptyObject(prefilled_text)){
+        addDroppedClass('#ald_text');
+        $('#ald-droppable').append(getPrefilledEle('text'));
+        setComponentAndApplyEvents('text',$('#ald-droppable #ald_text'),prefilled_text);
+      }
+      if(!jQuery.isEmptyObject(prefilled_image)){
+        addDroppedClass('#ald_image');
+        $('#ald-droppable').append(getPrefilledEle('image'));
+        $('#logo_image_div').show();
+        $('#upload_picture').hide();
+
+        $('#ald-droppable #ald_image #logo_image_div img')
+        .css({
+          'height': prefilled_image.H,
+          'width': prefilled_image.W
+        });
+        setComponentAndApplyEvents('image',$('#ald-droppable #ald_image'),prefilled_image);
+        initiliaseRedactorForImageUpload();
+        $('.redactor_toolbar').hide();
+      }
+      $('#ald-margin').toggleClass('inline',($('#ald-droppable').width() > $('#ald-customisation-section').width()));
+    }
+    prefill_component();
+
+    function getPrefilledEle(comp){
+      var prefilledElement;
+      if(comp === 'qrcode'){
+        prefilledElement = '<div id="ald_qrcode" class="ald_qrcode ald-draggable already-dropped ald_dropped_qr ald-dropped" data-ald-comp="ald-qrcode"><a href="#" class="resizable-close ficon-delete"></a><img alt="qrcode" src="'+assetQrUrl+'" ></div>';
+      }
+       if(comp == 'barcode'){
+        prefilledElement = '<div id="ald_barcode" class="ald_barcode ald-draggable already-dropped ald_dropped_barcode ald-dropped" data-ald-comp="ald-barcode"><a href="#" class="resizable-close ficon-delete"></a><img alt="barcode" src="'+assetBarcodeUrl+'" ></div>';
+      }
+      else if(comp == 'text'){
+        prefilledElement = '<div id="ald_text" class="ald_text ald-draggable already-dropped ald_dropped_text ald-dropped" data-ald-comp="ald-text"><a href="#" class="resizable-close ficon-delete"></a><textarea placeholder="'+text_placeholder+'" class="insert-placeholder-target" id="ald-dropped-text" data-ald-comp="ald-text" value="'+prefilled_text.text_value+'">'+prefilled_text.text_value+'</textarea><span class="ficon-placeholder" id="ald-text-placeholder"></span></div>';
+      }
+      else if(comp == 'image'){
+        prefilledElement = '<div id="ald_image" class="ald_image ald-draggable already-dropped ald_dropped_image ald-dropped" data-ald-comp="ald-image"><a href="#" class="resizable-close ficon-delete"></a><span class="ficon-picture" id="upload_picture"><span id="img-placeholder">'+image_placeholder+'</span></span><textarea class="txt-field" id="ald-dropped-image" data-ald-comp="ald-image" readonly></textarea><div id="logo_image_div"><img src="/inline/attachment?token='+prefilled_image.image_token+'"></div><div id="image-upload-loading" class="sloading loading-small loading-align"></div></div>';
+      }
+      return prefilledElement;
+    }
+
+    function setComponentAndApplyEvents(comp,comp_element,prefilled_db_values){
+      comp_element.css({
+        'height': prefilled_db_values.H,
+        'width': prefilled_db_values.W,
+        left: prefilled_db_values.x,
+        top: prefilled_db_values.y,
+        'position': 'absolute'
+      }).draggable({
+        containment: 'parent',
+        stop: function( event, ui ) {
+          $(this).trigger('click');
+        }
+      });
+      make_component_resizable(comp,comp_element);
+    }
+    
+    //JQuery Draggable,Droppable & Reizable
+    $("#ald-droppable").droppable({
+      accept: '.ald-draggable',
+      drop: function(event,ui){
+        if(!ui.draggable.hasClass("already-dropped")){
+          droppableOffset = $('#ald-droppable').offset();
+          
+          draggableOffset = ui.helper.offset(),
+          droppableOffset = $(this).offset(),
+          left = draggableOffset.left - droppableOffset.left,
+          thisTop = draggableOffset.top - droppableOffset.top;
+
+          eleToAppend = $(ui.draggable).clone();
+          compDragged = ui.draggable.attr("id");
+          var barcodeEleCount = $(this).find(".ald_qrcode,.ald_barcode").length;
+          
+          if(compDragged == "ald_qrcode" && barcodeEleCount == 0){
+            eleToAppend.removeClass("ficon-qrcode").addClass('ald_dropped_qr');
+            eleToAppend.append("<img alt='qrcode' src='"+assetQrUrl+"' width='100' height='100'/>");
+          }
+          else if(compDragged == "ald_barcode" && barcodeEleCount == 0){
+            eleToAppend.removeClass("ficon-barcode").addClass('ald_dropped_barcode');
+            eleToAppend.append("<img alt='barcode' src='"+assetBarcodeUrl+"' width='110' height='50'/>");
+          }else if(compDragged === "ald_qrcode" || compDragged === "ald_barcode"){
+            $('#ald-save-error').text(barcode_already_added).show().delay(5000).fadeOut();
+            return false
+          }else if(compDragged == "ald_text"){
+            eleToAppend.removeClass("ficon-sr_text").addClass('ald_dropped_text');
+            eleToAppend.append("<textarea placeholder='"+text_placeholder+"' class='insert-placeholder-target' id='ald-dropped-text' data-ald-comp='ald-text'></textarea><span class='ficon-placeholder' id='ald-text-placeholder' class='link_placeholder'></span>");
+          }
+          else if(compDragged == "ald_image"){
+            eleToAppend.removeClass("ficon-picture").addClass('ald_dropped_image');
+            eleToAppend.append("<span class='ficon-picture' id='upload_picture'><span id='img-placeholder'>"+image_placeholder+"</span></span><textarea class='txt-field' id='ald-dropped-image' data-ald-comp='ald-image' readonly></textarea><div id='logo_image_div'></div><div id='image-upload-loading' class='sloading loading-small loading-align'></div>");
+          }
+          ui.draggable.addClass("already-dropped");
+
+          eleToAppend.css({
+            "position": "absolute",
+            "left": left,
+            "top": thisTop
+          }).addClass('ald-dropped').prepend("<a href='#' class='resizable-close ficon-delete'></a>");          
+
+          $(this).append(eleToAppend);
+
+          if(compDragged == "ald_barcode"){
+            make_component_resizable('barcode',eleToAppend);
+          }else if (compDragged === "ald_qrcode"){
+            make_component_resizable('qrcode',eleToAppend);
+          }
+          else if(compDragged == "ald_image"){
+            initiliaseRedactorForImageUpload();
+            $('.redactor_toolbar').hide();
+            make_component_resizable('image',eleToAppend);
+          }
+          else{
+            make_component_resizable('text',eleToAppend);
+          }
+          eleToAppend.trigger('click');
+          eleToAppend.draggable({
+            containment: "parent",
+            stop: function( event, ui ) {
+              $(this).trigger('click');
+            }
+          }).addClass("already-dropped");
+        }
+      }
+    });
+    
+    //Helper Methods 
+    function make_component_resizable(component,ele){
+      var also_resize_comp;
+      if(component == 'barcode'){
+        also_resize_comp = ele.find("img");
+        ele.resizable({
+          handles: 'se',
+          containment: "parent",
+          alsoResize: also_resize_comp,
+          aspectRatio: false,
+          minWidth: 50,
+          resize: function(event, ui){
+            also_resize_comp.css('max-width', ui.element.css('width')).css('max-height', ui.element.css('height'));
+          }
+        });
+      }else if(component === 'qrcode'){
+        also_resize_comp = ele.find("img");
+        ele.resizable({
+          handles: 'se',
+          containment: "parent",
+          alsoResize: also_resize_comp,
+          aspectRatio: true,
+          minWidth: 50,
+          resize: function(event, ui){
+            also_resize_comp.css('width', ui.element.css('width')).css('height', ui.element.css('height'));
+          }
+        });
+      }
+      else if(component == 'image'){
+        also_resize_comp = $('#logo_image_div img');
+          ele.resizable({
+            handles: 'se',
+            containment: "parent",
+            minWidth: 20,
+            minHeight: 20,
+            alsoResize: also_resize_comp,
+            resize: function(event, ui){
+              also_resize_comp.css('max-width', ui.element.css('width')).css('max-height', ui.element.css('height'));
+            }
+          });
+      }
+      else if(component == 'text'){
+        ele.resizable({
+          handles: 'se',
+          containment: "parent",
+          minWidth: 70,
+          minHeight: 35,
+        });
+      }
+    }
+
+    function addDroppedClass(selector){
+      $(selector).addClass('already-dropped');
+    }
+
+    function getMax(cssAttr1, cssAttr2){
+      var canvas = $("#ald-droppable");
+      var max = 0;
+      $("#ald-droppable .ald-dropped").each(function(){
+        var obj = $(this);
+        var w = obj.css(cssAttr1);
+        var l = obj.css(cssAttr2);
+        w = parseInt(w.substring(0, w.length - 2));
+        l = parseInt(l.substring(0, l.length - 2));
+        if(max < w + l){
+          max = w + l;
+        }
+      });
+      return max;
+    }
+
+    function roundTo3DecimalPlaces(value){
+      return Math.round(value * 1000) / 1000;
+    }
+
+    function roundDown(value){
+      return Math.floor(value * 10) / 10;
+    }
+    function inchToPixel(value){
+      //assuming a 96DPI ratio
+      return (value * 96);
+    }
+
+    function pixelToInch(value){
+      //assuming a 96DPI ratio
+      return (value / 96);
+    }
+
+    //Event Declarations
+    function initiliaseRedactorForImageUpload(){
+      $('#ald-dropped-image').redactor({
+        observeImages:true, imageUpload:"/integrations/asset_label_designer",buttons:['image'], imageUploadCallback: function(){
+          $('#image-upload-loading').css({'display':'none'});
+          if($('#logo_image_div img').length > 0 ){
+            $('#logo_image_div img').attr('src',$('.redactor_editor img').attr('src'));
+          }
+          else if($('.redactor_editor img').length > 0){
+            var img_ele = $('.redactor_editor img');
+            $('#logo_image_div').html(img_ele).show();
+          }
+          else{
+            $('#upload_picture').show();
+          }
+          $('#logo_image_div img').css({
+            width: $('#ald-droppable #ald_image').width(),
+            height: $('#ald-droppable #ald_image').height()
+          })
+          $('.redactor_editor').attr("contenteditable",false);
+          make_component_resizable('image',$('#ald-droppable #ald_image'));
+        }
+      });
+    }
+
+    $('body').on("click",'#upload_picture,#logo_image_div',function(e){
+      e.preventDefault();
+      $('#image-upload-loading').css({'display':'flex'});
+      $('.redactor_editor').css({'height':'1px'});
+      $('.redactor_btn_image').trigger('click');
+      $('#redactor_tabs').hide();
+      $('#upload_picture').hide();
+      $("#redactor_upload_btn").off("click").on("click",function(e){
+        return false;
+      });
+    });
+
+    $('body').on('click','#redactor_btn_modal_close,#redactor_modal_close',function(e){
+      $('#image-upload-loading').css({'display':'none'});
+      if(!($('#logo_image_div img').length > 0)){
+        $('#upload_picture').show();
+      }
+    });
+  
+    $('body').on("click","#redactor_image_delete_btn",function(){$('#upload_picture').show()});
+
+    $('body').on('click', ".resizable-close", function(e){
+      e.preventDefault();
+      $(this).parent().fadeOut(function(){
+        $('#'+$(this).attr('id')).removeClass('already-dropped');
+        $(this).remove();
+        $("#"+$(this).attr('data-ald-comp')+"-values").val('');
+      });
+      return false;
+    });
+
+    $("#ald_label_width,#ald_label_height").off('keyup').on('keyup',function(ev){
+      $(this).valid();
+      if($(this).valid()){
+        var changed_pixel = inchToPixel($(this).val());
+        $('#ald-droppable').css($(this).attr('data-dimension'),(changed_pixel+'px'));
+        if($(this).attr('id') == 'ald_label_width')
+          $('#ald-margin').toggleClass('inline',(changed_pixel > $('#ald-customisation-section').width()));
+      }
+    });
+
+    $('body').on("click","#ald-text-placeholder", function(ev){
+        ev.preventDefault();
+        active_email_body= active_email_body || $('.insert-placeholder-target');
+        $('#ald-text-place-dialog').show();  
+        var ald_text_offset = $('.ald_dropped_text').offset();
+        var ald_place_top = ald_text_offset.top - 50;
+        var ald_place_left = ald_text_offset.left + $('.ald_dropped_text').width() + 50;
+        $('#ald-text-place-dialog').offset({ top: ald_place_top, left: ald_place_left });
+    });
+
+    $('body').on('click',".ald_dropped_barcode,.ald_dropped_text,.ald_dropped_image", function(e){
+      $('.already-dropped').removeClass('ald-z-index selected');
+      $(this).addClass('ald-z-index selected');
+    });
+     
+     $('body').on('click',".ald_dropped_qr,.ald_dropped_text,.ald_dropped_image", function(e){
+      $('.already-dropped').removeClass('ald-z-index selected');
+      $(this).addClass('ald-z-index selected');
+    });
+
+    $("#ald_placeholder_close").on("click",function(){
+      $('#ald-text-place-dialog').hide();
+    });
+
+    $("#integrations_installed_application_submit,#integrations_application_submit").off("click").on("click",function(e){
+      e.preventDefault();
+      var parentOffset = $("#ald-droppable").offset();
+      var childOffset;
+      var ald_valid = true;
+      if($('#ald-droppable #ald_barcode').length != 0 || $('#ald-droppable #ald_qrcode').length != 0){
+        $(".ald-dropped").each(function(){
+          childOffset = $(this).offset();
+          var compObj = {
+            "x" : childOffset.left - parentOffset.left,
+            "y" : childOffset.top - parentOffset.top,
+            "H" : Math.round($(this).height()),
+            "W" : Math.round($(this).width())
+          };
+          if($(this).attr("id") == "ald_text"){
+            compObj["text_value"] = $("#ald-dropped-text").val();
+          }
+          if($(this).attr("id") == "ald_image"){
+            if($('#logo_image_div img').length != 0){
+              var url = $('#logo_image_div img').attr('src');
+              var params = ItilUtil.getURLParamsObject(url);
+              compObj["image_token"] = params.token;
+            }else{
+              ald_valid = false;
+              $('#ald-save-error').text(no_image_error).show().delay(5000).fadeOut();
+            }
+          }
+          $("#"+$(this).attr("data-ald-comp")+"-values").val(ItilUtil.protoJSONStringify(compObj));
+        });
+
+        if(ald_valid){
+          if($(this).attr('id') == 'integrations_application_submit')
+            $('#InstallApplication').submit();
+          else
+            $("#ConfigureApplication").submit();
+        }
+      }else{
+        $('#ald-save-error').text(no_barcode_component_error).show().delay(5000).fadeOut();
+      }
+    });
+
+    //Validators
+    var max_pixel,min_inch;
+
+    $.validator.addMethod("ald_width", function(value, element) {
+      max_pixel = getMax('width','left');
+      min_inch = roundDown(roundTo3DecimalPlaces(pixelToInch(max_pixel)));
+      var val = value.split(".");
+      if (/[0-9]+/.test(val[0]) && val[0] > 0 && val[0] <=9 && ((typeof val[1] !== 'undefined') ? ((val[0] != 9) && val[1].length > 0 && val[1].length < 3) : true ) && (min_inch < value)){
+        $('#ald_label_width').removeClass('ald-error');
+        return true;
+      }
+      else{
+        $('#ald_label_width').addClass('ald-error');
+        return false;
+      }
+    },"");
+
+    $.validator.addMethod("ald_height", function(value, element) {
+      max_pixel = getMax('height','top');
+      min_inch = roundDown(roundTo3DecimalPlaces(pixelToInch(max_pixel)));
+      var val = value.split(".");
+      var isValidVal = /[0-9]+/.test(val[0]);
+      var maxHeightValue = 6;
+      var minHeightValue = 0.74;
+      var isNotMax = (val[0] != maxHeightValue);
+      var isGrtrThanMin = (value < 1 && value > minHeightValue) || value >= 1;
+      var secondDigitValidation = (typeof val[1] !== 'undefined') ? (isNotMax && isGrtrThanMin  && val[1].length > 0 && val[1].length < 3) : true;
+      if (isValidVal && val[0] >= 0 && val[0] <= maxHeightValue && (secondDigitValidation) && (min_inch < value)){
+        $('#ald_label_height').removeClass('ald-error');
+        return true;
+      }
+      else{
+        $('#ald_label_height').addClass('ald-error');
+        return false;
+      }
+    },"");    
+
+    $.validator.addMethod("ald_space_bw_labels", function(value, element) {
+      var val = value.split(".");
+      if (value=="" || (/[0-9]+/.test(val[0]) && val[0] > 0 && val[0] <=100 && (typeof val[1] === 'undefined'))){
+        $('#configs_space_between_labels').removeClass('ald-error');
+        return true;
+      }
+      else {
+        $('#configs_space_between_labels').addClass('ald-error');
+        return false;
+      }
+    },"");
+
+    $.validator.addMethod("ald_labels_per_row_labels", function(value, element) {
+      var val = value.split(".");
+      if (value=="" || (/[0-9]+/.test(val[0]) && val[0] > 0 && val[0] <=25 && (typeof val[1] === 'undefined'))){
+        $('#ald_labels_per_row').removeClass('ald-error');
+        return true;
+      }
+      else {
+        $('#ald_labels_per_row').addClass('ald-error');
+        return false;
+      }
+    },"");
+  });
+</script>

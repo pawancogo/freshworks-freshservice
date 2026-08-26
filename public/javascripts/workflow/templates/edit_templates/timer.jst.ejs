@@ -1,0 +1,145 @@
+<%
+  var timer_edit = page_type === 'edit',
+    pause_for = WORKFLOW_CONSTANTS.TIMERNODE['pause_for'],
+    based_on = WORKFLOW_CONSTANTS.TIMERNODE['based_on_list'],
+    bh_choices = workflowPristineData.business_hour_choices,
+    based_on_types = WORKFLOW_CONSTANTS.TIMERNODE['based_on_type'],
+    show_page_class = (workflow_state == "uneditable") ? 'disabled' : '';
+    form_class = context.module;
+
+  if(form_class === 'alert' || window.isWaasBasedAssetWorkflow) {
+    form_class = `workflow-${form_class}`;
+    pause_for = pause_for.filter(function(limit) {
+      return limit.name != '4';
+    });
+  }
+   
+  if(timer_edit){
+    var editDataFunc = function(id, data){
+      var timer = jQuery('.workflow-form.timer');
+      var timer_edit_data = data.item && data.item.data ? data.item.data : '';
+      var timer_based_on = timer_edit_data && timer_edit_data.based_on && timer_edit_data.based_on.value ? timer_edit_data.based_on.value : '';
+      timer.find('select[name="based_on"]').select2('val', timer_based_on).trigger('change');
+      timer.find('select[name="pause_for_format"]').select2('val', timer_edit_data && timer_edit_data.time && timer_edit_data.time.format ? timer_edit_data.time.format : '');
+      if(timer_based_on === WORKFLOW_CONSTANTS.TIMERNODE['based_on']['business_hours']){
+        var timer_based_on_type = timer_edit_data && timer_edit_data.based_on &&  timer_edit_data.based_on.type ?  timer_edit_data.based_on.type : '';
+        if(timer_based_on_type !== ''){
+          timer.find("input[name='based_on_type'][value='"+timer_based_on_type+"']").prop('checked', true).trigger('change');
+          if(timer_based_on_type === based_on_types['manual_bh'])
+          {
+            var based_on_bh_id = timer_edit_data && timer_edit_data.based_on && timer_edit_data.based_on.type_id ? timer_edit_data.based_on.type_id : '';
+            if(based_on_bh_id !== '' && _.isEmpty(bh_choices.filter(function(obj){return obj.name == based_on_bh_id}))){
+              if(timer.find('.bh-drop .filter-error').length == 0){
+                timer.find('.bh-drop').append('<label class="filter-error">'+I18n.t('js_translations.filter_component.placeholders.invalid_filter')+'</label>');
+              }
+              timer.find('select[name="based_on_id"]').select2('val', '');
+            }else{
+              timer.find('select[name="based_on_id"]').select2('val', based_on_bh_id);
+            }
+          }
+        }
+      }
+    };
+    setTimeout(editDataFunc.bind(this, obj._formid, data), 100); 
+  }
+%>
+<form class='form-horizontal workflow-form <%= context.ruletype %> <%= form_class %> '>
+ <div class='request-form'>
+    <h3 id='workflow-title' class='ellipsis modal-title'></h3>
+    <div class ='timer-desc'><h5><%= I18n.t('js_translations.timer_node.timer_desc', {learn_more_kbase_url: Kbase.fetchLink('workflows', ['timer_node', 'learn_more'])}) %></h5></div>  
+    <div class='request-fields pb16'>
+             <div class='req-field'>
+                <div class='field-label'>
+                   <%= I18n.t('js_translations.timer_node.pause_for') %>
+                </div>
+                <span class='pause_for inline-block'>
+                   <input type='text' id='timer_pause_for' class= "<%=show_page_class%> required" value = "<%= data.item && data.item.data && data.item.data.time && data.item.data.time.value %>"></input>
+                </span>
+                <span>
+                   <%= FactoryUI.dropdown(pause_for, 'pause_for_format', 'select2 required pause_for_class ml20 '+show_page_class, '').prop('outerHTML') %>
+                </span>
+             </div>
+             <% if(window.IS_WORKFLOW_CLIENT_RENDER && (context.module === 'alert' || window.isWaasBasedAssetWorkflow)) {%>
+              <input type="hidden" name="based_on" value="1" />
+             <%}else{%>
+              <div class='req-field'>
+                <div class='field-label'>
+                  <%= I18n.t('js_translations.timer_node.based_on') %>
+                </div>
+                <div>
+                  <%= FactoryUI.dropdown(based_on, 'based_on', 'select2 required based_on_class '+show_page_class, '').prop('outerHTML') %>
+                </div>
+              </div>
+             <%}%>
+            <div class='req-field bh-radio hide'>
+              <label class='pb8'><input type="radio" name="based_on_type" value= "<%=based_on_types['auto_bh']%>" class= "based_on_checkbox" <%=show_page_class%>><%= I18n.t('js_translations.timer_node.auto_bh') %></label>
+              <label><input type="radio" name="based_on_type" value="<%=based_on_types['manual_bh']%>" class = "based_on_checkbox" <%=show_page_class%>><%= I18n.t('js_translations.timer_node.manual_bh') %></label>
+           </div>
+           <div class='bh-drop hide req-field'>
+            <div class='field-label'>
+              <%= I18n.t('js_translations.timer_node.business_hours') %>
+            </div>
+            <div>
+                 <%= FactoryUI.dropdown(bh_choices, 'based_on_id', 'select2 based_on_id_class '+show_page_class, '').prop('outerHTML') %>
+            </div>
+         </div>
+    </div>
+
+ </div>
+  
+    <div class='control-group workflow-label-group'>
+        <div class='controls'>
+            <input id='workflow-label' maxlength='255' class='required workflow-label' type='text' name='title' value='<%- WF_UTILS.normalizeValueForTemplates((data.item && data.item.label)) %>' autocomplete='off' placeholder='<%= translate('label_placeholder') %>'>
+        </div>
+    </div>
+    <div id='workflow-footer' class='modal-footer'>
+        <input type="submit" class='btn btn-primary' id='workflow-submit' value="<%= translate('done') %>" />
+        <% if(context.state != 'uneditable' && context.show_delete_node){ %>
+            <a href='#' id='workflow-delete' class="btn btn-danger"><%= translate('delete') %></a>
+        <% } %>
+    </div>
+</form>
+<script type='text/javascript'>
+  jQuery(function($){
+    $('.workflow-modal').off('.timer');
+    $('.workflow-modal').on('change.timer', 'input[name="based_on_type"]', function(){
+          var target = $(this);
+          var form = target.parents('.timer');
+          var value = target.val();
+          if(value === '2'){
+            form.find('.bh-drop').removeClass('hide');
+            form.find('.bh-drop').find('select').addClass('required');
+          }else if(value === '1'){
+            form.find('.bh-drop').addClass('hide');
+            form.find('.bh-drop').find('select').val('').removeClass('required');
+          }
+      });
+      $('.workflow-modal').on('change.timer', '.based_on_id_class, #timer_pause_for, .pause_for_class', function(){
+          var target = $(this);
+          var form = target.parents('.req-field');
+          if(form.find('.filter-error').length > 0){
+              form.find('.filter-error').remove();
+            }
+      });
+      $('.workflow-modal').on('change.timer', '.based_on_class', function(){
+          var target = $(this);
+          var form = target.parents('.timer');
+          var value = target.val();
+          var module_type = workflowPristineData.module;
+          if(value === '2'){
+            if(module_type === 'ticket'){
+              form.find('.bh-radio').removeClass('hide');
+              form.find('.bh-radio').find('input').addClass('required');
+              form.find("input[name='based_on_type'][value='1']").prop('checked', true).trigger('change');
+            }else{
+              form.find("input[name='based_on_type'][value='2']").prop('checked', true).trigger('change');
+            } 
+          }else if(value === '1'){
+            form.find('.bh-drop').addClass('hide');
+            form.find('.bh-drop').find('select').val('').removeClass('required');
+            form.find('.bh-radio').addClass('hide');
+            form.find('.bh-radio').find('input').prop('checked', false).removeClass('required');
+          }
+      });
+  });
+</script>

@@ -1,0 +1,46 @@
+<li><%= release_form.error_messages %></li>
+<%= render partial: 'itil/shared/workspace_field', locals: { form: release_form, field_cls: 'Itil::ReleaseField', mod: :itil_release } %>
+<% @item.workspace.release_fields_from_cache.each do |field|
+    if is_edit
+      if(Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type))
+        field_value = {}
+        field.nested_levels.each do |ff|
+          field_value[(ff[:level] == 2) ? :subcategory_val : :item_val] = @item.send(ff[:name])
+        end
+        field_value.merge!({:category_val => @item.send(field.field_name)})
+      else
+        field_value = @item.send(field.field_name)
+      end
+    elsif field.is_default_field?
+      field_value = @item.send(field.field_name)
+    end
+    field_label = ( field.is_default_field? ) ? (field.field_type.eql?("default_department") ? msp_content_change("itil.release.fields.#{(field.name)}").html_safe : I18n.t("itil.release.fields.#{(field.name)}").html_safe) : (field.label).html_safe
+  %>
+  <%= construct_itil_field_element release_form, :itil_release, field, field_label, field.dom_type, field.required, field_value , "" , false%>
+<% end %>
+<%if current_account.features_included?(:cmdb) && privilege?(:view_ci) %>
+  <li class="add_ci">
+    <% if ["new", "edit", 'apply_workspace'].include?(params[:action]) && !association_page%>
+      <%= release_form.fields_for :cmdb_requests_attributes do |release_request|%>
+        <%= release_request.hidden_field :item_ids%>
+      <%end%>
+      <%= render :partial => "itil/shared/list_cmdb_items"%>
+    <%elsif params[:action] == "new_release" || ( params[:action].eql?('apply_workspace') && association_page )%>
+      <%= render :partial => "itil/shared/select_ci_items", :locals => {:f => release_form}%>
+    <%end%>
+  </li>
+<%end%>
+
+<%= render partial: 'itil/shared/apply_workspace', locals: { mod: :release, name_space: :itil_release } %>
+
+<%= javascript_tag do %> 
+jQuery(document).ready(function() {
+  invokeRedactor('itil_release_release_body_attributes_description_html', 'ticket');
+  jQuery('.new_itil_release select').select2({
+    minimumResultsForSearch: 10
+  });
+  jQuery('#itil_release_group_id').off("change.apply_ws").on("change.apply_ws", function(e){
+    load_agent_for_group("itil_release", this);
+  });
+});
+<% end %>

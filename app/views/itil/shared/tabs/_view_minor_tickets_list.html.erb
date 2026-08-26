@@ -1,0 +1,62 @@
+
+	<% 
+		edit_ticket_privilege = privilege?(:edit_ticket_properties,@ticket)
+		ticket = @ticket || @current_ticket 
+		read_only_sr = !ticket.nil? && ticket.service_request? && (ticket.is_closed_or_deleted? || ticket.spam? || ticket.resolved? || ticket.approval_requested_or_approved?)
+		can_remove_ticket = edit_ticket_privilege && !read_only_sr
+		minor_tickets = defined?(minor_archived_tickets) ? minor_tickets + minor_archived_tickets : minor_tickets
+	%>
+	<% if !can_remove_ticket %>
+		<% minor_tickets.each do |minor_ticket| %>
+			<div id="related_incident_view" class="related-ticket-info">
+				<div class="remove_minor_incident attach_incident">
+					<div class="ticket-details">
+						<% ticket_path = !current_user.agent? ? support_ticket_path(minor_ticket.display_id) : helpdesk_ticket_path(minor_ticket) %>
+						<div class="ticket-info">
+							<%= link_to content_tag(:span, "##{minor_ticket.human_display_id} - #{minor_ticket.subject}", :title=> "##{minor_ticket.human_display_id} - #{minor_ticket.subject}", "data-ellipsis"=>true ), ticket_path , :target => "_blank", :class => "ticket-subject"%>
+							<%= render :partial => "/itil/shared/tabs/view_ticket_meta_data", :locals => {:ticket => minor_ticket }%>
+							<% if minor_ticket.archive_ticket? %>
+								<span class="archived-badge" role="note"><%= I18n.t("js_translations.portal.archived") %></span>
+							<% end %>
+						</div>
+					</div>
+					<div class="ticket-status">
+						<%= content_tag(:span, h("#{status_hash[minor_ticket.status]}"), :class =>"muted tkt-status", :title=> "#{status_hash[minor_ticket.status]}", "data-ellipsis" => true ) %>
+					</div>
+				</div>
+			</div>
+		<% end %>
+	<% else %>
+		<% minor_tickets.each do |minor_ticket| %>
+			<div class="remove_minor_incident attach_incident clearfix <%= edit_ticket_privilege ? "" : "read_only" %>" >
+				<div>
+					<% if can_remove_ticket %>
+						<%= link_to_remote("<i class='ficon-remove'></i>".html_safe,
+						:url => remove_minor_ticket_itil_related_ticket_path(:ticket_to_be_removed => minor_ticket.id),
+						:method => "post",
+						:update => "suggested_incidents_view",
+						:before => "var detach_button = jQuery(this);",
+						:success => "detach_ticket(detach_button);",
+						:complete => "adjust_height(false);",
+						:html => {:class => "remove_minor_ticket_button",:id =>"remove_incident_" + minor_ticket.id.to_s},
+						:with => "'search_term=' + jQuery('#es_search').val()") %>
+					<% end %>
+
+					<% ticket_path = !current_user.agent? ? support_ticket_path(minor_ticket.display_id) : helpdesk_ticket_path(minor_ticket) %>
+
+					<% if Workspace.multi_workspace_mode? %>
+						<%= render partial: 'admin/workspace/logo', locals: { workspace_id: minor_ticket.workspace_id, wrapper_cls: 'logo-inline ml5', css_cls: 'mini-drop' } %>
+					<% end %>
+
+					<%= link_to content_tag(:span, "##{minor_ticket.human_display_id} - #{minor_ticket.subject}", :title=> "##{minor_ticket.human_display_id} - #{minor_ticket.subject}", "data-ellipsis"=>true ), ticket_path , :target => "_blank"%>
+					<% if minor_ticket.archive_ticket? %>
+						<span class="archived-badge" role="note"><%= I18n.t("js_translations.portal.archived") %></span>
+					<% end %>
+					<%= content_tag(:span, h("#{status_hash[minor_ticket.status]}"), :class =>"pull-right muted tkt-status", :title=> "#{status_hash[minor_ticket.status]}", "data-ellipsis" => true ) %>
+				</div>
+				<div class="ml22 mt4">
+					<%= render :partial => "/itil/shared/tabs/view_ticket_meta_data", :locals => {:ticket => minor_ticket }%>
+				</div>
+			</div>
+		<% end %>
+	<% end %>

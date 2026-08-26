@@ -1,0 +1,361 @@
+<%= stylesheet_link_tag_with_rtl :'cdn/tkt_details_print', :media => "print"  %>
+
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove the condition and keep only the modern-ui css imports once Classic UI is sunset %>
+<% if classic_ui_enabled? == false %>
+	<link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/colors.css" %>" id="dew-colors-css" media="all">
+	<link rel="stylesheet" href="<%= "#{dew_assets_path('fs-ui-common')}/assets/styles/dew/fs-dew-components.css" %>" id="fs-dew-components-css" media="all">
+<% else %>
+  	<%= stylesheet_link_tag_with_rtl :'cdn/light_theme_colors' %>
+<% end %>
+
+<%= stylesheet_link_tag_with_rtl :'cdn/csat-response' %>
+<%= render :partial => "helpdesk/tickets/show/scriptvars" %>
+
+<%# Team Huddle ? %>
+<% if current_account.collaboration_enabled? and current_user %>
+		<script type="text/javascript">
+			window.collabAccountPayload = <%= Ticket::Collaboration.new.account_payload.to_json.html_safe %>;
+			window.raw_store_data = <%= get_store_data.html_safe %>;
+			jQuery(document).ready(function(){ $LAB.script(LAB_URL_LIST.collaborations); });
+		</script>
+<% end %>
+
+<script type="text/javascript">
+  window.PAGE = "tickets";
+  window.page_type = "<%= @item.class.name.demodulize.downcase %>";
+	window.context = <%= @ticket.id %>;
+</script>
+
+<% if can_render_mkp_apps_on_dev? %>
+  <% inst_plugs = installed_mkp_apps %>
+  <% if (!inst_plugs.kind_of?(Hash) && inst_plugs.length > 0) || params[:dev] == "true" %>
+    <%= render :partial => "helpdesk/tickets/show/marketplace_data" %>
+  <% end %>
+  <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "ticket_background"}%>
+<% end %>
+
+<!-- redirection code with Pjax - when clicking ticket link on breadcrumb -->
+<% content_for :header_title do%>
+	<div class="non-sticky">
+		<div class="ticket_header breadcrumbs_header">
+			<a data-pjax="#ember-body-content"
+			data-ember-transition="<%= Ember::Constants::ROUTES[:tickets].to_json %>"
+			data-parallel-placeholder="#ticket-leftFilter" rel="link_ticket_list"
+			href="<%= Ticket::PathHelper.ember_ticket_list_path %>"
+			class="lightgrey">
+				<%= t('breadcrumb.ticket') %>
+			</a>
+			<i class="ficon-arrow-right delimiter"></i>
+			<span>#<%= h(@ticket.human_display_id) %></span>
+		</div>
+		<div class="pull-right buttons_container"></div><div class="clear"></div>
+	</div>
+<% end %>
+
+<%= load_sticky %>
+
+<div class="tkt-wrapper ticket_show" data-showing='notes'>
+	<div class="tkt-wrapper-inner clearfix">
+
+		<%# render :partial => "helpdesk/tickets/show/info" %>
+		<div id="forFixed" class="conversation_thread"></div>
+		<div id="tkt-inner" class="scollable_content clearfix" >
+
+			<% unless params[:format] == 'widget' %>
+				<%= render :partial => "helpdesk/tickets/show/sidebar" %>
+			<% end %>
+			<!--content Left-->
+			<div class="leftcontent">
+
+                <%# Ticket auto-refresh notification %>
+                <div id="ticket_detail_refresh_alert" class="hide">
+                    <div class="reload ficon-refresh"></div>
+                    <div class="refresh_wrapper">
+                        <div id="new_conversation_message" class="message count-label hide"
+                             data-text-one="<%= t('ticket.new_conversation') %>"
+                             data-text-other="<%= t('ticket.new_conversations') %>"></div>
+                        <div id="update_message" class="message count-label hide"
+                             data-text-one="<%= t('ticket.update') %>"
+                             data-text-other="<%= t('ticket.updates') %>"></div>
+                    </div>
+                </div>
+
+                <div id="original_request">
+					<div id="ticket_original_req" class="conversation">
+						<%= render :partial => "helpdesk/tickets/show/original_request" %>
+					</div>
+				</div>
+				<div class="conversation_thread hide" id="show_more" data-domhelper-name="show-more">
+					<div class="conversation">
+						<a href="" class="avatar-wrap avatar-wrap-collapse"><p>
+							<span class='count_number not_on_loading' rel='count-total-remaining'></span>
+							<span class='count_number loading_only'>...</span>
+							<span rel='count_more' class="count_more not_on_loading"><%= t('more') %></span>
+						</p></a>
+						<a href="" class="commentbox commentbox-blue">
+							<div><%= t('ticket.expand') %></div>
+						</a>
+					</div>
+				</div>
+				<%= render :partial => "helpdesk/tickets/show/conversations" %>
+
+				<% if current_account.collaboration_enabled? %>
+					<div id="collab-option-dd" class="collab-option-dd hide">
+						<span class="collab-logo"> <%= font_icon "team-huddle", { :size => 22 , :class => "logo-image"} %></span>
+						<span class="collab-discuss-text" id="collab-discuss-text"><%=t('collaboration.discuss')%></span>
+					</div>
+					<div id="show-discussion-dd" class="show-discussion-dd hide">
+						<span class="bridge-span"></span>
+						<div>
+							<!-- <span id="annotator-image" class="annotator-image"></span> -->
+							<span class="collab-logo"> <%= font_icon "team-huddle", { :size => 22 , :class => "logo-image"} %></span>
+							<span id="view-discussion-text" class="view-discussion-text"><%=t('collaboration.view_discussion')%></span>
+						</div>
+					</div>
+				<% end %>
+
+				<% if current_account.features?(:predictive_intelligence) && !@ticket.deleted? && !@ticket.spam? && !current_user&.business_agent? %>
+					<% if @ticket.incident? %>
+						<%= render(partial: 'helpdesk/tickets/show/freddy_suggestions_card') %>
+					<% end %>
+				<% end %>
+
+				<%= render :partial => "helpdesk/tickets/show/new_conversation" %>
+			</div>
+		</div>
+	</div>
+</div>
+
+<%= render :partial => "helpdesk/tickets/show/due_date" %>
+<% if current_account.features?(:collision) %>
+	<%= render :partial => "helpdesk/tickets/freshservice_socket", :locals => {:ticket => @ticket } %>
+<% end %>
+
+<script type="text/javascript">
+	window.IS_ANALYTICS_ENABLED = <%= Account.current.is_analytics_enabled? %>;
+</script>
+
+<%# Team Huddle? %>
+<% content_for :dialogs do %>
+	<% if current_account.collaboration_enabled? %>
+ 		<%= render :partial => "helpdesk/tickets/collaboration" %>
+	<% end %>
+<% end %>
+<a id="edit_ticket_sideBar" href="#" data-width="600px" title="<%= I18n.t('ticket.edit_btn') %>" data-backdrop="static" data-target="#edit_sidebar_container" rel="freshdialog" data-classes="side-modal" data-destroy-on-close="true" data-submit-label='<%= t('update') %>'></a>
+
+<div id="edit_sidebar_container" class="edit_sidebar_container hide">
+ 	<%= render :partial => "ui/edit_sidebar", :locals => {:module_object => @ticket,:form_builder =>  ActionView::Helpers::FormBuilder.new(:module_object, @ticket, self, {}), :module_name =>
+ 	"helpdesk_ticket", :module_type => 'ticket'} %>
+</div>
+
+<script type="text/javascript">
+	Fjax.Assets.plugin('360player');
+	var ticketStatus = '<%= @ticket.status%>';
+	var existingTicketType = '<%= @ticket.ticket_type %>';
+	var current_department = true;
+	var requester_del_error = '<%= t('ticket.deleted_requester') %>';
+	var SERVICE_REQUEST =  {
+	    IS_CHILD_TICKET: false
+	};
+	var showAlertFlag = <%= !Ticket::ClosureRulesUtil.check_particular_closure_rule_is_enabled?(@ticket,:closed,"check_child_tickets") %>;
+
+	var checkNote = function(){
+		var hash_val = window.location.hash;
+    if(!hash_val.length)
+      hash_val = ((jQuery("#alertsTab:visible").length)?"#alerts":"#requested_items");
+		var whitelisted_val = <%= raw Helpdesk::TicketsHelper::TICKETS_TAB_WHITELIST.to_json %>
+		if(whitelisted_val.indexOf(hash_val) != -1){
+			var key = hash_val;
+			window.paramType = key.substring(1, key.length);
+			if(hash_val == "#add_task"){
+				key = "#tasks";
+			}
+			jQuery(key+"Tab:visible").click();
+		}
+
+	    /*if(key === "#add_task"){
+	      window.paramType = 'add_task';
+	      jQuery('#tasksTab').trigger('click');
+	    }
+	    else if(key == "#related_tickets"){
+	      jQuery('#related_tickets').trigger('click');
+	    }
+	    if(key == '#requested_items' || key == '')
+	    	jQuery('#requested_itemsTab:visible').trigger('click');*/
+
+	}
+
+	jQuery("body.ticket_details form#service_request_form").die();
+    jQuery("body.ticket_details form#service_request_form").live('submit', function(e){
+        e.preventDefault();
+        var _this = jQuery(this);
+        _this.find("#is_parent").val(jQuery('#requested_items').find(".info_container").length == 0);
+        var catalog_sr_url = "<%= add_additional_items_catalog_request_items_path(:service_request_id => @ticket.id)%>";
+
+        if (SERVICE_REQUEST.IS_CHILD_TICKET) {
+            catalog_sr_url = "<%= child_service_request_itil_related_ticket_path %>";
+        }
+
+        jQuery.ajax({
+            url: catalog_sr_url,
+            type: "POST",
+            data: _this.serialize(),
+            success: function(data){
+                if (data.indexOf('ERROR~~~') > -1) {
+                    var error_msg = data.replace('ERROR~~~', '');
+                    toastr.error(error_msg, '', {extendedTimeOut: 0, timeOut: 0});
+                    jQuery('#new_service_request-submit').html(I18n.t('js_translations.submit')).removeClass('disabled').removeAttr('disabled');
+                } else if (SERVICE_REQUEST.IS_CHILD_TICKET) {
+                    if (data == '') {
+                        var cust_error = jQuery("<label id='child_ticket_deleted-error' class='error' for='requester_email'>" + requester_del_error + "</label>");
+                        jQuery("#requester_email").focus();
+                        cust_error.insertAfter("#requester_email");
+                        jQuery("#new_service_request-submit").html(I18n.t('js_translations.submit')).removeClass('disabled').removeAttr('disabled');
+                    } else {
+                        jQuery("#related_incident_view").html(data);
+                        update_related_ticket_count();
+                        jQuery("#new_service_request").modal('hide');
+                    }
+                }
+                else {
+                    jQuery("#new_service_request").modal('hide');
+                    if (jQuery("#service-req-accordion").find("div.info_container").length > 0) {
+                        jQuery("#service-req-accordion").append(data);
+                    }
+                    else {
+                        jQuery("#service-req-accordion").html(data);
+                        jQuery("#requested_items .no_data").addClass('hide');
+                    }
+                    jQuery("#requested_itemsCount").html(" (" + jQuery("#requested_items").find('div.info_container').size() + ")").removeClass('hide');
+                }
+            },
+            error: function (data) {
+            	error_json = data.responseText && JSON.parse(data.responseText)
+                if (error_json && error_json.req_item_errors) {
+                	toastr.error(error_json.req_item_errors, '', {extendedTimeOut: 0, timeOut: 0});
+                    jQuery("#new_service_request-submit").html(I18n.t('js_translations.submit')).removeClass('disabled').removeAttr('disabled');
+                }
+            }
+        })
+    })
+
+	jQuery(document).ready(function($){
+		// attach auto refresh notification alert box with sticky header
+   	 	var $ticketDetailRefreshAlert = jQuery('#ticket_detail_refresh_alert');
+   	 	var $stickyHeader = jQuery('#sticky_header[rel="sticky"]');
+      $stickyHeader.append($ticketDetailRefreshAlert);
+
+
+		jQuery('div.attach-error').parents('.commentbox').find('.seperator').addClass('overlapping');
+		jQuery(".search_field_item input").keypress(function(event) { return event.keyCode !== 13; });
+	    jQuery('#ticket_original_request,.details').find("a").prop("target","_blank");
+
+	    var hasCollaboration = !!<%= current_account.collaboration_enabled? %> ;
+
+	    var resizeCollabPanel = function() {
+            var scrollTop = $(window).scrollTop();
+            var $header = $('#sticky_header');
+            if($header.length) {
+                var headerBottom = $header.offset().top + $header.outerHeight();
+                var newTop = (headerBottom - scrollTop);
+                $('#collab-sidebar').css({'top': newTop + 'px', 'height': $(window).height() - newTop + 'px'});
+            }
+        };
+
+		// make team huddle side panel elastic (always stick to the header, on page scroll & resize)
+        hasCollaboration && $(window).on('resize.collab-resize scroll.collab-resize', resizeCollabPanel);
+
+		setTimeout(checkNote, 200);
+		<% if privilege?(:view_contacts) %>
+		// Show Reporting Manager Info
+		privateApiAjax({
+		  url: API_V2_PATH + '/users/'+ <%= @item.requester_id %> +'/reporting_manager',
+		  type: 'get',
+		  success: function(res){
+		      if(Object.keys(res) != 0){
+		          var user_rm = jQuery('#user_rm_info');
+		          user_rm.show().find('a').attr('href', '/users/'+ res.id).text(res.name);
+
+		          if(res.email)
+		              user_rm.find('.hover-contact-box').text(res.email);
+		      }
+		  }
+		});
+		<% end %>
+
+		jQuery(document).on("click.ticket_details", "#toast-container #time_sheets_link", function(){
+			var $timeSheetTab = jQuery('#TimesheetTab h3');
+			if($timeSheetTab.parent().hasClass('inactive'))
+				$timeSheetTab.trigger('click');
+			jQuery('html, body').animate({scrollTop: $timeSheetTab.offset().top}, 'fast');
+		});
+
+		jQuery(document).on("click.ticket_details", "#toast-container #related_tickets_link", function(){
+			jQuery('#related_ticketsTab').trigger('click');
+		});
+
+		jQuery(document).on("click.ticket_details", "#toast-container #tasks_link", function(){
+			jQuery('#tasksTab').trigger('click');
+		});
+
+		jQuery(document).on("click.ticket_details", "#toast-container #view_more_closure_errors", function(){
+			jQuery('.more_closure_errors').removeClass("hide");
+			jQuery('#view_more_closure_errors').hide();
+		});
+		$LAB.script(LAB_URL_LIST.group_agent).wait($.proxy(function(){
+			window.groupAgentObj = new GroupAgent({
+				module: "tickets",
+				currentUser: {
+					id: <%= User.current.id %>,
+					name: '<%= escape_javascript(User.current.name).html_safe %>'
+				},
+				selectCallback: function(){
+					var ticket_id = this.container.data("object-id");
+					var groupAgentHtml = this.container.html();
+					jQuery('[data-ticket=' + ticket_id + '] .group-agent-parent').html(groupAgentHtml)
+					jQuery('[data-ticket=' + ticket_id + '] .group-agent').animateHighlight("transparent");
+				}
+			});
+		}));
+
+		if(window.inlineManualTracking && inlineManualTracking.iswscreator) {
+			// if 'workspace filter - ticket (103650)' topic is in active, deactivate it and show 'workspace move (103573)' topic
+        	var wsFilterTopicId = 103650;
+			ItilUtil.reInitWorkspaceInlineManual(wsFilterTopicId);
+		}
+
+		<% unless @draft.nil? %>
+      swapEmailNote('cnt-reply', null); // contains invokeRedactor() which needs to invoked only in doc.ready event
+      TICKET_DETAILS_DATA['draft']['hasChanged'] = false;
+      jQuery(window).trigger('scroll');
+		<% end %>
+	}); // document ready event callback ends
+
+	!(function(){
+		"use strict";
+
+		Fjax.bodyClass = 'ticket_details';
+		Fjax.current_page = 'ticket_detail';
+
+		var defaultTktSources = <%= TicketConstants::SOURCE_TOKEN_BY_KEY.keys.to_json.html_safe %> || [];
+	  TICKET_DETAILS_DOMREADY({ defaultTicketSources: defaultTktSources });
+
+    Fjax.afterNextPage = TICKET_DETAILS_CLEANUP;
+
+		jQuery('#revert_details_view #switch').on('click.ticket_details',function(ev) {
+			ev.preventDefault();
+			setCookie('new_details_view', 'false', 90, '/');
+			window.location = '<%= helpdesk_ticket_path(@ticket) %>';
+		});
+
+		deleteCookie('new_details_view', '/');
+
+		jQuery(".list_agents_replying").addClass("hide");
+})();
+</script>
+
+<% content_for :layoutType do -%>ticket_details<%- end %>
+
+<% if @ticket.service_request?  %>
+	<%= render :partial => "/itil/shared/tabs/assoc_po" %>
+<% end %>

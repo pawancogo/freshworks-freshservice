@@ -1,0 +1,155 @@
+<%= javascript_include_tag :'cdn/handlebars' %>
+
+<a href="#" data-backdrop="static" data-target="#esm-ticket-export"
+	id="esm-ticket-export-button" rel="freshdialog" class="hide"
+	data-template-footer=""
+	data-classes="side-modal esm-ticket-export-modal"
+	data-destroy-on-close="true"
+	data-animation-delay="500">
+	<%= t("portal.tickets.export") %>
+</a>
+
+<div id="esm-ticket-export" class="esm-ticket-export-modal hide"></div>
+
+<script type="text/javascript">
+	(function ($){
+		var formTemplate = HBSUtils.getTemplate('support_v2/partials/esm_export_ticket');
+		var fieldsTemplate = HBSUtils.getTemplate('support_v2/partials/export_ticket_fields');
+		Handlebars.registerPartial('export_ticket_fields', fieldsTemplate);
+
+		<%
+			date_filter_options = TicketConstants::CREATED_BY_VALUES.map do |created_by_duration|
+				({
+					id: created_by_duration[2],
+					text: I18n.t("export_data.#{created_by_duration[1]}")
+				})
+			end
+		%>
+		var DATE_FILTER = <%= sanitize(date_filter_options.to_json) %>;
+		var workspaceFields = {};
+
+		var initDateFilter = function(form) {
+			var dateRangeContainer = jQuery('.date-range-container');
+			dateRangeContainer.toggle(false);
+
+			var startDate = jQuery('#start_date');
+			var endDate = jQuery('#end_date');
+			var config = {
+				changeMonth: true,
+				changeYear: true,
+				numberOfMonths: 1,
+				minDate: moment(new Date()).subtract(6,'months').toDate(),
+				maxDate: new Date(),
+				dateFormat: getDateFormat('datepicker'),
+				onSelect: function(selectedDate) {
+					var option = this.id == 'start_date' ? 'minDate' : 'maxDate';
+					var instance = jQuery(this).data('datepicker');
+					var date = jQuery.datepicker.parseDate(instance.settings.dateFormat || jQuery.datepicker._defaults.dateFormat, selectedDate, instance.settings);
+					(this.id === 'start_date' ? endDate : startDate).datepicker('option', option, date);
+					jQuery(this).prop('date', date);
+				}
+			};
+
+			startDate.datepicker(config);
+			endDate.datepicker(config);
+			startDate.val("<%= formated_date(1.month.ago, {:format => :short_day_separated, :include_year => true, :translate => false}) %>");
+			endDate.val("<%= formated_date(Time.now, {:format => :short_day_separated, :include_year => true, :translate => false}) %>");
+
+			var dateRangePickerOption = '4';
+			form.on('change.exportTickets', '#date_filter', function() {
+				dateRangeContainer.toggle(this.value === dateRangePickerOption);
+			});
+		};
+
+		var handleWorkspaceSelection = function(input, submitBtn) {
+			var fieldsContainer = jQuery(input).closest('.ws-fields-container');
+			if (input.checked) {
+				var workspaceId = fieldsContainer.data('workspace');
+				var selectWorkspace = function() {
+					fieldsContainer.append(fieldsTemplate({
+						fields: workspaceFields[workspaceId],
+						workspaceId: workspaceId
+					}));
+					fieldsContainer.addClass('selected');
+				};
+
+				if (workspaceFields[workspaceId]) {
+					selectWorkspace();
+				} else {
+					submitBtn.attr('disabled', true);
+					jQuery.ajax({
+						url: '<%= configure_export_support_tickets_path %>' + '?workspace_id=' + workspaceId,
+						dataType: 'json',
+						success: function (fields) {
+							workspaceFields[workspaceId] = fields;
+							selectWorkspace();
+							submitBtn.attr('disabled', false);
+						}
+					});
+				}
+			} else {
+				fieldsContainer.removeClass('selected').find('.ws-fields').remove();
+				fieldsContainer.find('.toggle-select-all .checkbox').prop('checked', false);
+			}
+		};
+
+		var initForm = function(payload) {
+			jQuery('#esm-ticket-export-content').html(formTemplate({ template_data: payload, workspaceId: payload.workspaceId }));
+
+			var form = jQuery('.esm-export-ticket-form');
+			var submitBtn = jQuery('#ticket-export-submit');
+
+			form.off('.exportTickets');
+			initDateFilter(form);
+
+			form.on('change.exportTickets', '.workspace-toggle', function() {
+				handleWorkspaceSelection(this, submitBtn);
+			});
+			form.on('change.exportTickets', '.toggle-select-all.single-ws .checkbox', function() {
+				jQuery(this).closest('.export-fields').find('.ws-fields input:not([disabled])').prop('checked', this.checked);
+			});
+			form.on('change.exportTickets', '.toggle-select-all:not(.single-ws) .checkbox', function() {
+				jQuery(this).closest('.ws-fields-container').find('.ws-fields input:not([disabled])').prop('checked', this.checked);
+			});
+			form.on('change.exportTickets', '.nested-parent', function() {
+				jQuery(this).closest('li').find('.nested-fields-container input.nested-child:not([disabled])').prop('checked', this.checked);
+			});
+			form.on('submit.exportTickets', function() {
+				if (!form.valid()) {
+					return false;
+				}
+			});
+
+			form.append('<input type="hidden" name="authenticity_token" value="<%= form_authenticity_token %>">');
+			form.attr('action', '<%= export_csv_support_tickets_path %>');
+		};
+
+		var setFormData = function(workspace, queryParam) {
+			if (workspaceFields[workspace]) {
+				return initForm({ fields: workspaceFields[workspace], workspaceId: workspace, dateFilter: DATE_FILTER });
+			}
+			jQuery.ajax({
+				url: '<%= configure_export_support_tickets_path %>' + queryParam,
+				dataType: 'json',
+				success: function (fields) {
+					workspaceFields[workspace] = fields;
+					initForm({ fields: fields, workspaceId: workspace, dateFilter: DATE_FILTER });
+				}
+			});
+		};
+
+		jQuery(document).on('show.bs.modal', '#esm-ticket-export', function() {
+			if (portal.workspace_data.export_ticket_workspace_fields) {
+				initForm({
+					multi_ws_mode: true,
+					workspaces: <%= @tickets_workspaces %>,
+					workspaceNameMap: portal.workspace_data.workspace_name_map,
+					dateFilter: DATE_FILTER
+				});
+			} else {
+				var workspace = portal.workspace_data['primary_ws_id'];
+				setFormData(workspace, '?workspace_id=' + workspace, initForm);
+			}
+		});
+	}(jQuery));
+</script>

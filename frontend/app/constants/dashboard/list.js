@@ -1,0 +1,3 @@
+const MIN_LIST_FOR_SEARCH = 10;
+
+export { MIN_LIST_FOR_SEARCH };

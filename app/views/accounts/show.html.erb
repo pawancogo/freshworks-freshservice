@@ -1,0 +1,633 @@
+<%# New downgrade policy %>
+<%= render partial:'downgrade_utils' %>
+
+<%
+	admin_choice = current_account.account_managers.inject([]) { |choice, admin|
+							choice << "{ id : '#{escape_javascript(admin.email)}',
+	            		   				value : '#{escape_javascript(admin.email)}',
+	               						text : '#{escape_javascript(admin.email)}' }"  }
+
+	unless (emails = current_account.invoice_emails).blank?
+	  added_invoice_emails = emails.inject([]) { |choice, email|
+							choice << "{ id: '#{escape_javascript(email)}',
+														text: '#{escape_javascript(email)}',
+														value: '#{escape_javascript(email)}' }" if email }
+	end
+
+	is_trail_account = current_account.subscription_from_cache.trial?
+	is_blossom_plan = SubscriptionPlan::SUBSCRIPTION_PLANS[:blossomfeb2018].eql?(current_account.subscription_from_cache.subscription_plan.name)
+	is_classic_plan = current_account.subscription_from_cache.classic?
+	chargeable_assets = current_account.subscription_from_cache.chargeable_assets
+	disableFieldOnFidMigInprogress = current_account.freshid_v2_sso_migration? || current_account.freshid_v2_silent_migration_in_progress?
+  subscription_cancellation_flag = current_account.subscription_cancel_revertible_key_exists? || current_account.scheduled_cancellation_removal_key_exists?
+	ws_creation_for_pro_enterprise = !current_account.msp_account? && current_account.plan_name.in?([:enterprise, :pro])
+	billing_emails = current_account.subscription_creation_failed? ? {} : {invoice_emails: added_invoice_emails}
+	is_editable_plan = is_trail_account || !current_account.subscription_from_cache.not_editable_plan?
+	contract_end_date = current_account.subscription_from_cache.contract_end_date
+	d42_assets = current_account.itim_usage_details if current_account.fsitim_addon_enabled?
+	free_asset_unit = ::SubscriptionPlan::PLAN_FREE_ASSETS[::SubscriptionPlan::SUBSCRIPTION_PLAN_IDS[Account.current.subscription.subscription_plan_id].downcase.to_sym]
+	itim_plans = SubscriptionPlan::ITIM_PLANS.keys.include?(Account.current.subscription_from_cache.subscription_plan_id)
+	formatted_cancellation_date = formated_date(@cancellation_date, {:format => :short_day_separated, :include_year => true})
+%>
+<% content_for :layoutType do %>nohelp-img account-page<% end %>
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :page_title => t('accounts.label'), :no_sticky_header => true, :show_button => false, :sub_module_name => "account") %>
+<% end %>
+<div class="account-details-container">
+	<div class="account-content">
+		<div class="header-container collapsed flex-center">
+			<%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t('accounts.label'), :no_sticky_header => true, :show_button => false, :sub_module_name => "account") %>
+		</div>
+		<div class="body-container">
+			<div class="plan-details">
+					<div class="account-name-details">
+						<div class="account-name-wrapper flex-center">
+							<div class="name-section">
+								<h5><%= t('account.name') %></h5>
+								<p><%= current_account.name %></p>
+							</div>
+							<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+							<button
+								id="edit-account-name-btn"
+								class="edit-account-name-btn"
+								data-target="#edit-account-name"
+								data-close-label="<%= t('cancel') %>"
+								data-submit-label="<%= t('save') %>"
+								data-close-on-submit="true"
+								title="<%= t("accounts.change_name_modal.heading") %>" 
+								data-backdrop="static" 
+								data-reset-on-close="false" 
+								data-submit-class="btn btn-primary"
+								data-classes="itil_new_dialog custom_modal modal-small" 
+								data-width="444px"
+								rel="freshdialog"><i class='ficon-edit fsize-14'></i>
+							</button>
+						</div>
+						<div id="edit-account-name" class="edit-account-name-modal hide">
+							<label for="new-account-name"><%= t('accounts.change_name_modal.label') %></label>
+							<input type="text" name="account_name" 
+								placeholder="<%= t('accounts.change_name_modal.placeholder') %>" id="new-account-name" value="<%= current_account.name %>">
+						<div class="error-block">
+							<span class="ficon-warning-rounded hide"></span>
+							<p id="account-name-error"></p>
+						</div>
+							<p><%= t('accounts.change_name_modal.note') %></p>
+						</div>
+					</div>
+				<% if current_account.subscription_from_cache.v3_plan? %>
+					<%# v3 plan %>
+					<div class="v3_current-plan">
+						<span><%= t('current_plan') %></span>
+						<div>
+							<span class="plan-name"><%= current_account.subscription_from_cache.subscription_plan.display_name %></span>
+							<% if is_trail_account %>
+								<span class="trail-info">(<%= t('trial') %>)</span>
+							<% elsif is_classic_plan %>
+								<span class="classic-info">Classic</span>
+							<%end%>
+						</div>
+						<div class='border-line'></div>
+					</div>
+				<% elsif %>
+					<div class="plan-image-container">
+						<% plan_image_name = current_account.subscription_from_cache.subscription_plan.display_name.downcase %>
+						<%= image_tag "account-plan/#{plan_image_name}.svg", alt: "Plan", class: "plan-icon", :'data-type' => "logo" %>
+					</div>
+					<div class="current-plan">
+						<span><%= t('current_plan') %></span>
+						<div>
+							<span class="plan-name"><%= current_account.subscription_from_cache.subscription_plan.display_name %></span>
+							<% if is_trail_account %>
+								<span class="trail-info">(<%= t('trial') %>)</span>
+							<% elsif is_classic_plan %>
+								<span class="classic-info">Classic</span>
+							<%end%>
+						</div>
+					</div>
+				<% end %>
+
+				<div class="account-summary">
+					<h5><%= t('account.active_since') %></h5>
+					<p><%= formated_date(current_account.created_at, {:format => :short_day_with_week, :include_year => true}) %></p>
+					<% unless is_trail_account %>
+						<h5><%= t('accounts.next_renewal') %></h5>
+						<p><%= formated_date(current_account.subscription_from_cache.next_renewal_at, {:format => :short_day_separated, :include_year => true}) %></p>
+
+						<h5><%= t('accounts.billing_label') %></h5>
+						<p><%= Billing::Subscription::BILLING_PERIOD_TEXT[current_account.subscription_from_cache.renewal_period] %></p>
+					<% end %>
+
+					<% if current_account.fsitim_addon_enabled? && itim_plans %>
+						<h5>
+							<%= t('d42_assets.title') %>
+						</h5>
+						<p>
+							<% if current_account.fsitim_addon %>
+								<%= d42_assets[:total_itim_count_including_free_and_paid].to_i - d42_assets[:free_itim_provided].to_i %>
+								+ <%= t('assets.includes_n_free_assets', :assets_count => d42_assets[:free_itim_provided]) %>,
+								<%= d42_assets[:plan_name].to_s.camelcase %> 
+							<% elsif current_account.subscription_from_cache.trial? %>
+								<%= t('assets.includes_n_free_assets', :assets_count => free_asset_unit) %>,
+								<%= SubscriptionPlan::SUBSCRIPTION_PLANS[:enterprise] %>
+							<% else %>
+								<%= t('assets.includes_n_free_assets', :assets_count => free_asset_unit) %>,
+								<%= SubscriptionPlan::SUBSCRIPTION_PLANS[:growth] %>
+							<% end %>
+						</p>
+					<% elsif itim_plans %>
+						<h5>
+							<%= t('assets.title') %>
+						</h5>
+						<% if current_account.subscription_from_cache.unlimited_asset_plan? %>
+						<p><%= t('accounts.unlimited_assets') %></p>
+						<% else %>
+							<p>
+								<% if chargeable_assets > 0 %>
+									<%= chargeable_assets %>
+									+
+								<% end %>
+								<%= t('assets.includes_n_free_assets', :assets_count => current_account.subscription_from_cache.free_assets) %>
+							</p>
+						<% end %>
+					<% end %>
+
+          <% unless current_account.subscription_from_cache.agent_limit.nil? %>
+						<% business_agent_addon = current_account.business_agent_type_addon? || ws_creation_for_pro_enterprise %>
+            <h5><%= business_agent_addon ? t('accounts.it_agents') : t('accounts.agents') %></h5>
+            <p><%= current_account.subscription_from_cache.agent_limit %></p>
+						<% if business_agent_addon %>
+							<h5><%= t('accounts.business_agents') %></h5>
+							<p><%= current_account.subscribed_business_agent_licenses %></p>
+						<% end %>
+          <% end %>
+						<h5><%= t('accounts.data_center') %></h5>
+						<p><%= t("accounts.pod.#{CommonConstants::POD_NAME_REGION_MAP[PodConfig['CURRENT_POD']]}")%></p>
+						<h5><%= t('ci_type_fields.default_version') %></h5>
+						<p><%= BaseRedis.get_key(Itil::RedisKeys::SOFTWARE_VERSION) %></p>
+				</div>
+			</div>
+
+			<div class="settings-details">
+				<!-- Tabs -->
+				<ul id="account-settings-tabs" data-tabs="tabs" class="tabs nav-tabs">
+					<li class="active">
+						<a href="#contact-details" class="tab" id="contact-details-tab">
+						<%= t('accounts.contact_details') %>
+						</a>
+                        <div class="activity-indicator"></div>
+					</li>
+					<li>
+						<a href="#other-details" class="tab" id="other-details-tab"> 
+						<%= t('accounts.other_details') %>
+						</a>
+                        <div class="activity-indicator"></div>
+					</li>
+				</ul>
+
+				<!-- Tab Content -->
+				<div class="tab-content">
+					<div class="tab-pane active" id="contact-details">
+						<%= form_for current_account.account_configuration, :url => { :controller => 
+						"account_configurations", :action => "update" },  :html => { :method => :put, 
+						:id => "account-details-form"} do |f| %>
+							<div class="buttons_container update-details-buttons">
+								<a class="btn" href="<%= admin_accounts_path %>"><%= t('accounts.cancel_btn_label') %></a>
+								<input type="submit" name="commit" value="<%= t('accounts.update_btn_label') %>" id="account_configuration_submit" class="btn btn-primary ">
+							</div>
+							<ul class="account-configs unstyled">
+								<li>
+									<h3 class="title"><%= t('accounts.show.primary_contact') %></h3>
+									<div id="field-info">
+										<%= t('accounts.show.primary_contact_info') %>
+									</div>
+									<ul class="fields form-horizontal unstyled row-fluid">
+										<li class="control-group">
+											<%= content_tag(:label, "#{t('accounts.show.contact_first_name')}<span class='required_star'>*</span>".html_safe, :class => "control-label") %>
+											<div class="controls">
+												<%= text_field_tag "account_configuration[contact_info][first_name]", current_account.admin_first_name, :class => "required span5", :autocomplete => "off" %>
+											</div>
+										</li>
+										<li class="control-group">
+											<%= content_tag(:label, "#{t('accounts.show.contact_last_name')}<span class='required_star'>*</span>".html_safe, :class => "control-label") %>
+											<div class="controls">
+												<%= text_field_tag "account_configuration[contact_info][last_name]", current_account.admin_last_name, :class => "required span5", :autocomplete => "off" %>
+											</div>
+										</li>
+										<li class="control-group">
+											<%= content_tag(:label, "#{t('accounts.show.contact_email')}<span class='required_star'>*</span>".html_safe, :class => "control-label") %>
+											<div class="controls">
+												<%= text_field_tag "account_configuration[contact_info][email]", current_account.admin_email, :class => "email required span5", :autocomplete => "off" %>
+											</div>
+										</li>
+										<li class="control-group required">
+											<%= content_tag(:label, "#{t('accounts.show.contact_phone')}<span class='required_star'>*</span>".html_safe, :class => "control-label") %>
+
+											<div class="controls">
+												<%= text_field_tag "account_configuration[contact_info][phone]", current_account.admin_phone, :id => "contact-phone",:class =>"span5 required", :autocomplete => "off", :type => "tel" %>
+											</div>
+										</li>
+                    <% if is_editable_plan %>
+                      <div class="<%= current_account.subscription_creation_failed? ? 'custom-invoice-section' : '' %> custom-color">
+	                      <li class="invoices-section">
+	                        <h3 class="title"><%= t('accounts.show.send_invoice_to') %></h3>
+	                      </li>
+	                      <li class="control-group">
+	                        <%= content_tag(:label, t('accounts.show.invoice_emails').html_safe, :class => "control-label") %>
+	                        <div class="controls">
+	                          <%= hidden_field_tag "invoice_email_field", billing_emails[:invoice_emails], :class => "required span5 clear-left-margin" %>
+	                        </div>
+	                       </li>
+                      </div>
+                    <% end %>
+									</ul>
+								</li>
+							</ul>
+							<div class="row-fluid pagination-right itil-hide">
+								<%= link_to "#{t('account.cancel')}".html_safe, admin_accounts_path, :class => "btn" %>
+								<%= f.submit "#{t('update')}".html_safe, :id => "account_form_submit", :class => "btn btn-primary"  %>
+							</div>
+						<% end %>
+					</div>
+					<div class="tab-pane" id="other-details">
+						<%= form_tag(export_admin_data_export_index_path) do %>
+							<div class="sidepanel">
+								<h5 class="lead"><%= t("accounts.show.export_data") %></h5> 
+								<p><strong>(<%= t('accounts.show.export_data_text') % {notes_limit: TicketConstants::RECENT_NOTES_COUNT} %>)</strong></p>
+								<% if @export_download_url %>
+									<div class="export_exist">
+										<div class="export_download <%= current_account.paid? ? 'both_option' : ''%>">
+											<i class="ficon-export-download"></i>
+											<p>
+												<h5><%= link_to "#{t('accounts.show.download_export')}".html_safe, @export_download_url %></h5>
+												<span class="info"><%= t('accounts.show.exported_on', export_date: formated_date(@export_date, { format: :short_day_with_week, include_year: true })) %></span>
+											</p>
+										</div>
+
+										<% unless current_account.subscription_from_cache.trial? %>
+											<div class="export_again">
+												<span class="overlay"><%= t('accounts.show.or') %></span>
+												<p>
+													<h5><a href="#" id="account_export_data"><%= t('accounts.show.export_again') %></a></h5>
+													<span class="info"><%= t('accounts.show.export_time_info') %></span>
+												</p>
+											</div>
+										<% end %>
+									</div>
+								<% else  %>
+									<%= submit_tag "#{t('accounts.show.export_now')}".html_safe, { :class => "btn", :id => "account_export_data"} %>
+								<% end %>
+							</div>
+						  <% end %>
+
+						<div class="sidepanel">
+							<h5 class="lead"><%= t("accounts.show.right_to_restrict_processing") %></h5>
+							<% unless current_account.analytics_disabled? %>
+								<p>(<%= t('accounts.show.optout_analytics_text') %>)</p>
+								<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+								<a href="#optout_analytics_modal" rel="freshdialog" class="btn" title="<%= t('accounts.show.right_to_restrict_processing') %>" data-submit-label="<%= t('general.confirm')%>" data-width="480px" data-classes="modal-medium" data-close-on-submit="true" data-close-label="<%= t('general.cancel')%>" data-destroy-on-close="true" data-payload-module="analytics_opt_out"> 
+									<%= t('accounts.show.optout_button_text') %>
+								</a>
+							<% else %>
+								<p>(<%= t('accounts.show.optin_analytics_text') %>)</p>
+								<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+								<a href="#optout_analytics_modal" rel="freshdialog" class="btn" title="<%= t('accounts.show.right_to_restrict_processing')%>" data-submit-label="<%= t('general.confirm')%>" data-width="480px" data-classes="modal-medium" data-close-on-submit="true" data-close-label="<%= t('general.cancel')%>" data-destroy-on-close="true" data-payload-module="analytics_opt_in"> 
+									<%= t('accounts.show.optin_button_text') %>
+								</a>
+							<% end %>
+						</div>
+
+						<div id="optout_analytics_modal" class="hide">
+							<%= form_tag(toggle_analytics_admin_account_additional_settings_path, method: :put) do %>
+								<%= t('accounts.show.optout_analytics_confirm') %>
+							<% end %>
+						</div>
+
+						<div class="csm-container">
+							<h4><%= t('accounts.having_any_issues') %></h4>
+							<a id="footer_feedback_widget" href="<%= Freshservice::Support.url %>/support/tickets/new" class="btn btn-primary"><%= t('accounts.talk_to_csm') %></a>
+						</div>
+
+						<div class="sidepanel <%= "cancel_req_box cancel-parent" if (@is_cancellation_downgrade_req_exists && !subscription_cancellation_flag && contract_end_date.nil?) || current_account.subscription_from_cache.suspended? %>">
+							<% unless (del_customer = DeletedCustomers.find_by(account_id: current_account.id)) %>
+								<% unless current_account.account_cancel_revertible_key_exists? %>
+									<% if @is_cancellation_downgrade_req_exists %>
+										<%# Cancellation account request exists %>
+                    <% if current_account.scheduled_cancellation_removal_key_exists? %>
+                      <div class="cancellation-info ficon-info_req_license">
+                        <p><%= t('accounts.show.remove_scheduled_cancellation_msg') %></p>
+                      </div>
+                    <% elsif contract_end_date.nil?%>
+                      <div class="pill active"><%= t('accounts.show.active') %></div>
+                      <div class="status">
+                        <p><%= t('accounts.show.cancellation_req_submitted', date: @downgrade_req_created_at) %></p>
+                        <p><%= t('accounts.show.cancellation_effective_from', date: formatted_cancellation_date || @next_renewal_at) %></p>
+                        <input type="button" id="cancel-request" data-type="acc_cancellation" class="btn btn-primary" value="<%= t('accounts.show.cancel_cancellation_request') %>"/>
+                      </div>
+                      <% else %>
+                        <div class="fs-banner warning">
+                          <div class="banner-content">
+                            <%= t('accounts.show.cancel_cancellation_request_msg', downgrade_req_created_at: @downgrade_req_created_at, cancellation_date: formatted_cancellation_date || @next_renewal_at).html_safe %>
+                          </div>
+                        </div>
+                    <% end %>
+									<% else %>
+                    <% if current_account.subscription_cancel_revertible_key_exists? %>
+                      <div class="cancellation-info ficon-info_req_license">
+                        <p><%= t('accounts.show.subscription_cancellation_req_msg') %></p>
+                      </div>
+                    <% else %>
+                      <%# Cancel account ? %>
+                      <% unless current_account.subscription.suspended? %>
+                        <h5 class="lead"><%= t("account.active_since") %></h5>
+                        <p>
+                          <%= formated_date(current_account.created_at, {:format => :short_day_with_week, :include_year => true}) %>
+                        </p>
+                        <% if contract_end_date.nil? %>
+                          <button id="btn_account_cancel_modal" class="btn" type="button"><%= t("cancel_my_account") %></button>
+                        <% else %>
+                          <div class="fs-banner info">
+                            <div class="banner-content"><%=t("contract_end_message").html_safe %></div>
+                          </div>
+                        <% end %>
+                        <div class="hide">
+						  <%# TODO [CLEANUP_CLASSIC_UI]: Remove width from the modal config below %>
+                          <a id="trigger_account_cancel_modal" data-width="750px" data-classes="modal-large" data-submit-label="<%= t("accounts.cancel.warning_modal.submit_label") %>" data-close-label="<%=t("accounts.cancel.warning_modal.cancel_label") %>" data-close-on-submit="true" data-backdrop="static" data-target="#cancel_account_warning_modal" rel="freshdialog"></a>
+                          <div id="cancel_account_warning_modal">
+                          <i class="ficon-alert"></i>
+                          <div class="intro_text">
+                            <h2><%= t("accounts.cancel.warning_modal.title") %></h2>
+						<p><%= t("accounts.cancel.warning_modal.info") %></p>
+                          </div>
+                          <ul id="account_summary_list" class="clearfix"></ul>
+                          </div>
+                        </div>
+                      <% else %>
+                        <div class="pill inactive"><%= t('accounts.show.inactive') %></div>
+                        <div class="status">
+                        	<p><%= t('accounts.show.account_cancelled_msg') %></p>
+                    	</div>
+                      <% end %>
+                    <% end %>
+									<% end %>
+								<% else %>
+									  <!-- Account cancellation request submitted -->
+                    <div class="pill active">
+                      <%= t('accounts.show.active') %>
+                    </div>
+                    <div class="status">
+                      <p>
+                        <i class="ficon-checkmark-thick"></i>
+                        <%= t('accounts.show.account_status_cancelled') %>
+                      </p>
+                    </div>
+								<% end %>
+							<% else %>
+								<!--Account cancelled -->
+								<div class="pill inactive"><%= t('accounts.show.inactive') %></div>
+								<div class="status">
+									<p><%= t('accounts.show.account_cancelled_msg').html_safe %></p>
+								</div>
+							<% end %>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<%if !multi_account_msp_enabled? && current_account.features_included?(:msp_enable) && !current_account.has_sandbox?%>
+  <div id="ShowMSPDetailsModal" class="hide">
+    <%= render partial: "msp_details" %>
+  </div>
+<% end %>
+
+<span class="freshchat_tags hide" data-tags="<%= freshchat_tags(:account) %>"></span>
+
+<script>
+	jQuery(document).ready(function($) {
+	    // New downgrade policy
+	    var canDowngradeNow = <%= @can_downgrade_now %>;
+	    var accountNextRenewal = "<%= @next_renewal_at %>";
+      if(!canDowngradeNow) {
+          var warning = "<div class='modal-footer'><i class='ficon ficon-product_updates f16'></i><div class='cancel-warning-text'>" + I18n.t('js_translations.downgrade_policy.effective_from', { 'next_renewal_at' : accountNextRenewal }) + "</div></div>";
+          $("#trigger_account_cancel_modal").data("template-footer", warning);
+      }
+
+		jQuery(document).on('shown', '#optout_analytics_modal', function(){
+			jQuery('#optout_analytics_modal').off('click.modal.submit');
+		});
+
+  	results = function(result, container, query) {
+  		return result.text;
+		}
+
+		search_choice_validation = function(term, data) {
+			    		if (jQuery(data).filter(function() {
+				    		return this.text.localeCompare(term)===0;
+				    	}).length===0) {
+								if(/\b[-a-zA-Z0-9.'’_%+]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,15}\b/.test(term) && term.length <= 70) {
+									return {
+										id : term,
+										text : term
+									};
+								}
+								else { return null; }
+				     }}
+
+
+  	jQuery("#invoice_email_field").select2({
+  			data: [ <%= admin_choice.join(",").html_safe  %> ],
+  			multiple: true,
+  			maximumSelectionSize: 1,
+
+  			initSelection : function (element, callback) {
+    			callback( [<%= added_invoice_emails.join(",").html_safe if added_invoice_emails && !current_account.subscription_creation_failed? %>] );
+  			},
+
+  			specialFormatting: true,
+  			formatResult: results,
+				formatNoMatches: function (term) { 
+					if(term.length > 70) {
+						return "You have exceeded max limit 70 characters";
+					}
+					return "Invalid email";
+				},
+				formatSelectionTooBig: function(){ return "You cannot add any more emails"; },
+
+  			createSearchChoice: search_choice_validation
+		});
+
+		jQuery("#invoice_email_field").select2("val",[]);
+
+		jQuery(document).on('click', "#optout_analytics_modal-submit", function(e) {
+			jQuery("#optout_analytics_modal-submit").addClass("disabled");
+			setTimeout(function() {
+				jQuery('#optout_analytics_modal form').submit();
+			}, 1000);
+		});
+
+		// Close Modal: Account Cancel Warning modal
+		jQuery(document).on('click','#cancel_account_warning_modal-cancel', function(){
+			var surveyEnabled = <%= current_account.paying? && (Rails.env.production? || Rails.env.staging?) %>;
+			var oldSurvey = <%= BaseRedis.key_exists?("account_cancellation_new_survey") %>;
+			var successMessage = '<%= t('accounts.show.account_status_cancelled') %>';
+			var surveyBaseUrl = '<%= AppConfig['freshsurvey']['account_cancelation_survey_url'] %>';
+			if(oldSurvey){
+				window.location = "<%= cancel_account_url %>";
+			}else{
+				if(surveyEnabled){
+					window.open(surveyBaseUrl + "?UID=" + account_attributes.account_id, "_blank");
+				}
+				var data = {
+					account: {
+						name: '<%= current_user.name %>',
+						email: '<%= current_user.email %>'
+					}
+				}
+				jQuery.ajax({
+					url: "<%= cancel_account_path%>",
+					type: "post",
+					data: data,
+					success: function(data){
+						if(!jQuery.browser.safari){
+							window.location.reload();
+						}else{
+							jQuery("#btn_account_cancel_modal").addClass("disabled");
+							toastr.success(successMessage,"",{extendedTimeOut:0,timeOut:0, onHidden: function(){window.location.reload()}})
+						}
+					},
+					error:  function(err){
+							toastr.error("<%= t("accounts.show.account_cancel_req_error") %>")
+
+					}
+				})
+			}
+		});
+
+		// Show Modal: Account Cancel Warning modal
+      jQuery(document).on('click', '#btn_account_cancel_modal', function () {
+
+          var proceedWithAccountCancellation = function () { // Red warning modal
+              jQuery.ajax({
+                  url: "<%= cancel_popup_account_path %>",
+                  type: 'GET',
+                  success: function (res) {
+                      var list = '';
+                      jQuery.each(res.acc_data, function () {
+                          if (this.count > 0) {
+                              list += '<li><h4>' + this.count + '</h4><span>' + this.label + '</span></li>';
+                          }
+                      });
+                      jQuery('#account_summary_list').addClass('module-count-' + Object.keys(res.acc_data).length).html(list);
+                      jQuery('#trigger_account_cancel_modal').trigger('click');
+                  }
+              });
+          };
+
+          window.downgradeUtils.checkForDowngradeConflict({ src: "acc_cancellation", next: proceedWithAccountCancellation });
+      });
+
+		var hash = window.location.hash
+		if (hash && hash === "#other-details") {
+			jQuery("#other-details-tab").click();
+		}
+	});
+
+	jQuery(document).on('click', ".change-admin-link", function(event){
+		jQuery("#admin-name, #admin-form").toggle();
+	});
+
+
+	jQuery('form#account-details-form').validate({
+		submitHandler: function(form){ accountFormSubmit(form); }
+	});
+
+	var accountFormSubmit = function(form){
+	  	target = jQuery('#invoice_email_field');
+			if(target.val()){
+		  	target.val().split(",").each(function(email){
+					target.append(jQuery('<input />').attr({ name: "account_configuration[billing_emails][invoice_emails][]", value: email, type: "hidden" }))
+		  	})
+	  	}
+	  	else{
+	  		target.append(jQuery('<input />').attr({ name: "account_configuration[billing_emails][invoice_emails]", value: null, type: "hidden" }))
+	  	}
+	  	form.submit();
+	  }
+
+	jQuery("a#account_export_data").off("click").on("click", function(event){
+		event.preventDefault();
+		jQuery(this).closest("form").submit();
+	});
+
+	jQuery(document).ready(function() {
+	  setTimeout(function() {
+	  	jQuery(".custom-color").removeClass('custom-invoice-section');
+	  }, 3000); // 3000 milliseconds = 3 seconds
+	});
+
+	jQuery("#other-details-tab").off("click").on("click", function(ev){
+		//Setting the margin-left of download overlay based on width (for multi-language)
+		var overlay_ele = jQuery(".export_again .overlay")
+		if(overlay_ele.length) {
+			var overlay_width = overlay_ele.outerWidth();
+			if(jQuery("html").attr("dir") == "ltr") {
+				jQuery(overlay_ele).css("margin-left", -(overlay_width/2) + "px");
+			} else {
+				jQuery(overlay_ele).css("margin-right", -(overlay_width/2) + "px");
+			}
+		}
+	});
+
+	jQuery('#new-account-name').on('input', function (e) {
+		var val = jQuery('#new-account-name').val();
+		if (val.length < 3) {
+			jQuery('.ficon-warning-rounded').show();
+			jQuery('#account-name-error').text(I18n.translate("js_translations.account.account_name.error1"));
+			jQuery("#edit-account-name-submit").attr('disabled', true);
+			return
+		} else if (val.length > 64) {
+			jQuery('.ficon-warning-rounded').show();
+			jQuery('#account-name-error').text(I18n.translate("js_translations.account.account_name.error3"));
+			jQuery("#edit-account-name-submit").attr('disabled', true);
+			return
+		}
+		jQuery('.ficon-warning-rounded').hide();
+		jQuery('#account-name-error').text("");
+		jQuery("#edit-account-name-submit").removeAttr('disabled');
+	});
+
+	jQuery(document).off("click", "#edit-account-name-submit").on("click", "#edit-account-name-submit", function (e) {
+		var successMessage = '<%= t('accounts.show.account_name_change_success') %>';
+		e.preventDefault();
+		e.stopPropagation();
+		var newAccountNameValue = jQuery('#new-account-name').val();
+		if (newAccountNameValue.length < 3 || newAccountNameValue.length > 64) {
+			return;
+		}
+		var data = {
+			'account_name': newAccountNameValue
+		}
+		privateApiAjax({
+			url: `/account/change_account_name`,
+			type: "patch",
+			data: JSON.stringify(data),
+			success: function (data) {
+				jQuery('.name-section p').text(data?.account_name)
+				toastr.success(successMessage, "", {extendedTimeOut: 0, timeOut: 1000})
+			},
+			error: function (err) {
+				var currentName = jQuery('.name-section p').html()
+				jQuery('#new-account-name').val(currentName);
+				toastr.error("<%= t("accounts.show.account_name_change_error") %>")
+			}
+		});
+	});
+	jQuery(document).off("click", "#edit-account-name-cancel").on("click", "#edit-account-name-cancel", function (e) {
+		jQuery('#new-account-name').val("<%= current_account.name %>");
+		jQuery('.ficon-warning-rounded').hide();
+		jQuery('#account-name-error').text("");
+		jQuery("#edit-account-name-submit").attr('disabled', false);
+	});
+</script>

@@ -1,0 +1,128 @@
+<div class="item-list">
+  <% ticket_data_hash = @schedule.handler_data[:helpdesk_ticket] if @schedule.handler_data %>
+
+  <% cis_attached =  ticket_data_hash && ticket_data_hash[:cmdb_requests_attributes] && ticket_data_hash[:cmdb_requests_attributes][:item_ids].present? %>
+  <h3 class="title main-title <%= "hide" unless(cis_attached) %>"> <%= current_account.itam_powered_from_device42? ? t('itil.shared.associated_cis') : t(ci_type_to_asset_type('itil.shared.associated_ci')) %></h3>
+  <span class="no-data <%= "hide" if(cis_attached) %>">
+  <% if current_account.ham_enabled? %>
+    <h3 class="title">
+      <% associate_ci_path = ticket_data_hash ? list_ci_items_for_module_cmdb_items_path(:requester_id => ticket_data_hash[:requester_id]) : list_ci_items_for_module_cmdb_items_path%>
+        <button id="itil_item_pmy" class="itil_item ficon-plus-0 itil-add-link tooltip"><%= current_account.itam_powered_from_device42? ? t('cmdb.add_cis') : t(ci_type_to_asset_type('cmdb.add_ci')) %></button>
+    </h3>
+    <%= render :partial => "itil/shared/associate_ci", :locals => { :moduleName => "schedule" } %>
+  </span>
+  <div class="associate_ci_list clearfix">
+    <%if (cis_attached)%>
+      <% attached_visible_ci = current_account.config_items.active.where(id: ticket_data_hash[:cmdb_requests_attributes][:item_ids].split(",").map(&:to_i)) %>
+      <% unless attached_visible_ci.blank? %>
+        <% attached_visible_ci.each do |item| %>
+          <div class="associate_ci_item" id="row_<%= item.id%>">
+            <span><%= item.name%></span>
+            <span class='icon-minus delete-row delete_btn'></span>
+          </div>
+        <%end %>
+      <%end%>
+      <div class="clear"></div>
+    <%end%>
+  </div>
+</div>
+<button id="itil_item_sec" class="itil_item second_add_link ficon-plus-0 <%= "hide" unless (cis_attached)%>"> <%= current_account.itam_powered_from_device42? ? t('cmdb.add_cis') : t(ci_type_to_asset_type('cmdb.add_ci')) %></button>
+<% end %>
+<%= javascript_tag do %>
+var model_name = "ticket";
+  jQuery(document).on('change', '#ci_type_id', function(){
+    var data;
+    if(jQuery(this).val() == "ticket_requester_id")
+      data = {"requester_id" : "<%= ticket_data_hash ? ticket_data_hash[:requester_id] : nil%>"};
+    else
+      data = {"ci_type": jQuery(this).val()};
+    jQuery.ajax({
+      url: "<%= fetch_selected_ci_items_cmdb_items_path%>",
+      data: data,
+      beforeSend: function(){
+        jQuery("#ci_items_table, #ci_items_table_filter").hide();
+        jQuery(".ci-loading").show();
+        jQuery('.modal-footer #itil_item_attach').addClass('disabled');
+        jQuery('#associate-ci-submit').addClass('disabled');
+      },
+      success: function(data){
+        jQuery('#ci-container').html(data);
+        jQuery('#ci_items_table_filter').show();
+        jQuery("#search_filter").val("");
+        var item_table = jQuery("#itil-item-list .modal-body").find(".items_of_ci").find('table tbody');
+        jQuery(".ci-loading").hide();
+      }
+    })
+  })
+
+  function add_no_ci_row(item_table){
+    item_table.find('tr.no-ci').remove();
+    if(item_table.find('tr:visible').length == 0)
+      item_table.append("<tr class='no-ci'><td colspan='4' style='text-align:center'><div class='no-assets'></div><div class='pagination-centered no-assets-text'><b><%= t(ci_type_to_asset_type('cmdb.no_assets_msg_1')) %></b></div><div class='pagination-centered no-assets-text'><%= t('cmdb.no_assets_msg_2') %></div></td></tr>")
+  }
+
+  jQuery("#itil_item_pmy,#itil_item_sec").on('click',function(e){
+         e.preventDefault();
+         jQuery("#associate-ci-submit").addClass("disabled");
+         var associate_ci_url="<%= associate_ci_path %>";
+         show_associate_asset_panel(associate_ci_url);
+  });
+
+  jQuery("body").off("click","input:checkbox[name=config_items]").on("click","input:checkbox[name=config_items]", function(){
+		var checkedCount;
+		checkedCount = jQuery("input:checkbox[name=config_items]:checked").length;
+	if(checkedCount > 0){
+			jQuery("#associate-ci-submit").removeClass("disabled");
+		}else{
+			jQuery("#associate-ci-submit").addClass("disabled");
+		}
+	});
+  
+  jQuery(document).on('click', '#associate-ci-submit', function(){
+      var cis_container = jQuery('.item-list').find('div.associate_ci_list');
+      var arr = jQuery("#scheduler_ci").val().split(",");
+      if(arr.length == 1 && arr[0] == "") { // for an empty string, split(",") returns an array with one empty string
+        arr = [];
+      }
+      jQuery('.item-list').find('span.no-data').hide();
+      jQuery("input:checkbox[name=config_items]:checked").each(function(){
+        if(cis_container.find('#row_' +jQuery(this).val()).length == 0 ){
+          arr.push(jQuery(this).val());
+          cis_container.prepend("<div class='associate_ci_item' id='row_"+ jQuery(this).val() +"'><span>"+escapeHtml(jQuery(this).data('name'))+"</span><span class='icon-minus delete-row delete_btn'></span>");
+          jQuery('button.second_add_link').show();
+          jQuery(this).closest('tr').hide();
+          jQuery(this).removeAttr('checked');
+        }
+        jQuery("#scheduler_ci").val(arr.uniq().join(','));
+      })
+
+      var item_table = jQuery("#itil-item-list .modal-body").find(".items_of_ci").find('table tbody');
+      add_no_ci_row(item_table);
+      jQuery('#itil-item-list').find('.modal-footer').remove();
+      jQuery('h3.main-title').show();
+      jQuery('#associate-ci-close').trigger('click');
+  })
+
+ jQuery(document).on('click', '.delete-row', function(){
+    after_delete(jQuery(this));
+    new_arr = jQuery("#scheduler_ci").val().split(",");
+    var removed_item = jQuery(this).closest('div.associate_ci_item').attr('id').split('_')[1];
+    new_arr = jQuery.grep(new_arr, function(value){
+      return value != removed_item;
+    });
+    jQuery("#scheduler_ci").val(new_arr.uniq().join(","));
+  })
+
+  function after_delete(element){
+    row = element.closest('div.associate_ci_item');
+    if(row.parent().find('div.associate_ci_item').length == 1){
+      jQuery('#itil_item_sec, h3.main-title').hide();
+      jQuery('.item-list').find('span.no-data').show();
+    }
+    var table_content = jQuery('#itil-item-list .modal-body table');
+    table_content.find('tr.'+row.attr('id')).show();
+    table_content.find('tr.no-ci').remove();
+    row.remove();
+    jQuery('#itil-item-list').find('.modal-footer').remove();
+ }
+<%end%>

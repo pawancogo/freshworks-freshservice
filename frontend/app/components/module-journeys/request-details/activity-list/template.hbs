@@ -1,0 +1,227 @@
+<div class="activity-list {{if @isSidebarOpen 'sidebar-open'}}" data-test-id="activity-list" 
+  {{did-update this.initializePage @selectedPhase.id}}
+	{{did-update this.onRequestStatusUpdate @journeyRequest.status}} 
+  {{did-update this.onActivityStatusUpdate this.recentActivityStatusUpdate.toStatus}} 
+  {{did-update this.refreshAndUpdateActivities this.requestRtsInstance.reloadSpecificActivities}}
+	>
+	{{#if @selectedPhase.title}}
+		<div class="flex phase-title-container">
+			<div class="phase-title mb24 highlighted-info" data-test-id="selected-phase-title">
+				<div class="title">{{@selectedPhase.title}}</div>
+				<ModuleJourneys::RequestDetails::ActivityList::PhaseTitleTooltip 
+					@phaseId          = {{@selectedPhase.id}}
+					@journeyRequestId = {{@journeyRequestId}}
+				/>
+			</div>
+		</div>
+	{{/if}}
+
+	{{#if this.fetchActivityList.isRunning}}
+		<UiComponents::Shimmer @type="single-line" @width={{100}} @customClassNames="activity-header-shimmer"/>
+		<UiComponents::Shimmer @type="split-card" @count={{4}} />
+	{{else if (and this.isRequestInInitiatedState (and (not this.hasActivities) (not this.isFilterApplied)))}}
+		<div class="initiated-state-container">
+			<UiComponents::Shimmer @type="single-line" @width={{100}} @customClassNames="activity-header-shimmer"/>
+			<div class="placeholder-img request-initiated-state" data-test-id="request-initiated-state">
+				<img src="/a/assets/images/module-journeys/loading-states/journey-request-loading.svg" alt={{t "fs.module_admin.document_templates.no_templates_text"}}>
+				<div class="initiated-state-text">{{t "fs.journeys.request_is_initiated_msg"}}</div>
+			</div>
+		</div>
+	{{else}}
+		<div class="{{if this.canPerformBulkActions "f-justify-space-between" "f-justify-end"}} flex mb16">
+			{{!-- Show select all if there are activities to select --}}
+			{{#if this.canPerformBulkActions}}
+				<ModuleJourneys::RequestDetails::ActivityList::BulkActionsBar 
+					@onSelectAll             = {{this.onSelectAll}}
+					@isAllActivitiesSelected = {{this.isAllActivitiesSelected}}
+					@selectedActivities      = {{this.selectedActivities}}
+					@activityList            = {{this.activityList}}
+					@journeyRequest          = {{this.journeyRequest}}
+					@resetSelection          = {{this.resetSelection}}
+				/>
+			{{/if}}
+
+			<div class="flex f-align-center">
+				{{!-- Show pagination if there are activities to paginate --}}
+				{{#if this.hasActivities}}
+					<UiComponents::Pagination
+						@isLoading       = {{@isDataLoading}}
+						@pageBasedType   = {{false}}
+						@noHintText      = {{true}}
+						@count           = {{this.totalRecords}}
+						@perPage         = {{this.perPageRecords}}
+						@page            = {{this.page}}
+						@paginationClass = {{"ember-pagination-new mr12"}}
+						@onPageChange    = {{this.onPageChange}} >
+					</UiComponents::Pagination>
+				{{/if}}
+
+				{{#if (and this.isFilterApplied (not this.hasActivities))}}
+					<a role="button" href="#" class="btn-link mr8 bold" {{on "click" this.clearFilter}} data-test-id="reset-filter-link">
+						{{t "fs.journeys.journey_requests.filters.reset_filter"}}
+					</a>
+				{{/if}}
+				<button id="view-query-form-trigger" type="button" class="btn btn-icon mr0 {{if this.showFilter " active" }} {{if this.isFilterApplied "filter-active" }}" {{on "click" this.toggleFilterModal}}>
+					{{svg-jar "filter-icon" class="ember-svg size-16"}}
+				</button>
+			</div>
+		</div>
+		<div class="activity-table-wrapper">
+			{{#if this.hasActivities}}
+				<table id="phase-activity-table" class="activity-table" data-test-id="activity-table" width="100%">
+					<colgroup>
+						{{#each this.tableColumns as |column|}}
+							<col class="activity-col {{column}}" />
+						{{/each}}
+					</colgroup>
+					<thead class="activity-header" data-test-id="activity-header">
+						<tr>
+							{{#each this.tableColumns as |column|}}
+								<td class="activity-cell {{if (eq column "select") "select" ""}}">
+									{{#if (eq column "select")}}
+										{{!-- Don't show the label for select column --}}
+									{{else}}
+										{{t (concat "fs.journeys.journey_requests.activity_headers." column)}}
+									{{/if}}
+								</td>
+							{{/each}}
+						</tr>
+					</thead>
+					<tbody>
+						{{#each this.activityList as |activity index|}}
+							<tr class="activity-row activity-{{activity.status}} {{if (eq this.activityIdForDetailsModal activity.displayId) 'activity-details-visible'}}" data-test-id="activity-row-{{index}}">
+								{{#if this.canPerformBulkActions}}
+									<td class="activity-cell select">
+										<UiComponents::CheckBox 
+											@id            = "journey_details_activity_row_{{index}}"
+											@value         = {{activity.isSelected}}
+											@ariaLabel     = {{activity.title}}
+											@classBindings = "label-aligned-center"
+											@checkBoxEvent = {{fn this.onChange index activity}} />
+									</td>
+								{{/if}}
+								<td class="activity-cell btn-link" role="button" {{on "click" (fn this.openActivityDetailsModal activity.displayId)}}>
+									<div class="clamped">
+										{{activity.title}}
+									</div>
+								</td>
+								<td class="activity-cell relative">
+									<div class="ember-badge">
+										<div class="activity-type">
+											{{svg-jar activity.typeIconLabelInfo.iconName class="ember-svg size-16"}}
+											<div class="activity-type-label">{{activity.typeIconLabelInfo.label}}</div>
+										</div>
+									</div>
+								</td>
+								<td class="activity-cell">
+									<div class="clamped">
+										{{add-default-double-dash activity.journeyRequestPhase.title}}
+									</div>
+								</td>
+								<td class="activity-cell">
+									<ModuleJourneys::RequestDetails::ActivityList::ActivityAssignTo
+										@allowReassignment     = {{compute this.allowReassignment activity}}
+										@activity              = {{activity}}
+										@assignee              = {{activity.assignee}}
+										@journeyRequest        = {{this.journeyRequest}}
+										@journeyRequestId      = {{this.journeyRequestId}}
+									/>
+								</td>
+								<td class="activity-cell">
+									<div class="{{if activity.formattedCommentInfo "highlighted-info"}}">
+										{{activity.statusLabel}}
+										{{#if activity.formattedCommentInfo}}
+											<ModuleJourneys::RequestDetails::ActivityList::ActivityStatusTooltip
+												@formattedCommentInfo = {{activity.formattedCommentInfo}}
+												@activityDetails      = {{activity}}
+											/>
+										{{/if}}
+									</div>
+								</td>
+								<td class="activity-cell relative">
+									{{#if activity.stateStyleInfo.style}}
+										<div class="ember-badge {{activity.stateStyleInfo.style}}">
+											{{activity.stateStyleInfo.label}}
+										</div>
+									{{else}}
+										{{activity.stateStyleInfo.label}}
+									{{/if}}
+								</td>
+								<td class="activity-cell">
+									{{#if activity.createdAt}}
+										{{get-date-time activity.createdAt 'dateWithoutDay'}}
+									{{else}}
+										{{add-default-double-dash activity.createdAt}}
+									{{/if}}
+								</td>
+								<td class="activity-cell">
+									{{#if activity.dueDate}}
+										{{get-date-time activity.dueDate 'dateWithoutDay'}}
+									{{else}}
+										{{add-default-double-dash activity.dueDate}}
+									{{/if}}
+								</td>
+							</tr>
+						{{/each}}
+					</tbody>
+				</table>
+			{{else}}
+				<div class="no-activities-container">
+					{{#if this.isFilterApplied}}
+						<div class="placeholder-img" data-test-id="no-activities-img">
+							<img src="/a/assets/images/empty-states/empty-activities.svg" alt={{t "fs.journeys.journey_requests.filters.no_filtered_entity_line1"}}>
+						</div>
+						<div data-test-id="no-activities-text-line1" class="no-activities-text mt24 mb8">{{t "fs.journeys.journey_requests.filters.no_filtered_entity_line1"}}</div>
+						<div data-test-id="no-activities-text-line2" class="no-activities-text">
+							<span>{{this.noActivitiesFilterSubText}}</span>
+							{{!-- Show the across all phases link if the selected phase is not "across all phases" --}}
+							{{#if this.selectedPhase.id}}
+								<a role="button" href="#" class="btn-link" {{on "click" this.acrossAllPhases}} data-test-id="across-all-phases-link">
+									{{t "fs.journeys.journey_requests.across_all_phases"}}
+								</a>
+							{{/if}}
+						</div>
+					{{else}}
+						<div class="placeholder-img f-direction-column flex-center" data-test-id="activity-not-loaded">
+							<img src="/a/assets/images/module-journeys/loading-states/journey-request-loading.svg" alt={{t "fs.module_admin.document_templates.no_templates_text"}}>
+							<div class="initiated-state-text">{{t "fs.journeys.request_is_initiated_msg"}}</div>
+						</div>
+					{{/if}}
+				</div>
+			{{/if}}
+		</div>
+	{{/if}}
+	{{#if this.hasActivities}}
+		<div class="pagination-footer">
+			<UiComponents::Pagination
+				@isLoading           = {{false}}
+				@pageBasedType       = {{true}}
+				@paginationClass     = {{"ember-pagination-new mt16"}}
+				@count               = {{this.totalRecords}}
+				@perPage             = {{this.perPageRecords}}
+				@page                = {{this.page}}
+				@updateCount         = {{true}}
+				@onPageChange        = {{this.onPageChange}}
+				@onPerPageChange     = {{this.onPerPageChange}}
+				@customPerPageCounts = {{this.tablePerPageCounts}}>
+			</UiComponents::Pagination>
+		</div>
+	{{/if}}
+</div>
+
+
+<ModuleJourneys::RequestDetails::ActivityList::ActivityFilter 
+	@showFilter         = {{this.showFilter}}
+	@applyFilter        = {{this.applyFilter}}
+	@filterQueryHash    = {{this.filterQueryHashModel}}
+	@activityFormFields = {{this.activityFormFields}} />
+
+{{#if this.showActivityDetailsModal}}
+	<ModuleJourneys::RequestDetails::ActivityDetails
+		@activityId                 = {{this.activityIdForDetailsModal}}
+		@journeyRequestId           = {{this.journeyRequestId}}
+		@journeyRequest             = {{this.journeyRequest}}
+		@showActivityDetailsModal   = {{this.showActivityDetailsModal}}
+		@closeActivityDetailsModal  = {{this.closeActivityDetailsModal}}
+	/>
+{{/if}}

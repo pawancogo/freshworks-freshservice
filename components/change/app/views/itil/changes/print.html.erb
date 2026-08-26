@@ -1,0 +1,168 @@
+<script>
+window.onload = function(){
+var content = document.getElementsByClassName('planning_section_content').length;
+if(content == 0){
+var content_div = document.getElementById("planning_change");
+content_div.parentNode.removeChild(content_div);
+}
+}
+</script>
+<div class="change_print_custom">
+  <div class="header_change">
+    <%= "#{h(@item.subject)} ##{@item.human_display_id}"%>
+  </div>
+  <div class="content_change_print">
+    <div class="top_section">
+      <h1 class="topic1-size mg-bt-0"><%= "#{h(@item.subject)}".html_safe%> <span class="rel-space-left"><%="##{@item.human_display_id}"%> </span><span class="status_field"><%= h(@item.approval_status_name) %></span></h1>
+      <div>
+        <%=I18n.t('by')%> <strong><%= h(@item.requester.display_name) %></strong> (<%= @item.requester.email %>)  <%=I18n.t('on')%> <strong><%= formated_date(@item.created_at)  %></strong>
+      </div>
+    </div>
+    <div class="change_properties">
+      <h3 class="topic3-size"><%=t('itil.change.properties_upcase')%></h3>
+      <div class="properties">
+        <% if Workspace.multi_workspace_mode? %>
+          <span>
+            <b><%= Itil::ChangeField.find_by(name: 'workspace_id', account_id: Account.current.id).label %></b>
+            <%= h(@item.workspace.name) %>
+          </span>
+        <% end %>
+        <% change_field_labels = Itil::ChangeField.change_fields_custom_labels %>
+        <span>
+          <b><%= change_field_labels[:status] %></b>
+          <%= @item.status_name.nil? ? "--" : h(CustomTranslate.label(@item.status_name).html_safe) %>
+        </span>
+        <span>
+          <b><%= change_field_labels[:priority] %></b>
+          <%= @item.priority_name.nil? ? "--" : h(@item.priority_name) %>
+        </span>
+        <span>
+          <b><%= change_field_labels[:impact] %></b>
+          <%= @item.impact_name.nil? ? "--" : h(@item.impact_name) %>
+        </span>
+        <span>
+          <b><%= change_field_labels[:risk] %></b>
+          <%= @item.risk_type.nil? ? "--" : h(@item.risk_type) %>
+        </span>
+        <span>
+          <b><%= change_field_labels[:change_type] %></b>
+          <%= @item.change_type_name.nil? ? "--" : h(CustomTranslate.label(@item.change_type_name)) %>
+        </span>
+        <span>
+          <b><%= t('change_fields.fields.group')%></b>
+          <%= @item.group.nil? ? "--" : h(CGI.unescapeHTML(@item.group.name)) %>
+        </span>
+        <span>
+          <b><%= t('change_fields.fields.agent')%></b>
+          <%= @item.responder.nil? ? "--" : h(@item.responder.name) %>
+        </span>
+        <span>
+          <b><%= change_field_labels[:planned_start_date]%></b>
+          <%= formated_date(@item.planned_start_date, {:include_year => true}) %>
+        </span>
+        <span>
+          <b><%= change_field_labels[:planned_end_date]%></b>
+          <%= formated_date(@item.planned_end_date, {:include_year => true}) %>
+        </span>
+        <span>
+          <b><%= msp_content_change('change_fields.fields.department')%></b>
+          <%= @item.department.nil? ? "--" : @item.department.name%>
+        </span>
+        <% 
+        custom_fields = @item.workspace.change_fields.custom_fields.visible
+        custom_fields = custom_fields.to_a
+        if current_account.features_included?(:default_category)
+          category_field = @item.workspace.change_fields.category_field
+          custom_fields << category_field 
+        end %>
+        <% custom_fields.each do |field| %>
+          <span>
+            <b><%= CGI.unescapeHTML(field.translated_label) %></b>
+            <% value = @item.field_value(field.field_name, :value_as_str) %>
+            <% value = CustomTranslate.label(value) %>
+            <% if value.is_a?(Time) %>
+              <%= formated_date(value, {:include_year => true}) %>
+            <% else %>
+              <%= value.blank? ? "--" : h(value) %>
+            <% end %>
+          </span>
+          <% if Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type) && !@item.send(field.field_name).nil?%>
+            <% field.nested_fields.visible.each do |nested_field| %>
+              <span>
+                <b><%= nested_field.translated_label %></b>
+                <% nested_value = @item.send(nested_field.name) %>
+                <%= nested_value.nil? ? "--" : CustomTranslate.label(nested_value) %>
+              </span>
+                <%break if @item.send(nested_field.name).nil? %>   
+            <% end %>
+          <% end %>  
+        <% end %>
+      </div>
+    </div>
+    <div class="content_description">
+      <div>
+        <h3 class="topic3-size mg-bt-0"> <%= t("itil.change.fields.description_upcase") %> </h3>
+      </div>
+      <div class="description">
+        <%= @item.description_html.to_s.html_safe %>
+      </div>
+      <% if !@item.config_items.empty? %>
+      <div class="description">
+        <h3 class="topic3-size"><%= t("user.cis_assets_upcase") %></h3>
+        <ul>
+          <% @item.config_items.each do |asset| %>
+          <li><%= asset.name %><strong class="rel-space-left">Used by: </strong> <%= (asset.used_by.nil? ? "--" : asset.used_by) %></li>
+          <% end %>
+        </ul>
+      </div>
+      <% end %>
+    </div>
+    <div class="planning_change" id = "planning_change">
+      <div id = "planning_section">
+        <div>
+          <h1 class="topic1-size"><%= t("itil.release.planning.planning") %></h1>
+        </div>
+        <div class="description">
+          <% Itil::ChangeConstants.analysis_names_hash(workspace: @item.workspace).each do |k, v| %>
+          <% unless @item.send(k.to_s).nil? %>
+          <div class = "planning_section_content">
+            <h3 class="mg-bt-0"><%= sanitize(v) %></h3>
+            <%= h(@item.send(k.to_s).description_html.to_s.html_safe) %>
+          </div>
+          <% end %>
+          <% end %>
+        </div>
+      </div>
+    </div>
+    <% unless @item.release.nil? %>
+    <div class="description">
+      <h3 class="topic3-size"><%= t("itil.changes.review.release_info_upcase") %></h3>
+      <b><%= h(@item.release.subject) %> <span class="rel-space-left"><%= "##{@item.release.human_display_id}" %></span> </b>
+    </div>
+    <div>
+      <span>
+        <b><%= t("itil.change.fields.planned_start_date") %> - </b>
+        <%= h(formated_date(@item.release.planned_start_date)) %>
+      </span>
+      <span class="end-space-left">
+        <b><%= t("itil.change.fields.planned_end_date") %>- </b>
+        <%= h(formated_date(@item.release.planned_end_date)) %>
+      </span>
+    </div>
+    <% end %>
+    <%= javascript_tag do %>
+    setTimeout("window.print()",1);
+    <% end %>
+  </div>
+
+  <% change_approvals = @item.approvals.includes(:member, :delegatee) %>
+  <% if change_approvals.present? %>
+      <div class="approval_logs">
+        <h3 class="topic3-size mg-bt-0"> <%= t('itil.approvals.approval_logs') %> </h3>
+          <%= build_approval_section(@item, true, '/itil/shared/approval_details').html_safe %>
+      </div> 
+  <% end %>
+  <div class="footer_change">
+    <%= "#{h(@item.subject)} ##{@item.human_display_id}"%> <span><%= h(@item.approval_status_name) %></span>
+  </div>
+</div>

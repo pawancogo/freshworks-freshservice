@@ -1,0 +1,10 @@
+//= require handlebars.js
+//= require handlebars-custom-helpers.js
+//= require handlebars-utils.js
+//= require frameworks/plugins/jquery.tabby.js
+//= require lib/nestedtree.js
+//= require itil/dependent_select.js
+//= require app/client_fields/clients_field_customizer.js
+//= require itil/custom-form/sortable.js
+//= require app/client_fields/clients_drag_drop_custom_fields.js
+// = require itil/custom-form/custom-form-page/client_fields.js

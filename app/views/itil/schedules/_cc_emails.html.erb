@@ -1,0 +1,69 @@
+<% content_for :onload_script do -%>
+var workspace_id = <%= (local_assigns.has_key?(:workspace_id) && workspace_id) ? workspace_id : nil %>;
+jQuery('.hide_cc').on('click',function(e){
+	e.preventDefault();
+	jQuery("#cc_emails_sec").hide();
+	jQuery('#add_cc_btn').removeClass('disabled');
+});
+
+jQuery('#add_cc_btn').bind("click", function(ev){
+		ev.preventDefault();
+		jQuery("#cc_emails_sec").toggle();
+		jQuery("#cc_emails").val("");
+		jQuery("#cc_emails").trigger("liszt:updated");
+		if(jQuery(".new_helpdesk_ticket") != 0){
+			jQuery('.hide_cc').show();
+			jQuery('#add_cc_btn').addClass('disabled');
+		}
+	});
+ function lookup(searchString, callback) {
+                    var autoCompleteQueryParamsByWorkspaceStrategy = {};
+                    if (window.WorkspaceStrategiesUtils && window.WorkspaceStrategiesUtils.getAutoCompleteQueryParams) {
+						autoCompleteQueryParamsByWorkspaceStrategy = window.WorkspaceStrategiesUtils.getAutoCompleteQueryParams({
+							strategy: (window.account_attributes && window.account_attributes.mode) || null,
+							entity: 'requesters',
+							workspaceId: workspace_id
+						});
+                    }
+                    new Ajax.Request('<%= search_autocomplete_requesters_path %>?q='+encodeURIComponent(searchString), 
+                                                              { parameters: Object.assign({name: searchString, rand: (new Date()).getTime()}, autoCompleteQueryParamsByWorkspaceStrategy),
+                                                              method: 'GET',
+                                                              onSuccess: function(response) {
+                                                                var choices = $A();
+                                                                response.responseJSON.results.each(function(item){
+																  if(item.value == "") {
+																  	choices.push([item.email, item.email]);
+																  } else {
+																	choices.push([item.details, item.details ]);
+																  }	
+                                                                });                                                
+                                                                callback(choices);
+                                                              } });
+                                                            }
+            var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 10});
+            var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+<%- end %>
+
+<div class="new_ticket_cc_button">
+	&nbsp;<a href="#" class="align-right" id="add_cc_btn"><%= t('add_cc') %></a>
+</div>
+<div id="cc_emails_sec" class="hide">
+	<label for="ticket_cc_list">Cc</label>
+	<% if current_user.agent? %>
+		<% content_for :onload_script do -%>
+	        new Autocompleter.MultiValue("cc_emails", cachedLookup,
+	        							  $A(<%= (@schedule.handler.handler_data && @schedule.handler.handler_data[:cc_emails].present?) ?
+	        							  @schedule.handler.handler_data[:cc_emails].map{|item| [item.to_s,
+	        							  item.to_s]}.to_json.html_safe : [] %>), {frequency: 0.1,
+	        							  acceptNewValues: true, separatorRegEx: /;|,/ });
+
+  	        if(jQuery('html').attr('dir') == 'rtl'){
+	        	if(jQuery(".new_helpdesk_ticket") != 0){ 
+					jQuery(".new_ticket_cc_button").css('left','-6px');
+        		}
+			}
+		<%- end %>
+	<% end %>
+	<a class='hide_cc' href="#"><%= t('hide_cc') %></a>
+    <input type="text" id="cc_emails" name="<%=object_name%>[cc_emails]"/>
+</div>

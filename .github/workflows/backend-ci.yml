@@ -1,0 +1,95 @@
+name: CI
+on: 
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'config/routes.rb'
+      - 'config/routes/**'
+      - 'components/*/config/routes.rb'
+
+concurrency:
+  group: backend-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  CONTRIBUTE_GEM: ${{ secrets.CONTRIBUTE_GEM }}
+
+jobs:
+  Performance_Test_Check:
+    runs-on: [fs-backend]
+    env: 
+      ImageOS: ubuntu20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 2
+
+      - name: Setup
+        uses: ./.github/actions/common-setup
+        with:
+          private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+          contribute_gem: ${{ secrets.CONTRIBUTE_GEM }}
+
+      - name: Get pull request data
+        id: pr
+        uses: octokit/request-action@v2.x
+        with:
+          route: GET /repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+
+        env:
+          LABELS_DATA: ${{ steps.pr.outputs.data }}
+
+      - name: performance check
+        run: |
+          label="Performance_Test_Required"
+          labels=$(echo "${LABELS_DATA}" | jq -r '.labels | .[] | .name')
+          if ! echo "$labels" | grep -qw "$label"; then
+            # Add the custom label to the pull request
+            echo "Adding custom label ($label) to the pull request..."
+            curl -X POST -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+                 -H "Content-Type: application/json" \
+                 -d '{"labels": ["'"$label"'"]}' \
+                 "https://api.github.com/repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels"
+          fi
+        continue-on-error: true
+
+  OAS_Spec_Check:
+    runs-on: [fs-backend]
+    env: 
+      ImageOS: ubuntu20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 2
+
+      - name: Setup
+        uses: ./.github/actions/common-setup
+        with:
+          private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+          contribute_gem: ${{ secrets.CONTRIBUTE_GEM }}
+
+      - name: OAS Spec Check
+        id: flag
+        run: |
+          export API_REPO_ACCESS_TOKEN= ${{ secrets.OAS_CHECK_GITHUB_AUTH_TOKEN }}
+          mkdir ci
+          aws s3 cp s3://fservice-test/oas_check_action.sh ci/oas_check_action.sh
+          aws s3 cp s3://fservice-test/format_oas_spec_action.rb ci/format_oas_spec_action.rb
+          chmod +x ci/oas_check_action.sh
+          sh ./ci/oas_check_action.sh ${{ github.event.pull_request.base.ref }} ${{ github.event.pull_request.head.ref }} > /dev/null 2>&1
+        continue-on-error: true
+
+      - name: Error trace 
+        if: steps.flag.outcome != 'success'
+        run: |
+          cat oas_diff_result.txt
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Mohamed Ibrahim for queries\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/OAS_Spec_Check\033[0m\n"
+          exit 1
+        

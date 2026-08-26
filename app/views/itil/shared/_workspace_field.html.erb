@@ -1,0 +1,53 @@
+<% portal ||= false %>
+<% if Workspace.multi_workspace_mode? %>
+  <% workspace_field = ActiveRecord::Base.const_get(field_cls).find_by(name: 'workspace_id') %>
+  <%
+    required = workspace_field.required
+    # set primary_workspace if field is not editable_in_portal
+    if portal
+      ws_meta = workspace_field.field_options && workspace_field.field_options[:meta]
+      unless ws_meta && ws_meta[:visible_in_portal] && ws_meta[:editable_in_portal]
+        @item.workspace = Account.current.multiple_portals_itsm_enabled? ? Portal.current_or_main.first_mapped_it_like_ws : Workspace.primary_workspace
+        return
+      end
+      required = ws_meta[:required_in_portal]
+    end
+  %>
+
+  <%= construct_itil_field_element form, mod, workspace_field, workspace_field.get_label_name(workspace_field, :change), workspace_field.dom_type, required, @item.workspace_id , '' , portal %>
+  
+   <% if !portal || Account.current.support_v2_enabled? %>
+    <%= javascript_tag do %>
+      jQuery(document).ready(function() {
+          var wsDropdownOptions = function(option) {
+            var optionElement = jQuery(option.element),
+                wsData = optionElement.data();
+
+            if (option.text === "...") { return jQuery("<div>").text("...") };
+           
+            return HBSUtils.getTemplates('support_v2/partials')['workspace_logo']({
+              workspace_logo: wsData.logoPresent ? wsData.logoUrl : null,
+              name: option.text,
+              preferences: {
+                logo_id: wsData.logoId,
+                logo_icon: wsData.logoIcon
+              },
+              logo_cls: 'small-drop'
+            });
+          }
+        <% if portal %>
+          setTimeout(function() {
+            var wsElement = jQuery("#<%=mod%>_workspace_id");
+            if (wsElement.data("select2")) wsElement.select2("destroy");
+            wsElement.select2({
+              formatResult: wsDropdownOptions,
+              formatSelection: wsDropdownOptions,
+              minimumResultsForSearch: -1
+            });
+          });
+        <% end %>
+      });
+    <% end %>
+  <% end %>
+
+<% end %>

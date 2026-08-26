@@ -1,0 +1,147 @@
+<%
+ ### Contains complete list of all variables and helper methods used for new-downgrade related changes (new downgrade policy)
+%>
+<%
+  @current_subscription = current_account.subscription_from_cache
+  @can_downgrade_now = @current_subscription.can_downgrade_now?
+  @linkUrl = current_account.subscription_url
+  existing_subscription_req = ::Config.scheduled_subscription || {}
+  @downgrade_req_created_at = formated_date(existing_subscription_req[:updated_at], {:format => :short_day_separated, :include_year => true})
+  @next_renewal_at = formated_date(@current_subscription.contract_end_date || @current_subscription.next_renewal_at, {:format => :short_day_separated, :include_year => true})
+%>
+<script>
+    !function ($) {
+        "use strict";
+
+        // Downgrade Utils
+        window.downgradeUtils = {
+
+            // Vars
+            canDowngradeNow: <%= @can_downgrade_now %>,
+            types: [ "cancellation", "downgrade", "subscription_changes" ],
+
+            existingDowngradeReqCreatedDate: "<%= @downgrade_req_created_at %>",
+            existingDowngradeRequest: <%= raw @existing_subscription_config.to_json %> || {}
+
+        };
+
+        // URLs
+        var cancelExistingDowngradeRequestURL = "<%= remove_scheduled_subscription_account_path %>";         // --> "/account/remove_scheduled_subscription";
+
+        /**
+         * Cancels the already existing downgrade request (account cancellation / plan downgrade)
+         *
+         * @param {String}   type "acc_cancellation" | "plan_downgrade"
+         * @param {Boolean}  [showStatus] optional param to show status msg toastr
+         * @returns {Promise} jqXHR Promise
+         */
+        window.downgradeUtils.cancelExistingDowngradeRequest = function (type, showStatus) {
+            return new Promise(function(resolve, reject) {
+                var successMsg = (type === "acc_cancellation") ? "<%= t("accounts.show.cancel_acc_cancellation_req_success") %>"
+                                    : ((type === "plan_downgrade") ? "<%= t("accounts.show.cancel_plan_downgrade_req_success") %>" : "");
+                var onError = function () {
+                    var errorMsg =  "<%=t("accounts.show.cancel_req_removal_error")%>";
+                    toastr.error(errorMsg);
+                    reject();
+                };
+                var onSuccess = function () {
+                    window.downgradeUtils.existingDowngradeRequest = {};
+                    showStatus && toastr.success(successMsg);
+                    resolve();
+                };
+                jQuery.ajax({url: cancelExistingDowngradeRequestURL, type: "DELETE", dataType: "json", data: {}})
+                        .done(function (res) { res.status ? onSuccess() : onError(); })
+                        .fail(onError);
+            });
+        };
+
+        /**
+         * Checks for any existing downgrade request (account cancellation / plan downgrade)
+         * and asks for confirmation to 'cancel & proceed' or just 'proceed'
+         *
+         * @param params {Object} 'next' - next function to execute
+         */
+        window.downgradeUtils.checkForDowngradeConflict = function (params) {
+
+            var source = params.src;
+            var next = params.next || function () {};
+
+            // Confirmation modal
+            var createModal = function () {
+                var title, msg, tag;
+                if (this.isExistingRequest_downgrade() || this.isExistingRequest_subscription_changes()) {
+                    tag = "plan_downgrade";
+                    title = "<%= escape_javascript(t('accounts.show.account_cancellation')) %>";
+                    msg = "<%= escape_javascript(t('accounts.show.downgrade_req_already_exists_conflict2', link: @linkUrl)).html_safe %>";
+                } else if (this.isExistingRequest_cancellation()) {
+                    tag = "acc_cancellation";
+                    title = "<%= escape_javascript(t('accounts.show.plan_downgrade')) %>";
+                    msg = "<%= escape_javascript(t('accounts.show.downgrade_req_already_exists_conflict1', link: '/account')).html_safe %>";
+                }
+                var cancelAndProceed = function () {
+                    this.cancelExistingDowngradeRequest(tag).then(next); // jqXHR Promise
+                };
+                ItilUtil.createConfirmModal({
+                    <%# TODO [CLEANUP_CLASSIC_UI]: Remove width %>
+                    width: "550px",
+                    title: title,
+                    classes: "itil_new_dialog modal-medium",
+                    submit_label: I18n.t("js_translations.downgrade_policy.proceed_with_edit"),
+                    content: msg,
+                    confirmCallback: cancelAndProceed.bind(this)
+                });
+            };
+
+            if (this.canDowngradeNow) {
+                next();
+            } else {
+                var downgradeTypeConflict = (source === "acc_cancellation" && (this.isExistingRequest_downgrade() || this.isExistingRequest_subscription_changes()))
+                                              || (source === "plan_downgrade" && this.isExistingRequest_cancellation());
+                downgradeTypeConflict ? createModal.call(this) : next();
+            }
+        };
+
+        var typeChecker = function(type){
+            this["isExistingRequest_" + type] = function(){
+                return this.existingDowngradeRequest["request_type"] === type;
+            };
+        };
+        window.downgradeUtils.types.forEach(typeChecker.bind(window.downgradeUtils));
+
+        $(document).ready(function($) {
+
+            // Creates a confirmation modal when cancelling an existing downgrade request
+            var triggerCancelConfirmation = function(e){
+                var $this = $(this);
+                var $cancellingReqTile = $this.closest(".cancel-parent");
+                var type = $this.data("type");
+                var msg = "<%= t("accounts.show.cancel_acc_cancellation_req_confirmation") %>";
+                ItilUtil.createConfirmModal({
+                    title: "<%= t("accounts.show.confirmation_title") %>",
+                    classes: "itil_new_dialog modal-medium",
+                    content: "<p>" + msg + "</p>",
+                    confirmCallback: function(){
+                        $this.val($this.data("progress-text")).addClass("disabled");
+                        var onSuccess = function(){
+                            $this.val($this.data("completion-text"));
+                            $cancellingReqTile.fadeOut("slow", function(){ $cancellingReqTile.addClass("hide"); });
+                            window.downgradeUtils.existingDowngradeRequest = {};
+                            window.downgradeUtils.existingDowngradeReqCreatedDate = undefined;
+                        };
+                        var onFailure = function() { $this.val($this.data("init-text")).removeClass("disabled"); };
+                        window.downgradeUtils.cancelExistingDowngradeRequest(type, true) // jqXHR Promise
+                          .then(onSuccess)
+                          .catch(onFailure);
+                    }
+                });
+            };
+
+            // "Cancel Request" button click handler
+            $(document)
+              .off("click", "#cancel-request")
+              .on("click", "#cancel-request", triggerCancelConfirmation);
+
+        });
+
+    }(window.jQuery);
+</script>

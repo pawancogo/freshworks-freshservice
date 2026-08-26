@@ -1,0 +1,193 @@
+<%# 
+    example on how to use the d42 render component partial in legacy pages
+    <%= render partial: "vue/d42_component", locals: { componentName: 'd42-component', auto_render: false | true, domElementSelector: 'html-id', props: { hello: "world" } } %\>
+%>
+
+<div class="render-component d42-vue-app">
+    <div id="<%= domElementSelector %>"></div>
+</div>
+
+<script type="text/javascript">
+
+    function D42ComponentManager() {
+        if (D42ComponentManager.instance) {
+            return D42ComponentManager.instance;
+        }
+
+        // Private properties
+        this._instances = {};
+        this._messagePorts = {};
+        this._isPjaxListenerAdded = false;
+        this._isInitialized = false;
+
+        this._loadMessageChannel = jQuery.proxy(this._loadMessageChannel, this);
+        this._handlePjaxTransition = jQuery.proxy(this._handlePjaxTransition, this);
+
+        // Initialize the manager
+        this._initialize();
+
+        // Set singleton instance
+        D42ComponentManager.instance = this;
+    }
+
+    D42ComponentManager.prototype._initialize = function() {
+        if (this._isInitialized) return;
+        
+        this._addPjaxListener();
+        this._isInitialized = true;
+        console.log('D42ComponentManager initialized');
+    };
+
+    D42ComponentManager.prototype._addPjaxListener = function() {
+        if (this._isPjaxListenerAdded) return;
+        
+        window.addEventListener('JQuery-pjax-transition-start', this._handlePjaxTransition);
+        this._isPjaxListenerAdded = true;
+    };
+
+    D42ComponentManager.prototype._handlePjaxTransition = function(event) {
+        console.log('PJAX transition detected, unmounting all instances');
+        this.unmountAll();
+    };
+
+    D42ComponentManager.prototype._loadMessageChannel = function(event) {
+        var selector = event?.data?.domElementSelectorId;
+        
+        if (event?.data?.type === 'fs-vue-mfe-init' && selector && this._instances[selector]) {
+            console.log('Message received from fs-vue-mfe-init', event.data);
+
+            this._messagePorts[selector] = event.ports[0];
+            this._messagePorts[selector].onmessage = function(event) {
+                window.dispatchEvent(new CustomEvent('fs-vue-mfe-message', { 
+                    detail: { eventData: event.data, selector: selector },  
+                }));
+            };
+
+            // Remove the event listener as the message channel is established
+            window.removeEventListener('message', this._loadMessageChannel);
+        }
+    };
+
+    D42ComponentManager.prototype._unmountInstance = function(selector) {
+        if (this._messagePorts[selector] && this._messagePorts[selector].postMessage) {
+            this._messagePorts[selector].postMessage({ action: 'unmount' });
+            if (this._instances[selector]) {
+                this._instances[selector].isMounted = false;
+            }
+            delete this._messagePorts[selector];
+        }
+    };
+
+    D42ComponentManager.prototype._renderInstance = async function(selector, componentName, props, remoteEntryUrl) {
+        // prevent already mounted instance.
+        if (this._instances[selector] && this._instances[selector].isMounted) {
+            console.log('D42 component is already mounted for selector:', selector);
+            return false;
+        }
+
+        try {
+            if (!componentName || !selector) {
+                throw new Error('Component name and selector are required');
+            }
+
+            // Initialize instance
+            this._instances[selector] = {
+                componentName: componentName,
+                isMounted: false,
+                props: props,
+                createdAt: new Date()
+            };
+
+            window.addEventListener('message', this._loadMessageChannel);
+
+            const { init, get } = await import(remoteEntryUrl);
+            const initApp = await init();
+            const loadApp = await get('./d42RemoteComponent');
+            const app = await loadApp();
+            
+            await app.default({ 
+                componentName: componentName, 
+                domElementSelectorId: selector, 
+                props: props 
+            });
+
+            this._instances[selector].isMounted = true;
+            console.log(`Successfully loaded d42 component: ${componentName} for selector: ${selector}`);
+            return true;
+
+        } catch (error) {
+            console.error(`Error loading d42 component: ${componentName} for selector: ${selector}`, error);
+            // Clean up failed instance
+            delete this._instances[selector];
+            throw error;
+        }
+    };
+
+    D42ComponentManager.prototype.render = function(selector, componentName, props, remoteEntryUrl) {
+        return this._renderInstance(selector, componentName, props, remoteEntryUrl);
+    };
+
+    D42ComponentManager.prototype.unmount = function(selector) {
+        if (this._instances[selector]) {
+            this._unmountInstance(selector);
+            delete this._instances[selector];
+            console.log(`Unmounted D42 component for selector: ${selector}`);
+            return true;
+        }
+        return false;
+    };
+
+    D42ComponentManager.prototype.isMounted = function(selector) {
+        return this._instances[selector] ? this._instances[selector].isMounted : false;
+    };
+
+    D42ComponentManager.prototype.unmountAll = function() {
+        var instanceCount = Object.keys(this._instances).length;
+        Object.keys(this._instances).forEach(jQuery.proxy(function(selector) {
+            this._unmountInstance(selector);
+            delete this._instances[selector];
+        }, this));
+        console.log(`Unmounted ${instanceCount} D42 component instances`);
+    };
+
+    D42ComponentManager.prototype.getInstance = function(selector) {
+        return this._instances[selector] || null;
+    };
+
+    // Static method to get singleton instance
+    D42ComponentManager.getInstance = function() {
+        if (!D42ComponentManager.instance) {
+            D42ComponentManager.instance = new D42ComponentManager();
+        }
+        return D42ComponentManager.instance;
+    };
+
+    // Create unique control object for this specific instance
+    var instanceId = '<%= domElementSelector %>';
+    if (!window.d42ComponentControls) {
+        window.d42ComponentControls = {};
+    }
+
+    // Expose instance-specific control functions using unique identifier
+    window.d42ComponentControls[instanceId] = {
+        render: function(newProps) {
+            var props = JSON.parse("<%= escape_javascript(props.to_json.html_safe) %>");
+            if (newProps) {
+                props = Object.assign(props, newProps);
+            }
+            return D42ComponentManager.getInstance().render('#<%= domElementSelector %>', '<%= componentName %>', props, '<%= $d42_url %>');
+        },
+        unmount: function() {
+            return D42ComponentManager.getInstance().unmount('#<%= domElementSelector %>');
+        },
+        isMounted: function() {
+            return D42ComponentManager.getInstance().isMounted('#<%= domElementSelector %>');
+        }
+    };
+
+
+    // Auto-render if enabled (default behavior)
+    if (<%= defined?(auto_render) ? auto_render : true %>) {
+        D42ComponentManager.getInstance().render('#<%= domElementSelector %>', '<%= componentName %>', JSON.parse("<%= escape_javascript(props.to_json.html_safe) %>"), '<%= $d42_url %>');
+    }
+</script>

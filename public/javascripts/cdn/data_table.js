@@ -1,0 +1,1 @@
+//=require frameworks/plugins/jquery.dataTables.min.js

@@ -1,0 +1,74 @@
+<div id="approvals-list">
+  <div id="ticket-toolbar">
+    <div class="dropdown" id="ticket-filters">  
+      <a href="javascript:void(0)" class="list-lead dropdown-toggle" data-toggle="dropdown">
+        <%= t("helpdesk.tickets.views.my_#{@current_filter}_approvals") %>
+        <i class="caret"></i>
+      </a>
+      <%= approval_list_filter %>
+    </div>
+  </div>
+  <div id="ticket-list">
+    <% from_approvals_ms = Account.current.approvals_writes_to_service? %>
+    <% unless @approvals.blank? %>
+      <div class="c-list">
+        <% @approvals.each do |approval| %>
+          <% approvable = approval.approvable %>
+          <% next if approvable.blank? %>
+          <% unless approvable.is_a?(ApprovalModuleMapping) %>
+            <% display_no = "#"+approvable.human_display_id %>
+          <% end %>
+
+          <% if approvable.is_a?(ApprovalModuleMapping) && !@is_oa_without_day_pass %>
+            <% approval_url = from_approvals_ms ? approval.auth_url(@host, @protocol) : approval.auth_url(true, @host, @protocol) %>
+          <% elsif from_approvals_ms %>
+            <% approval_url = approval.public_url(@host, @protocol) %>
+          <% else %>
+            <% approval_url = approval.public_url(!approval.delegatee_id.nil? && approval.delegatee_id == current_user&.id, @host, @protocol) %>
+          <% end %>
+          
+          <%if approvable.is_a?(Helpdesk::Ticket) %>
+            <% source_class = "status-source sources-detailed-"+TicketConstants.source_token(approvable.source).to_s %>
+            <% source_title = t("ticket.reported_from_source", source: approvable.source_name.to_s.downcase) %>
+            <% description_title = approvable.chat? ? "" : ((approvable.description!="Not given.")? truncate(approvable.description, 350) : "") %>
+          <%elsif approvable.is_a?(Pom::PurchaseOrder) %>        
+            <% source_class = "status-source sources-detailed-portal" %>
+            <% source_title = t("ticket.reported_from_source", source: 'portal') %>
+            <% display_no = approvable.po_number %>
+            <% description_title = "" %>
+          <% else %>
+            <% source_class = "status-source sources-detailed-portal" %>
+            <% source_title = t("ticket.reported_from_source", source: 'portal') %>
+            <% description_title = ((!approvable.is_a?(ApprovalModuleMapping) && approvable.description!="Not given.")? truncate(approvable.description, 350) : "") %>
+          <% end %>
+
+          <div class="c-row c-ticket-row">
+            <span class="<%= source_class %>" title="<%= source_title %>"> </span>
+            <div class="ticket-brief">
+              <div class="ellipsis">
+                <% if approvable.is_a?(ApprovalModuleMapping) %>
+                  <%= link_to((h(approvable.subject)).html_safe, approval_url, class: "c-link", target: "_blank", rel: "noopener noreferrer") %>
+                <% else %>
+                  <%= link_to((h(approvable.subject) + content_tag(:span, " #{display_no}", class: "ticket_id")).html_safe, approval_url, title: description_title, class: "c-link", target: "_blank") %>
+                <% end %>
+              </div>
+              <div class="help-text">
+                <% if Itil::Approval::APPROVAL_KEYS_BY_TOKEN.values_at(:approved, :rejected).include?(approval.approval_status) %>
+                  <% responded_time = (approval.remark.is_a?(Array) && approval.remark&.last&.third) ? Time.zone.at(approval.remark.last[2]): approval.updated_at %>
+                  <%= t("itil.approvals.#{Itil::Approval::APPROVAL_TOKEN_BY_KEY[approval.approval_status]}_on") %> <%= formated_date(responded_time) %>
+                <% else %>
+                <%= t('itil.approvals.approval_request_sent_on') %> <%= formated_date(approval.updated_at) %>
+                <% end %>
+              </div>
+            </div>
+          </div>
+        <% end %>
+      </div>
+
+      <%= will_paginate @approvals, params: { controller: "support/approvals", action: "pending", approval_filter: @current_filter.to_s }, renderer:  BootstrapPaginationRenderer %>
+
+    <% else %>
+      <%= content_tag :div, t("wf.messages.ticket.no_#{@current_filter}_approvals"), class: "lead"  %>
+    <% end %>
+  </div>
+</div>

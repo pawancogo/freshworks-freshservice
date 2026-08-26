@@ -1,0 +1,198 @@
+<form id="new_itil_vendor">
+  <div id="errorExplanation" class="errorExplanation hide"> </div>
+  <ul class="ui-form">
+    <% module_name = "itil_vendor" %>
+    <% from_admin_page = @selected_tab === :admin %>
+    <% from_association = Itil::VendorsHelper::ASSOC_VENDOR.include?(@selected_tab) %>
+    <% vendor_blueprint_fields.each do |field| %>
+      <%
+        field_name  = get_field_name field, module_name
+        field_id    = get_field_id field, module_name
+        field_label = field[:label].html_safe
+        is_required = field[:required]
+        dom_type    = field[:dom_type]
+        input_class = is_required ? "required ignore_on_hidden" : field_name
+        input_class = "#{input_class} #{dom_type} #{dom_type.eql?("big_number") ? "number" : ""}"
+        field_value = @action.eql?(:edit) ? field_values(field[:name], field[:dom_type]) : nil 
+        placeholder = field[:placeholder]
+        date_format = date_picker
+        field_name = field_name.html_safe
+      %>
+      <li class="field <%= dom_type %>">
+        <!-- Render the label with or without star.. -->
+        <%= label_tag field_name, is_required ? required_star(field_label) : field_label %>
+        <!-- Render the appropriate ui field type here -->
+        <% case dom_type %>
+        <% when "paragraph"%>
+          <%= text_area_tag field_name, field_value, rows: 5, class: input_class, id: field_id, value: field_value, placeholder: placeholder%>
+        <% when "dropdown_blank"%>
+          <%= select_tag(field_name, options_for_select(field[:choices_hash].invert, field_value), class: "#{input_class} select2 vendor_dropdown", include_blank: '...' )%>
+        <% when "date"%>
+          <%= content_tag(:div, text_field_tag(field_name, field_value, id: field_id, class: "datepair datepicker_popover #{input_class}", "data-date-format" => date_format, placeholder: placeholder_format), class: "date_time_box") %>
+        <% when "checkbox"%>
+          <div>
+            <% if is_required %>
+              <%= check_box_tag field_name, 1, field_value, class: input_class %>
+            <% else %>
+              <%= hidden_field_tag field_name, 0, id: field_id, class: input_class %>
+              <%= check_box_tag field_name, 1, field_value, class: input_class %>
+            <% end %>
+          </div>
+        <% when "url" %>
+          <%= url_field_tag field_name, nil, class: input_class, id: field_id, value: field_value,placeholder: placeholder %>
+        <% else %>
+          <%= text_field_tag field_name, nil, class: input_class, minlength: "2", maxlength: "255", id: field_id, value: field_value,placeholder: placeholder %>
+        <% end %>
+      </li>
+    <% end %>
+    <%= hidden_field_tag "from_list", !from_association %>
+    <% if @selected_tab.eql?(:inventory) %>
+      <li class="row-fluid product_type_form clearfix mb20">
+        <h3 id="product_name_title"></h3>
+      </li>
+      <li class="field">
+        <input type="hidden" name="itil_vendor[product_vendor][product_id]" id="itil_vendor_product_vendor_product_id">
+        <%= label_tag "itil_vendor[product_vendor][price]", required_star(t('itil.product_vendors.price').concat(" (#{@currency_symbol})")) %>
+        <%= text_field_tag "itil_vendor[product_vendor][price]", nil, id: "itil_vendor_product_vendor_price", class: "required text ignore_on_hidden" %>
+      </li>
+      <li class="field">
+        <%= label_tag "itil_vendor[product_vendor][warranty]", t('itil.product_vendors.warranty'), :class => "light-color" %>
+        <%= select_tag("itil_vendor[product_vendor][warranty_years]", options_for_select(1..10), class: "waranty-period select2 vendor_dropdown", include_blank: '...' )%>
+        <%= select_tag("itil_vendor[product_vendor][warranty_months]", options_for_select(1..11), class: "waranty-period select2 vendor_dropdown", include_blank: '...' )%>
+      </li>
+    <% end %>
+  </ul>
+  <input type="hidden" name="itil_vendor[update_from]" id="itil_vendor_update_from">
+</form>
+
+<script>
+    jQuery(document).ready(function () {
+      var vendorSelectorType = '<%= Account.current.itam_vendor_component? ? 'input.vendor' : 'select.vendor' %>'
+      // Variables
+      var fromAssociation = "<%= from_association %>";
+      var fromAdminPage = "<%= from_admin_page %>";
+
+      function initUserAutocomplete() {
+        jQuery('#itil_vendor_contact_name').attr('maxlength','511').autocomplete({
+              source: function(request, response) {
+                  jQuery.ajax({
+                      url: "/search/autocomplete/itil_requesters",
+                      data: {
+                          q: request.term
+                      },
+                      success: function(data) {
+                          response(jQuery.map(data.results,
+                              function(item) {
+                                  return {
+                                      value: item.name,
+                                      id: item.id,
+                                      email: item.email,
+                                      phone: item.phone,
+                                      mobile: item.mobile
+                                  }
+                              }));
+                      }
+                  });
+              },
+              select: function(event, ui) {
+                  jQuery('#itil_vendor_contact_name').val(ui.item.value);
+                  jQuery("#itil_vendor_email").val(ui.item.email);
+                  jQuery("#itil_vendor_phone").val(ui.item.phone);
+                  jQuery("#itil_vendor_mobile").val(ui.item.mobile);
+              },
+              open: function() {
+                  jQuery(this).removeClass('ui-corner-all');
+              }
+          }).data("autocomplete")
+              ._renderItem = function(ul, item) {
+              return jQuery("<li></li>")
+                  .data("item.autocomplete", item)
+                  .append("<a>" + item.value + "&lt;" + (item.email || item.phone) + "&gt;</a>")
+                  .appendTo(ul);
+          }
+      }
+      
+      jQuery("#product_name_title").text('<%= t('cmdb.contract.product') %>'+ ' :'+ ( jQuery('select.new_product').select2("data") ? jQuery('select.new_product').select2("data").text : ''));
+
+      // Events 
+      jQuery('#add_vendor').on('shown.bs.modal', initUserAutocomplete);
+      jQuery('#new-vendor').on('loaded.bs.modal', initUserAutocomplete);
+
+      jQuery('#itil_vendor_contact_name').bind("keydown", function(ev) {}).trigger("keydown");
+
+      jQuery(document).off('submit', '#new_itil_vendor').on('submit', '#new_itil_vendor', function(e) {
+          e.preventDefault();
+          if (!jQuery(this).valid()) {
+              return false;
+          }
+          jQuery('#new-vendor-submit').addClass('disabled');
+          var dialog_id = "<%= from_association ? 'add_vendor' : 'new-vendor' %>";
+          var isUpdate = <%= (@item && !@item&.new_record? && !from_association) || false %>;
+
+          var url, method, reference, message;
+          if(isUpdate) {
+              url =  "/itil/vendors/<%=@item&.id%>", method = "PUT", message = "update_msg";
+          } else {
+              url = "<%= itil_vendors_path %>", method = "POST", message = "create_msg";
+          }
+
+          if(fromAssociation == 'true') {
+              var p_id = jQuery("select.new_product").val();
+              jQuery("#itil_vendor_product_vendor_product_id").val(p_id);
+          }
+          
+          jQuery("#itil_vendor_update_from").val("<%= params[:from]%>");
+          if(<%= params[:from].eql?("detail") %>) {
+            reference = jQuery(".vendor-details-div");
+          } else {
+            reference = jQuery(".vendor-list");
+          }
+          let isUpdateFromAdminPage = fromAdminPage && isUpdate;
+          jQuery.ajax({
+              type     : method,
+              url      : url,
+              data     : jQuery('#new_itil_vendor').serialize(),
+              
+              success  : function(resp) {
+                          if(isUpdateFromAdminPage) {
+                            jQuery('.modal#'+dialog_id).modal("hide");
+                          }
+                          if(fromAssociation == 'true') {
+                              if (vendorSelectorType === 'input.vendor') {
+                                jQuery(vendorSelectorType).select2('data',{ id: resp.item.vendor.id, value: resp.item.vendor.name });
+                              } else {
+                                jQuery(vendorSelectorType).append("<option value='" + resp.item.vendor.id + "'>" + resp.item.vendor.name + "</option>");
+                                jQuery(vendorSelectorType).select2('val', resp.item.vendor.id);
+                              }
+                          } else {
+                              reference.html(resp);
+                              var updatedVendorEle = jQuery('#vendor_id');
+                              if(updatedVendorEle.length){
+                                jQuery('.itil_vendor_wrapper #sticky_header .vendor_header .title, .vendor_header span').text(updatedVendorEle.data('vendorName'));
+                              }
+                          }
+                          if(!isUpdateFromAdminPage) {
+                            jQuery('.modal#'+dialog_id).modal("hide");
+                          }
+                          toastr.success( I18n.t("js_translations.vendors."+message));
+                          jQuery('#new-vendor-submit').removeClass('disabled');
+                        }, 
+              error: function(error) {
+                        var errorText = JSON.parse(error.responseText).error;
+                        if (errorText === "name_uniq_error" ) {
+                            var element = jQuery('#itil_vendor_name');
+                            element.after('<label id="itil_vendor_name-error" class="error" for="itil_vendor_name">' +
+                                I18n.t("js_translations.vendors.name_error")+'</label>');
+                            element.addClass("error");
+                        } else {
+                            toastr.error(I18n.t("js_translations.vendors.error"));
+                            jQuery('.modal#new-vendor').modal("hide");
+                            reference.html(resp);
+                        }
+                        jQuery('#new-vendor-submit').removeClass('disabled');
+                      }
+            });
+        });
+
+      });
+</script>

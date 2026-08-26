@@ -1,0 +1,95 @@
+
+<div id="due-by-element-parent">
+	<%= render partial: 'itil/shared/workspace_summary' %>
+	<div class="item-summery">
+		<span class="ticket-label" data-ellipsis="true"><%= sanitize(Helpdesk::TicketField.customised_labels_for_default_fields[:status]) %></span> 
+		<span data-ellipsis="true" class= "item-summary-pane"><%= h(ticket.status_name.html_safe) %></span>
+	</div>
+	<div class="item-summery">
+		<span class="ticket-label" data-ellipsis="true"><%= sanitize(Helpdesk::TicketField.customised_labels_for_default_fields[:priority])%></span>
+		<span data-ellipsis="true" class= "item-summary-pane">
+		    <i class="priority_block <%= TicketConstants::PRIORITY_NAMES_BY_KEY[ticket.priority] %>"></i> <%= h(sanitize(ticket.priority_name)) %></span>
+	</div>
+	<% if ticket.service_request? %>
+	  <div class="item-summery">
+	  	<span class="ticket-label" title="Approval"><%= t('ticket.approval').html_safe %></span>
+
+		<%= approval_status(ticket)%>
+		<% if ticket.active? && !is_assumed_user? %>
+			<div id="approval_container">
+		 	<% @approval = ticket.approvals.where(:member_id => current_user.id, :level_id => ticket.approval_level).first %>
+				<%= render :partial => "itil/shared/approval_status", :locals =>{:item => ticket} if !@approval.blank? && !ticket.spam %>
+			</div>
+		<% end %>
+	  </div>
+	<%end%>
+	<% tooltip_title = t( ticket.closed? ? 'ticket.closed_at' : ticket.resolved? ? 'ticket.resolved_at' : 'filter_options.due_by' ) %>
+	<div class="item-summery">
+		<span id="edit-dueby-time-parent" title="<%=tooltip_title%>" >
+				<% unless (ticket.onhold_and_closed? or ticket.ticket_status.deleted?)%>
+					<%= render :partial => "/helpdesk/tickets/show/due_by", :formats => [:html], :object => ticket.due_by %>
+				<% else %>
+					<span class="ticket-label" title="<%=tooltip_title%>"><%= t('project.due_by').html_safe %></span>
+					<% changed_time = ticket.ticket_states.send(status_changed_time_value_hash(ticket)[:method]) %>
+					<%if changed_time%>
+						<%= t('since').html_safe %> <abbr data-livestamp="<%= changed_time.to_i %>"><%= distance_of_time_in_words(Time.now() , changed_time) %></abbr>
+						<br />from <%= formated_date(changed_time)%>
+					<%else%>
+						---
+					<% end %>
+					
+				<% end %>
+		</span>
+	</div>
+		<% alert_state = alert_notifications_status %>
+		<div class="item-summery aws_resume_message <%= (alert_state == 1 || alert_state.nil?)? 'hide' : '' %>">
+			<span class="ficon-bell-2 "><%= t('helpdesk.tickets.show.aws_display_msg') %>
+			 <a href="javascript:void(0)" id="aws_resume_btn" onclick="aws_resume_alerts()"><%= t('helpdesk.tickets.show.aws_resume') %> </a> </span>
+		</div>
+		<%= show_resolution_hrs(ticket) %>
+
+    <% if privilege?(:csat_response_view) %>
+      <%if @survey_result.present? && @survey_result.survey.present? %>
+        <div class="item-summery">
+            <% if @survey_result.survey.migrated_survey? %>
+              <% emotion = SurveyHelper.render_survey_code(@survey_result.survey&.options_count)[@survey_result.rating] %>
+              <span class="ticket-label " title="<%=I18n.t('ticket.feedback')%>"><%=I18n.t('ticket.feedback')%> </span>
+            <% else %>
+              <span class="ticket-label " title="<%=I18n.t('ticket.survey')%>"><%=I18n.t('ticket.survey')%> </span>
+            <% end %>
+
+            <% survey_json = SurveyBlueprint.render_as_json(@survey_result.survey, view: :private_v4_show_view) %>
+            <%= javascript_tag do %>
+					  	var surveyEnhancedData = <%= raw json_escape(survey_json.to_json&.html_safe) %>;
+				  	<% end %>
+        	<%= render :partial => "helpdesk/tickets/show/csat_response", locals: {emotion: emotion, result: @survey_result, feedback_display: false} %>
+        </div>
+      <% end %>
+    <% end %>
+
+
+		<% if can_show_associations? && show_tkt_associtaions_tab?(ticket) %>
+			<div class="association-link-wrapper">
+				<a href="javascript:void(0)" id="view-tkt-associations-link"><%= t('itil.ticket.view_associations').html_safe %></a>
+			</div>
+		<% end %>
+</div>
+
+<%= javascript_tag do %>
+	jQuery('.ticket_details .status_info').html("<%= escape_javascript(render :partial => '/helpdesk/tickets/show/sticky_status', :formats => [:html]) %>");
+	<% unless privilege?(:edit_ticket_properties,@ticket) %>
+		jQuery('#custom_ticket_form').find(':input').attr('disabled', 'disabled');
+		jQuery('.clear_date_time.active').removeClass('active');
+		jQuery('.button-container').addClass('hide');
+	<% end %>
+<% end %>
+
+<script type="text/javascript">
+	jQuery(document).ready(function($){ 
+		jQuery("#view-tkt-associations-link").on("click", function() {
+			// jQuery('#ticket_tabs .tabs li a[href="#associations"]').tab('show');
+			jQuery('#ticket_tabs .tabs li a[href="#associations"]').trigger('click');
+		});
+	});
+	ItilUtil.handleEllipsis('#due-by-element-parent');
+</script>

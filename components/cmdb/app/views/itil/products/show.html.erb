@@ -1,0 +1,346 @@
+<% content_for :sidebar do %>
+  <%= render :partial => "helpnote" %>
+<% end %>
+ <% content_for :layoutType do %>product-details tree_struct<% end %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :page_title => @item.name , :back_text => t('itil.product.index'), :show_button => false, :no_sticky_header => true) %>
+<% end %>
+
+<div id="sticky_header" class="single problem-details ticket_details tkt-details-sticky" rel="sticky" data-scroll-top = "true" data-collapsed="true" data-sticky-bottom="true">
+    <div class="sticky_right">
+    <div class="ticket-actions">  
+      <ul class="pull-right">
+          <li class="ticket-btns">
+              <%= link_to(t('itil.product.edit'), edit_itil_product_path(@item), :class => "btn", :id => "edit_itil_product") %>
+          </li>
+          <li class="ticket-btns">
+              <%= link_to(t('ticket.delete_btn'), itil_product_path(@item), method: :delete, data: { confirm: t('itil.product.confirm_delete') }, class: "btn") %>
+          </li>
+      </ul>
+    </div>
+    <div class="clear"></div>
+  </div>
+  <%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => @item.name, :show_button => false, :no_sticky_header => true) %>
+</div>
+
+<div class='alert alert-error error-flash hide'>
+</div>
+
+<div id="cmdb_tabs_item">
+    <div id="change_tabs" class="cmdb_tabs">
+      <ul class="tabs ui-tabs-vertical ui-helper-clearfix" data-tabs="tabs" id="product_catalog_tabs">
+        <li class="active ui-corner-left">
+          <%= link_to t("cmdb.contract.overview"), "#overview", "data-remote-load" => "", :id => "OverviewTab", 
+          :class => "icon-cord" %>
+        </li>
+        <li>
+          <%= link_to t('itil.vendor.title'), "#list_vendors", "data-remote-load" => "#{vendors_itil_product_path(@item)}", :id => "list_vendorsTab", :class => "ficon-vendor" %>
+        </li>
+        <li>
+          <%= link_to @item.is_software? ? t("itil.product.assets_software") : t("itil.product.assets"), "#list_assets", "data-remote-load" => "#{assets_itil_product_path(@item)}", :id => "list_assetsTab", :class => "icon-cube" %>
+        </li>
+      </ul>
+      <div class="tab-content cmdb_tabs_content hide">
+        <div id="overview" class="active">
+            <div class="parent_data" id="field_data">
+                <h2><%=t("itil.product.overview")%></h2>
+                <table class="config_items">
+                   <tbody>
+                      <tr>
+                        <td class="light-color"><%= I18n.t(ci_type_to_asset_type("itil.product_type.ci")) %>: </td>
+                        <td><%= current_account.ci_types.find_from_cache({id: @item.ci_type_id}).label %></td>
+                        <td class="light-color"><%= I18n.t("itil.product.product_list.manufacturer") %>: </td>
+                        <td><%= @item.manufacturer %></td>
+                      </tr>
+                      <tr>
+                        <td class="light-color"><%= I18n.t("itil.product.product_list.status") %>: </td>
+                        <td><%= Itil::Product::STATUS_NAMES_BY_KEY[@item.status] %></td>
+                        <td class="light-color"><%= I18n.t("itil.product.acq_mode") %>: </td>
+                        <td><%= Itil::Product::MODE_NAMES_BY_KEY[@item.acq_mode] %></td>
+                      </tr>
+                      <% if current_account.features_included?(:finance) %>
+                      <tr>
+                        <td class="light-color"><%= I18n.t("itil.product.depreciation") %>: </td>
+                        <td><%= @item.depreciation.name if @item.depreciation %></td>
+                        <td class="light-color"></td>
+                        <td></td>
+                      </tr>
+                      <% end %>
+                  </tbody>
+                </table>
+
+            </div>
+        </div>
+        <div id="list_vendors">
+              <div class="loading-box"></div>
+        </div>
+        <div id="list_contracts">
+            <div class="loading-box"></div>
+        </div>
+        <div id="list_assets">
+             <div class="loading-box"></div>
+        </div>
+      </div>
+    </div>
+</div>
+
+<%= javascript_tag do %>
+  var productId = <%= @item.id %>;
+
+jQuery("#list_vendors").on('click',
+  "#saved_product_types.itil_product_vendors_list .delete_btn, #saved_product_types.itil_product_vendors_list .edit_btn",
+  function() {
+    jQuery("#asset_link_bottom").data("freshdialog", null); 
+  });
+
+  var loaded = false;
+  var form;
+
+  function if_error(request, val, btn_id){
+  try{
+    var text = JSON.parse(request.responseText).errors[0][0];
+    var obj = JSON.parse(request.responseText).errors[0][1];
+    if(obj){
+      setTimeout(function() {
+        jQuery('#'+btn_id).val(val).removeClass('disabled')
+        jQuery('.alert-error').fadeOut().addClass('hide');
+      }, 2000);
+      jQuery('#'+btn_id).val('Error');
+      jQuery('body').find('.alert-error').html('');
+      jQuery('body').find('.alert-error').append(text + ' ' + obj).removeClass('hide').fadeIn();
+    }
+  }
+  catch(e){ }
+  }
+
+jQuery(document).on('click', "#itil_product_vendor_submit, #itil_product_vendor_edit_submit", function(e){
+   form = jQuery(this).closest('form');
+   if(!form.valid()){
+    return false;
+    e.preventDefault();
+   }
+   else{
+    var formId = form.attr('id');
+    if( formId && formId.match(/add_vendor_form|add_asset_form/) ) {
+      jQuery(this).val('<%= t("general.saving") %>').addClass('disabled');
+      jQuery("#asset_link_bottom").data("freshdialog", null);
+    } else {
+      jQuery(this).val('<%= t("general.updating") %>').addClass('disabled');
+    }
+   }
+  });
+
+  // Handlers for Data-Modal controls.
+
+jQuery(document).on('click', "#add-asset-submit", function(e){
+    form = jQuery("#add_asset_form");
+    if(!form.valid()){
+      e.preventDefault();
+      jQuery("div:hidden").prev("h3.field_header.ci_type").click();
+      return false;
+    }
+    else{
+      jQuery(this).html('<%= t("general.saving") %>').addClass('disabled');
+    }
+  });
+
+jQuery(document).on('click', "#add-asset-cancel", function(e){
+    form = jQuery("#add_asset_form");
+    form[0].reset();
+    jQuery('#add_asset_form select').select2('val','');
+    jQuery('.level_2 , .level_3').hide();
+    jQuery("div:hidden").prev("h3.field_header.ci_type").click();
+  });
+
+  // Assets Listing control script!
+
+jQuery(document).on('click', "#assets_filter_menu .filter_item", function(){
+    jQuery("#assets_filter_menu").parent().click();
+    filterAssets(this.id);
+    return false;
+  });
+
+  // Clear autocomplete vendor field value in add new vendor form
+  jQuery(document).on('hidden', '#add-vendor', function() {
+    if ('<%= Account.current.itam_vendor_component? %>' === 'true') {
+      jQuery('#itil_product_vendor_vendor_id').select2('data', null);
+    }
+  });
+
+jQuery("#list_assets").on('click', ".product_assets_list #delete_btn", ajaxifyDelete);
+jQuery("#list_assets").on('click', ".product_assets_list #restore_btn", ajaxifyRestore);
+jQuery("#list_assets").on('click', ".product_assets_list #delete_forever_btn", ajaxifyDeleteForever);
+
+  function showProcessing() {
+    assets_list.addClass("disabled");
+    jQuery('#associated_assets_processing').css('visibility', 'visible');
+  }
+
+  function hideProcessing() {
+    assets_list.removeClass("disabled");
+    jQuery('#associated_assets_processing').css('visibility', 'hidden');
+  }
+
+  function filterAssets(filter) {
+    jQuery.ajax({
+      url: "/itil/products/"+productId+"/paginate",
+      type: "get",
+      data: {
+        "page" : 1,
+        "filter_name" : filter
+      },
+      beforeSend: function() {
+        showProcessing();
+      },
+      success: function(updatedAssets) {
+        hideProcessing();
+        assets_list.html(updatedAssets);
+        jQuery("#"+filter).addClass("selected");
+      },
+      error: function(e) {
+        alert("<%= t('itil.product.asset_action.filter.error') %>");
+        hideProcessing();
+      }
+    });
+  }
+
+
+
+
+  function pageToLoad() {
+    if(jQuery(".chkbox:checked").length == jQuery(".chkbox").length) {
+      if(nextPage)    { return currentPage; }
+      else if (prevPage)  { return prevPage; }
+      else        { return 1; }
+    }
+    else {
+      return currentPage;
+    }
+  }
+
+  function ajaxifyDelete() {
+    var itemsToDelete = checkedItems();
+
+    if(confirm('<%= I18n.t(ci_type_to_asset_type("cmdb.items.delete_confirm_msg"))%>')) {
+      jQuery.ajax({
+        url: '/cmdb/items/multiple',
+        data: {
+                '_method' : 'delete',
+                ids : itemsToDelete
+        },
+        type: "POST",
+        datatype: "JSON",
+        beforeSend: function() {
+          showProcessing();
+        },
+        success: function(result){
+          reloadAssetsList(itemsToDelete.length+" <%= t(ci_type_to_asset_type('itil.product.asset_action.delete.success')) %>");
+        },
+        error: function(e) {
+          hideProcessing();
+          alert("<%= t('itil.product.asset_action.delete.error') %>");
+        }
+      });
+    }
+  }
+
+  function ajaxifyRestore() {
+    var itemsToRestore = checkedItems();
+
+    jQuery.ajax({
+      url: '/cmdb/items/multiple/restore',
+      data: {
+              '_method' : 'put',
+              ids : itemsToRestore
+      },
+      type: "POST",
+      dataType: "JSON",
+      beforeSend: function() {
+        showProcessing();
+      },
+      success: function(result) {
+        if(result["success"] == true)
+          reloadAssetsList(itemsToRestore.length+" <%= t(ci_type_to_asset_type('itil.product.asset_action.restore.success')) %>");
+        else
+          reloadAssetsList(result["message"]);
+      },
+      error: function(e) {
+        hideProcessing();
+        alert("<%= t('itil.product.asset_action.restore.error') %>");
+      }
+    });
+  }
+
+  function ajaxifyDeleteForever() {
+    var itemsToDeleteForever = checkedItems();
+
+    if(confirm('<%= t(ci_type_to_asset_type('cmdb.items.destroy_ci_confirm_msg')) %>')) {
+      jQuery.ajax({
+        url: '/cmdb/items/multiple/delete_forever',
+        data: {
+                '_method' : 'put',
+                ids : itemsToDeleteForever
+        },
+        type: "POST",
+        dataType: "JSON",
+        beforeSend: function() {
+          showProcessing();
+        },
+        success: function(result) {
+          reloadAssetsList(itemsToDeleteForever.length+" <%= t(ci_type_to_asset_type('itil.product.asset_action.delete_forever.success')) %>");
+        },
+        error: function(e) {
+          hideProcessing();
+          alert("<%= t('itil.product.asset_action.delete_forever.error') %>");
+        }
+      });
+    }
+  }
+
+  function reloadAssetsList(notifyMsg) {
+    var filter = jQuery(".filter_item.selected").attr("id");
+
+    jQuery.ajax({
+      url: "/itil/products/"+productId+"/paginate",
+      type: "get",
+      data: {
+              "page" : pageToLoad(),
+              "filter_name" : filter
+      },
+      success: function(updatedAssets) {
+        hideProcessing();
+        assets_list.html(updatedAssets);
+        if(notifyMsg) notify(notifyMsg);
+      },
+      error: function(e) {
+        hideProcessing();
+        window.location = "/itil/products/"+productId;
+      }
+    });
+  }
+
+  function notify(msg) {
+    toastr.success(msg);
+  }
+
+  function handleVendorLinks(){
+      if(jQuery('#saved_product_types tbody tr').length == 0)
+      {
+          jQuery('.no_data').show();
+          jQuery("#saved_product_types").css('display', 'none');
+          jQuery('#bottom_link').hide();
+      }
+      else{
+          jQuery('.no_data').hide();
+          jQuery('#saved_product_types + #bottom_link').show();
+      }
+  }
+
+  jQuery(document).ready(function(){
+    var whitelisted_val = ["#overview", "#list_vendors", "#list_contracts", "#list_assets"];
+    var hash_val = window.location.hash;
+    if(hash_val && whitelisted_val.indexOf(hash_val) != -1 )
+      jQuery(hash_val+"Tab").trigger('click');
+  });
+
+<%end%>

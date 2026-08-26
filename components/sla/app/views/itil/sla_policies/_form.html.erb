@@ -1,0 +1,339 @@
+<%= javascript_include_tag :"cdn/sla_config#{script_params}", script_attrs %>
+<%= stylesheet_link_tag_with_rtl :'cdn/filter-component' %>
+<%= f.error_messages %>
+<% conditions = @sla_policy.conditions || {} %>
+<% default_category_enabled = current_account.features_included?(:default_category) %>
+<% is_clone = params[:action].eql?"clone" %>
+<% notification = get_email_notification_status %>
+<% fr_notify_banner = !notification['first_response_sla'].nil? && !notification['first_response_sla'] %>
+<% due_by_notify_banner = !notification['resolution_sla'].nil? && !notification['resolution_sla'] %>
+<% email_notify_banner_msg = (fr_notify_banner && due_by_notify_banner) ? 'fr_and_res_email' : fr_notify_banner ? 'first_response_email' : due_by_notify_banner ? 'resolution_email' : '' %>
+
+<script>
+var bhErmEnabled = <%= true %>,
+    current_workspace_id = <%= Workspace.current.try(:display_id) || false %>;
+var is_default = <%= @sla_policy.is_default %>
+  var time = <%= ActiveSupport::JSON.encode(@time && {1 => @time['resolution_1'],
+                    2 => @time['resolution_2'], 3 => @time['resolution_3'],
+                    4 => @time['resolution_4']}).html_safe %> || {};
+</script>
+<%= javascript_include_tag :"cdn/admin/sla_policy.js#{script_params}", script_attrs %>
+
+<ul class="ui-form form-horizontal dont-validate">
+  <li>
+    <%= f.label :name, t('name') %>
+      <%= f.text_field :name, :class => "required", :autofocus => true %>
+    <%= f.hidden_field :id unless is_clone %>
+  </li>
+  <li id="sla-desc">
+    <%= f.label :description, t('description') %>
+      <%= f.text_area :description, :class => "smallpara" %>
+  </li>
+  <li class="seperator"></li>
+  <li>
+    <label class="large"><%=t('sla_policy.sla_targets')%></label>
+    <p class="sla_targets_details hide_for_onboarding"><%= t('sla_policy.sla_targets_details') %></p>
+  </li>
+  <li class="hide_for_onboarding">
+      <div class="alert aligncenter">
+        <%= t('sla_policy.sla_rule', min_minutes: get_sla_min_response_time(true)).html_safe %>
+      </div>
+  </li>
+  <li>
+    <div class="table sla-table grid-wrapper">
+    <table>
+        <tr>
+          <th><%= Helpdesk::TicketField.customised_labels_for_default_fields[:priority] %></th>
+          <th><%= t('sla_policy.respond_within').html_safe %></th>
+          <th><%= t('sla_policy.resolve_within').html_safe %></th>
+        <% if feature?(:business_hours) %>
+          <th><%= t('sla_policy.op_hrs').html_safe %></th>
+        <% end %>
+          <th><%= t('sla_policy.escalation_email').html_safe %></th>
+        </tr>
+      <%
+        sla_size = @sla_policy.sla_details.size
+        @sla_policy.sla_details.each_with_index do |slas , index| %>
+        <%= fields_for "SlaDetails[#{index}]", slas do |sla| %>
+          <%
+           priority_id = slas.priority || (sla_size-index)
+           priority = TicketConstants.translate_priority_name(priority_id)
+           response_time = slas.response_time_unit ? get_sla_time(slas.response_time_unit, slas.response_time) : get_value(slas.response_time)
+           response_unit_option = slas.response_time_unit ? Helpdesk::SlaDetail::TIME_UNITS[slas.response_time_unit] : get_value(slas.response_time, true)
+           resolution_time = slas.resolution_time_unit ? get_sla_time(slas.resolution_time_unit, slas.resolution_time) : get_value(slas.resolution_time)
+           resolution_unit_option = slas.resolution_time_unit ? Helpdesk::SlaDetail::TIME_UNITS[slas.resolution_time_unit] : get_value(slas.resolution_time, true)
+             %>
+          <tr>
+            <td >
+              <%= sla.label :name , "<em>#{priority}</em>".html_safe %>
+              <%= sla.hidden_field :name, { :value => "SLA for #{priority} priority"} %>
+              <%= sla.hidden_field :priority, { :value => (priority_id)} %>
+              <%= sla.hidden_field :id, { :value => slas.id} unless is_clone %>
+            </td>
+            <td class="sla-time-col">
+              <%= text_field "text[#{index}]", :response_time, :value => response_time %>
+              <%= select "select[#{index}]",:response_time, options_for_select(sla_options, response_unit_option),{},{:class =>'select2'} %>
+              <%= sla.text_field :response_time, {:class => 'only_digits sla_time', :style => 'display: none;'} %>
+              <%#= sla.select :response_time , response_time_options %>
+            </td>
+            <td class="sla-time-col">
+              <%= text_field "text[#{index}]", :resolution_time, :value => resolution_time %>
+              <%= select "select[#{index}]",:resolution_time, options_for_select(sla_options, resolution_unit_option),{},{:class =>'select2'} %>
+              <%= sla.text_field :resolution_time, {:class => 'only_digits sla_time', :style => 'display: none;'} %>
+                <%#= sla.select :resolution_time, resolution_time_options %>
+            </td>
+            <% if feature?(:business_hours) %> <td>
+            <%= sla.select :override_bhrs, Helpdesk::SlaDetail.sla_time_options %></td> <% end %>
+            <td>
+              <%= sla.check_box :escalation_enabled, {:rel => "sla_checkbox"}, 1 , 0 %>
+            </td>
+          </tr>
+          <% end %>
+      <% end %>
+    </table>
+    </div>
+  </li>
+  <% unless @sla_policy.is_default %>
+  <li class="seperator"></li>
+  <li>
+    <%= f.label :conditions, "#{t('sla_policy.applicable_to')}:" , :class => "large" %>
+    <p><%= t('sla_policy.applicable_details').html_safe %></p>
+    <div class="sla_conditions">
+      <div class="row-fluid" id="condition-wrap">
+        <%= f.hidden_field :conditions %>
+          <div class="choicelist" id="condition_choicelist">
+                <div class="choice_group">
+                    <label>
+                        <input type="radio" id="all_radio" name="match_type" value="all" checked>
+                        <%=I18n.t("js_translations.business_rules.match") %>
+                        <b><%=I18n.t("js_translations.business_rules.all_condition") %></b>
+                        <%=I18n.t("js_translations.business_rules.of_the_conditions") %>
+                    </label>
+                </div>
+                <div class="choice_group">
+                    <label>
+                        <input type="radio" id="any_radio" name="match_type" value="any">
+                        <%=I18n.t("js_translations.business_rules.match") %>
+                        <b><%=I18n.t("js_translations.business_rules.any_condition") %></b>
+                        <%=I18n.t("js_translations.business_rules.of_the_conditions") %>
+                    </label>
+                </div>
+          </div>
+      </div>
+      <div id="sla_filter_component"></div>
+      <div id="sla_condition_error"></div>
+    </div>
+  </li>
+  <% end %>
+<%= javascript_tag do %>
+  var choices = [];
+  var intiatechoices =  function(data){
+      choices =  <%= RailsFullSanitizer.sanitize(ActiveSupport::JSON.encode([[Helpdesk::SlaPolicy:: USER_PLACE_HOLDER[:agent_assigned],t('sla_policy.assigned_agent')], [Helpdesk::SlaPolicy::USER_PLACE_HOLDER[:reporting_manager], t('user.reporting_manager') ]]))%>  || {} ;
+    if(!_.isEmpty(data)) {
+    var req_init_arr = [];
+    var data_info = [];
+    Object.keys(data).forEach(function(val) {
+      data_info = data[val];      
+    _.filter(data_info, function(item, index){
+        var data_name = data_info[index].name;
+        req_init_arr.push([data_info[index].id, unescapeHtml(data_name)])
+          });
+      });
+      Array.prototype.push.apply(choices,req_init_arr);
+    }
+  }
+  var globalWorkspaceId = <%= current_account.global_workspace_from_cache&.display_id %>;  
+<%end%>
+
+  <li class="seperator"></li>
+  <li>
+    <%= f.label :conditions, "#{t('sla_policy.escalate').html_safe}", :class => "large" %>
+    <% if fr_notify_banner || due_by_notify_banner %>
+        <div class="fs-banner warning"><div class="banner-content"><%= I18n.t("sla_policy.#{email_notify_banner_msg}", link: notification['email_notifications_link']).html_safe %></div></div>
+      <% end %>
+    <div class="escalate_to">
+      <label><%= t('sla_policy.escalation_response_text').html_safe %></label>
+      <div class="grid-wrapper">
+        <table data-max-level=1 data-type="response" class="sla_policies">
+          <%= select_tag('response_time',
+                  options_for_select(escalation_time_options).html_safe,
+                  {:class => "hide"}) %>
+          <%= f.fields_for :escalations do |e| %>
+            <%= e.fields_for "response" do |response|%>
+              <%= response.fields_for "1"  do |i| %>
+                <tr data-level = "1" data-type = "response" rel = "reconstruct"
+                    class='<%=(@agent_data || {})['response_1'] ? "" : "hide" %> escalations response'
+                    id="response_level_1">
+                  <%= render :partial => 'helpdesk/sla_policies/sla_matrix',
+                             :locals => {
+                                :index => "0", :i => i,
+                                 :options =>
+                                  {:type => "response",
+                                   :value => (@agent_data || {})['response_1'],
+                                   :id => "agents_0",
+                                   :time_options => options_for_select(
+                                    escalation_time_options,
+                                   :selected => (@time || {})['response_1']) }} %>
+                  <%= javascript_tag do %>  
+                  jQuery(document).ready(function() {
+                      var element = jQuery("input.select-dropdown.attendees-email#email_to0");
+                      var data,email_options = {};
+                      <%if @esc_agents || @esc_ag_list %>                           
+                      email_options = <%=RailsFullSanitizer.sanitize(ActiveSupport::JSON.encode({ agent:  @esc_agents["response_1"] || {}, ag_list: @esc_ag_list["response_1"] || {}})) %>  || {} ;
+                      <%end%>
+                      <%if @agent_data %>
+                      data = <%= RailsFullSanitizer.sanitize(ActiveSupport::JSON.encode(@agent_data['response_1']))%> || {};
+                      <%end%>
+                      intiatechoices(data);
+                    selectAgentOptions(element,choices,email_options);
+                    var isEditPage = <%= @sla_policy.id.present? %>;
+                    var sla_meta = [];
+                    var sla_conditions = [];
+                    if(isEditPage)
+                    {
+                      sla_conditions = <%= RailsFullSanitizer.sanitize(ActiveSupport::JSON.encode(conditions)) %>;
+                      <% if @meta_data.present? %>
+                          sla_meta = JSON.parse("<%= j @meta_data[:meta]&.to_json&.html_safe %>");
+                      <% end %>
+                    }
+                    setSavedCond(sla_conditions, sla_meta, isEditPage, <%= is_clone %>);
+                    fetchAndRenderSlaFilterComponent();
+               });
+                  <%end%>
+                </tr>
+              <% end %>
+            <% end %>
+            <tr class='add_next_level hide'>
+              <td colspan="5">
+                <%= content_tag :div, "<span class='rounded-add-icon add-icon-fix'></span>
+                                      #{t('sla_policy.add_response_esc')}".html_safe,
+                :class => "icon-detail add_next" %>
+              </td>
+            </tr>
+        </table>
+      </div>
+      <label><%= t('sla_policy.escalation_resolution_text').html_safe %></label>
+      <div class="grid-wrapper resolution_container">
+        <table data-max-level = <%= Helpdesk::SlaPolicy::ESCALATION_LEVELS_MAX %>
+               class="sla_policies">
+            <%= select_tag('resolution_time',
+                options_for_select(escalation_time_options),
+                {:class => "hide"}) %>
+
+            <% (Helpdesk::SlaPolicy::ESCALATION_LEVELS_OPTIONS).each do |index| %>
+              <%= e.fields_for "resolution" do |resolution|%>
+                <%= resolution.fields_for "#{index}"  do |i| %>
+
+                  <tr data-level = <%= "#{index}" %> data-type = "resolution" rel = "reconstruct"
+                      id = "<%= "resolution_level_#{index}" %>"
+                      class="<%= (@agent_data || {})["resolution_#{index}"] ? "" : "hide" %>
+                      escalations resolution" >
+                    <%= render :partial => 'helpdesk/sla_policies/sla_matrix',
+                               :locals =>
+                                {:index => index, :i => i,
+                                 :options =>
+                                   {:type => "resolution",
+                                   :value => (@agent_data || {})["resolution_#{index}"],
+                                   :id => "agents_#{index}"}
+                                  }%>
+                    <%= javascript_tag do %>
+                    jQuery(document).ready(function() { 
+                          var element = jQuery("input.select-dropdown.attendees-email#email_to<%=index%>")
+                          var data,email_options = {};
+                          <%if  @esc_agents || @esc_ag_list %>
+                          email_options = <%= RailsFullSanitizer.sanitize(ActiveSupport::JSON.encode({ agent:  @esc_agents["resolution_#{index}"] || {}, ag_list: @esc_ag_list["resolution_#{index}"] || {}})) %>  || {} ;
+                          <%end%>
+                          <%if @agent_data %>
+                          data = <%= RailsFullSanitizer.sanitize(ActiveSupport::JSON.encode(@agent_data["resolution_#{index}"]))%> || {};
+                          <%end%>
+                          intiatechoices(data);
+                          selectAgentOptions(element,choices,email_options);
+                    });
+                    <%end%>
+                  </tr>
+                <% end %>
+              <% end %>
+            <% end %>
+            <tr class="add_next_level hide" >
+              <td colspan="5">
+                <%= content_tag :div, "<span class='rounded-add-icon add-icon-fix'></span>
+                                      #{t('sla_policy.add_level')} <span class='level'></span> #{t('sla_policy.add_resolution_esc')}".html_safe,
+                {'data-type' => "resolution", :class => "icon-detail add_next"} %>
+              </td></tr>
+          <% end %>
+        </table>
+      </div>
+    </div>
+  </li>
+
+</ul>
+
+<% if default_category_enabled %>
+<%= javascript_include_tag :"cdn/conditional#{script_params}", script_attrs %>
+<%
+  category_field = Workspace.current.ticket_fields.except(:includes).category_field
+  choices = category_field.nested_choices_with_special_case([['--', t('any_val.any_value')]])
+%>
+
+<%= nestedselect_js(category_field, "category_nested_field", "helpdesk_sla_policy[conditions][category][value]", {initData: { nested_rules: conditions[:category].try(:[], :nested_rules), value: conditions[:category].try(:[], :value) || ""}, choices: choices}) %>
+<% end %>
+<%= javascript_tag do %>
+  var time = <%= ActiveSupport::JSON.encode(@time && {1 => @time['resolution_1'],
+                    2 => @time['resolution_2'], 3 => @time['resolution_3'],
+                    4 => @time['resolution_4']}).html_safe %> || {};
+  var autocomplete_departments_url = '<%= search_autocomplete_departments_path %>';
+  var agent_autocomplete_path = '<%= search_autocomplete_agents_path %>';
+
+  var agents_hash = <%= ActiveSupport::JSON.encode(@agents_cache).html_safe %>  || {} ;
+  var departments = <%= ActiveSupport::JSON.encode(@departments).html_safe %> || [];
+
+  var is_default = <%= @sla_policy.is_default %>
+  var placeholder = { department: "<%= msp_content_change('sla_policy.department_placeholder').html_safe %>",
+                      agent: "<%= t('sla_policy.agent_placeholder').html_safe %>"}
+
+  updateInSeconds = function(field) {
+    var value = jQuery("#text_"+field).val().replace(' ','');
+    var seconds_multiplier = jQuery("#select_"+field).val();
+    if(/^\d+$/.test(value)) {
+      value = value * seconds_multiplier;
+      jQuery("#SlaDetails_"+field).val(value).blur();
+    }
+    else {
+      jQuery("#SlaDetails_"+field).val("a").blur(); 
+    }
+  }
+
+  jQuery('[id^="text"][id$="_time"],[id^="select"][id$="_time"]').each(function(){
+    var field = jQuery(this).prop('id').match(/[0-9].+/);
+    updateInSeconds(field);
+    });
+
+  jQuery(document).ready(function(){
+    jQuery('.sla-time-col a, .sla-time-col div input').prop('tabIndex','-1');
+
+    jQuery('[id^="text"][id$="_time"],[id^="select"][id$="_time"]').on("change",function(){
+      var field = jQuery(this).prop('id').match(/[0-9].+/);
+      updateInSeconds(field);
+    });
+    <% if default_category_enabled %>
+    jQuery("[name='helpdesk_sla_policy[conditions][category][value]_nested_rules']").prop('name','helpdesk_sla_policy[conditions][category][nested_rules]');
+    <% end %>
+  });
+
+  //Code for SLA policy Service Catalog trigger subcondition Starts
+  var sub_cond_trigger=jQuery('#trigger_sub_condition').attr("title","<%= t('sla_policy.add_new_sub_condition_helptext')%>");
+      sub_cond_trigger.qtip({
+          prerender: false,
+          position: { 
+            my: 'bottom center',
+            at: 'top center'
+          }, 
+          style : {
+              classes: 'ui-tooltip-ticket ui-tooltip-rounded center-qtip qtip-ml-align'
+          }
+      });
+  //Code for SLA policy Service Catalog trigger subcondition Ends
+
+  var SLA_MIN_TIME_SECONDS = <%= get_sla_min_response_time %>;
+
+<% end %>

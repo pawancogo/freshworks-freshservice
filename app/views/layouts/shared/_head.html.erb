@@ -1,0 +1,387 @@
+<head>
+  <meta charset="utf-8">
+
+	<!-- Always force latest IE rendering engine (even in intranet) & Chrome Frame
+	     Remove this if you use the .htaccess -->
+	<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+
+  <title><%= h(page_title) %></title>
+
+	<meta name="description" content="<%= page_description %>">
+	<meta name="author" content="">
+	<meta name="keywords" content="<%= page_keywords %>">
+	<meta name="apple-itunes-app" content="app-id=891265220, app-argument=https://<%= current_account.full_domain %><%= request.fullpath %>">
+	<!-- Adding meta tag for CSRF token -->
+	<%= csrf_meta_tag %>
+	<!-- End meta tag for CSRF token -->
+
+	<!-- Mobile viewport optimized: https://bit.ly/2IOj6pk -->
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+	<% unless page_canonical.blank? %>
+		<link rel="canonical" href="<%= page_canonical %>" />
+	<% end %>
+
+	<link rel="canonical shortcut icon" href="<%= fav_icon_url %>" />
+	<link rel="manifest" href="https://assets.freshservice.com/mobile_banner/manifest.json">
+
+	<%# --- Mark Ember & React assets (assets[17|18].fresh[genie|service].com) for preconnect, to trigger DNS+TCP+TLS asap --- %>
+  <% if asset_manifest(:ember_js)[:freshservice].present? %>
+		<% ember_cdn_uri = URI(asset_manifest(:ember_js)[:freshservice]) %>
+		<link rel="preconnect" href="<%= ember_cdn_uri.scheme + '://' + ember_cdn_uri.host %>" />
+	<% end %>
+	<% if $react_asset_url.present? %>
+		<% react_cdn_uri = URI($react_asset_url) %>
+		<link rel="preconnect" href="<%= react_cdn_uri.scheme + '://' + react_cdn_uri.host %>" />
+	<% end %>
+	<% if $vue_asset_url.present? %>
+		<% vue_cdn_uri = URI($vue_asset_url) %>
+		<link rel="preconnect" href="<%= vue_cdn_uri.scheme + '://' + vue_cdn_uri.host %>" />
+	<% end %>
+
+	<!-- Bootstrap Data setup for React full page app and render component -->
+	<!-- Only render the bootstrap data setup for agents and requesters with PM access -->
+	<%= render(:partial => 'layouts/shared/bootstrap_data_setup') if current_user&.agent_or_pm_requester? %>
+
+	<% if sentry_enabled? %>
+		<%= render :partial => "layouts/shared/sentry" %>
+	<% end %>
+
+	<%= render :partial => "layouts/shared/analytics_collector" %>
+
+	<script>
+		window.FW_RUM && window.FW_RUM.trackEventOnce('StaticAssetsLoadTime', {
+			logName: 'StaticAssetsLoadTime',
+		}).markStart();
+	</script>
+
+	<% if Rails.env.production? || Rails.env.staging? %>
+		<%# --- 1. Prep Ember assets loading --- %>
+		<% if asset_manifest(:ember_js).key?(:vendor) && asset_manifest(:ember_js).key?(:freshservice) %>
+			<% if ember_page? %>
+				<link rel="preload" href="<%= asset_manifest(:ember_js)[:vendor] %>" as="script" id="preload-vendor-js">
+				<link rel="preload" href="<%= asset_manifest(:ember_js)[:freshservice] %>" as="script" id="preload-fs-js">
+			<% else %>
+				<link rel="prefetch" href="<%= asset_manifest(:ember_js)[:vendor] %>" as="script" id="prefetch-vendor-js">
+				<link rel="prefetch" href="<%= asset_manifest(:ember_js)[:freshservice] %>" as="script" id="prefetch-fs-js">
+			<% end %>
+		<% end %>
+
+		<%# --- 2. Prep React assets loading --- %>
+		<% should_module_preload_react_entry = should_module_preload_react_entry? %>
+		<link
+			rel="<%= should_module_preload_react_entry ? 'modulepreload' : 'prefetch' %>"
+			href="<%= $react_url %>"
+			id="<%= should_module_preload_react_entry ? 'preload-react-remote-entry-js' : 'prefetch-react-remote-entry-js' %>">
+
+		<%# --- 3. Prep Vue assets loading --- %>
+		<% if itam_powered_from_d42? %>
+			<% if vue_page? %>
+				<link rel="modulepreload" href="<%= $d42_url%>" id="preload-vue-remote-entry-js">
+			<% else %>
+				<link rel="prefetch" href="<%= $d42_url%>" id="prefetch-vue-remote-entry-js">
+			<% end %>
+		<% end %>
+	<% end %>
+
+	<script type="text/javascript">
+		// Make portal preference cache values available globally
+		window.portalPrefsCache = {
+			modernTabColor: '<%= portal_pref(current_portal, :modern_tab_color) %>',
+			classicTabColor: '<%= portal_pref(current_portal, :tab_color) %>',
+			currentPortalId: '<%= current_portal&.id %>',
+			classicUIEnabled: '<%= current_portal.preferences.fetch('classic_ui_enabled', true) %>',
+			newDewSignUp: '<%= account_after_dew_soft_launch? %>'
+		};
+	</script>
+
+	<%#
+		NOTE: `ember_page?` - Using this boolean to skip loading of certain assets, incase of ember-landing page,
+			so that they can be loaded after ember-app load complete via 'public/javascripts/legacy_assets_defer_manager.js'
+	%>
+
+	<%# Load Modern UI Style Sheet based on the flag %>
+	<%# TODO [CLEANUP_CLASSIC_UI]: Remove the condition and keep only the modern-ui css imports once Classic UI is sunset %>
+	<% if classic_ui_enabled? == false %>
+
+		<%# ---- Contains common reset.css ---- %>
+		<link rel="stylesheet" href="<%= "#{dew_assets_path('fs-ui-common')}/assets/styles/fs-reset.css" %>" id="fs-reset-css" media="all">
+
+		<%# ---- Contains Dew 2.0 color tokens from central repo ---- %>
+		<link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/colors.css" %>"  id="dew-colors-css" media="all">
+
+		<%# ---- Contains FS specific styles in Dew 2.0 styles ---- %>
+		<link rel="stylesheet" href="<%= "#{dew_assets_path('fs-ui-common')}/assets/styles/dew/fs-dew-components.css" %>"  id="fs-dew-components-css" media="all">
+
+		<%# ---- Contains Dew 2.0 fonts & number tokens from central repo  ---- %>
+		<link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/fonts.css" %>"  id="dew-fonts-css" media="all">
+		<link rel="stylesheet" href="<%= "#{dew_assets_path('dew-styles')}/numbers.css" %>"  id="dew-numbers-css" media="all">
+
+		<%= stylesheet_link_tag_with_rtl :'cdn/modern_ui', :media => "screen, print, projection"  %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/bootstrap1' %>
+	<% else %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/classic_ui', :media => "screen, print, projection" %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/bootstrap1_old' %>
+	<% end %>
+
+	<% if current_account&.modern_text_editor_enabled_previously? %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/tinymce_common' %>
+	<% end %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/common' %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/plugins' %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/pattern', :media => "screen, print, projection"  %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/sprites'  %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/app' %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/non_pattern' %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/tkt_details', :media => "screen, print, projection" if legacy_page? %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/itil_chat' if legacy_page? %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/fresh_icons/style' %>
+
+	<%= render :partial => 'layouts/shared/i18n' %>
+
+	<%= script_vars %>
+
+	<script type="text/javascript">
+		window.current_user_time_format = <%=FsTimeFormat.time_format_mappings.to_json.html_safe%>;
+		window.current_user_id = <%= User.current.try(:id) || 0 %>;
+		window.debugMode = window.location.search.includes('debug=true') || window.localStorage.getItem('debug') === 'true';
+
+		// On public ticket/approval pages, current_user is unavailable, so load_updated_jquery_plugins returns null.
+		// This results in an "Uncaught SyntaxError: Unexpected token ';'" error.
+		window.hasUpdatedPlugins = <%= load_updated_jquery_plugins? || false %>;
+		window.mode = "<%= classic_ui_enabled? ? "classic-ui" : "modern-ui" %>";
+		window.D42_URL = '<%= $d42_url %>';
+		window.colorMode = "<%= apply_accessible_contrast? ? "" : "override-accessible-color" %>";
+
+    // Dynamic script loading setup for LAB.js
+    // (Loading And Blocking JavaScript - https://github.com/getify/LABjs)
+    // To be used as : $LAB.script(LAB_URL_LIST.x).wait(function(){})
+	window.LAB_URL_LIST = {
+			"itil_sam": "<%= asset_path('cdn/itil_sam.js') %>",
+			"itil_asset": "<%= asset_path('cdn/itil_asset.js') %>",
+			"d3tree": "<%= asset_path('cdn/d3tree.js') %>",
+			"data_table": "<%= asset_path('cdn/data_table.js') %>",
+			"data_table_plugins": "<%= asset_path('cdn/data_table_plugins.js') %>",
+			"itilGanttView": "<%= asset_path('cdn/itilGanttView.js') %>",
+			"itil_table_list": "<%= asset_path('cdn/app/itil_table_list.js') %>",
+			"group_agent": "<%= asset_path('cdn/app/group_agent.js') %>",
+			"formserv_field_customizer" : "<%= asset_path('cdn/formserv_field_customizer.js') %>",
+			"scrollspy" : "<%= asset_path('cdn/scrollspy.js') %>",
+			"agent_requester_common": "<%= asset_path('cdn/agent_requester_common.js') %>", // Shared logic between agent and requester portals
+			"freshrelease_v2": "<%= asset_path('cdn/freshrelease_v2.js') %>",
+			"user_forms": "<%= asset_path('cdn/user_forms.js') %>",
+			"user_software": "<%= asset_path('cdn/user_software.js') %>",
+			"ticket_alerts": "<%= asset_path('cdn/ticket_alerts.js') %>",
+			"full_calendar": "<%= asset_path('cdn/fullCalendar.js') %>",
+			"export_calendar": "<%= asset_path('cdn/export_calendar.js') %>",
+			"user_forms"   :"<%= asset_path('cdn/user_forms.js') %>",
+			"conditional": "<%= asset_path("cdn/conditional.js#{script_params}") %>",
+			"table_inline_edit": "<%= asset_path('cdn/table_inline_edit.js') %>",
+			"change_window": "<%= asset_path('cdn/change_window.js') %>",
+			"application_fields": "<%= asset_path('cdn/application_fields.js') %>",
+			"filter_component": "<%= asset_path("cdn/filter-component.js#{script_params}") %>",
+			"integration_urls": {
+				"sample_highrise": "<%= asset_path('cdn/integrations/sample_highrise.js') %>",
+				"box_attachment": "<%= asset_path("cdn/integrations/box_attachment.js") %>",
+				"box_chooser": "<%= asset_path('cdn/integrations/boxChooser.js') %>",
+				"google_drive": "<%= asset_path("cdn/integrations/google_drive.js") %>",
+				"surveymonkey": "<%= asset_path("cdn/integrations/surveymonkey.js") %>",
+				"freshbooks": "<%= asset_path("cdn/integrations/freshbooks.js") %>",
+				"freshbooks_oauth": "<%= asset_path("cdn/integrations/freshbooks_oauth.js") %>",
+				"sugarcrm": "<%= asset_path("cdn/integrations/sugarcrm.js") %>",
+				"workflow_max": "<%= asset_path("cdn/integrations/workflow_max.js") %>",
+				"workflow_max_oauth": "<%= asset_path("cdn/integrations/workflow_max_oauth.js") %>",
+				"salesforce": "<%= asset_path("cdn/integrations/salesforce.js") %>",
+				"bomgar": "<%= asset_path("cdn/integrations/bomgar.js") %>",
+				"quickbooks_util": "<%= asset_path("cdn/integrations/quickbooks_util.js") %>",
+				"strftime_min": "<%= asset_path("cdn/integrations/strftime-min.js") %>",
+		},
+			"employee_onboarding": "<%= asset_path('cdn/employee_onboarding.js') %>",
+			"employee_offboarding": "<%= asset_path('cdn/employee_offboarding.js') %>",
+			"business_rules_executor": "<%= asset_path("cdn/business_rules_executor.js#{script_params}") %>",
+			"external_lookup": "<%= asset_path('cdn/itil_api_lookup.js') %>",
+			"lookup_utils": "<%= asset_path('cdn/lookup_utils.js') %>",
+			"sla_policy": "<%= asset_path("cdn/admin/sla_policy.js#{script_params}") %>",
+			"workspace_switcher": "<%= asset_path('cdn/app/workspace_switcher.js') %>",
+			"js_tree": "<%= asset_path('cdn/jstree.js') %>",
+			"itil_task_template": "<%= asset_path('cdn/itil_task_template.js') %>",
+			"itil_project_template": "<%= asset_path('cdn/itil_project_template.js') %>",
+			"itil_asset_display_form_field": "<%= asset_path('cdn/itil_asset_display_form_field.js') %>",
+			"itil_probe": "<%= asset_path('cdn/itil_probe.js') %>",
+			"iframe_manager": "<%= asset_path('cdn/iframe_manager.js') %>",
+			"api_v1_deprecation_modal": "<%= asset_path('cdn/api_v1_deprecation_modal.js') %>",
+			"change_index_auto_refresh": "<%= asset_path('cdn/change_index_auto_refresh.js') %>",
+			"change_show_auto_refresh": "<%= asset_path('cdn/change_show_auto_refresh.js') %>"
+	};
+
+		// Date formats
+		window.DATE_FORMATS = <%= AccountConstants::DATA_DATEFORMATS.to_json.html_safe %>;
+
+		window.MAX_ATTACHMENT_LIMIT = <%= AccountConstants.max_attachment_size_limit %>;
+
+		// whitelisted attachment extension
+		window.ALLOWED_ATTACHMENT_TYPES = <%= current_account&.whitelisted_attachment_extensions.to_json.html_safe %>;
+		window.ALLOW_EMPTY_EXTENSION = <%= current_account&.allow_empty_extension? %>;
+
+		// API Endpoint Path
+		window.API_V2_PATH = '<%= API_V2_PATH %>';
+
+		<% if current_account.collaboration_enabled? %>
+			window.LAB_URL_LIST.collaborations = "<%= asset_path('cdn/collaboration.js') %>";
+		<% end %>
+
+		<% if current_account.tfs_enabled? %>
+			window.LAB_URL_LIST.ml_tfs = "<%= asset_path('cdn/ml_tfs.js') %>";
+		<% end %>
+
+		var SEC_KEYS = {
+			froala: "<%= FROALA_CONFIG[:secret] %>"
+		}
+	</script>
+
+	<script type="text/javascript">
+		<%# Persisting the original Array.prototype.entries() method, before it gets overriden by prototype.js, to be used by React's router %>
+		window._ArrayProto_Entries = Array.prototype.entries;
+
+		<%# When true (Redis key present): fallback to legacy enumerable assignment. When false: use non-enumerable. %>
+		window.ARRAY_PROTO_LEGACY_FALLBACK = Boolean(<%= Account.array_proto_legacy_fallback? %>);
+	</script>
+
+		<%= javascript_include_tag :'cdn/app/support-utils' %>
+	<%= javascript_include_tag :'cdn/a11y', :defer => 'defer' %>
+	<%= javascript_include_tag :'cdn/handlebars', :defer => 'defer' %>
+	<%= javascript_include_tag :'cdn/defaults' %>
+
+  <% if load_updated_jquery_plugins? %>
+		<%= javascript_include_tag :"cdn/frameworks_updated#{script_params}", script_attrs %>
+	<% else %>
+		<%= javascript_include_tag :"cdn/frameworks#{script_params}", script_attrs %>
+	<% end %>
+
+  	<%= javascript_include_tag :'cdn/modern_tooltip' %>
+
+	<%= javascript_include_tag :'cdn/legacy_assets_defer_manager' if modern_page? %>
+
+	<%= javascript_include_tag :'cdn/workspace' %>
+	<%= javascript_include_tag :'cdn/workspace_strategies' %>
+	<%= javascript_include_tag :"cdn/strategy#{script_params}", script_attrs %>
+	<%= javascript_include_tag :'cdn/pattern' %>
+
+	<%# Needed by all integrations, not defer-able %>
+	<%= javascript_include_tag :'cdn/custom_widget' %>
+
+	<% if current_account.collaboration_enabled? %> <%# Team Huddle : Collaboration Feature %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/collaboration_header' if legacy_page? %>
+	<% end %>
+
+	<%= javascript_include_tag :'cdn/marketplace/mkp_api_setup.js' %>
+	<%= javascript_include_tag :"#{MarketplaceConfig::FRESHPARENT_URL}", :defer => 'defer'%>
+
+	<%# -- Itil Related %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/itil_base' %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/itil' if legacy_page? %>
+	<%= stylesheet_link_tag_with_rtl :'cdn/workspace_switcher' %>
+	<%= javascript_include_tag :'cdn/itil_list' if legacy_page? %>
+	<%= javascript_include_tag :'cdn/itil'%>
+
+	<%if @selected_tab == :admin%>
+		<%= javascript_include_tag :'cdn/admin_head' %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/admin' %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/admin_integrations' %>
+	<%end%>
+
+	<% if classic_ui_enabled? == false %>
+		<%= javascript_include_tag :"#{dew_assets_path('dew-theme-generator')}/index.umd.cjs" %>
+		<%= javascript_include_tag :'cdn/brand_color.js' %>
+	<% end %>
+
+	<%= stylesheet_link_tag_with_rtl :'cdn/data_table', :media => "screen, print, projection" if legacy_page? %>
+
+	<%# -- End Itil %>
+
+	<%= stylesheet_link_tag_with_rtl :'cdn/itilGanttView' if legacy_page? %>
+
+	<script type="text/javascript">
+		Fjax.pjax_parallel_request = null;
+		$LAB.setGlobalDefaults({ BasePath: cloudfront_host_url + '/assets/' });
+		Fjax.Assets.setup(<%= asset_manifest(:js).to_json.html_safe %>, {app:[], plugins:[]}, "", cloudfront_host_url);
+		Fjax.Manager.start();
+
+		// Sample placement of the resolveFirstTransition for the initial Load
+		// For initial Load with ember module, ember-analytics-collector will take of instrumentation
+		var href = window.location.href;
+		var pathname = window.location.pathname;
+		
+		var pageType;
+
+		if(pathname.includes('/a/')) {
+			pageType = 'ember';
+		} else if(pathname.includes('/b/')) {
+			pageType = 'react';
+		} else if(pathname.includes('/itam/')) {
+			pageType = 'vue';
+		} else {
+			pageType = 'legacy';
+		}
+
+		if(pageType === 'legacy') {
+			var modules = ["tickets", "problems", "changes", "releases", "contracts", "items"];
+			var splitter = pathname.split("/");
+
+			var ticketId = parseInt(splitter[3]);
+
+			if(modules.indexOf(splitter[2]) > -1 && !isNaN(ticketId) && typeof ticketId === "number") {
+				splitter[3] = "details";
+				pathname = splitter.join("/");
+			}
+
+			window.FW_RUM_SSR_ADAPTER.resolveFirstTransition(href, pathname);
+		}
+
+		// For public pages the current_account & current_user might be set as null
+		window.FW_RUM.setContext({
+			type: pageType,
+			appVersion: "<%= ENV['APP_VERSION'] %>",
+			podRegion: "<%= PodConfig['CURRENT_REGION'] %>",
+			accountId: "<%= current_account.present? ? current_account.id : '' %>",
+			userId: "<%= current_user.present? ? current_user.id : '' %>"
+		});
+
+		window.trialDaysCount = "<%= ::Subscription.no_of_trial_days %>";
+	</script>
+
+	<script type="text/javascript" src="<%= IrisNotificationsConfig['rtsUrl'] %>" id="rtsjs"></script>
+
+	<% if legacy_page? %>
+		<script defer type="text/javascript" src="<%= IrisNotificationsConfig['socketioUrl'] %>"></script>
+	<% end %>
+
+	<%= yield :head %>
+
+	<%# Include RTL assets as primary assets when RTL language is detected - placed last to minimize impact %>
+	<% if is_current_language_rtl? %>
+		<%= stylesheet_link_tag_with_rtl :'cdn/itil', :media => "screen" %>
+	<% end %>
+
+	<link href="<%= helpdesk_theme_url %>" media="screen" rel="stylesheet" type="text/css">
+
+	<%= render :partial => 'layouts/shared/app_analytics' if current_user.present? %>
+
+	<%# Is landing in new gen project management module ? %>
+	<% if current_user.present? && current_user.access_new_gen_pm? %>
+		<% is_new_gen_project_mgmt_path = @path.present? && (@path.include?('/a/project_management') || @path.include?('/a/admin/project-management')) %>
+		<% if is_new_gen_project_mgmt_path %>
+			<script src="<%= FRESHRELEASE_CONFIG[:synergy_url] %>" id="fr-synergy-js"></script>
+		<% end %>
+	<% end %>
+
+  <% if current_account.freshid_org_v2_enabled? && privilege?(:admin_tasks)%>
+     <script defer src="<%= MarketplaceConfig::MKP_VIEWER_URL %>"></script>
+  <% end %>
+	<script>
+		if (window.FW_RUM) {
+			let staticAssetsLoadTimeEvent = window.FW_RUM.trackEventOnce('StaticAssetsLoadTime');
+			staticAssetsLoadTimeEvent && staticAssetsLoadTimeEvent.markEnd().send();
+		}
+	</script>
+</head>

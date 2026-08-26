@@ -1,0 +1,95 @@
+<script type="text/javascript">
+  jQuery(document).ready(function() {
+    var hashedParams = {}
+    var scopeList = ["all_tickets", "group_tickets", "assigned_tickets"];
+    var userId = '<%= User.current.id %>';
+    var connDetails = <%= bot_credentials.to_json.html_safe %>;
+    var channelTicketCreateGlobal = 'fs_ticket_listview_global';    //tickets_list_global
+    var channelTicketCreateGroups = 'fs_ticket_listview_groups';
+    var channelTicketCreateGroupBy = 'fs_ticket_listview_group_';
+    var channelTicketCreateRestricted = 'fs_ticket_listview_agent_';
+    var channelTicketWorkspaces = 'fs_ticket_listview_workspaces';
+    var channelTicketWorkspace = 'fs_ticket_listview_workspace_';
+    var accountScope = "<%= current_user.agent.get_combined_scope[:ticket] %>";
+    var groupIds = <%= escape_javascript(current_user.privileged_groups(:manage_tickets).to_json) %>;
+    var channelNameList = [];
+    var groupSize = 10;
+    var userWorkspaces = [];
+    var workspacesSize = 10;
+
+    <% if Workspace.multi_workspace_mode? %>
+      userWorkspaces = <%= current_user.user_workspace_ids(:manage_tickets).to_json %>;
+      window.userWorkspacesIdNameMap =  <%= Hash[current_user.user_workspaces(:manage_tickets).map { |h| [h[:id], h[:name]] }].to_json.html_safe %>;
+    <% end %>
+
+    hashedParams["user_permission"] = accountScope;
+    hashedParams["groups"] = groupIds;
+    hashedParams["resolved_statuses"] = <%= Helpdesk::TicketStatus::RESOLVED_STATUSES.to_json %>
+    hashedParams['isSecretGroupsEnabled'] = <%= current_account.secret_groups_enabled? %>
+    if (hashedParams['isSecretGroupsEnabled']) {
+      hashedParams['unaccessible_ticket_groups'] = <%= escape_javascript(current_user.unaccessible_group_ids_to_user.to_json) %>;
+    }
+    if (window.multiWorkspaceMode) {
+      if (userWorkspaces.length <= workspacesSize) {
+        for (var i=0; i<userWorkspaces.length; i++) {
+          channelNameList[i] = channelTicketWorkspace + userWorkspaces[i];   
+        }
+      } else {
+        channelNameList[0] = channelTicketWorkspaces;        
+      }
+    } else if (accountScope == scopeList[0]) {
+      channelNameList[0] = channelTicketCreateGlobal;
+    } else if (accountScope == scopeList[1]) {
+      if (groupIds.length <= groupSize) {
+        for (var i=0; i<groupIds.length; i++) {
+          channelNameList[i] = channelTicketCreateGroupBy + groupIds[i];   
+        }
+      } else {
+        channelNameList[0] = channelTicketCreateGroups;        
+      }
+    } else if (accountScope == scopeList[2]) {
+      channelNameList[0] = channelTicketCreateRestricted + userId;
+    }
+
+    var createRtsInstance = function() {
+       window.autoRefreshTicketsRtsUtils.createRtsInstance(connDetails, hashedParams, userId, channelNameList);
+    };
+
+    window.RTS ? createRtsInstance() : 
+      $LAB
+        .script("<%= IrisNotificationsConfig['rtsUrl'] %>")
+        .wait(createRtsInstance);
+
+    jQuery("#index_refresh_alert").bind("click", function(ev) {
+      slideUp();
+      jQuery("#FilterOptions").trigger("change");
+    });
+  });
+
+  jQuery(".filter_item").bind("change", function(){
+    slideUp();
+  });
+
+  jQuery("#SortMenu, .prev_page, .next_page, .toolbar_pagination_full").on("click", function(){
+    slideUp();
+  });
+
+  var autoRefreshTicketFilterDateOptions = {
+      'today' : Date.parse("<%= Time.now.midnight %>"),
+      'week'  : Date.parse("<%= Time.now.monday %>"),
+      'month' : Date.parse("<%= Time.now.beginning_of_month %>"),
+      'two_months' : Date.parse("<%= Time.now.beginning_of_month - 2.months %>"),
+      'six_months' : Date.parse("<%= Time.now.beginning_of_month - 6.months %>"),
+      'last_month' : Date.parse("<%= Time.now.midnight - 1.month %>"),
+      'last_week'  : Date.parse("<%= Time.now.midnight - 7.days %>")
+  };
+
+  function slideUp(){
+    var $refreshAlert = jQuery("#index_refresh_alert")
+    $refreshAlert.slideUp(200);
+    $refreshAlert.data({'updated': {}, 'created': {}});
+    jQuery("#new_ticket_message").data("count", 0).hide();
+    jQuery("#update_message").data("count", 0).hide();
+  }
+
+</script>

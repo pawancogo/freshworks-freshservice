@@ -1,0 +1,523 @@
+<div id="all-views-tmpl" class="hide">
+    <%= render :partial => "filters", :locals =>{ :selected => @current_view, :custom_filters => @filters_options } %>
+</div>
+<script type="text/javascript">
+  var dep_search = <%= department_search_enabled? %>
+  function getFilterData(){
+    query_hash = $A();
+    jQuery("div.ff_item").map(function () {
+      var condition = this.getAttribute("condition"),
+          container = this.getAttribute("container"),
+          operator  = this.getAttribute("operator");
+      _selector = 'input:checkbox:checked';
+      var value;
+      if(container == "multi_select") _selector = 'option:selected';
+
+      if(container == "nested_field") {
+        value = jQuery(this).children('select').val()
+        if(value)
+          value = value.replace(/,/g,"$$$$$$");
+      }
+      else if(container == "requester"){
+        value = jQuery('#requester_filter').val().toString() || '';
+      }
+      else if(container == "customers"){
+        value = jQuery('#customers_filter').val().toString() || '';
+      }
+      else if(container == "department" && dep_search == true){
+        value = jQuery('#department_filter').val().toString() || '';
+      }
+      else if(container == "tags"){
+        value =jQuery('#helpdesk_ticket_tags_input').val().toString() || '';
+      }
+      else if(container == "single_select"){
+        if(jQuery('#created_at option:selected').val() !== "any_time" && condition === "created_at") {
+          value =  jQuery('#created_at option:selected').val();
+        }
+        else if(jQuery('#planned_start_date option:selected').val() !== "any_time" && condition === "planned_start_date") {
+          value =  jQuery('#planned_start_date option:selected').val();
+        }
+        else if(jQuery('#planned_end_date option:selected').val() !== "any_time" && condition === "planned_end_date") {
+          value =  jQuery('#planned_end_date option:selected').val();
+        }
+      }
+      else {
+        value = jQuery(this).find(_selector).map(function(){ return this.value.replace(/,/g,"$$$$$$"); }).get();
+      }
+        
+      if(value && value.length && ((container != "nested_field") || ((container == "nested_field") && (value != -1))) ) {
+        if(condition == "created_at" && value == "set_date"){
+          value = jQuery("#created_date_range").val();
+        }
+        else if(condition === "planned_start_date" && value === "set_date") {
+          value = jQuery("#planned_start_date_range").val();
+        }
+        else if(condition === "planned_end_date" && value === "set_date") {
+          value = jQuery("#planned_end_date_range").val();
+        }
+        query_hash.push(query_params(this,value,container));
+      }
+    });
+    jQuery("#FilterOptions input[name=page]").val(1);
+
+    function query_params(element,value,container){
+      return {
+        condition   : element.getAttribute("condition"),
+        operator    : element.getAttribute("operator"),
+        ff_name     : element.getAttribute("ff_name"),
+        value       : value.toString()
+      }
+    }
+    window.FreshdeskNode.getValue('faye_realtime').new_ticket_ids = [];
+    window.FreshdeskNode.getValue('faye_realtime').updated_ticket_ids = [];
+  }
+
+  function refresh_tickets() {
+    if(jQuery("#active_filter").hasClass('unsaved')){
+      showSave();
+      jQuery('#flag_unsaved_view').prop('disabled', false).val('true');
+    }
+    else
+      showEditAndDelete();
+    setDivider();
+    getFilterData();
+    jQuery("#FilterOptions input[name=data_hash]").val(query_hash.fs_toJSON()).trigger("change");
+  }
+
+  function toggle_save_and_refresh() {
+    jQuery("#active_filter").addClass('unsaved');
+    refresh_tickets();
+  }
+
+  function showSave() {
+    jQuery('.view_filters').addClass('disable-hover');
+    jQuery("#save_as_filter,#cancel_filter,#save_filter,.unsaved_star").removeClass("hide").addClass("vertical-alignment");
+    jQuery('#edit_filter,#delete_filter').removeClass("vertical-alignment").addClass("hide");
+  }
+
+  function showEditAndDelete() {
+    jQuery('.view_filters').removeClass('disable-hover');
+    jQuery("#save_as_filter,#cancel_filter,#save_filter,.unsaved_star").switchClass('vertical-alignment','hide');
+    jQuery('#edit_filter,#delete_filter').switchClass('hide','vertical-alignment');
+  }
+
+  function setDivider() {
+    jQuery(document).ready(function(){
+      jQuery("#view_manage_links a").removeClass("left-border right-border");
+      jQuery("#view_manage_links a:visible:eq(0)").addClass("left-border");
+      jQuery("#view_manage_links a:visible:eq(1)").addClass("right-border");
+    });
+  }
+</script>
+  <% special_case_views = ['deleted','spam','monitored_by']
+      non_val_arr = []
+  %>
+    <div id="ticket_filter_header">
+      <h5 class="current_page_lead">
+        <span><%= t("filter") %></span>
+      </h5>
+      <div class="searchticket">
+        <i class="ficon-search"></i>
+        <input id="ticket_filter_search" type="text" placeholder="<%= I18n.t("js_translations.ticket_table_ui.search_filters")%>"/>
+      </div>
+    </div>
+    <div id="ticket_filter_body">
+      <%= itil_ticket_filters.html_safe %>
+      <form id="FilterOptions" action="#">
+        <input type="hidden" name="data_hash" value="" />
+        <input type="hidden" name="filter_name" value="<%= %Q(#{@current_view}) %>" />
+        <input type="hidden" name="wf_order" value="<%= current_wf_order %>" />
+        <input type="hidden" name="wf_order_type" value="<%= current_wf_order_type %>" />
+        <input type="hidden" name="page" value="1" />
+        <input type="hidden" name="total_entries" value="0">
+        <input type="hidden" name="total_entries" value="0">
+
+        <input type="hidden" name="unsaved_view" id="flag_unsaved_view" <%= "disabled" unless params[:unsaved_view] %> value="true" />
+      </form>
+      <% @show_options.each_with_index do |c_hash, i| %>
+        <%
+          if ((!c_hash[:field_type].nil?) && (c_hash[:field_type] == "nested_field"))
+            container = "nested_field"
+          elsif c_hash[:name] == 'created_at' ||  c_hash[:name] == 'planned_start_date' ||  c_hash[:name] == 'planned_end_date'
+            container = "single_select"
+          elsif ['requester', 'customers'].include?(c_hash[:name])
+            container = c_hash[:name]
+          elsif c_hash[:name] == 'department' && department_search_enabled?
+            container = "department"
+          elsif  c_hash[:name].eql? 'tags'.freeze
+            container = "tags"
+          else
+            container = (c_hash[:options].size < 5)? "dropdown" : "multi_select"
+          end
+        %>
+        <%
+          title = CustomTranslate.label(get_field_label(c_hash)).html_safe.capitalize
+          view_name = c_hash[:ff_name].eql?('default') ? c_hash[:name] : c_hash[:ff_name]
+        %>
+    	  <%=
+        unless c_hash[:options].blank?
+          content_tag :div,{ :id          => "div_ff_#{c_hash[:condition]}",
+                                :class       => "ff_item",
+                                :condition   => c_hash[:condition],
+                                :operator    => c_hash[:operator],
+                                :ff_name     => c_hash[:ff_name],
+                                :view_name   => view_name,
+                                :container   => container } do %>
+
+                <h4 class="title"><%= title %></h4>
+                <%
+                  field_obj = { "name" => view_name, "display_label" => title, "label" => title }
+                  unless c_hash[:nested_fields].nil?
+                    nested_field = c_hash[:nested_fields].map{|key_val| key_val[:name]}
+                    field_obj["nested"] = nested_field
+                    field_obj["label"] =  "#{field_obj["label"]} #{nested_field.join(" ")}"
+                  end
+                  non_val_arr << field_obj
+                %>
+                <%= render :partial => "/helpdesk/tickets/containers/#{container}", :locals => { :custom_translation => true, :container => container, :options => c_hash[:options], :name => c_hash[:name], :selected_val => @current_options[c_hash[:condition].to_s].to_s.split(","), :field_id => c_hash[:field_id], :nested_fields => c_hash[:nested_fields], :current_options => @current_options, :c_hash => c_hash} %>
+          <% end
+          end
+        end %>
+    </div>
+<%= javascript_tag do%>
+	var query_hash  = $A();
+  var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+  function dateHelper(date_obj, range_obj, date_range_element) {
+    var date_value = date_obj.data("selectedValue");
+    if (date_value.toString().split("-").length === 2) {
+      range_obj.val(date_value);
+      date_obj.val("set_date").change();
+      date_range_element.show();
+    }
+  };
+
+  function rangeHelper(date_range) {
+    if(date_range.val() === "") {
+
+      <% if load_updated_jquery_plugins? %>
+        value = moment().locale('en').subtract(1,'month').format(ACCOUNT_FORMAT) + " - " + moment().locale('en').subtract(1,'day').format(ACCOUNT_FORMAT);
+      <% else %>
+        value = moment().lang('en').subtract(1,'month').format(ACCOUNT_FORMAT) + " - " + moment().lang('en').subtract(1,'day').format(ACCOUNT_FORMAT);
+      <% end %>
+
+      date_range.val(value);
+    } else {
+      startDate = new Date(date_range.val().split("-")[0]);
+      endDate = new Date(date_range.val().split("-")[1]);
+      
+      <% if load_updated_jquery_plugins? %>
+        value = moment(startDate).locale('en').format(ACCOUNT_FORMAT) + " - " + moment(endDate).locale('en').format(ACCOUNT_FORMAT);
+      <% else %>
+        value = moment(startDate).lang('en').format(ACCOUNT_FORMAT) + " - " + moment(endDate).lang('en').format(ACCOUNT_FORMAT);
+      <% end %>
+
+      date_range.val(value);
+    }
+  };
+
+  function dateRangePickHelper(date_obj, range_obj) {
+    if(date_obj.val() === "set_date") {
+      range_obj.bootstrapDaterangepicker(
+      {
+        ranges: {},
+        startDate: new Date(range_obj.val().split("-")[0]),
+        endDate: new Date(range_obj.val().split("-")[1]),
+        minDate: Date.parse('1/1/2010'),
+        maxDate: new Date(),
+        format: ACCOUNT_FORMAT
+      });
+      jQuery(".ranges, .range_inputs").hide();
+    }
+  };
+
+  jQuery(document).ready(function(){
+
+    ACCOUNT_FORMAT = getDateFormat("filter_format");
+    jQuery("#div_ff_created_date_range, #div_ff_planned_start_date_range, #div_ff_planned_end_date_range").hide();
+
+    if(jQuery("#created_at").data("selectedValue").toString().split("-").length == 2){
+      jQuery("#created_date_range").val(jQuery("#created_at").data("selectedValue"));
+      jQuery("#created_at").val("set_date").change();
+      jQuery("#div_ff_created_date_range").show();
+    }
+
+    // fill default value or format existing value in current format
+    if(jQuery("#created_date_range").val() == ""){
+      // daterangepicker expects dates in default eng format
+
+      <% if load_updated_jquery_plugins? %>
+        value = moment().locale('en').subtract(1,'month').format(ACCOUNT_FORMAT) + " - " + moment().locale('en').subtract(1,'day').format(ACCOUNT_FORMAT);
+      <% else %>
+        value = moment().lang('en').subtract(1,'month').format(ACCOUNT_FORMAT) + " - " + moment().lang('en').subtract(1,'day').format(ACCOUNT_FORMAT);
+      <% end %>
+
+      jQuery("#created_date_range").val(value);
+    } else {
+      // daterangepicker expects dates in default eng format
+      startDate = new Date(jQuery("#created_date_range").val().split("-")[0]);
+      endDate = new Date(jQuery("#created_date_range").val().split("-")[1]);
+
+      <% if load_updated_jquery_plugins? %>
+        value = moment(startDate).locale('en').format(ACCOUNT_FORMAT) + " - " + moment(endDate).locale('en').format(ACCOUNT_FORMAT);
+      <% else %>
+        value = moment(startDate).lang('en').format(ACCOUNT_FORMAT) + " - " + moment(endDate).lang('en').format(ACCOUNT_FORMAT);
+      <% end %>
+      jQuery("#created_date_range").val(value);
+    }
+
+    if(isWLMEnabled) {
+      dateHelper(jQuery("#planned_start_date"), jQuery("#planned_start_date_range"), jQuery("#div_ff_planned_start_date_range"));
+      dateHelper(jQuery("#planned_end_date"), jQuery("#planned_end_date_range"), jQuery("#div_ff_planned_end_date_range"));
+
+      rangeHelper(jQuery("#planned_start_date_range"));
+      rangeHelper(jQuery("#planned_end_date_range"));
+
+      dateRangePickHelper(jQuery("#planned_start_date"), jQuery('#planned_start_date_range'));
+      dateRangePickHelper(jQuery("#planned_end_date"), jQuery("#planned_end_date_range"));
+  
+    }
+
+    if(jQuery("#created_at").val() === "set_date"){
+      jQuery('#created_date_range').bootstrapDaterangepicker(
+      {
+        ranges: {
+        },
+        startDate: new Date(jQuery("#created_date_range").val().split("-")[0]),
+        endDate: new Date(jQuery("#created_date_range").val().split("-")[1]),
+        minDate: Date.parse('1/1/2010'),
+        maxDate: new Date(),
+        format: ACCOUNT_FORMAT
+      });
+      jQuery(".range_inputs").hide();
+      jQuery(".ranges").hide();
+    }
+
+    jQuery("#created_date_range, #planned_start_date_range, #planned_end_date_range").on("clickdate",function(){
+      refresh_tickets();
+    });
+
+    jQuery("#created_date_range, #planned_start_date_range, #planned_end_date_range").bind('keypress keyup keydown', function(ev) {
+      ev.preventDefault();
+      return false;
+    });
+
+    jQuery("#created_date_range, #planned_start_date_range, #planned_end_date_range").on("show",function(){
+      jQuery('.daterangepicker').find('select').select2('destroy');
+      jQuery(".ranges .active").click();
+    });
+
+    setDivider();
+
+    jQuery("#FilterOptions input[name=data_hash]").val($A(<%= (@ticket_filter.query_hash.to_json.sub('</','<\/')).html_safe %>).fs_toJSON());
+    getFilterData();
+    <%= 'jQuery("#FilterOptions input[name=data_hash]").val(query_hash.fs_toJSON());'.html_safe unless special_case_views.include?(@current_view) %>
+
+    jQuery(".filter_item").bind("change", function(){
+      jQuery("#active_filter").addClass('unsaved');
+      if(this.id == "created_at"){
+        if(jQuery(this).val() == "set_date"){
+          if(!jQuery("#created_date_range").data('bootstrapdaterangepicker')){
+            jQuery('#created_date_range').bootstrapDaterangepicker(
+            {
+              ranges: {
+              },
+              startDate: new Date(jQuery("#created_date_range").val().split("-")[0]),
+              endDate: new Date(jQuery("#created_date_range").val().split("-")[1]),
+              minDate: Date.parse('1/1/2010'),
+              maxDate: new Date(),
+              format: ACCOUNT_FORMAT
+            });
+          }
+          jQuery(".range_inputs").hide();
+          jQuery(".ranges").hide();
+          jQuery("#div_ff_created_date_range").show();
+          jQuery("#created_date_range").focus();
+        }
+        else{
+          jQuery("#div_ff_created_date_range").hide();
+        }
+      }
+      else if(this.id === "planned_start_date") {
+        if(jQuery(this).val() === "set_date") {
+          if(!jQuery("#planned_start_date_range").data('bootstrapdaterangepicker')) {
+            jQuery('#planned_start_date_range').bootstrapDaterangepicker({
+              ranges: {},
+              startDate: new Date(jQuery("#planned_start_date_range").val().split("-")[0]),
+              endDate: new Date(jQuery("#planned_start_date_range").val().split("-")[1]),
+              minDate: Date.parse('1/1/2010'),
+              maxDate: new Date(),
+              format: ACCOUNT_FORMAT
+            });
+          }
+          jQuery(".ranges, .range_inputs").hide();
+          jQuery("#div_ff_planned_start_date_range").show();
+          jQuery("#planned_start_date_range").focus();
+        }
+        else {
+          jQuery("#div_ff_planned_start_date_range").hide();
+        }
+      }
+      else if(this.id === "planned_end_date") {
+        if(jQuery(this).val() === "set_date") {
+          if(!jQuery("#planned_end_date_range").data('bootstrapdaterangepicker')) {
+            jQuery('#planned_end_date_range').bootstrapDaterangepicker({
+              ranges: {},
+              startDate: new Date(jQuery("#planned_end_date_range").val().split("-")[0]),
+              endDate: new Date(jQuery("#planned_end_date_range").val().split("-")[1]),
+              minDate: Date.parse('1/1/2010'),
+              maxDate: new Date(),
+              format: ACCOUNT_FORMAT
+            });
+          }
+          jQuery(".ranges, .range_inputs").hide();
+          jQuery("#div_ff_planned_end_date_range").show();
+          jQuery("#planned_end_date_range").focus();
+        }
+        else {
+          jQuery("#div_ff_planned_end_date_range").hide();
+        }
+      }
+      refresh_tickets();
+    });
+
+    if (jQuery("#active_filter").hasClass('unsaved')) {
+      showSave();
+    }
+
+    jQuery('#save_filter').die('click');
+    jQuery('#save_filter').live("click",function(e){
+      preventDefault(e);
+      jQuery(this).addClass('tkt-filter-loading');
+      // switchClass if used here is not working in IE8!
+      jQuery('.ticket-view-save').removeClass('ticket-view-save').addClass('sloading loading-tiny');
+      jQuery.ajax({
+        url: "/wf/filter/update_filter",
+        type: "PUT",
+        data: {
+          data_hash: query_hash.fs_toJSON(),
+          filter_name: jQuery('#active_filter').text(),
+          wf_model: "Helpdesk::Ticket",
+          <% if !@ticket_filter.try(:id).nil?%>
+           id: <%= @ticket_filter.id %>,
+          <% end %>
+          wf_order: jQuery('#FilterOptions input[name=wf_order]').val(),
+          wf_order_type: jQuery('#FilterOptions input[name=wf_order_type]').val(),
+          custom_ticket_filter: {
+            visibility: ""
+          }
+        },
+        success: function(msg){}
+      });
+    });
+
+    jQuery(".wf_order_type, .wf_order").die();
+    jQuery(".wf_order_type, .wf_order").live("click", function(ev){
+      ev.preventDefault();
+      var className = this.className.replace('active','').trim();
+      var $parentContainer = jQuery(this).closest('#SortMenu').find('a.'+className);
+      $parentContainer.removeClass('active');
+      jQuery(this).addClass('active');
+      jQuery("#FilterOptions input[name='"+className.trim()+"']").val(this.getAttribute(className)).trigger("change");
+    });	
+    jQuery(".toolbar_pagination a, .toolbar_pagination_full a").die();
+		jQuery(".toolbar_pagination a, .toolbar_pagination_full a").live("click", function(ev){
+			ev.preventDefault();
+			jQuery(document).scrollTop(0);
+      count = +jQuery('#ticket_list_count').html();
+      jQuery("#FilterOptions input[name=total_entries]").val(count);
+			jQuery("#FilterOptions input[name=page]").val(getParameterByName("page", this.href)).trigger("change");
+		});
+
+    jQuery('#all-views').html($J('#all-views-tmpl').html());
+    jQuery('#all-views-tmpl').html('');
+    var searchFilter = jQuery("#ticket_filter_search").autocomplete({
+        appendTo: "#ticket_filter_header",
+        autoFocus: true,
+        source: <%= non_val_arr.to_json.html_safe %>,
+        select: function( event, ui ) {
+            event.preventDefault();
+            jQuery.scrollTo('[view_name="'+ui.item.name+'"]',{offset:200});
+            jQuery('[view_name="'+ui.item.name+'"]').animateHighlight();
+            jQuery('[view_name="'+ui.item.name+'"]').find("input:visible").focus();
+            jQuery("#ticket_filter_search").val("");
+        }
+    })
+    searchFilter.data( "autocomplete" )._renderItem = function( ul, item ) {
+      var line_element = jQuery( "<li></li>" )
+        .data( "item.autocomplete", item )
+        .append( jQuery( "<a></a>", { class: "main_choice", text : item.display_label} ));
+      if(item.nested){
+        var parent_ele = line_element.find(".main_choice");
+        for(var i=0; i<item.nested.length; i++){
+          parent_ele.append(jQuery( "<a></a>", {class:"nested_choice", text:item.nested[i]} ));
+        }
+      }
+      line_element.appendTo( ul );
+      return line_element;
+    }
+    jQuery("#ticket_filter_header").stick_in_parent({ offset_top: 60 });
+    jQuery("#ticket_filter_search").on("blur", function(){
+      jQuery(this).val("");
+    })
+  });
+
+  jQuery("#FilterOptions").change(_.debounce(function(){
+    for(var i=0;i<window.FreshdeskNode.getValue('faye_realtime').faye_subscriptions.length;i++)
+    {
+      window.FreshdeskNode.getValue('faye_realtime').faye_subscriptions[i].cancel();
+    }
+    window.ticket_table_view_const.cached_filters = null;
+    jQuery("#ticket-toolbar-bottom").empty();
+    if(window.ticket_view_pref=="table"){
+      jQuery("#ticket-toolbar-bottom").empty();
+      var payload = jQuery(this).serializeObject();
+      $LAB.script(LAB_URL_LIST.itil_table_list).wait(function(){
+        ticketTableView.init(true,payload);
+      });
+    }else{
+      jQuery("#ticket-list").html("<div class='sloading loading-small loading-block'></div>");
+      jQuery.ajax({
+        url: "/helpdesk/tickets/custom_search",
+        type: "POST",
+        dataType: "script",
+        data: jQuery(this).serializeArray(),
+        success: function(script){
+          jQuery("#FilterOptions input[name=total_entries]").val(0);
+
+          // For highlighting updated and new tickets
+          if(!updated_tickets) var updated_tickets = [];
+
+          if (<%= @is_auto_refresh_feature %>){
+            jQuery(updated_tickets.join(',')).addClass('ticket_highlight');
+            updated_tickets = [];
+            new_ticket_ids = [];
+            updated_ticket_ids = [];
+            jQuery("#index_refresh_alert").hide();
+          }
+          window.FreshdeskNode.addSubscriptions();
+        }
+      });
+    }
+  },200,true));
+<% end %>
+
+<!-- BARCHARTS - when clicked on a bar lands on the particular view with selected dropdown and option -->
+<script type="text/javascript">
+  jQuery(function(){
+    var view_type = getParameterByName('type', window.location.href);
+    var view_value = getParameterByName('value', window.location.href);
+
+    if(view_type == 'group'){
+      view_type = 'group_id';
+    }else if(view_type == 'agent'){
+      view_type = 'responder_id';
+    }
+
+    var dom = jQuery('[view_name="'+view_type+'"]').find('[value="'+view_value+'"]');
+    if(dom.is('input')){
+      dom.attr('checked', true).trigger('change');
+    }else if(dom.is('option')){
+      dom.parent().select2('val', view_value).trigger('change');
+    }
+  });
+</script>

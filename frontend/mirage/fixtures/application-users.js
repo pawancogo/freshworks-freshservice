@@ -1,0 +1,222 @@
+export default [{
+	'id': 1,
+	'user_name': 'Aaron',
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-16T15:55:55+05:30',
+	'user_id': 1,
+	'license_id': 2,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': null,
+	'sources': ['OKTA']
+}, {
+	'id': 2,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-19T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:35:33+05:30',
+	'sources': ['AZURE']
+}, {
+	'id': 3,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:34:17+05:30',
+	'sources': ['GSUITE']
+}, {
+	'id': 4,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-16T15:55:55+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': null,
+	'sources': ['OKTA']
+}, {
+	'id': 5,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:35:33+05:30',
+	'sources': ['AZURE']
+}, {
+	'id': 6,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:34:17+05:30',
+	'sources': ['GSUITE']
+}, {
+	'id': 7,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-16T15:55:55+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': null,
+	'sources': ['OKTA']
+}, {
+	'id': 8,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:35:33+05:30',
+	'sources': ['AZURE']
+}, {
+	'id': 9,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:34:17+05:30',
+	'sources': ['GSUITE']
+}, {
+	'id': 10,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-16T15:55:55+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': null,
+	'sources': ['OKTA']
+}, {
+	'id': 11,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:35:33+05:30',
+	'sources': ['AZURE']
+}, {
+	'id': 12,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:34:17+05:30',
+	'sources': ['GSUITE']
+}, {
+	'id': 13,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-16T15:55:55+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': null,
+	'sources': ['OKTA']
+}, {
+	'id': 14,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:35:33+05:30',
+	'sources': ['AZURE']
+}, {
+	'id': 15,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:34:17+05:30',
+	'sources': ['GSUITE']
+}, {
+	'id': 16,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-16T15:55:55+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': null,
+	'sources': ['OKTA']
+}, {
+	'id': 17,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:35:33+05:30',
+	'sources': ['AZURE']
+}, {
+	'id': 18,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:34:17+05:30',
+	'sources': ['GSUITE']
+}, {
+	'id': 19,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-16T15:55:55+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': null,
+	'sources': ['OKTA']
+}, {
+	'id': 20,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:35:33+05:30',
+	'sources': ['AZURE']
+}, {
+	'id': 21,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:34:17+05:30',
+	'sources': ['GSUITE']
+}, {
+	'id': 22,
+	'created_at': '2020-06-16T15:55:55+05:30',
+	'updated_at': '2020-06-19T12:45:26+05:30',
+	'user_id': null,
+	'license_id': null,
+	'allocated_date': '2020-06-16T15:55:55+05:30',
+	'first_used': null,
+	'last_used': '2020-06-16T15:34:17+05:30',
+	'sources': ['GSUITE']
+}];

@@ -1,0 +1,204 @@
+<%= javascript_tag do %>
+  jQuery(document).ready(function(){  
+ 	invokeRedactor('<%= "user_binfo" %>','signature');
+  });
+<% end %>
+<% content_for :onload_script do %>
+
+ jQuery("#add_new_mail").bind('click', function(ev){
+  ev.preventDefault();
+  if(!jQuery(this).hasClass('disabled'))
+  {
+  	if(!jQuery('#emails_con .error').is(':visible'))
+  	{
+		  var email = jQuery('#emails_con .display_label').length + jQuery('li.close').length;
+		  name="user[user_emails_attributes]["+email+"][email]";
+		  jQuery('#emails_con').append('<li class="close"><span id="cancel_email" class="profile"></span><input type="text" class="email valid cont" name = '+name+'></li>');
+		}
+	  jQuery(this).addClass('disabled');
+	}
+});
+
+jQuery('.remove_image').live('click', function(){
+	if(confirm("<%= t('merge_contacts.email_remove') %>"))
+	{
+		jQuery('#emails_con').append('<input name="deleted[]" type="hidden" value='+jQuery(this).data("email")+'>');
+		jQuery(this).parent().remove();
+	}
+});
+
+jQuery("#cancel_email").live('click', function(ev){
+	ev.preventDefault();
+	jQuery(this).parent().remove();
+	jQuery('#add_new_mail').removeClass('disabled');
+});
+
+jQuery('#verify_email').live('click', function(){
+	jQuery(this).text("<%= t('merge_contacts.please_wait') %>");
+	jQuery(this).off('click');
+	jQuery(this).addClass('disabled');
+});
+
+jQuery('.email').live('keyup', function(){
+	a = jQuery('#add_email').parent().prev().find('input[type=text]');
+	if(a.length)
+		jQuery('#add_new_mail').toggleClass('disabled', !jQuery.trim(a.last().val()));
+});
+
+  select2_requester_format = function(result, container, query) {
+        return result.name;
+      }
+
+  select2_requester_results = function(result, container, query) {
+    name = result.name;
+    display_result = "<b>"+ name + "</b><br><span class='select2_list_detail'></span>";
+    return display_result;
+  }
+
+    jQuery("#user_reporting_manager_id").select2({
+    placeholder: "<%= t('user.reporting_manager_name').html_safe %>",
+    minimumInputLength: 2,
+    allowClear: true,
+    data: [],
+    ajax: {
+        url: "<%= search_autocomplete_requesters_path %>",
+        dataType: 'json',
+        data: function (term) {
+            return {
+                q: term,
+                user_id: "<%= @profile.user.id %>",
+            };
+        },
+        results: function (data) {
+          var results = [];
+          jQuery.each(data.results, function(i, item){
+            results.push({id: item.id, name: escapeHtml(item.details)});
+          });
+          results = _.uniq(results, true, function(val){ return val.id });
+          return {results: results}
+        }
+    },
+    initSelection : function (element, callback) {
+      <% if @profile.user.reporting_manager %>
+      var data = <%= "{id:#{@profile.user.reporting_manager.id}, name:'#{escape_javascript(@profile.user.reporting_manager.name)}'}".html_safe %>
+       callback(data);
+      
+      <% end %>
+     
+    },
+    specialFormatting: true,
+    formatResult: select2_requester_results,
+    formatSelection: select2_requester_format,
+    formatNoMatches: function () { return "<%= t('general.no_matching_users_found') %>"; },
+    formatInputTooShort: function (input, min) {
+      return I18n.t("js_translations.enter_characters", {char_count: (min - input.length)}); },
+    formatSelectionTooBig: function (limit) {
+      return "You can only select " + limit + " <%= t('user.reporting_manager')%>" + (limit == 1 ? "" : "s"); },
+  });
+    
+    <% if @profile.user.reporting_manager %>
+      jQuery("#user_reporting_manager_id").select2("val", <%=@profile.user.reporting_manager.id %>)
+    <% end%>
+<% end %>
+
+<% user = @profile %>
+<% user = @profile.user unless current_user.customer? %>
+<% content_for :layoutType do -%>tree_struct<%- end %> 
+<%= fields_for "user", @profile do |usr| %>
+	<%= error_messages_for :user, id: 'errorExplanation', class: 'errorExplanation' %>
+	<%= usr.error_messages%> 
+ 	<ul class="ui-form form_wrapper">
+		<!-- <li>
+			<%#= content_tag( :h3, t("profile.edit"), :class => "admin-title" ) %>
+		</li> -->
+		<% unless current_account.freshid_integration_enabled? %>
+			<li>
+				<%= label(:user, :first_name, t("user.first_name") ) %>
+				<%= text_field(:user, :first_name, :class => "text required", :value => user.first_name )  %>
+			</li>
+      <li>
+        <%= label(:user, :last_name, t("user.last_name") ) %>
+        <%= text_field(:user, :last_name, :class => "text required", :value => user.last_name )  %>
+      </li>
+			<li>
+				<%= label(:user, :job_title, t("user.job_title")) %>
+				<%= text_field(:user, :job_title, :class => "text", :value => user.job_title ) %>
+			</li>	
+			<li class="medium">
+				<%= label(:user, :email, t("user.email")) %>			
+				<%= text_field(:user, :email, :class => "text required email disabled", :id => "email_primary" , :value => user.email , :disabled =>true) %>
+			</li>
+			<li class="small">
+				<%= label(:user, :phone, t("user.phone_number")) %>	
+				<div>
+					<%= text_field(:user, :phone, :class => "text", :id => "phone_work", :value => user.phone, :placeholder => t('user.work')) %> 
+				</div>
+				<div>
+					<%= text_field(:user, :mobile, :class => "text", :id => "phone_mobile" ,:value => user.mobile, :placeholder => t('user.mobile') ) %>
+				</div>
+			</li>
+		<% end %>
+			
+		<% if current_user.customer?%>
+			<li>
+				<%= label(:user, :company_name, "Company") %>
+				<%= text_field(:user, :company_name, :class => "text disabled", :id => "contact_customer", :disabled =>true ) %>
+			</li>
+		<%end%>
+		<% if feature?(:multi_timezone) && !current_account.freshid_org_v2_enabled?%>
+			<li>
+				<%= label(:user , :time_zone, t("account.time_zone"), class: "select2") %>			
+				<%= time_zone_select(:user, :time_zone, ActiveSupport::TimeZone.all, :default => user.time_zone) %>
+			</li>
+		<% end %>
+    <li class="control-group">
+      <%= label(:user, :time_format, t('account.time_format.label')) %>     
+      <% options_for_timeformat = []%>
+        <% FsTimeFormat::TIME_FORMATS.values.each do |format|
+          options_for_timeformat.push([t("account.time_format.#{format}"),format])
+        end
+      %>
+      <%= select(:user, :time_format, options_for_timeformat, { selected: user.time_format }, { class: "input-large select2" }) %>
+    </li>
+		<% if feature?(:multi_language)  && !current_account.freshid_org_v2_enabled? %>
+			<li>
+				<%= label(:user, :language, t('account.language')) %>
+				<%= select(:user, :language, I18n.available_locales_with_name , {:selected => user.language.to_sym()}, :class => "input-large" )%>
+			</li>
+		<% end %>
+		<li>
+			<%= label(:user, :location_id, t('user.location')) %>
+			<%= select(:user, :location_id, get_location_options(user.location_id),{ :include_blank => "..."},{:class => "input-large select2 "})%>
+		</li>
+		<% if current_user.privilege?(:manage_agents) %>
+			<li>
+				<%= label(:user, :reporting_manager_id, t('user.reporting_manager')) %>
+				<%= hidden_field(:user, :reporting_manager_id,:class => "input-large select 2")%>
+			</li>
+		<% else %>
+			<li>
+	 			<%= label(:user, :reporting_manager, t("user.reporting_manager")) %>			
+	 			<% if user.reporting_manager %>
+	 			<% name = user.reporting_manager.name %>
+	 			<% else %>
+	 			<% name = "" %>
+	 			<% end %>
+	 			<%= text_field(:user, :email, :class => "text required email disabled", :id => "email_primary" , :value => name, :disabled =>true) %>
+			</li>
+		<% end %>
+
+		<%unless current_user.customer?%>
+			<li>
+				<%= label(:agent, :signature_html, t("agent.signature")) %>
+				<label class="overlabel" for="user_binfo">
+				</label>
+				<%= text_area(:agent, :signature_html, rows: 20, cols: 40, :class => "text", :id => "user_binfo" , :value =>@profile.signature_value  ) %>			
+				<%= hidden_field(:agent, :user_id, :id => "user_id", :value =>@profile.user_id  ) %>
+			</li>
+		<%end%>
+		<% self_agent_custom_fields.each do |field| %>
+			<%= render_as_list usr, field  %>
+		<%end%>
+	</ul>
+
+<% end %>

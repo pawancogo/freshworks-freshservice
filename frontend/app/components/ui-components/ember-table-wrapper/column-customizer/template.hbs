@@ -1,0 +1,274 @@
+<div tabindex="0" class="focus-indicator-top" {{on "focus" this.handleDropdownFocus}}></div>
+
+{{#if @canCustomizeViewPreference}}
+	<UiComponents::EmberTableWrapper::ColumnCustomizer::ViewPreference @config={{@config}} @setViewPreference={{this.setViewPreference}} />
+{{/if}}
+
+<h5 class="column-customizer-title" {{did-insert this.updateFocus}}>{{t "fs.common.column_customizer.title"}}</h5>
+
+{{#if @showMaxConfigurationBanner}}
+	<p class="max-config-info-banner">{{t "fs.common.column_customizer.max_configuration" max=this.maxSelection}}</p>
+{{/if}}
+
+<div class="column-customizer-wrapper" data-test-id="column-customizer-wrapper">
+	<section class="module-table-headers">
+		<div class="ember-form search-headers">
+			<div class="form-wrapper">
+				<div class="form-field">
+					{{#if @customColSearch}}
+						{{!-- Custom search feature can be added here using EmberWormhole --}}
+						<div id="col-customizer-search-box"></div>
+					{{else}}
+						<div class="form-search-field {{if this.searchTerm 'has-text'}}">
+							<span>{{svg-jar "search" class="ember-svg size-16" role="presentation"}}</span>
+							<Input
+								@type="search"
+								@value={{this.searchTerm}}
+								{{on "input" this.searchHeaders}}
+								placeholder={{t "fs.common.search"}}
+								aria-label={{t "fs.common.column_customizer.search_headers"}} />
+							{{#if this.searchTerm}}
+								<button
+									type="button"
+									class="btn btn-icon btn-no-bg close-icon"
+									aria-label={{t "fs.common.clear_search"}}
+									{{on "click" this.resetSearchHeaders}}>
+									{{svg-jar "cross" class="ember-svg size-20" role="presentation"}}
+								</button>
+							{{/if}}
+						</div>
+					{{/if}}
+				</div>
+			</div>
+		</div>
+		{{!-- left section column selection --}}
+		<fieldset>
+			<legend class="reset-legend">
+				{{#if (or (eq this.searchTerm.length 0) this.hasResults)}}
+					<span id="selection-headers-title">{{t "fs.common.column_customizer.choose_columns"}}</span>
+					<span id="selection-headers-description" class="screen-reader-only">
+						{{t "fs.common.column_customizer.ally_labels.selection_instructions"}}
+					</span>
+				{{else}}
+					<span id="no-results" aria-live="polite">{{t "fs.common.no_results_found"}}</span>
+				{{/if}}
+			</legend>
+			<ul
+				class="module-table-selection-headers"
+				aria-labelledby="selection-headers-title"
+				aria-describedby="selection-headers-description">
+				{{#each this.selectedHeaders as |header index|}}
+					{{!-- parent header --}}
+					{{#if (compute this.filterHeaders header.name)}}
+						<li class="module-table-header {{if header.nested_headers.length "has-nested" ""}}">
+							<div>
+								{{#if (and header.selected (not header.fixed))}}
+									<Input
+										id="header-{{index}}"
+										class="module-table-header-checkbox"
+										@type="checkbox"
+										@checked={{header.selected}}
+										data-test-id="header-{{index}}"
+										{{on "change" (fn this.removeHeader header)}} />
+								{{else}}
+									<Input
+										id="header-{{index}}"
+										class="module-table-header-checkbox"
+										@type="checkbox"
+										@checked={{header.selected}}
+										data-test-id="header-{{index}}"
+										disabled={{compute this.disableHeader header}}
+										{{on "change" (fn this.toggleHeader header)}} />
+								{{/if}}
+								<label for="header-{{index}}" data-test-id="for-header-{{index}}">
+									{{header.label}}
+									<UiComponents::TippyTooltip @text={{t "fs.common.column_customizer.fixed_column"}} @disabled={{not header.fixed}} @targetMode="parent" />
+								</label>
+							</div>
+							{{!-- nested headers for a parent --}}
+							{{#if header.nested_headers}}
+								<ul>
+									{{#each header.nested_headers as |nestedHeader nestedIndex|}}
+										<li class="module-table-header nested">
+											<div>
+												{{#if (and nestedHeader.selected (not nestedHeader.fixed))}}
+													<Input
+														id="header-{{index}}-{{nestedIndex}}"
+														class="module-table-header-checkbox"
+														@type="checkbox"
+														data-test-id="header-{{index}}-{{nestedIndex}}"
+														@checked={{nestedHeader.selected}}
+														{{on "change" (fn this.removeHeader nestedHeader)}}/>
+												{{else}}
+													<Input
+														id="header-{{index}}-{{nestedIndex}}"
+														class="module-table-header-checkbox"
+														@type="checkbox"
+														data-test-id="header-{{index}}-{{nestedIndex}}"
+														disabled={{compute this.disableHeader nestedHeader}}
+														@checked={{nestedHeader.selected}}
+														{{on "change" (fn this.toggleHeader nestedHeader)}}/>
+												{{/if}}
+												<label for="header-{{index}}-{{nestedIndex}}" data-test-id="for-header-{{index}}-{{nestedIndex}}">{{nestedHeader.label}}</label>
+											</div>
+										</li>
+									{{/each}}
+								</ul>
+							{{/if}}
+						</li>
+					{{/if}}
+				{{/each}}
+			</ul>
+		</fieldset>
+	</section>
+
+	<section class="module-table-selected-headers">
+		<fieldset>
+			<legend class="reset-legend">
+				<span id="selected-headers-title">{{t "fs.common.column_customizer.selected_columns" count=this.selectedCount}}</span>
+			</legend>
+			{{!-- right section column drag/drop/freeze/unfreeze --}}
+			<span id="instructions" class="screen-reader-only">{{t "fs.common.column_customizer.ally_labels.drag_instructions"}}</span>
+			<ul class="drag-column-list" {{sortable-group onChange=this.dragEndAction itemVisualClass="is-dragging" direction="y" aria-describedby="instructions" a11yAnnouncementConfig=this.allyConfig a11yItemName=(t "fs.common.column_customizer.column")}}>
+				{{#each this.orderedHeaders as |header|}}
+					{{!-- parent header --}}
+					{{#if header.selected}}
+						<li {{sortable-item model=header}} class="module-table-selected-header {{if header.nested_headers "nested" ""}}">
+							<div class="{{if header.nested_headers "module-table-nested-selected-header" "module-table-normal-selected-header"}}">
+								<div class="selected-header-row">
+									<button 
+										type="button" 
+										draggable="true" 
+										class="handle drag-column" 
+										aria-label={{concat (t "fs.common.column_customizer.reorder_column") " " header.label}}
+										{{sortable-handle}}>
+										{{svg-jar "drag" class="ember-svg size-13" role="presentation"}}
+									</button>
+									<span class="ellipsis">{{header.label}}</span>
+									<UiComponents::TippyTooltip 
+										@text={{t (if header.frozen "fs.common.column_customizer.frozen_column" "fs.common.column_customizer.freeze_column")}}
+										@wrapperClass="tippy-icon-right">
+										<button
+											type="button"
+											class="btn btn-icon btn-no-bg {{if header.frozen "frozen-column" "freeze-column"}}"
+											data-test-id={{concat "column-action-for-" header.name}}
+											aria-label={{t (if header.frozen "fs.common.column_customizer.frozen_column" "fs.common.column_customizer.freeze_column")}}
+											{{on "click" (fn this.toggleFreeze header)}}>
+											{{#if header.frozen}}
+												{{svg-jar "lock-orange" class="ember-svg size-14" role="presentation"}}
+											{{else}}
+												{{svg-jar "lock" class="ember-svg size-14" role="presentation"}}
+											{{/if}}
+										</button>
+									</UiComponents::TippyTooltip>
+								</div>
+								{{#unless header.fixed}}
+									<UiComponents::TippyTooltip @text={{concat (t "fs.common.column_customizer.remove_column") " " header.label}}>
+										<button
+											type="button"
+											class="btn btn-icon btn-no-bg remove-column"
+											aria-label={{concat (t "fs.common.column_customizer.remove_column") " " header.label}}
+											aria-describedby={{header.label}}
+											{{on "click" (fn this.removeHeader header)}}>
+											{{svg-jar "cross" class="ember-svg size-20" role="presentation"}}
+										</button>
+									</UiComponents::TippyTooltip>
+									
+								{{/unless}}
+							</div>
+
+							{{!-- nested headers for a parent --}}
+
+							{{#if header.nested_headers}}
+								<ul class="module-table-nested-selected-header-nested-headers">
+									{{#each header.nested_headers as |nestedHeader|}}
+										{{#if nestedHeader.selected}}
+											<li class="module-table-nested-selected-header">
+												<div>
+													<span class="ellipsis">{{nestedHeader.label}}</span>
+												</div>
+											</li>
+										{{/if}}
+									{{/each}}
+								</ul>
+							{{/if}}
+						</li>
+					{{else}}
+
+						{{!-- only nested headers are selected and parent not selected --}}
+
+						{{#if (and (not header.selected) (gt header.nested_headers.length 0) (compute this.getNestedChildrenCountForProperty header.nested_headers "selected"))}}
+							<li {{sortable-item model=header}} class="module-table-selected-header">
+								<div class="module-table-nested-children-selected-header">
+									<div class="selected-header-row">
+										<button 
+											type="button" 
+											class="handle" 
+											aria-label={{concat (t "fs.common.column_customizer.reorder_column") " " header.label}}
+											{{sortable-handle}}>
+											{{svg-jar "drag" class="ember-svg size-13" role="presentation"}}
+										</button>
+										<div>
+											{{#each header.nested_headers as |nestedHeader|}}
+												{{#if nestedHeader.selected}}
+													<div class="nested-child">
+														<span class="ellipsis">{{nestedHeader.label}}</span>
+													</div>
+												{{/if}}
+											{{/each}}
+										</div>
+										<UiComponents::TippyTooltip 
+											@text={{t (if (compute this.getNestedChildrenCountForProperty header.nested_headers "frozen") "fs.common.column_customizer.frozen_column" "fs.common.column_customizer.freeze_column")}}
+											@wrapperClass="tippy-icon-right">
+											<button
+												type="button"
+												class="btn btn-icon btn-no-bg {{if (compute this.isNestedHeaderFrozen header.nested_headers) "frozen-column" "freeze-column"}}"
+												data-test-id={{concat "column-action-for-" header.name}}
+												aria-label={{t (if (compute this.getNestedChildrenCountForProperty header.nested_headers "frozen") "fs.common.column_customizer.frozen_column" "fs.common.column_customizer.freeze_column")}}
+												{{on "click" (fn this.toggleFreeze header)}}>
+												{{#if (compute this.getNestedChildrenCountForProperty header.nested_headers "frozen")}}
+													{{svg-jar "lock-orange" class="ember-svg size-14" role="presentation"}}
+												{{else}}
+													{{svg-jar "lock" class="ember-svg size-14" role="presentation"}}
+												{{/if}}
+											</button>
+										</UiComponents::TippyTooltip>
+									</div>
+									{{!-- custom headers can't be fixed --}}
+									<UiComponents::TippyTooltip @text={{concat (t "fs.common.column_customizer.remove_column") " " header.label}}>
+										<button
+											class="btn btn-icon btn-no-bg remove-column"
+											aria-label={{concat (t "fs.common.column_customizer.remove_column") " " header.label}}
+											type="button"
+											{{on "click" (fn this.removeHeader header)}}>
+											{{svg-jar "cross" class="ember-svg size-20" role="presentation"}}
+										</button>
+									</UiComponents::TippyTooltip>
+								</div>
+							</li>
+						{{/if}}
+					{{/if}}
+				{{/each}}
+			</ul>
+		</fieldset>
+	</section>
+</div>
+
+{{!-- buttons common for both saving/cancelling table columns/tabe view preference --}}
+<div class="column-customizer-footer-buttons">
+	<button
+		type="button"
+		class="btn btn-cancel"
+		data-test-id="cancel"
+		{{on "click" this.closeColumnCustomizerDropdown}}>
+		{{t "fs.form.button.cancel"}}
+	</button>
+	<button
+		type="button"
+		class="btn btn-primary {{if (or this.isTaskRunning this.isDataModified) "" "disabled"}}"
+		data-test-id="update"
+		{{on "click" this.savePreferences}}>
+		{{t "fs.form.button.update"}}
+	</button>
+	<div tabindex="0" class="focus-indicator-bottom" {{on "focus" this.handleDropdownFocus}}></div>
+</div>

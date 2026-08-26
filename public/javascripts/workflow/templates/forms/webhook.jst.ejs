@@ -1,0 +1,425 @@
+<%
+  if(data == undefined){
+    var data = {};
+    var edit = false;
+  }else{
+    var edit = true;
+  }
+  
+  var method_choices = [{ name: '1', value: 'GET'}, { name: '2', value: 'POST'}, { name: '3', value: 'PUT'}, { name: '4', value: 'PATCH'},{ name: '5', value: 'DELETE'} ];
+  
+  // In here, id will be: trigger_webhook_1987 => inputID will become 1987 - 
+  // we split the string to an array and getting the last element(1987)
+  var inputID = id.match(/\d+/)[0];
+  if(edit){
+    var editDataFunc = function(id, data){
+      var webhook = jQuery('.workflow-webhook[data-id="'+id+'"]');
+      webhook.find('select[name="request_type"]').select2('val', data.request_type ? data.request_type: '').trigger('change');      
+      webhook.find('input[name="need_authentication"]').prop('checked', data.need_authentication ? 'checked': '').trigger('change');
+      if(api_v1_deprecated_wf_feature){
+        webhook.find('.callbackUrl').trigger('change');
+      }
+      var val1 = data.content_type ? data.content_type : '2';
+      webhook.find('input[name="content_type_'+inputID+'"][value="'+ val1 +'"]').prop('checked', 'checked').trigger('change');
+            
+      var val2 = data.content_layout ? data.content_layout : '1';
+      webhook.find('input[name="content_layout_'+inputID+'"][value="'+ val2 +'"]').prop('checked', 'checked').trigger('change');   
+
+      if(typeof data.params != 'string'){
+        var _params = webhook.find('.params_checkbox');
+        for(key in data.params){
+          _params.filter('[name="params['+key+']"]').prop('checked','checked').parent().addClass('highlighted');
+        }
+      }
+
+      if(data.need_authentication){
+        if(data.api_key){
+          webhook.find('.credentials_toggle[href="#api_key"]').click();
+        }else if(data.username){
+          webhook.find('.credentials_toggle[href="#user_pass"]').click();        
+        }
+      }else{
+        webhook.find('.url_req_auth input').trigger('change');
+      }
+      if(data.custom_headers_check == 'true'){
+        webhook.find('.list-header-rows').children('div.header_data_row').remove();
+        for(var key in data.webhook_headers){
+          webhook.find('.list-header-rows').append(JST['workflow/templates/forms/webhook_custom_headers']({header_key: key, header_val: data.webhook_headers[key], edit: true, webrequest_headers: false}));
+        }
+        webhook.find('input[name="custom_headers_check"]').prop('checked', data.custom_headers_check ? 'checked': '').trigger('change');
+      }
+    };
+
+    setTimeout(editDataFunc.bind(this, obj._formid, data), 100); 
+  }else{
+    setTimeout(function(){
+      jQuery('.workflow-webhook[data-id="'+id+'"] select[name="request_type"]').trigger('change');
+      jQuery('.workflow-webhook[data-id="'+id+'"] .url_req_auth input').trigger('change');
+    }, 100);
+  }
+%>
+
+<div class="row-fluid workflow filter-form workflow-webhook" data-id="<%= id %>">
+  <a target="_blank" href="https://support.freshservice.com/support/solutions/articles/157143" class="using_webhooks"><%= translate('webhook_how_to_use') %></a>
+  <div class="span12">
+    <label><%= translate('webhook_request_type') %></label>
+    <%= FactoryUI.dropdown(method_choices, "request_type", 'webhook_type', '').prop('outerHTML') %>
+  </div>
+
+  <div class="span12 callback">
+    <label><%= translate('webhook_callback_url') %><b class="required_star">*</b></label>
+    <a class="l_placeholder"><%= translate('insert_placeholder') %></a>
+    <textarea name="url" class="callbackUrl required insert-placeholder-target"><%- WF_UTILS.normalizeValueForTemplates(data.url) %></textarea>
+    <div class="test_webhook" data-id="<%= inputID %>">
+      <div class="test_webhook_response_status"></div>
+      <div class="test_webhook_response"></div>
+    </div>
+  </div>
+  
+  <%if(api_v1_deprecated_wf_feature){%>
+    <%= JST['workflow/templates/api_deprecation_dialog']({node_type: 'webhook' })%>
+  <%}%>
+
+  <div class="span12 credentials">
+    <span class="url_req_auth">
+      <input type="checkbox" name="need_authentication" value="true">
+      <%= translate('webhook_requires_auth') %>
+    </span>
+
+    <div class="webhook_form hide">
+      <div class="user_pass_webhook webhook_auth_form">
+        <a href="#api_key" class="credentials_toggle"><%= translate('webhook_have_api_key') %></a>
+        <input type="text" data-name="username" placeholder="<%= translate('webhook_username') %>" class="username" autocomplete="off" value='<%- WF_UTILS.normalizeValueForTemplates(data.username) %>'>
+        <input type="password" data-name="password" placeholder="<%= translate('webhook_password') %>" class="text password <%= edit && data.username && (data.username != '') ? 'hide' : '' %>" value="">
+
+        <% if(edit && data.username && (data.username != '')){ %> <a href="#" class="change_password"><%= translate('webhook_change_password') %></a> <% } %>
+      </div>
+
+      <div class="api_webhook webhook_auth_form hide">
+        <a href="#user_pass" class="credentials_toggle"><%= translate('webhook_have_credenials') %></a>
+        <input type="text" data-name="api_key" placeholder="<%= translate('webhook_api_key') %>" class="api_key text" autocomplete="off" value='<%- WF_UTILS.normalizeValueForTemplates(data.api_key) %>'>
+      </div>
+
+    </div>
+  </div>
+  <div class="span12 webhook_headers">
+    <div class="webhook_headers_check">
+      <input type="checkbox" name="custom_headers_check" value="true">
+        <%= translate('webhook_custom_headers_check') %>
+    </div>
+    <div>
+      <div class="custom-header-group hide">
+        <div class="list-header-rows"></div>
+        <div>
+          <a id='add_header' class='add_header' href='javascript:void(0)'>
+            <span class='icon-plus'></span>
+            <span id="wf-addheader"><%= translate('add_new_header') %></span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="span12 request_content hide">
+    <label><%= translate('webhook_encoding') %></label>
+    <div class="radioButtonSet">
+      <input type="radio" data-name="content_type_<%= inputID %>" name="content_type_<%= inputID %>" value="2" checked="checked">
+      <label class="radiolabel"><%= translate('webhook_json') %></label>
+      <input type="radio" data-name="content_type_<%= inputID %>" name="content_type_<%= inputID %>" value="1" >
+      <label class="radiolabel"><%= translate('webhook_xml') %></label>
+      <input type="radio" data-name="content_type_<%= inputID %>" name="content_type_<%= inputID %>" value="3">
+      <label class="radiolabel"><%= translate('webhook_form') %></label>
+    </div>
+
+    <div class="radioButtonSet">
+      <input type="radio" data-name="content_layout_<%= inputID %>" name="content_layout_<%= inputID %>" value="1" checked="checked">
+      <label class="radiolabel"><%= translate('webhook_simple') %></label>
+      <input type="radio" data-name="content_layout_<%= inputID %>" name="content_layout_<%= inputID %>" value="2">
+      <label class="radiolabel"><%= translate('webhook_advanced') %></label>
+    </div>
+  </div>
+
+  <div class="span12 params_div hide">
+
+    <label><%= translate('webhook_content') %></label> 
+
+    <div class="simple params_content">
+      <span class="tip"><%= translate('simple_webhook_tip') %></span>
+      <div class="simple-placeholder">
+        <% for(key in context.placeholders[context.module]) { %>
+          <% context.placeholders[context.module][key].length && context.placeholders[context.module][key].each(function(e,i){ %> 
+            <% if(e != null){ %>
+            <label class="checkbox_label row-fluid">
+              <input type="checkbox" name="params[<%- e[3] %>]" value='<%- e[0] %>' class="params_checkbox checkbox" />
+              <span><%- e[1] %></span>
+              <span class="muted">&nbsp; <%- e[0] %></span>
+            </label>  
+            <% } %>
+          <% }) %>
+        <% } %>
+      </div>
+    </div>
+
+    <div class="advanced params_content hide">
+      <span class="tip"><%= translate('advanced_webhook_tip') %></span>
+      <div><a href="#" class="webhook_usecases"><%= translate('webhook_usecases') %></a></div>
+      <span class="placeholder_div body_div"><a class="l_placeholder"><%= translate('insert_placeholder') %></a></span>
+      <div class="row-fluid">
+        <textarea class="advanced-placeholder params insert-placeholder-target expandable-textbox" data-id="<%= inputID %>"><%- ((typeof data.params == 'string') ? data.params.trim() : '') %></textarea>
+      </div>
+    </div>
+  </div>
+
+</div>
+<%
+  setTimeout(function(){
+    jQuery('[data-id="'+id+'"] select').select2({minimumResultsForSearch: -1});
+  });
+%>
+<script type="text/javascript">
+    jQuery(function(){
+        var $responseEl = jQuery('.test_webhook_response');
+        var $responseStatusEl = jQuery('.test_webhook_response_status');
+
+        var updateWebhookStatus = function(state, options) {
+          function setStatus(prefixEl, resText) {
+            $responseStatusEl.html(prefixEl);
+            $responseEl.html(resText);
+          }
+          switch(state) {
+            case 'initial':
+              var text = "<i class='ficon-info_icon'></i><%= translate('webhook_warning') %>";
+              var prefixEl = '<button class="test_webhook_btn"><i class="ficon-play-o"></i> <%= translate('test_webhook') %></button>';
+              setStatus(prefixEl, text);
+              break;
+            case 'success':
+              var text = I18n.t("js_translations.workflows.test_webhook_success");
+              var prefixEl = '<i class="ficon-checkmark-round"></i>'+I18n.t("js_translations.common.success");
+              setStatus(prefixEl, text);
+              break;
+            case 'error':
+              var prefixEl = '<i class="ficon-exclamation"></i>'+options.status;
+              setStatus(prefixEl, options.responseText);
+              break;
+            case 'empty-error':
+              var text = 'Enter a Valid Callback url'
+              var prefixEl = '<i class="ficon-exclamation ml10"></i>';
+              setStatus(prefixEl, text);
+          }
+        };
+
+        jQuery('.workflow-modal').off('.webhook');
+        jQuery('.workflow-modal').on('change.webhook','.webhook_type', function(){
+          var target = jQuery(this);
+          var form = target.parents('.workflow-webhook');
+          var value = target.val();
+          if(value == "1" || value == "5"){
+            form.find('.request_content, .params_div').addClass('hide');
+            form.find('.request_content input[type="radio"]').removeAttr('name');
+            form.find('.params_content input:checked').attr('checked', false).trigger('change');
+            form.find('.advanced-placeholder').val('');
+          }else{
+            form.find('.request_content, .params_div').removeClass('hide');
+            jQuery('.request_content input[type="radio"]').each(function(i,el){ 
+              jQuery(el).attr('name',jQuery(el).data('name'));
+            });
+          }
+          updateWebhookStatus('initial');
+        });
+
+        jQuery('.workflow-modal')
+          .off('click.testWebhook')
+          .on('click.testWebhook', '.test_webhook_btn', function(e) {
+            e.preventDefault();
+            // if password is already saved, then prompt him to enter again.
+            if(jQuery('.change_password').is(":visible")){
+              jQuery('.test_webhook_response').text(I18n.t("js_translations.common.enter_password"));
+              jQuery('.change_password').click();
+              jQuery("input[name='password']").focus();
+              return false;
+            }
+            // fetch all the values into a object
+            var dataId = jQuery(this).closest('.test_webhook').data('id');
+            var testWebhookObj = new TestNodeService.TestWebhook(dataId);
+            var $webhookBtn = jQuery(this);
+            $webhookBtn.addClass('disabled');
+            if(!jQuery('.callback .insert-placeholder-target').val()) {
+              updateWebhookStatus('empty-error');
+              return false;
+            }
+            jQuery.ajax({
+              url: "/http_request_proxy/fetch",
+              type: "POST",
+              data: testWebhookObj.buildJson(),
+              contentType: "application/json",
+              success: function(ajaxResponse){
+                $webhookBtn.removeClass('disabled');
+                updateWebhookStatus('success');
+              },
+              error: function (ajaxResponse) {
+                $webhookBtn.removeClass('disabled');
+                updateWebhookStatus('error', {status: ajaxResponse.status, responseText: ajaxResponse.statusText});
+              }
+            });
+        });
+
+        jQuery('.workflow-modal')
+          .off('input.testWebhook')
+          .on('input.testWebhook','.insert-placeholder-target, .webhook_auth_form input', function() { 
+              updateWebhookStatus('initial');
+        });
+
+        jQuery('.workflow-modal').on('click.webhook','.add_header', function(){
+          jQuery(this).parents('.workflow-webhook').find('.list-header-rows').append(JST['workflow/templates/forms/webhook_custom_headers']({edit: false, webrequest_headers: false}));
+        });
+
+        jQuery('.workflow-modal')
+          .off('change.testWebhookChange')
+          .on('change.testWebhookChange','.request_content, .url_req_auth, .simple-placeholder .params_checkbox', function() {
+              updateWebhookStatus('initial');
+          });
+
+        jQuery('.workflow-modal').on('change.webhook','.webhook_headers_check input', function() {
+                var webhook_form = jQuery(this).parents('.workflow-webhook').find('.custom-header-group');
+                if(jQuery(this).is(':checked')) {
+                  if(webhook_form.find('.list-header-rows').children().length === 0){
+                    webhook_form.find('.list-header-rows').append(JST['workflow/templates/forms/webhook_custom_headers']({edit: false, webrequest_headers: false}));
+                  }
+                  webhook_form.find('.list-header-rows .header_data_row').each( function(index, element){
+                    jQuery(element).find('.header_key_specific, .header_value_specific').addClass('required_no_msg');
+                  })
+                  webhook_form.removeClass('hide');
+                }
+                else {
+                  webhook_form.addClass('hide');
+                  webhook_form.find('.list-header-rows .header_data_row').each( function(index, element){
+                    jQuery(element).find('.header_key_specific, .header_value_specific').removeClass('required_no_msg');
+                  })
+                }
+              });
+
+        jQuery('.workflow-modal').on('change.webhook','.url_req_auth input', function(){
+          var target = jQuery(this);
+          var form = target.parents('.workflow-webhook');
+          var webhook_form = form.find('.webhook_form');
+
+          if(jQuery(this).is(':checked')){
+            webhook_form.removeClass('hide');
+            webhook_form.find('.credentials_toggle[href="#user_pass"]').click();
+          }else{
+            webhook_form.find('input').removeAttr('name').attr('value', '');
+            webhook_form.addClass('hide');
+          }
+        });
+
+
+        jQuery('.workflow-modal').on('click.webhook','.change_password', function(e){
+          e.preventDefault();
+          jQuery(this).prev().removeClass('hide');
+          jQuery(this).remove();
+        });
+
+        jQuery('.workflow-modal').on('click.webhook','.credentials_toggle', function(e){
+          e.preventDefault();
+          var target = jQuery(this);
+          var form = target.parents('.workflow-webhook');
+          var webhook_form = form.find('.webhook_form');
+          webhook_form.find('input').removeAttr('name');
+
+          if(jQuery(this).attr('href') == "#user_pass"){
+            webhook_form.find('.api_webhook').addClass('hide');
+            webhook_form.find('.user_pass_webhook').removeClass('hide').find('input').each(function(i,el){ 
+              jQuery(el).attr('name',jQuery(el).data('name')); 
+            });
+          }else{
+            webhook_form.find('.user_pass_webhook').addClass('hide');
+            webhook_form.find('.api_webhook').removeClass('hide').find('input').each(function(i,el){ 
+              jQuery(el).attr('name',jQuery(el).data('name'));
+            });
+          }
+        });
+
+        jQuery('.workflow-modal').on('change.webhook','input[name*="content_layout"]', function(e){
+          var target = jQuery(this);
+          var val = target.val();
+          var form = target.parents('.workflow-webhook');
+          form.find('.params_content').addClass('hide');
+
+          var _advanced_placeholder = form.find('.advanced-placeholder');
+          var _params_checkbox = form.find('.params_checkbox');
+
+          if(val == "1"){
+            form.find('.simple.params_content').removeClass('hide');
+            _advanced_placeholder.removeAttr('name');
+            _advanced_placeholder.val('');
+          }else{
+            form.find('.advanced.params_content').removeClass('hide');
+            _advanced_placeholder.attr('name', 'params');
+            _params_checkbox.prop('checked','');
+            _params_checkbox.parent().removeClass('highlighted');
+          }
+        });
+
+        jQuery('.workflow-modal').on('change.webhook','.checkbox_label input[type="checkbox"]', function(e){
+          if(jQuery(this).prop('checked')){
+            jQuery(this).parent().addClass('highlighted');
+          }else{
+            jQuery(this).parent().removeClass('highlighted')
+          }
+        });
+        if(api_v1_deprecated_wf_feature){
+          jQuery('.workflow-modal').off('click.custom-tick').on('click.custom-tick', '.custom-tick', function(e){
+            var target = jQuery(this);
+            var deprecated_dialog = target.parents('.workflow-webhook');
+            var v1_field = deprecated_dialog.find('.callbackUrl');
+            var v2_field = target.parent('.error_content').find('.endpoint_text').html();
+            v1_field.val(v2_field);
+            var deprecated_dialog = target.parents('.filter-wrapper').find('.webhook-api-deprecation-dialog');
+            var ele = deprecated_dialog.prev();
+            deprecated_dialog.removeClass('display-flex');
+            ele.find('.callbackUrl').removeClass('endpoint_v1_deprecated_error');
+            deprecated_dialog.addClass('hide');
+          })
+        }
+        
+        
+        if(api_v1_deprecated_wf_feature){
+          jQuery(document).off('change.callbackUrl').on('change.callbackUrl', '.callbackUrl', function(e){
+            var api_response = false;
+            var val=  e.target.value;
+            var target = jQuery(this);
+            var deprecated_dialog = target.parents('.filter-wrapper').find('.webhook-api-deprecation-dialog');
+            deprecated_dialog.removeClass('display-flex');
+            deprecated_dialog.addClass('hide');
+            var data = {
+              type: "webrequest",
+              data: {url:val}
+            }
+            if(val.length > 0) {
+              workflowModal.service.checkDeprecatedV1Endpoint(data,function(res) {
+                api_response = res.status
+              }, function(err){
+                var res_data = JSON.parse(err.responseText);
+                if(!res_data.status) {
+                  jQuery('.webhook-api-deprecation-dialog').find('.endpoint_text').html(res_data.recommended_url[0].v2_url);
+                  if(has_v1_api_enabled && api_v1_deprecated) {
+                    var ele = deprecated_dialog.prev();
+                    ele.find('.callbackUrl').addClass('endpoint_v1_deprecated_error');
+                    deprecated_dialog.addClass('error-background display-flex').removeClass('hide');
+                  }else {
+                    deprecated_dialog.addClass('warning-background display-flex').removeClass('hide');
+                    jQuery('.error_moreinfo .moreinfo_text').html(translate('api_v1_deprecation_dialog_content'));
+                  }
+                  jQuery('.webhook-api-deprecation-dialog #cname-recommendation').toggleClass('hide',!res_data.recommended_url[0].cname);
+                  if(res_data.recommended_url && res_data.recommended_url[0].is_path){
+                    jQuery('.webhook-api-deprecation-dialog .error_title').html(translate('api_v1_deprecated_dialog_path_heading'));
+                  }else{
+                    jQuery('.webhook-api-deprecation-dialog .error_title').html(translate('api_v1_deprecated_dialog_heading'));
+                  }
+                };
+              });
+            }
+          })
+        }
+    });
+</script>

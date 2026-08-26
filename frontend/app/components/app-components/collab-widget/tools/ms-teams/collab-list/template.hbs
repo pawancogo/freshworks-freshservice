@@ -1,0 +1,158 @@
+{{#if this.loadCollabList.isRunning}}
+	<div class="grey-bg">
+		<AppComponents::LoadingSpinner/>
+	</div>
+{{else if this.isBotV3}}
+	<div class="active-collab-list">
+		{{#if this.meetings.length}}
+			<AppComponents::CollabWidget::Tools::MsTeams::MeetingList
+				@meetings={{this.meetings}}
+				@tool="ms_teams"
+				@contextId={{@contextId}}
+				@context={{@context}}
+				@onRemoveMeeting={{this.removeMeeting}}
+				@userCannotModify={{this.userCannotModify}}
+			/>
+		{{/if}}
+		{{#each this.displayList as |collab index|}}
+			<div class="active-collab grey-bg">
+				<div class="flex f-align-center f-justify-space-between">
+					<a class="channel-name-link" href={{collab.realmThreadUrl}} target="_blank" rel="noopener noreferrer">
+						<UiComponents::TippyTooltip @text={{collab.realmChannelName}} @disabled={{(lte collab.realmChannelName.length 33)}}>
+							<div class="channel-name ellipsis">
+								{{collab.realmChannelName}}
+							</div>
+						</UiComponents::TippyTooltip>
+					</a>
+					{{#if (and (not this.userCannotModify) (not this.threadToRemove))}}
+						<div class="collab-controls flex f-align-center">
+							{{#if this.hasProPlan}}
+								<UiComponents::TippyTooltip @text={{t "fs.collaborate.collab_widget.import.heading"}}>
+									<span data-test-id="collab-import-conv" class="collab-controls-btn import-btn" role="button" aria-haspopup="true" aria-label="{{t "fs.collaborate.collab_widget.import.heading"}}" {{on "click" (fn this.toggleImportSlider collab)}}>
+										{{svg-jar "import-conv" class="ember-svg size-24 fill-col-primary"}}
+									</span>
+								</UiComponents::TippyTooltip>
+							{{/if}}
+							{{#if (compute this.canDelete collab)}}
+								<BasicDropdownHover
+									@horizontalPosition="right"
+									@verticalPosition="below"
+									@openDelay={{100}}
+									@renderInPlace={{true}}
+									@closeDelay={{200}} as |dropdown|>
+									<dropdown.trigger>
+										<span role="button" class="collab-controls-btn ml10" data-test-id="th-{{index}}-more-menu-btn">
+											{{svg-jar "more-dots-filled" class="ember-svg size-12"}}
+										</span>
+									</dropdown.trigger>
+									<dropdown.content @role="menu">
+										<div role="menu">
+											<button type="button" role="menuitem" class="basic-dropdown-item btn-link btn-block text-left collab-remove-btn" {{on "click" (fn this.showConfirmRemovePopup collab)}} data-test-id="th-{{index}}-remove-menu-btn">
+												{{t "fs.common.remove"}}
+											</button>
+										</div>
+									</dropdown.content>
+								</BasicDropdownHover>
+							{{/if}}
+						</div>
+					{{/if}}
+				</div>
+				<div class="channel-members">{{compute this.getMemberList collab.members collab.memberCount}}</div>
+			</div>
+		{{/each}}
+	</div>
+	<div class={{if (or this.collabList.length this.meetings.length this.userCannotModify) "flex mt12" "start-btn-container grey-bg"}}>
+		{{#unless this.userCannotModify}}
+			<button data-test-id="collab-start-new" type="button" class="btn-link collab-btn" {{on "click" this.toggleSlider}}>
+				{{svg-jar "plus-green" class="ember-svg size-16 mr6"}}
+				<span>{{t "collab_widget.start_new"}}</span>
+			</button>
+		{{/unless}}
+		{{#if (gt this.collabList.length 2)}}
+			{{#unless this.userCannotModify}}<span class="dot-separator" />{{/unless}}
+			<button data-test-id="show-more-btn" type="button" class="btn-link collab-btn" {{on "click" this.toggleShowMoreBtn}}>
+				<span {{did-update this.updateShowMore @isVisible}}>{{if this.showMore (t "fs.common.show_less") (t "collab_widget.show_more" count=(sub this.collabList.length this.displayList.length) )}}</span>
+				{{svg-jar "chevron-down" class=(concat "ember-svg size-16 mt2 ml2" (if this.showMore " invert-x"))}}
+			</button>
+		{{/if}}
+	</div>
+{{else}}
+	<div class="ember-alert ember-alert-info">
+		{{svg-jar "circle-info" class="ember-svg size-19"}}
+		<p class="alert-content service-bot-banner">
+			{{#if this.currentUser.isAdmin}}
+				{{t "collab_widget.teams_service_bot_link_text1"}}
+				<LinkTo @route="admin.collaborate" class="bold">{{t "collab_widget.servicebot"}}</LinkTo>
+				{{t "collab_widget.teams_service_bot_link_text2"}}
+			{{else}}
+				{{t "collab_widget.non_admin_teams_service_bot_link_text"}}
+			{{/if}}
+		</p>
+	</div>
+{{/if}}
+
+<AppComponents::CollabWidget::Tools::MsTeams::Slider
+	@collabList={{this.collabList}}
+	@isVisible={{this.isSliderVisible}}
+	@closeModal={{this.toggleSlider}}
+	@contextId={{@contextId}}
+	@context={{@context}}
+	@isAuthRequired={{this.isAuthRequired}}
+	@isAuthInfoLoading={{this.isAuthInfoLoading}}
+	@channelCreateEnabled={{this.channelCreateEnabled}}
+	@isCollabLimitReached={{this.isCollabLimitReached}}
+	@channel={{@channel}}
+	@isMeetingPresent={{gt this.meetings.length 0}}
+	@showFailedUsers={{this.showUnVerifiedUserSlider}}
+	@contextObject={{@source}}
+/>
+
+<UiComponents::UiModal
+	@hasOverlay             = {{true}}
+	@translucentOverlay     = {{true}}
+	@showSubmit             = {{false}}
+	@defaultModal           = {{false}}
+	@toggleModal            = {{this.unVerifiedUserSliderVisible}}
+	@modalTitle             = {{t "fs.collaborate.collab_widget.meeting.failed_email_slider_header"}}
+	@modalClassBindings	= "ember-modal-side ember-modal-side-right new-channel-failed-user-slider"
+	@sideModalDirection	= "right" as |modal|>
+	<modal.header />
+	<modal.body>
+		<p class="failed-user-info">{{t "fs.collaborate.collab_widget.meeting.failed_email_info"}}</p>
+		{{#each this.unVerifiedUsersList as |user|}}
+			<div data-test-id="unverified-user-email" class="bold mb8">{{user}}</div>
+		{{/each}}
+	</modal.body>
+</UiComponents::UiModal>
+
+{{#if this.isImportSliderVisible}}
+	<AppComponents::CollabWidget::Import::ImportSlider
+		@tool="ms_teams"
+		@isVisible={{this.isImportSliderVisible}}
+		@contextId={{@contextId}}
+		@context={{@context}}
+		@isAuthRequired={{this.isAuthRequired}}
+		@isAuthInfoLoading={{this.isAuthInfoLoading}}
+		@thread={{this.threadToImport}}
+		@isVersionSupported={{this.isBotV4}}
+		@restrictBusinessAgentAccess={{@restrictBusinessAgentAccess}}
+		@updateConversationList={{@updateConversationList}}
+		@closeModal={{this.toggleImportSlider}}
+	/>
+{{/if}}
+
+{{#if this.removePopupVisible}}
+	<UiComponents::UiModal
+		@ariaLabel					        =	{{t "fs.collaborate.collab_widget.remove.remove_collab"}}
+		@renderInPlace			        =	{{true}}
+		@toggleModal				        =	{{this.removePopupVisible}}
+		@submitAction				        =	{{this.onRemoveConfirm}}
+		@closeAction								=	{{this.onRemoveCancel}}
+		@submitText					        =	{{t "fs.common.remove"}}
+		@closeOnOutsideClick	      = {{false}}
+		@modalTitle 				        =	{{t "fs.collaborate.collab_widget.remove.remove_collab"}}
+		@modalClassBindings			    =	"remove-collab-confirm-modal"
+		@submitButtonClassBindings 	= {{"btn-danger remove-btn-confirm"}}>
+		{{html-safe (t "fs.collaborate.collab_widget.remove.remove_confirmation" app=this.app.title  channel=this.threadToRemove.realmChannelName)}}
+	</UiComponents::UiModal>
+{{/if}}

@@ -1,0 +1,289 @@
+<%= javascript_tag do %> 
+  function lookup(searchString, callback) { 
+    new Ajax.Request('<%=search_autocomplete_requesters_path%>?q='+encodeURIComponent(searchString), 
+                                              { 
+                                              method : "GET",
+                                              onSuccess: function(response) {
+                                                var choices = $A();
+                                                response.responseJSON.results.each(function(item){
+                                                  if(item.email){
+                                                    choices.push([item.details, item.details]);
+                                                  }
+                                                });                                                
+                                                callback(choices);
+                                              } });
+                                            }
+  var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 10});
+  var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+
+<% end %>
+<%
+  hide_class = conv_id.nil? ? "hide" : "" 
+  note_details_id = conv_id.nil? ? "" : "note_details_#{@note.id}"
+  cc_emails = conv_id ? @note.cc_emails : @to_cc_emails
+  bcc_emails = conv_id ? @note.bcc_emails : bcc_drop_box_email
+  %>
+<div class="request_panel <%=hide_class%>" id="<%=cntid%>" rel="emitter" data-node-name="agent_replying">
+  <div class="form_title <%= conv_id ? 'hide' : ''%> "><%= t('.title') %>: <span><%= @ticket.from_email %></span> </div>
+  <% if conv_id.nil? %>
+    <div class="list_agents_replying" class="hide"></div>
+  <% end %>
+  <%= form_for note, :url => reply_helpdesk_ticket_conversations_path(@ticket), :html => { 
+                        :multipart => true,
+                        :rel => 'reply_form', 
+                        :id => "HelpdeskReply",
+                        "data-panel" => cntid,
+                        "data-show-pseudo-reply" => 'true',
+                        "data-fetch-latest" => 'true',
+                        "data-cnt-id" => cntid,
+                        "data-destroy-editor" => 'true',
+                        "data-domhelper-name" => "submitReply",
+                        "data-fulltext" => true,
+                        "data-remove-quoted-text" => @ticket.workspace.remove_quoted_text?,
+                        "data-domain-based-filter" => true
+                      } do |f| %>
+    <%= f.error_messages %>
+
+    
+    <ul class="ui-form dont-validate botm-space">
+      <li class="inline-field field from_email">
+          <%= f.label(:reply_email, t("ticket.from"), :class => "mailaddr-label from" ) %>
+          <div class="request_form_options">
+            <a  href="#" rel="toggle_email_container" id="add_cc_btn_<%=cntid%>"
+                class="<%= cc_emails.blank? ? '' : 'hide' %>" 
+                data-container="cc-form-container-<%=cntid%>" 
+                data-toggle-button="add_cc_btn_<%=cntid%>"
+                data-toggle-checkbox="include_cc"
+                data-domhelper-name="add_cc_btn">
+              <%= t(".cc") %>
+            </a>
+            <a  href="#" rel="toggle_email_container" id="add_bcc_btn-<%=cntid%>" 
+                class="<%= bcc_emails.blank? ? '' : 'hide' %> "
+                data-container="bcc-form-container-<%=cntid%>"
+                data-toggle-button="add_bcc_btn-<%=cntid%>" 
+                data-toggle-checkbox="include_bcc" 
+                data-domhelper-name="add_bcc_btn" >
+              <%= t(".bcc") %>
+            </a>
+          </div>
+          <input type="checkbox" class="hide" id="include_cc" name="include_cc"  <%= cc_emails.blank? ? "" : "checked" %>  />              
+          <input type="checkbox" class="hide" id="include_bcc" name="include_bcc" <%= bcc_emails.blank? ? "" : "checked" %> />
+
+          <%#= select :reply_email, :id, options_for_select(@reply_emails, @selected_reply_email),{}, {:class => 'select2 responder_field'} %>
+          <select id="reply_email_id" name="reply_email[id]" class="select2 responder_field" data-domhelper-name="from_email">
+            <% @reply_emails.each do |re| %>
+              <% if re[1].downcase == @selected_reply_email.downcase %>
+                <% @selected_email_config_id = re[0]%>
+                <option value="<%=re[1]%>" data-email-config-id="<%=re[0]%>" selected="selected"><%= h re[1]%></option>
+              <% else %>
+                <option value="<%=re[1]%>" data-email-config-id="<%=re[0]%>"><%= h re[1]%></option>
+              <% end %>  
+            <%end%>
+          </select>
+      </li>
+
+        <li class="inline-field field cc_fields <%= conv_id ? '' : 'hide' %>" id="to-form-container-<%=cntid%>" data-domhelper-name="to_emails">
+        <label class = "mailaddr-label" for="to_emails_<%=cntid%>"><%= t(".to") %></label>
+            <div class="email_container">
+              <input type="text" id="to_emails_<%=cntid%>" name="helpdesk_note[to_emails]" />
+             <% add_creator = @note.user.email != current_user.email if conv_id %> 
+             <% to_emails = conv_id ? (add_creator ? (@note.to_emails | [@note.user.email]) : @note.to_emails) : [@ticket.from_email] %>
+              <%= javascript_tag do %>
+                new Autocompleter.DomainBasedSearch("to_emails_<%=cntid%>", cachedLookup, $A(<%= to_emails.map{|item|[item, item]}.to_json.html_safe %>), {frequency: 0.1, acceptNewValues: true,allowSpaces: true,separatorRegEx:/;|,/});
+              <% end %>
+            </div>
+      </li>
+
+      <li class="inline-field field <%= cc_emails.blank? ? "hide" : "" %> cc_fields" id="cc-form-container-<%=cntid%>" data-domhelper-name="cc_emails">
+        <label class = "mailaddr-label" for="cc_emails_<%=cntid%>"><%= t(".cc") %>:</label>
+        <a href="#" class="clear_emails" rel='toggle_email_container' 
+            data-container="cc-form-container-<%=cntid%>" 
+            data-toggle-button="add_cc_btn_<%=cntid%>" 
+            data-clear="true"><%= t('clear') %></a>
+            <div class="email_container">
+              <input type="text" id="cc_emails_<%=cntid%>" name="helpdesk_note[cc_emails]" />
+              <%= javascript_tag do %>
+                new Autocompleter.DomainBasedSearch("cc_emails_<%=cntid%>", cachedLookup, $A(<%= cc_emails.map{|item|[item, item]}.to_json.html_safe %>), {frequency: 0.1, acceptNewValues: true,allowSpaces: true,separatorRegEx:/;|,/});
+              <% end %>
+            </div>
+      </li>
+      <li class="inline-field field <%= bcc_emails.blank? ? "hide" : '' %>  cc_fields" id="bcc-form-container-<%=cntid%>" data-domhelper-name="bcc_emails">
+        <label class = "mailaddr-label" for="cc_emails_<%=cntid%>"><%= t(".bcc") %>:</label>
+        <a href="#" class="clear_emails" rel='toggle_email_container' 
+            data-container="bcc-form-container-<%=cntid%>" 
+            data-toggle-button="add_bcc_btn-<%=cntid%>" 
+            data-clear="true"><%= t('clear') %></a>
+            <div class="email_container">
+              <input type="text" id="bcc_emails_<%=cntid%>" name="helpdesk_note[bcc_emails]" />
+              <%= javascript_tag do %>
+                new Autocompleter.DomainBasedSearch("bcc_emails_<%=cntid%>", cachedLookup, $A(<%= bcc_emails.to_json.html_safe unless bcc_emails.blank? %>), {frequency: 0.1, acceptNewValues: true,allowSpaces: true,separatorRegEx:/;|,/});
+              <% end %>
+            </div>
+      </li>
+      <li class="inline-field field clearField message">
+        <%= render :partial => 'helpdesk/tickets/show/editor_insert_buttons', :locals => { :cntid => cntid } %>
+        <% conv_item = conv_id.nil? ? @ticket : @note %>
+        <% quoted = conv_id ? true : false %>
+        <%= f.fields_for(:note_body, Helpdesk::NoteBody.new) do |ff| %>
+            <%= ff.text_area :body_html, :class => "required required_redactor", :id => "#{cntid}-body", 
+                              :value => bind_last_reply(conv_item, @signature,false, quoted),
+                              :"data-domhelper-name" => "#{cntid}-body",
+                              :"data-quoted-textarea" => "##{cntid}-quoted", :"data-wrap-font-family" => true %>
+            <%= ff.text_area :full_text_html, :id => "#{cntid}-body-fulltext", :value => "", :style => "display:none;" %>
+            <%= text_area_tag "quoted_text_html", h(quoted_text(conv_item)), { :id => "#{cntid}-quoted", :class => "hide" } %>
+         <% end %>        
+      </li>
+      <li class="inline-field field continous file_size_alert hide" id="file_size_alert_<%= cntid %>">
+        <span class="alert-text"><%= t('helpdesk.tickets.show.reply_form.not_sent') %></span>
+        <%= t('helpdesk.tickets.note.attachment_size.exceed', attachment_limit: AccountConstants.max_attachment_size_limit) %>
+      </li>
+      <li class="inline-field field attachment-options continous" id="attachment-options-reply">
+          <% unless local_assigns[:no_attachments] %>
+          <%= render :partial => "/helpdesk/tickets/show/attachment_form", :locals => { :attach_id => id , :nsc_param => "helpdesk_note" } %>
+          <% end %>    
+      </li>
+        <% if is_application_installed?("screenr")%>
+          <li>
+          <%= render :partial => "shared/screenr_recorder", :locals => { :location => "agent_ticket" } %>
+          </li>
+        <% end %>
+    </ul>
+    
+      <!-- reply to ticket will be public, whereas reply to note will be private -->
+      <% private_note = conv_id ? true : false %>
+      <%= f.hidden_field :private , :value => private_note %>
+      <!-- reply source of ticket will be email, whereas reply source of note will be note -->
+      <%= f.hidden_field :source , :value => conv_id ? Helpdesk::Note::SOURCE_KEYS_BY_TOKEN["note"] : Helpdesk::Note::SOURCE_KEYS_BY_TOKEN["email"] %>
+      <%= f.hidden_field :from_email, :id => "reply_from_email_#{cntid}", :value => @selected_reply_email%>
+      <%= f.hidden_field :email_config_id, :value => @selected_email_config_id %>
+      <%= f.hidden_field :private_note_reply, :value => true  if conv_id && @note.private %>
+      <%= hidden_field_tag(:page , params[:page], :id=>:page  ) unless params[:page].nil? %>
+      <div class="clearfix zeroh" ></div>
+      <div class="post_in_forum">
+
+        <span class="reply-draft <%= conv_id ? 'hide' : '' %>" id="reply-draft">
+          <%= content_tag :div, "#{t("draft")} #{t("saved_draft")}", :class => "sav tooltip", :id => "draft-save", "title" => t("last_draft") %>
+        </span>
+
+        <div class="ticket-convo-editor reply"></div>
+        
+      <% if conv_id.nil? %>
+        <% 
+          @survey = Survey.matching_survey(@ticket, Survey::SPECIFIC_EMAIL_RESPONSE)
+          show_satisfaction_survey_checkbox = @survey.present? ? @survey.can_send_v4?(@ticket, Survey::SPECIFIC_EMAIL_RESPONSE) : false
+          show_surveymonkey_checkbox = Integrations::SurveyMonkey.show_surveymonkey_checkbox? @ticket.account
+        %>
+
+        <% if show_satisfaction_survey_checkbox and !show_surveymonkey_checkbox%>
+          <label class="send-csat-survey">
+            <%= check_box_tag :send_survey %><%= t("ticket.reply_form.send_satisfaction_survey") %>
+          </label>
+        <% elsif !show_satisfaction_survey_checkbox and show_surveymonkey_checkbox %> 
+          <label>
+            <%= check_box_tag :include_surveymonkey_link %><%= t("integrations.surveymonkey.include_surveymonkey_link") %>
+          </label>
+        <% elsif show_satisfaction_survey_checkbox and show_surveymonkey_checkbox %>
+          <div class="btn-group survey-button">
+             <a rel="click-popover-below-left" class="btn dropdown-toggle" data-widget-container="survey-checkbox-container">
+              <%= t("integrations.surveymonkey.include_survey") %>&nbsp;<span class="caret"></span>
+            </a>
+            <div class="hide" id="survey-checkbox-container">
+              <div class="survey-dropdown ">
+                <label class="checkbox send-csat-survey">
+                  <input type="checkbox" name="send_survey" survey-checkbox="true">
+                  <%= t("ticket.reply_form.send_satisfaction_survey") %>
+                </label>
+                <label class="checkbox">
+                  <input type="checkbox" name="include_surveymonkey_link" survey-checkbox="true">
+                  <%= t("integrations.surveymonkey.include_surveymonkey_link") %>
+                </label>
+              </div>
+            </div>
+          </div>
+          <input type="hidden" id="send_survey" name="send_survey" value="false"> 
+          <input type="hidden" id="include_surveymonkey_link" name="include_surveymonkey_link" value="false"> 
+          <script type="text/javascript">
+            jQuery(document).ready(function(){
+              jQuery("body div.popover input[survey-checkbox=true]").live('click', function(){
+                jQuery('#' + jQuery(this).attr('name')).val(jQuery(this)[0].checked?1:0);
+              });
+            });
+          </script>
+        <% end %>
+      <% end %>
+
+      <div id="add_notes_to_related_ticket" class= "hide">
+                <label class="checkbox">
+                  <%= check_box 'add_notes_to_related_tickets', 'value', {}, '1', '0' %> 
+                  <%= t('itil.related_tickets.add_public_note')%>
+                </label>
+        </div>
+      </div>  
+
+      <div class="btn-toolbar">
+        <span>
+          <%= link_to(t('cancel'), '#', :class => "btn cancel_btn reply_agent_collision", "data-show-pseudo-reply" => 'true',"data-cnt-id" => cntid , "data-clear-draft" => 'true', "data-editor-id" => 'cnt-reply-body') %>
+        </span>
+        <span class="btn-group  <% if privilege?(:edit_ticket_properties,@ticket) %>dropup<%end%>">
+          <button class="btn btn-primary submit_btn reply_agent_collision has_attachment_form">
+            <%= t('ticket.reply_form.send') %>
+          
+          <% if privilege?(:edit_ticket_properties,@ticket) %>
+            <button id="reply_dialog" class="btn btn-primary dropdown-toggle dialog-btn" data-toggle="dropdown" href="#">
+              <span class="caret"></span>
+            </button>
+          <% end %>
+          </button>
+          <% if privilege?(:edit_ticket_properties,@ticket) %>
+          <ul id="conversation_reply" data-menu-hover-in='li' data-menu-trigger="a" data-domhelper-name="conversation-send-status" class="menuselector dropdown-menu custom_statuses pull-right">
+            <%
+            ticket_statuses = current_account.ticket_status_values_from_cache.reject{|status| status.status_id == 2 }
+            %>
+            <% ticket_statuses.each do |status| %>
+            <li>
+              <a href="#" rel="custom-reply-status" data-status-name='<%= status.name %>' data-cnt-id='<%=cntid%>' data-status-val='<%= status.status_id %>' data-domhelper-name="<%= status.status_id %>" class="reply_agent_collision has_attachment_form" >
+                <%= sanitize(t('ticket.reply_form.send_and_set_as', :status => (Helpdesk::TicketStatus.translate_status_name(status)))) %>
+                </a>
+              </li>
+              <% end %>
+            </ul>
+          <% end %>
+        </span>
+        
+      </div>
+
+    <% end %>
+</div>
+<% unless conv_id.nil? %>
+  <%= javascript_tag do %>
+  jQuery(document).ready(function(){
+    invokeRedactor('<%= "#{cntid}-body" %>', 'cnt-reply');
+  })
+  <% end %>
+<% end %>
+
+<% content_for :pagefixed do %>
+  <%= javascript_tag do %>
+
+    jQuery("#HelpdeskReply")      
+      .bind("submit", function(ev){
+      if(!jQuery('#include_bcc').is(':checked'))
+          jQuery('[name="helpdesk_note[bcc_emails][]"]').val('');
+          isDirty = false;
+      })
+      .validate();  
+
+    jQuery('#HelpdeskReply select#reply_email_id').live('change',function(e){
+      var selectObj = jQuery(e.target),
+          form = e.target.form,
+          fromEmail = selectObj.val();
+          form['helpdesk_note[from_email]'].value = fromEmail;
+          email_config_id = jQuery(selectObj).find(":selected").data().emailConfigId;
+          form['helpdesk_note[email_config_id]'].value = email_config_id;
+    });
+    <% if @ticket.major_ticket? and current_account.features_included?(:related_tickets) && conv_id.nil? %>
+      jQuery("#add_notes_to_related_ticket").removeClass("hide")
+    <% end %>
+  <% end %>
+
+<% end %>

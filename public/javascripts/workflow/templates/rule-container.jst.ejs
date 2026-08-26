@@ -1,0 +1,429 @@
+<%
+    var canRenderTemplatedSelect2 = isMspModule;
+    var entityMeta = context.store && context.store.entity_meta;
+    var generateAgentSearchMeta = function(option) {
+        var agentId = option[0];
+        var fallback = option[1];
+        var agent = WF_UTILS.getAgentFromEntityMeta(agentId, entityMeta);
+        if(canRenderTemplatedSelect2 && agent) {
+            return agent.name + ' ' + agent.email;
+        }
+        return fallback;
+    }
+%>
+<form class='form-horizontal workflow-form <%= context.ruletype %> <%= context.module === "alert" ? "alerts" : context.module %>'>
+    <% if(context.ruletype == 'event'){ %>
+    <div class='control-group'>
+        <label class='control-label'><%= translate('any_event') %></label>
+    </div>
+    <% } %>
+    <% if(context.ruletype == 'schedule') { %>
+        <div class='control-group'>
+          <label class='control-label'>
+            <%= translate('scheduled_event') %>
+            <% if(context.module != 'task') { %>
+                <%= translate('scheduled_event_exception_of') %> <%= translate('scheduled_event_exception_items' + '_' + context.module) %>
+            <% } %>
+            <a href="<%= Kbase.fetchLink('workflows', ['scheduled', 'event', 'learn_more']) %>" target="_blank">
+                <%= '. ' + translate('learn_more') %>
+            </a>
+        </label>
+        </div>
+    <% } %>
+    <% if(context.ruletype == 'condition' && context.is_scheduled_primary_condition) { %>
+        <div class='control-group'>
+            <label class='control-label'>
+                <%= I18n.t('js_translations.scheduled_condition.text_'+ context.module) %>
+                <i class="ficon-info_icon tooltip" title="<%= I18n.t('js_translations.scheduled_condition.boundary_text_' + context.module) %>"></i>
+                <a href="<%= Kbase.fetchLink('workflows', ['scheduled', 'condition', 'learn_more']) %>" target="_blank">
+                    <%= '. ' + translate('learn_more') %>
+                </a>
+            </label>
+        </div>
+    <% } %>
+    <% if(context.ruletype === 'orchestration'){ %>
+        <div class='control-group'>
+          <label class='control-label'><%= translate('orch_sub_title') %></label>
+        </div>
+        <% if(context.editdata && context.editdata.extension_id){ %>
+            <div class="alert alert-info alert-install" role="alert">
+                <i class="ficon-info_icon"></i>
+                <%= translate('install_app_alert', { app: context.editdata.name, extension_id: context.editdata.extension_id, category_id: context.editdata.category_id }) %>
+            </div>
+        <% } %>
+    <% } %>    
+    <% if(context.ruletype == 'condition' && !context.is_scheduled_primary_condition){ %>
+          <% if(context.module != 'alert' && !window.isWaasBasedAssetWorkflow){ %>
+                      <div class="rule-actions row-fluid" id="choose_condition_expr">
+                          <div class='control-group match-group span6'>
+                            <label>
+                              <input type="radio" name="match_type" value="condition" checked>
+                              <%= translate('match') %>
+                              <select id="condition_type">
+                                <option value="any"><%= translate('match_any') %></option>
+                                <option value="all"><%= translate('match_all') %></option>
+                              </select>
+                              <%= translate('match_end') %>
+                            </label>
+                          </div>
+                          <div class='match-group span6 mt4'>
+                             <label>
+                                <input type="radio" name="match_type" value="exp">
+                                <span><%= translate('match_exp') %></span>
+                                <p class="exp_content pt5 pl24 fsize-12"><%= translate('exp_content') %></p>
+                              </label>
+                          </div>
+                      </div>
+                  <% }else{%>
+                     <div class="rule-actions">
+                          <div class='control-group match-group'>
+                              <%= translate('match') %>
+                              <select id="condition_type">
+                                <option value="any"><%= translate('match_any') %></option>
+                                <option value="all"><%= translate('match_all') %></option>
+                              </select>
+                              <%= translate('match_end') %>
+                          </div>
+                      </div>
+                  <% } %>
+    <% } %>
+    <% if(context.ruletype == 'action'){ %>
+    <div class="rule-actions <%= context.module == 'asset' ? 'hide' : '' %>">
+    <div class='control-group'>
+        <label class='control-label'><%= translate('perform_action') %></label>
+        <div class="performed">
+            <select class="association" id="action_performed_on">   
+              <% jQuery.each(context.store.associated_dropdown[context.module], function(i,e){ %> 
+                <option value="<%= e.name %>" <%if(e.custom_view) {%>data-custom-view = <%= e.custom_view %> <%}%>><%= e.value %></option>
+              <% }); %>
+            </select>
+        </div>
+        <% if(context.editdata && context.editdata.original_performer == 'associated_successor_tickets') { %>
+          <label id="action-error-label"><%= translate('invalid_filter') %></label>
+        <% } %>
+    </div>
+    </div>
+    <% } %>
+    <% if (context.ruletype !== 'schedule') { %>
+    <div class="cond-rules">
+    <div class="rules"></div>  
+        <% if(obj.context.ruletype !== 'orchestration'){ %>
+            <a id='add' href='#'>
+                <span class='icon-plus'></span>
+                <span id="workflow-ruletype"><%= translate('add_condition') %></span>
+            </a>
+        <% } %>
+    </div>
+    <% if(context.ruletype == 'event' && context.system_trigger){ %>
+        <div class="system-container mt24 mb10"><%= translate('performed_by') %>
+            <div class="system-trigger mt8">
+                <input type="checkbox" id="userCheckbox" name="system-trigger-checkbox" required>
+                <label class="checkbox-label"> <%= translate('user') %> </label>
+                <% if(context.module === 'ticket' || context.module === 'change'){ %>
+                    <div class="dd-border mt8 mb24" id="performed-by-id">
+                        <select class="system-member" id="event_performed_on">
+                          <% jQuery.each(va_performers, function(i,e){ %> 
+                            <option value="<%= e[0] %>"><%= e[1].fs_capitalize() %></option>
+                          <% }); %>
+                        </select>
+                        <div class="system-performed">
+                            <div class="agents hide mt8 mb24">
+                                <select multiple id="performing_agents">
+                                  <% jQuery.each(agents, function(i,e){ %> 
+                                    <option value="<%- e[0] %>"><%- e[1] %></option>
+                                  <% }); %>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="performer-exclude hide ml16 mt8 mb24">
+                            <select multiple id="exclude-performing_agents">
+                              <% jQuery.each(exclude_agents, function(i,e){ %>
+                                <option value="<%- e[0] %>"><%- e[1] %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                    </div>
+                <% } %>
+                <% if(context.wf_node_id == 1 && !(jQuery('.node.copy-target-node').length) && context.module != 'asset') {%>
+                    <div class="system-checkbox mt8" >
+                        <input type="checkbox" id="systemCheckbox" name="system-trigger-checkbox" required>
+                        <label class="checkbox-label"> <%= translate('system') %> </label>
+                        <div class='system-trigger-info'>
+                            <i class="ficon-info-small fsize-16 ml8"></i>
+                            <div class="info">
+                                <%= I18n.t('js_translations.workflow_lookup.system_tigger') %>
+                                <a class="btn-hyperlink pt13" href="https://support.freshservice.com/en/support/solutions/articles/50000006676-system-triggered-workflow" target="_blank"><%= translate('learn_more') %> <i class="ficon-new_window1 fsize-16 ml8"></i></a>
+                            </div>
+                        </div>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    <% } %>
+    <% } %>
+    <% if (context.ruletype === 'schedule') { %>
+        <div id="schedule_event_form">
+        </div>
+    <% } %>
+    <% if(context.ruletype == 'condition'){ %>
+      <div class="exp-rules hide">
+       <div class='expr-form clearfix'>
+          <%= JST['workflow/templates/forms/expression_dialog']({ 
+            node_data: (context.editdata && context.editdata.data) || {},
+            page_type: context.editdata ? 'edit' : 'new',
+            node_type: 'condition' })%>
+       </div>
+       <%= JST['workflow/templates/forms/expression_result']()%>
+      </div>
+    </div>
+  <% } %>
+    <% if(context.module == 'ticket' && context.ruletype == 'event' && !context.system_trigger){ %>
+    <div class="rule-actions <%= window.erSystemEventsEnabled ? ' event-performer-top' : '' %>">
+        <div class='control-group'>
+            <label class='control-label'><%= translate('event_performed') %></label>
+            <select class="member" id="event_performed_on">
+              <% jQuery.each(va_performers, function(i,e){ %> 
+                <option value="<%= e[0] %>"><%= e[1].fs_capitalize() %></option>
+              <% }); %>
+            </select>
+            <div class="fs-banner info mb0" id="event-performed-on-info">
+              <div class="banner-content"><%= I18n.t('js_translations.workflows.event_performed_info') %></div>
+            </div>
+            <div class="performed">
+                <div class="agents hide">
+                    <select multiple id="performing_agents" class="<%= canRenderTemplatedSelect2 ? 'templated-dropdown': '' %>">
+                      <% jQuery.each(agents, function(i,e){ %> 
+                        <option value="<%- e[0] %>" data-search-meta="<%= generateAgentSearchMeta(e)%>"><%- e[1] %></option>
+                      <% }); %>
+                </select>
+                </div>
+            </div>
+            <div class="performer-exclude hide">
+                <select multiple id="exclude-performing_agents" class="<%= canRenderTemplatedSelect2 ? 'templated-dropdown': '' %>"> >
+                  <% jQuery.each(exclude_agents, function(i,e){ %>
+                    <option value="<%- e[0] %>" data-search-meta="<%= generateAgentSearchMeta(e)%>"><%- e[1] %></option>
+                    <% }); %>
+                 </select>
+            </div>
+        </div>
+    </div>
+    <% } %>
+        <div class='control-group workflow-label-group'>
+          <div class='controls'>
+            <input id="workflow-label" maxlength="255" class="required workflow-label" type='text' name="title" value='<%- WF_UTILS.normalizeValueForTemplates(WF_UTILS.decodeHTMLEntities(context.editdata && context.editdata.label)) %>' autocomplete="off" placeholder='<%= translate('label_placeholder') %>'>
+          </div>
+        </div>
+    <div id='workflow-footer' class='modal-footer'>
+        <% var submitText = translate('done') %>
+        <% if(context.ruletype == 'schedule' && ((workflowEditor.nodes[1].wf_node == undefined) || (workflowEditor.nodes[1].wf_node == null))) {
+            submitText = translate('save_and_add')
+        } %>
+        <input type="submit" class='btn btn-primary' id='workflow-submit' value="<%= submitText %>" />
+        <% if(context.state != 'uneditable' && context.show_delete_node && !context.is_scheduled_primary_condition){ %>
+            <a href='#' id='workflow-delete' class="btn btn-danger"><%= translate('delete') %></a>
+        <% } %>
+    </div>
+</form>
+<% var editDataFunc = function(ruletype, data, module){
+    jQuery('select').select2({minimumResultsForSearch: -1});
+    if (canRenderTemplatedSelect2) {
+        jQuery('select.templated-dropdown').select2({
+            minimumResultsForSearch: -1,
+            formatResult: function(state) {
+                var agent = WF_UTILS.getAgentFromEntityMeta(state.id, entityMeta);
+                if(canRenderTemplatedSelect2 && agent) {
+                  return JST[WORKFLOW_CONSTANTS.TEMPLATE_PATH_LIST['dropdown_option_with_msp_client']]({ data: agent });
+                } 
+                // return plain text
+                return state.text
+            },
+            formatSelection: function(state) {
+                var agent = WF_UTILS.getAgentFromEntityMeta(state.id, entityMeta);
+                if(canRenderTemplatedSelect2 && agent) {
+                    return WF_UTILS.selectedOptionWithClient(agent);
+                } 
+                // return plain text
+                return state.text
+            },
+            matcher: function(term, text, element) {
+                return element.data('search-meta').toUpperCase().indexOf(term.toUpperCase()) >= 0;
+            }
+        });
+    }
+    ItilUtil.redefineWsSelect2("select.ws-dropdown");
+    if((ruletype == 'event' && module == 'ticket') || (context.system_trigger && ruletype == 'event' && (module === 'change' || module === 'ticket'))){  
+        jQuery('#s2id_event_performed_on').addClass('exclude');
+        jQuery('#event_performed_on').select2('val', data && data.performer.type ? data.performer.type : '').trigger('change');
+        jQuery('#performing_agents').select2('val', data && data.performer.members ? data.performer.members : '--');
+        jQuery('#exclude-performing_agents').select2('val', data && data.performer.members ? data.performer.members : '--');
+    }else if(ruletype == 'action'){
+        jQuery('#action_performed_on').select2('val', data && data.performer ? data.performer : '');
+
+        if(data && data.performer){
+            jQuery('.placeholder-list').empty();
+            jQuery('#workflow-modal').data('module', '');
+            var target;
+            if(data.performer == context.module) {
+                target = context.module;
+            } else if(data.performer == 'associated_successor_tickets') {
+              target = 'associated_predecessor_tickets';
+              jQuery('#workflow-modal').data('module', target);
+            } else if(data.performer === 'send_email') {
+              target = context.module;
+            } 
+            else if(data.performer === 'create_incident' || data.performer === 'create_major_incident') {
+              target = context.module;
+            }else {
+                var dataSplit = data.performer.split('_');
+                target = dataSplit[dataSplit.length - 1].slice(0, -1);
+            }
+            if(context.module == 'ticket'){
+                context.associated_module = data.performer;
+            } else if(['task', 'alert'].includes(context.module)) {
+                context.associated_module = target = context.module;
+            } else {
+                context.associated_module = target;
+            }
+            jQuery('#place-dialog').remove();
+            jQuery('#workflow-modal').prepend(JST['workflow/templates/forms/placeholder']({ placeholders: context.placeholders[target], context: context }));
+        }
+        if(context.is_new_node){
+           WF_UTILS.refreshPlaceholders(context);
+        }
+    }else if(ruletype == 'condition'){
+        if(data && data.performer == 'exp'){
+            setTimeout(function(){
+              jQuery(".match-group input[value='exp']").attr("checked", true).trigger('change');
+              jQuery('.exp-rules').removeClass('hide');
+            });
+        }else if(context.module == 'application_user' && context.is_scheduled_primary_condition){
+          setTimeout(function() {
+            var parentDiv = jQuery('.cond-rule-filter');
+            if (parentDiv.length) {
+                var liElement = parentDiv.find('.filter-dropdown ul[data-type="name"] li[value="application"]');
+                if (liElement.length) {
+                    liElement.trigger('click');
+                    var newLiElement = parentDiv.find('.filter-dropdown ul.pill-list li[name="software_name"]');
+                    if (newLiElement.length) newLiElement.trigger('click');
+        
+                    var softwareNameDiv = jQuery('.filter-selected[value="software_name"]');
+                    if (softwareNameDiv.length) {
+                        softwareNameDiv.addClass('disabled')
+                            .parent().siblings('.icon-minus').addClass('custom_disabled_icon');
+                    }
+                    jQuery('.filter-selected[value="includes_any"]').addClass('disabled');
+                }
+            }
+         }, 1000); 
+        }
+        else{
+          jQuery('#condition_type').select2('val', data && data.performer || '');
+        }
+        WF_UTILS.refreshPlaceholders(context);
+    }
+    if (context.system_trigger && ruletype === 'event') {
+        jQuery('#userCheckbox').attr("checked", data && !!data.performer.type).trigger('change');
+        jQuery('#systemCheckbox').attr("checked", data && !!data.performer.system_type).trigger('change');
+    }
+    if(context.system_trigger && ruletype === 'event' && !(jQuery('.node.open').attr('id') == 'C1R1')){
+       jQuery('#userCheckbox').attr("checked", true).trigger('change');
+    }
+  };
+
+  setTimeout(editDataFunc.bind(this, context.ruletype, context.editdata, context.module), 100); 
+  
+          if (context.module === 'ticket' && context.ruletype === 'event') {
+                jQuery(document).on('change.displayWarning', '#event_performed_on', function(e) {
+                  jQuery("#event-performed-on-info").toggleClass("hide", e.target.value !== "1");
+                });
+          }
+  %>
+<script type="text/javascript">
+    jQuery(function(){
+        jQuery('#performing_agents').on('change', function(e){
+            ensure_performed_by.call(this, e);
+        });
+
+        function ensure_performed_by(e){ 
+            var element = jQuery(this);
+            if(e.added && e.added.id == '--'){
+                if(element.val().length > 1){
+                    jQuery('#s2id_performing_agents input').hide();
+                    jQuery('.modal_confirm').removeClass('hide');
+                }else{
+                    element.select2("val", ["--"]);
+                }
+            }else{
+                var any_index = jQuery.inArray('--', e.val);
+                if(any_index != -1){ e.val.splice(any_index, 1); }
+                var none_index = jQuery.inArray('', e.val);
+                if(none_index != -1){ e.val.splice(any_index, 1); }
+                element.select2("val", e.val);
+            }
+        };        
+
+         // hide/show user Dropdown for system triggers
+            jQuery(document).ready(function() {
+              var checkbox = jQuery('#userCheckbox');
+
+              if (checkbox.length) {
+                var dropdown = jQuery('#performed-by-id');
+                checkbox.on('change', function() {
+                  if (this.checked) {
+                    dropdown.show();
+                    jQuery('#exclude-performing_agents:visible').addClass('required');
+                    jQuery('#performing_agents:visible').addClass('required');
+                  }
+                   else {
+                    jQuery('#exclude-performing_agents').removeClass('required');
+                    jQuery('#performing_agents').removeClass('required');
+                    dropdown.hide();
+                  }
+                });
+              }
+            });
+  
+
+        jQuery(".workflow-form").validate({
+            errorPlacement: function(error, element){
+              var ele = jQuery(element).closest('.controls');
+              var filterForm = jQuery(element).parents('.filter-form');
+              if(filterForm.length){ 
+                if(filterForm.hasClass('workflow-task')) {
+                    error.insertAfter( element );
+                } else {
+                    ele.find('label.error, .filter-error').remove();         
+                    jQuery(element).after(error);
+                } 
+              }else{
+                ele.find('label.error, .filter-error').remove();
+                ele.append(error);
+                
+                if(ele.find('.filter-selected').filter('.filter-selected-block').length == 1){
+                    error.addClass('label_paragraph_error');
+                }
+
+                var evaluate_on = ele.find('input[name="evaluate_on"]').attr('value');
+                if (WORKFLOW_CONSTANTS.MODULES_WITH_AGGREGATE_CONDS.includes(evaluate_on)) {
+                  // Append error element to the filter if subconditions are not added after selection of specific aggregate condition option / no aggregate option is selected
+                  var aggValue = ele.find('.filter-selected[data-type="aggregate_condition"]').attr('value');
+                  var inputDomValue = ele.find('.filter-selected[data-type="value"] .dom-value-input').val();
+                  var multipleSelectValueCheck = ele.find('.filter-selected[data-type="value"]').find('.select2-container').find('.select2-choices .select2-search-choice').length;
+
+                  if ((!aggValue || aggValue == WORKFLOW_CONSTANTS.AGGREGATE_CONDITIONS.SPECIFIC_ITEMS) && (inputDomValue || multipleSelectValueCheck) && !ele.parent().find('.subcondition').length) {
+                    ele.append('<label class="filter-error">'+ translate('incomplete_field') +'</label>');
+                  }
+                }
+              }
+
+              if(jQuery(element).is('#exclude-performing_agents')){
+                jQuery(element).parent().append(error);
+              } else if(jQuery(element).is('#performing_agents')){
+                jQuery(element).parents('.agents').append(error);
+              } else if (jQuery(element).is('#userCheckbox')){
+                jQuery(element).closest('.system-trigger').append(error);
+              }
+            }
+        });
+    });    
+</script>

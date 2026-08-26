@@ -1,0 +1,13 @@
+//= require jquery-3.7.0.min.js
+//= require jquery_ujs.js
+//= require utils.js
+//= require  frameworks/underscore-min.js
+//= require frameworks/plugins/jquery.livequery.js
+//= require frameworks/plugins/jquery.form.js
+//= require frameworks/plugins/jquery.validate.js
+//= require frameworks/plugins/jquery.browser.js
+//= require frameworks/plugins/select2.js
+//= require frameworks/plugins/toastr.js
+//= require security.js
+//= require itil/itil-utils.js
+//= require app/user_onboarding/constants.js

@@ -1,0 +1,711 @@
+name: Automation_Impact_Test_Cases
+on:
+  pull_request:
+    types: [ opened, synchronize, reopened ]
+
+env:
+  BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+  FEATURE_BRANCH: ${{ github.event.pull_request.head.ref }}
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  PR_NO: ${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  IMPACTED_TEST_SELECTION_DB_PASSWORD: "${{ secrets.IMPACTED_TEST_SELECTION_DB_PASSWORD }}"
+  TEST_RUN_ACCOUNT: "https://freshworks.freshrelease.com"
+  TEST_RUN_PROJECT_KEY: "FS"
+  FR_TOKEN: ${{ secrets.FR_SECRET }}
+  TITLE: ${{ github.event.pull_request.title }}
+  IMPACTED_TEST_SELECTION_DB: "freshregression"
+  CLOUDVERSE_API_TOKEN: ${{ secrets.IMPACT_TRACER_CLOUDVERSE_TOKEN }}
+  CLOUDVERSE_API_URL: "https://cloudverse.freshworkscorp.com/api/v2/chat"
+  CLOUDVERSE_MODEL: "anthropic-claude-4-5-sonnet"
+    
+
+concurrency:
+  group: test_ruby_gem-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  find-impacted-automation-tests:
+    runs-on: [fs-backend]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 200
+
+      - name: Setup branches for git diff
+        id: commit_map
+        run: |
+
+          git fetch origin "$BASE_BRANCH" 2>&1
+          # Ensure we're on the feature branch
+          git fetch origin "$FEATURE_BRANCH" 2>&1
+          git checkout "$FEATURE_BRANCH" 2>&1
+          
+          # Calculate base commit SHA and head commit SHA
+          BASE_COMMIT_SHA=$(git merge-base origin/${{ github.event.pull_request.base.ref }} HEAD)
+          HEAD_COMMIT_SHA=$(git rev-parse HEAD)
+
+          # Fetch the base commit SHA explicitly
+          # We need to fetch the base branch ref to get the commit, but we only use the specific SHA
+          echo "📥 Ensuring base commit SHA is available: $BASE_COMMIT_SHA"
+          if ! git cat-file -e "$BASE_COMMIT_SHA" 2>/dev/null; then
+            echo "⚠️ Base commit $BASE_COMMIT_SHA not found locally, fetching base branch ref..."
+            BASE_BRANCH="${{ github.event.pull_request.base.ref }}"
+            # Fetch the base branch to get the commit (this creates origin/<branch> ref)
+            git fetch origin "$BASE_BRANCH" 2>&1
+            # Verify the commit is now available
+            if ! git cat-file -e "$BASE_COMMIT_SHA" 2>/dev/null; then
+              echo "❌ ERROR: Base commit $BASE_COMMIT_SHA is not available after fetching base branch"
+              exit 1
+            fi
+            echo "✅ Base commit $BASE_COMMIT_SHA is now available"
+          else
+            echo "✅ Base commit $BASE_COMMIT_SHA already available"
+          fi
+          
+          # Set outputs for later steps
+          echo "base_commit_sha=$BASE_COMMIT_SHA" >> $GITHUB_OUTPUT
+          echo "head_commit_sha=$HEAD_COMMIT_SHA" >> $GITHUB_OUTPUT
+
+      - name: Common Setup
+        uses: ./.github/actions/common-setup
+        with:
+          private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+          contribute_gem: ${{ secrets.CONTRIBUTE_GEM }}
+
+      - name: Validate FR Ticket ID in PR Title
+        if: always()
+        id: fr_ticket_check
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/validations/pr_validation/check_fr_ticket@main
+        with:
+          pr_title: ${{ env.TITLE }}
+
+      - name: Verify FR Ticket Validity
+        if: always() && steps.fr_ticket_check.outputs.fr_ticket_ids != ''
+        id: fr_validation
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/validations/fr_validation/valid_fr_ticket@main
+        with:
+          fr_ticket_ids: ${{ steps.fr_ticket_check.outputs.fr_ticket_ids }}
+          fr_secret: ${{ env.FR_TOKEN }}
+
+      - name: Get FR Ticket ID
+        if: always() && steps.fr_validation.outputs.valid_tickets != ''
+        id: get_ticket_id
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/fr_actions/get_ticket_id@main
+        with:
+          fr_ticket_keys: ${{ steps.fr_validation.outputs.valid_tickets }}
+          fr_secret: ${{ env.FR_TOKEN }}
+
+      - name: Fetch FR Ticket Comments
+        if: always() && steps.fr_validation.outputs.valid_tickets != ''
+        id: get_ticket_comments
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/fr_actions/fetch_comment@main
+        with:
+          fr_ticket_ids: ${{ steps.get_ticket_id.outputs.ids }}
+          fr_secret: ${{ env.FR_TOKEN }}
+          search_item: "<p>🚨 <strong>Impacted Regression Test Run Alert</strong>"
+
+      - name: Get Ticket IDs & Comments
+        if: always() && steps.fr_validation.outputs.valid_tickets != ''
+        id: fetch_tickets
+        run: |
+          TICKET_IDS="${{ steps.get_ticket_id.outputs.ids }}"
+          COMMENT_MAP_JSON='${{ steps.get_ticket_comments.outputs.comment_map }}'
+
+          COMMENT_MAP=$(echo "$COMMENT_MAP_JSON" | jq -c '.' || echo '{}')
+          IFS=',' read -ra ID_ARRAY <<< "$TICKET_IDS"
+          echo "ticket_ids=${ID_ARRAY[*]}" >> $GITHUB_ENV
+          echo "comment_map_json=$COMMENT_MAP_JSON" >> $GITHUB_ENV
+
+      - name: Get Intake Version from Ticket
+        if: always() && steps.fr_validation.outputs.valid_tickets != ''
+        id: get_intake_version
+        run: |
+          TICKET_IDS="${{ steps.get_ticket_id.outputs.ids }}"
+          FIRST_ID=$(echo "$TICKET_IDS" | cut -d',' -f1)
+          ID_NO="${FIRST_ID##*:}"
+          TICKET_DETAIL=$(curl -s -X GET "https://freshworks.freshrelease.com/FS/issues/$ID_NO" \
+            -H "Authorization: Token ${{ env.FR_TOKEN }}" \
+            -H "Content-Type: application/json")
+          INTAKE_VERSION=$(echo "$TICKET_DETAIL" | jq -r '.releases[0].name // empty')
+          echo "intake_version=$INTAKE_VERSION" >> $GITHUB_OUTPUT
+          if [ -n "$INTAKE_VERSION" ]; then
+            echo "✅ Intake version: $INTAKE_VERSION"
+          else
+            echo "ℹ️ No intake version in ticket releases"
+          fi
+
+      - name: Execute AST PR Method Analyzer
+        id: ast_analyzer
+        run: |
+          set +e  # Don't exit on error, we want to handle it gracefully
+          SCRIPT_PATH="$(bundle show impacted-test-selection)/lib/impacted/test/selection/scripts/pr_method_change_detector.rb"
+          OUTPUT_FILE="/tmp/pr_method_changes.json"
+          
+          echo "🚀 Executing PR Method Change Detector with JSON output..."
+          bundle exec ruby "$SCRIPT_PATH" \
+            --git-hub-token ${{ env.GITHUB_TOKEN }} \
+            --pr-number ${{ env.PR_NO }} \
+            --base-branch "${{ steps.commit_map.outputs.base_commit_sha }}" \
+            --head-sha "${{ steps.commit_map.outputs.head_commit_sha }}" \
+            --output-file "$OUTPUT_FILE"
+          
+          EXIT_CODE=$?
+          
+          # Check if script failed
+          if [ $EXIT_CODE -ne 0 ]; then
+            echo "❌ AST analyzer failed with exit code: $EXIT_CODE"
+            echo "ast_error=true" >> $GITHUB_OUTPUT
+            echo "error_message=AST analyzer failed with exit code $EXIT_CODE" >> $GITHUB_OUTPUT
+            echo "success=false" >> $GITHUB_OUTPUT
+            echo "method_changes=0" >> $GITHUB_OUTPUT
+            echo "files_changed=0" >> $GITHUB_OUTPUT
+            echo "total_files=0" >> $GITHUB_OUTPUT
+            exit 0  # Don't fail workflow, just record error
+          fi
+          
+          # Validate JSON file was created
+          if [ ! -f "$OUTPUT_FILE" ]; then
+            echo "❌ Output file not created"
+            echo "ast_error=true" >> $GITHUB_OUTPUT
+            echo "error_message=Output file not created" >> $GITHUB_OUTPUT
+            echo "success=false" >> $GITHUB_OUTPUT
+            echo "method_changes=0" >> $GITHUB_OUTPUT
+            echo "files_changed=0" >> $GITHUB_OUTPUT
+            echo "total_files=0" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          # Extract metrics from JSON
+          METHOD_CHANGES=$(jq -r '.summary.total_method_changes // 0' "$OUTPUT_FILE")
+          FILES_CHANGED=$(jq -r '.summary.files_with_method_changes // 0' "$OUTPUT_FILE")
+          TOTAL_FILES=$(jq -r '.summary.total_production_ruby_files_in_pr // 0' "$OUTPUT_FILE")
+          
+          echo "✅ AST analyzer completed successfully"
+          echo "📊 Method changes: $METHOD_CHANGES"
+          echo "📁 Files with changes: $FILES_CHANGED"
+          echo "📂 Total files analyzed: $TOTAL_FILES"
+          
+          
+          # Set outputs
+          echo "success=true" >> $GITHUB_OUTPUT
+          echo "method_changes=$METHOD_CHANGES" >> $GITHUB_OUTPUT
+          echo "files_changed=$FILES_CHANGED" >> $GITHUB_OUTPUT
+          echo "total_files=$TOTAL_FILES" >> $GITHUB_OUTPUT
+          echo "output_file=$OUTPUT_FILE" >> $GITHUB_OUTPUT
+          echo "📄 AST JSON preview (first 12 KiB):"
+          head -c 12288 /tmp/pr_method_changes.json || true
+          echo ""
+
+      - name: Execute Find Impacted Test Case
+        id: find_tests
+        env:
+          INTAKE_VERSION: ${{ steps.get_intake_version.outputs.intake_version }}
+        run: |
+          set +e  # Don't exit on error
+          echo "🎯 Executing Find Impacted Test Case script..."
+
+          # Use JSON output from AST analyzer
+          JSON_INPUT_FILE="${{ steps.ast_analyzer.outputs.output_file }}"
+
+          # Merge intake_version into JSON if present (from FreshRelease ticket .releases[0].name)
+          if [ -n "${INTAKE_VERSION:-}" ]; then
+            MERGED_JSON="/tmp/pr_method_changes_with_intake.json"
+            jq --arg iv "$INTAKE_VERSION" '.pr_info = (.pr_info + {intake_version: $iv})' "$JSON_INPUT_FILE" > "$MERGED_JSON"
+            JSON_INPUT_FILE="$MERGED_JSON"
+            echo "✅ Merged intake_version=$INTAKE_VERSION into JSON input"
+          fi
+
+          # Verify JSON file exists
+          if [ ! -f "$JSON_INPUT_FILE" ]; then
+            echo "❌ AST analyzer output file not found: $JSON_INPUT_FILE"
+            echo "test_run_url=" >> $GITHUB_OUTPUT
+            echo "test_count=0" >> $GITHUB_OUTPUT
+            echo "success=false" >> $GITHUB_OUTPUT
+            EMPTY_B64=$(printf '%s' '{"pr_results":[],"test_case_ids":[]}' | base64 -w0 2>/dev/null || printf '%s' '{"pr_results":[],"test_case_ids":[]}' | base64)
+            echo "PR_RESULTS_JSON_B64=$EMPTY_B64" >> "$GITHUB_ENV"
+            echo "pr_results_json_b64=$EMPTY_B64" >> $GITHUB_OUTPUT
+            echo "pr_results_json_bytes=0" >> $GITHUB_OUTPUT
+            exit 0  # Don't fail workflow
+          fi
+          
+          echo "✅ Using JSON input file: $JSON_INPUT_FILE"
+          echo "📊 File size: $(wc -c < "$JSON_INPUT_FILE") bytes"
+          
+          # Set Ruby load path to include the cloned repository
+          export RUBYLIB="$(bundle show impacted-test-selection)/lib:$RUBYLIB"
+
+          # Execute the script ONCE and capture the output
+          echo "🚀 Executing find_impacted_test_case.rb..."
+          SCRIPT_OUTPUT=$(bundle exec ruby "$(bundle show impacted-test-selection)/lib/impacted/test/selection/scripts/find_impacted_test_case.rb" "$JSON_INPUT_FILE" 2>&1)
+
+          # Display the output
+          echo "📋 Script Output:"
+          echo "$SCRIPT_OUTPUT"
+
+          # Extract test run URL from output
+          TEST_RUN_URL=$(echo "$SCRIPT_OUTPUT" | grep -oE 'https://[a-zA-Z0-9./?=_-]*' | grep '/test-runs/' | head -1)
+          
+          # Extract test count from find_impacted_test_case.rb output ("Total unique test cases: N").
+          # Legacy "Found N impacted" is kept as fallback for older gem versions.
+          TEST_COUNT=$(echo "$SCRIPT_OUTPUT" | sed -n 's/.*Total unique test cases: \([0-9][0-9]*\).*/\1/p' | head -1)
+          if [ -z "$TEST_COUNT" ]; then
+            TEST_COUNT=$(echo "$SCRIPT_OUTPUT" | sed -n 's/.*Found \([0-9][0-9]*\) impacted.*/\1/p' | head -1)
+          fi
+          TEST_COUNT=${TEST_COUNT:-0}
+          
+          echo "📊 Test count: $TEST_COUNT"
+          echo "test_count=$TEST_COUNT" >> $GITHUB_OUTPUT
+
+          if [ -n "$TEST_RUN_URL" ]; then
+            echo "✅ Test run URL found: $TEST_RUN_URL"
+            echo "test_run_url=$TEST_RUN_URL" >> $GITHUB_OUTPUT
+            # echo "test_count=$TEST_COUNT" >> $GITHUB_OUTPUT
+            echo "success=true" >> $GITHUB_OUTPUT
+          else
+            echo "⚠️ No test run URL found in output"
+            echo "test_run_url=" >> $GITHUB_OUTPUT
+            # echo "test_count=$TEST_COUNT" >> $GITHUB_OUTPUT
+            echo "success=false" >> $GITHUB_OUTPUT
+          fi
+
+          # find_impacted_test_case.rb appends PR_RESULTS_JSON_B64 to GITHUB_ENV. Strip it before the step ends so the
+          # next step does not inherit multi‑MB env vars (slow shell expansion / printf | base64).
+          ruby <<'RUBY'
+          path = ENV["GITHUB_ENV"]
+          exit 0 unless path && File.file?(path)
+
+          lines = File.readlines(path)
+          b64 = nil
+          kept = []
+          lines.each do |line|
+            if line.start_with?("PR_RESULTS_JSON_B64=")
+              b64 = line.split("=", 2)[1]
+              b64 = b64.to_s.strip
+            else
+              kept << line
+            end
+          end
+
+          File.write(path, kept.join)
+          if b64 && !b64.empty?
+            require "base64"
+            spill = "/tmp/pr_results_for_package.json"
+            File.binwrite(spill, Base64.decode64(b64))
+            File.open(path, "a") { |f| f.puts "PR_RESULTS_PATH=#{spill}" }
+          end
+          RUBY
+
+      - name: Package impacted automation outputs
+        if: always()
+        run: |
+          mkdir -p impacted_outputs
+          AST_FILE="${{ steps.ast_analyzer.outputs.output_file }}"
+          if [ -n "$AST_FILE" ] && [ -f "$AST_FILE" ]; then
+            cp "$AST_FILE" impacted_outputs/pr_method_changes.json
+          else
+            echo '{"summary":{"note":"AST output not available for this run"}}' > impacted_outputs/pr_method_changes.json
+          fi
+          URL="${{ steps.find_tests.outputs.test_run_url }}"
+          TID=""
+          if echo "$URL" | grep -q 'test-runs/'; then
+            TID=$(echo "$URL" | sed -E 's|.*/test-runs/([0-9]+).*|\1|')
+          fi
+          MC="${{ steps.ast_analyzer.outputs.method_changes }}"
+          FC="${{ steps.ast_analyzer.outputs.files_changed }}"
+          MC=${MC:-0}
+          FC=${FC:-0}
+          jq -n \
+            --arg test_run_url "$URL" \
+            --arg test_run_id "$TID" \
+            --arg pr_number "${{ env.PR_NO }}" \
+            --arg base_sha "${{ steps.commit_map.outputs.base_commit_sha }}" \
+            --arg head_sha "${{ steps.commit_map.outputs.head_commit_sha }}" \
+            --arg feature_branch "${{ env.FEATURE_BRANCH }}" \
+            --arg intake_version "${{ steps.get_intake_version.outputs.intake_version }}" \
+            --arg mc "$MC" \
+            --arg fc "$FC" \
+            --arg find_success "${{ steps.find_tests.outputs.success }}" \
+            --arg ast_success "${{ steps.ast_analyzer.outputs.success }}" \
+            '{
+              source: "github_actions_Automation_Impact_Test_Cases",
+              test_run_url: $test_run_url,
+              test_run_id: $test_run_id,
+              pr_number: $pr_number,
+              git: { base_sha: $base_sha, head_sha: $head_sha, feature_branch: $feature_branch },
+              fr_intake_version: $intake_version,
+              ast: { method_changes: (try ($mc|tonumber) catch 0), files_with_method_changes: (try ($fc|tonumber) catch 0), ast_step_success: $ast_success },
+              find_impacted_tests_success: $find_success
+            }' > impacted_outputs/impacted_automation_context.json
+          echo "📦 impacted_automation_context.json (preview):" && head -c 4000 impacted_outputs/impacted_automation_context.json && echo ""
+
+          # Prefer spill file from find_tests (avoids huge PR_RESULTS_JSON_B64 in the environment).
+          if [ -n "${PR_RESULTS_PATH:-}" ] && [ -f "${PR_RESULTS_PATH}" ]; then
+            cp "${PR_RESULTS_PATH}" impacted_outputs/pr_results.json
+            echo "📦 copied impacted_outputs/pr_results.json from PR_RESULTS_PATH ($(wc -c < impacted_outputs/pr_results.json) bytes)"
+          elif [ -n "${PR_RESULTS_JSON_B64:-}" ]; then
+            ruby -rbase64 -e 'File.binwrite(ARGV[0], Base64.decode64(ENV.fetch("PR_RESULTS_JSON_B64")))' impacted_outputs/pr_results.json && \
+              echo "📦 wrote impacted_outputs/pr_results.json via Ruby decode ($(wc -c < impacted_outputs/pr_results.json) bytes)" || \
+              echo '{"_note":"PR_RESULTS_JSON_B64 present but decode failed"}' > impacted_outputs/pr_results.json
+          else
+            echo '{"_note":"PR_RESULTS not set (skipped find step or older impacted-test-selection gem)"}' > impacted_outputs/pr_results.json
+          fi
+
+      - name: FreshRelease test case map (test run)
+        if: always()
+        env:
+          FR_TOKEN: ${{ secrets.FR_SECRET }}
+        run: |
+          URL="${{ steps.find_tests.outputs.test_run_url }}"
+          mkdir -p impacted_outputs
+          if ! echo "$URL" | grep -q 'test-runs/'; then
+            echo '{"_note":"No test run URL; skipped FR test-case map"}' > impacted_outputs/test_case_imp_summary.json
+            exit 0
+          fi
+          TID=$(echo "$URL" | sed -E 's|.*/test-runs/([0-9]+).*|\1|')
+          set +e
+          ruby "${{ github.workspace }}/.github/scripts/fr_test_run_impact_summary.rb" "$TID" > impacted_outputs/test_case_imp_summary.json
+          EC=$?
+          set -e
+          if [ "$EC" -ne 0 ]; then
+            echo "⚠️ FR test-case map script exit $EC — tune .github/scripts/fr_test_run_impact_summary.rb if needed"
+            echo "{\"_note\":\"FR API map failed exit $EC\"}" > impacted_outputs/test_case_imp_summary.json
+          fi
+          echo "📋 test_case_imp_summary (head):" && head -c 2000 impacted_outputs/test_case_imp_summary.json || true
+
+      - name: CloudVerse impact summary
+        id: cloudverse
+        # Run when we have impacted tests (test_count) or a test run URL (count parse can still fail on format drift).
+        if: always() && (steps.find_tests.outputs.test_count != '0' || steps.find_tests.outputs.test_run_url != '')
+        env:
+          CLOUDVERSE_API_TOKEN: ${{ env.CLOUDVERSE_API_TOKEN }}
+          CLOUDVERSE_API_URL: ${{ env.CLOUDVERSE_API_URL }}
+          CLOUDVERSE_MODEL: ${{ env.CLOUDVERSE_MODEL }}
+        run: |
+          echo "ran=false" >> "$GITHUB_OUTPUT"
+          if [ -z "${CLOUDVERSE_API_TOKEN:-}" ] || [ -z "${CLOUDVERSE_API_URL:-}" ]; then
+            echo "ℹ️ Skipping CloudVerse (set secrets CLOUDVERSE_API_TOKEN + CLOUDVERSE_API_URL)."
+            echo '{"skipped":true}' > impacted_outputs/cloudverse_raw.json
+            exit 0
+          fi
+          export CLOUDVERSE_MODEL="${CLOUDVERSE_MODEL:-gpt-4o-mini}"
+          # Optional: raise if CloudVerse still 400s (default 350k bytes in collate_scenarios.rb).
+          export COLLATE_MAX_PROMPT_BYTES="${COLLATE_MAX_PROMPT_BYTES:-}"
+          ruby "${{ github.workspace }}/.github/scripts/collate_scenarios.rb" > impacted_outputs/collated_impact_prompt.txt
+          cp impacted_outputs/collated_impact_prompt.txt /tmp/cv_prompt.txt
+          echo "📏 collated prompt: $(wc -c < /tmp/cv_prompt.txt) bytes"
+          node -e "
+            const fs = require('fs');
+            const prompt = fs.readFileSync('/tmp/cv_prompt.txt', 'utf8');
+            fs.writeFileSync('/tmp/cv_payload.json', JSON.stringify({
+              model: process.env.CLOUDVERSE_MODEL || 'gpt-4o-mini',
+              messages: [{ role: 'user', content: prompt }]
+            }));
+          "
+          echo "📏 CloudVerse JSON payload: $(wc -c < /tmp/cv_payload.json) bytes"
+          RESP=$(curl -sS -w "\n%{http_code}" -X POST "$CLOUDVERSE_API_URL" \
+            -H "Authorization: Bearer ${CLOUDVERSE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d @/tmp/cv_payload.json)
+          HTTP_CODE=$(echo "$RESP" | tail -n1)
+          BODY=$(echo "$RESP" | sed '$d')
+          echo "$BODY" > impacted_outputs/cloudverse_raw.json
+          if [ "$HTTP_CODE" -ge 400 ]; then
+            echo "❌ CloudVerse HTTP $HTTP_CODE"
+            if [ "$HTTP_CODE" -eq 400 ]; then
+              echo "ℹ️ 400 often means request too large or invalid for the API. Check payload size above; lower COLLATE_MAX_PROMPT_BYTES in the workflow env if needed."
+            fi
+            echo "CloudVerse failed (HTTP $HTTP_CODE). See cloudverse_raw.json in artifacts." > impacted_outputs/cloudverse_impact_summary.md
+            echo "ran=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          SUMMARY=$(echo "$BODY" | jq -r '
+            if type == "string" then .
+            elif type == "object" then
+              .choices[0].message.content // .error.message // .message // "parse error"
+            else "parse error"
+            end
+          ' 2>/dev/null) || SUMMARY="CloudVerse response could not be parsed"
+          printf '%s\n' "$SUMMARY" > impacted_outputs/cloudverse_impact_summary.md
+          echo "✅ CloudVerse summary saved"
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+
+      # FreshRelease comment APIs (same patterns as "Add New Comment" + Jenkins Freshrelease.groovy):
+      # - POST  https://freshworks.freshrelease.com/FS/issues/{id}/comments  body: {"content":"..."}
+      # - PATCH https://freshworks.freshrelease.com/FS/comments/{comment_id}   body: {"comment":{"content":"..."}}
+      - name: FR ticket — CloudVerse impact summary comment
+        if: always() && steps.cloudverse.outputs.ran == 'true' && steps.get_ticket_id.outputs.ids != ''
+        env:
+          FR_TOKEN: ${{ secrets.FR_SECRET }}
+          FR_TICKET_IDS: ${{ steps.get_ticket_id.outputs.ids }}
+        run: |
+          if [ ! -s impacted_outputs/cloudverse_impact_summary.md ]; then
+            echo "ℹ️ No CloudVerse summary file; skip FR ticket comment"
+            exit 0
+          fi
+
+          # Convert markdown to HTML so FreshRelease renders headers, lists, bold correctly
+          bundle exec ruby <<'RUBY'
+          require 'redcarpet'
+          r = Redcarpet::Render::HTML.new(filter_html: true, hard_wrap: true)
+          m = Redcarpet::Markdown.new(r, autolink: true, tables: true, fenced_code_blocks: true)
+          File.write('impacted_outputs/cloudverse_impact_summary.html', m.render(File.read('impacted_outputs/cloudverse_impact_summary.md')))
+          RUBY
+          if [ ! -s impacted_outputs/cloudverse_impact_summary.html ]; then
+            echo "⚠️ Markdown conversion failed; falling back to escaped raw markdown"
+            cp impacted_outputs/cloudverse_impact_summary.md impacted_outputs/cloudverse_impact_summary.html
+            USE_HTML=false
+          else
+            USE_HTML=true
+          fi
+
+          # Marker must appear in HTML so we can find this comment on the next run (see fs_jenkins_shared_library Freshrelease.groovy edit_comment).
+          CV_MARKER='These impacts are derived based on automation coverage and should not be used as the sole basis for testing. Please ensure these test cases are also validated as part of your automation testing scenarios'
+
+          if [ "$USE_HTML" = "true" ]; then
+            POST_JSON=$(jq -n --rawfile html impacted_outputs/cloudverse_impact_summary.html --arg marker "$CV_MARKER" '
+              {content: ("<h3>🤖 Impacted-tests summary (CloudVerse)</h3><p><em>" + $marker + "</em></p>" + $html)}
+            ')
+            PATCH_JSON=$(jq -n --rawfile html impacted_outputs/cloudverse_impact_summary.html --arg marker "$CV_MARKER" '
+              {comment: {content: ("<h3>🤖 Impacted-tests summary (CloudVerse)</h3><p><em>" + $marker + "</em></p>" + $html)}}
+            ')
+          else
+            POST_JSON=$(jq -n --rawfile md impacted_outputs/cloudverse_impact_summary.md --arg marker "$CV_MARKER" '
+              (($md | gsub("&";"&amp;") | gsub("<";"&lt;") | gsub(">";"&gt;") | gsub("\r\n"; "\n") | gsub("\n"; "<br/>"))) as $b
+              | {content: ("<h3>🤖 Impacted-tests summary (CloudVerse)</h3><p><em>" + $marker + "</em></p><p>" + $b + "</p>")}
+            ')
+            PATCH_JSON=$(jq -n --rawfile md impacted_outputs/cloudverse_impact_summary.md --arg marker "$CV_MARKER" '
+              (($md | gsub("&";"&amp;") | gsub("<";"&lt;") | gsub(">";"&gt;") | gsub("\r\n"; "\n") | gsub("\n"; "<br/>"))) as $b
+              | {comment: {content: ("<h3>🤖 Impacted-tests summary (CloudVerse)</h3><p><em>" + $marker + "</em></p><p>" + $b + "</p>")}}
+            ')
+          fi
+
+          IFS=',' read -ra ID_ARRAY <<< "$FR_TICKET_IDS"
+          for TICKET_ID in "${ID_ARRAY[@]}"; do
+            TICKET_ID="$(echo "$TICKET_ID" | xargs)"
+            [ -n "$TICKET_ID" ] || continue
+            ID_NO="${TICKET_ID##*:}"
+            echo "📝 CloudVerse summary → FreshRelease issue $ID_NO"
+
+            COMMENT_ID=""
+            page=1
+            while [ "$page" -le 50 ]; do
+              RESP=$(curl -s -X GET "https://freshworks.freshrelease.com/FS/issues/${ID_NO}/comments?per_page=100&page=${page}" \
+                -H "Authorization: Token ${FR_TOKEN}" \
+                -H "Accept: application/json")
+              COMMENT_ID=$(echo "$RESP" | jq -r --arg m "$CV_MARKER" '.comments[]? | select(.content != null and (.content | contains($m))) | .id' | head -1)
+              if [ -n "$COMMENT_ID" ] && [ "$COMMENT_ID" != "null" ]; then
+                break
+              fi
+              TOTAL_PAGES=$(echo "$RESP" | jq -r '.meta.total_pages // 1')
+              [ "$page" -ge "${TOTAL_PAGES:-1}" ] && break
+              page=$((page + 1))
+            done
+
+            if [ -n "$COMMENT_ID" ] && [ "$COMMENT_ID" != "null" ]; then
+              echo "↻ Updating existing FR comment id=$COMMENT_ID (PATCH /FS/comments/...)"
+              R=$(curl -s -w "\n%{http_code}" -X PATCH "https://freshworks.freshrelease.com/FS/comments/${COMMENT_ID}" \
+                -H "Authorization: Token ${FR_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -d "$PATCH_JSON")
+              HTTP_BODY=$(echo "$R" | sed '$d')
+              HTTP_CODE=$(echo "$R" | tail -n1)
+              echo "$HTTP_BODY"
+              if [ "$HTTP_CODE" -ge 400 ]; then
+                echo "⚠️ PATCH failed HTTP $HTTP_CODE; try POST new comment"
+                COMMENT_ID=""
+              else
+                echo "✅ Updated CloudVerse summary on FR issue $ID_NO"
+                continue
+              fi
+            fi
+
+            echo "➕ Creating new FR comment (POST /FS/issues/.../comments)"
+            R=$(curl -s -w "\n%{http_code}" -X POST "https://freshworks.freshrelease.com/FS/issues/${ID_NO}/comments" \
+              -H "Authorization: Token ${FR_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "$POST_JSON")
+            HTTP_BODY=$(echo "$R" | sed '$d')
+            HTTP_CODE=$(echo "$R" | tail -n1)
+            echo "$HTTP_BODY"
+            if [ "$HTTP_CODE" -ge 400 ]; then
+              echo "❌ POST failed HTTP $HTTP_CODE for issue $ID_NO"
+            else
+              echo "✅ Posted CloudVerse summary on FR issue $ID_NO"
+            fi
+          done
+
+      - name: Upload impacted automation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: impacted-automation-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          path: |
+            impacted_outputs/pr_method_changes.json
+            impacted_outputs/pr_results.json
+            impacted_outputs/collated_impact_prompt.txt
+            impacted_outputs/impacted_automation_context.json
+            impacted_outputs/test_case_imp_summary.json
+            impacted_outputs/cloudverse_impact_summary.md
+            impacted_outputs/cloudverse_impact_summary.html
+            impacted_outputs/cloudverse_raw.json
+          if-no-files-found: warn
+
+      - name: PR comment — AI impact summary
+        if: steps.cloudverse.outputs.ran == 'true'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ env.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- cloudverse-impact-summary -->';
+            const mdPath = 'impacted_outputs/cloudverse_impact_summary.md';
+            const disclaimer = 'These impacts are derived based on automation coverage and should not be used as the sole basis for testing. Please ensure these test cases are also validated as part of your automation testing scenarios';
+            if (!fs.existsSync(mdPath) || fs.statSync(mdPath).size === 0) {
+              console.log('No CloudVerse summary file; skip PR comment');
+              return;
+            }
+            const md = fs.readFileSync(mdPath, 'utf8');
+            const body = `### 🤖 Impacted-tests summary (CloudVerse)\n\n*${disclaimer}*\n\n${md}\n\n${marker}`;
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const toDelete = comments.filter(c => c.body && (c.body.includes(marker) || c.body.includes('Impacted-tests summary (CloudVerse)')));
+            for (const c of toDelete) {
+              await github.rest.issues.deleteComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: c.id,
+              });
+            }
+            if (toDelete.length > 0) {
+              console.log(`Deleted ${toDelete.length} existing CloudVerse impact summary comment(s)`);
+            }
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body
+            });
+            console.log('Created CloudVerse impact summary comment');
+
+      - name: Update PR Description with FR Link
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ env.GITHUB_TOKEN }}
+          script: |
+            const testRunUrl = '${{ steps.find_tests.outputs.test_run_url }}';
+            const marker = '<!-- IMPACTED_TESTS_SECTION -->';
+            
+            // Create the comment content
+            const commentBody = testRunUrl && testRunUrl.trim() !== "" ?
+              `${marker}\n## 🧪 Impacted Test Analysis\n\n📊 **[View Impacted Tests in FreshRelease](${testRunUrl})**\n\n✅ Test cases updated based on latest changes` :
+              `${marker}\n## 🧪 Impacted Test Analysis\n\nℹ️ No impacted test cases identified for this PR`;
+            
+            // List all comments on the PR
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            
+            // Find existing comment with the marker
+            const existingComment = comments.find(comment => 
+              comment.body && comment.body.includes(marker)
+            );
+            
+            // Delete old comment if it exists
+            if (existingComment) {
+              await github.rest.issues.deleteComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existingComment.id,
+              });
+              console.log('Deleted existing PR comment with impacted tests section');
+            }
+            
+            // Always create a new comment
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: commentBody
+            });
+            console.log('Created new PR comment with impacted tests section');
+
+      - name: Add New Comment
+        if: steps.find_tests.outputs.test_run_url != ''
+        run: |
+          echo "Ticket IDs: $ticket_ids"
+          echo "Comment Map JSON: $comment_map_json"
+          for TICKET_ID in ${ticket_ids}; do
+
+           COMMENT_ENTRY=$(echo "$comment_map_json" | jq -c --arg id "$TICKET_ID" '.[$id] // empty')
+           COMMENT_ID=$(echo "$COMMENT_ENTRY" | jq -r '.id // 0')
+           COMMENT_DATA=$(echo "$COMMENT_ENTRY" | jq -r '.comment // "empty"')
+           ID_NO="${TICKET_ID##*:}"
+
+            # Fetch ticket details from FreshRelease API
+            TICKET_DETAIL=$(curl -s -X GET "https://freshworks.freshrelease.com/FS/issues/$ID_NO" \
+              -H "Authorization: Token ${{ env.FR_TOKEN}}" \
+              -H "Content-Type: application/json")
+            qa_owner=$(echo "$TICKET_DETAIL" | jq -r '.issue.custom_field.cf_qa_owner')
+          echo "QA Owner: $qa_owner"
+
+            user_id=""
+          # Fetch first page to get total_pages
+            response=$(curl -s -X GET "https://freshworks.freshrelease.com/FS/users?per_page=250&page=1" \
+            -H "Authorization: Token ${{ env.FR_TOKEN}}" \
+            -H "Content-Type: application/json")
+
+            total_pages=$(echo "$response" | jq '.meta.total_pages')
+            user_id=""
+            if [ -n "$qa_owner" ]; then
+              for ((page=1; page<=total_pages; page++)); do
+                resp=$(curl -s -X GET "https://freshworks.freshrelease.com/FS/users?per_page=250&page=$page" \
+                  -H "Authorization: Token ${{ env.FR_TOKEN}}" \
+                  -H "Content-Type: application/json")
+                user_id=$(echo "$resp" | jq --arg name "$qa_owner" '.users[] | select(.name==$name) | .id')
+                if [[ -n "$user_id" ]]; then
+                  echo "user id:$user_id"
+                  break
+                fi
+              done
+            fi
+
+            if [ -n "$qa_owner" ] && [ -n "$user_id" ]; then
+              MENTION="<p><span class='at-users text--ultra-semibold link-color' data-id='${user_id}'>@${qa_owner}</span></p>"
+            else
+              MENTION=""
+            fi
+
+            NEW_COMMENT="${MENTION}<p>🚨 <strong>Impacted Regression Test Run Alert</strong> 🚨</p><p><em>Please review the following</em> <strong>Impacted automation regression test cases</strong> due to the file changes in <strong>PR #</strong><a href=\"https://github.com/freshdesk/itildesk/pull/${{env.PR_NO}}\" rel=\"noopener noreferrer\" target=\"_blank\"><strong>${{env.PR_NO}}</strong></a>:</p><p>🔗 <a href=\"${{ steps.find_tests.outputs.test_run_url }}\" rel=\"noopener noreferrer\" target=\"_blank\">View Impacted Test Run in FreshRelease</a></p>"
+
+           JSON_DATA=$(jq -n --arg content "$NEW_COMMENT" '{content: $content}')
+            ID=$(echo "$comment_map_json" | jq -r --arg id "$TICKET_ID" '.[ $id ].comment | select(contains("Impacted Regression Test Run Alert"))')
+            echo "Existing Comment ID: $ID"
+            if [ -z "$ID" ]; then
+              RESPONSE=$(curl -s -X POST "https://freshworks.freshrelease.com/FS/issues/$ID_NO/comments" \
+                -H "Authorization: Token ${{ env.FR_TOKEN}}" \
+                -H "Content-Type: application/json" \
+                -d "$JSON_DATA")
+              echo "Response: $RESPONSE"
+              if echo "$RESPONSE" | jq -e '.error' >/dev/null; then
+                echo "❌ Failed to create comment for Ticket ID: $TICKET_ID"
+              else
+                echo "✅ Successfully added comment to Ticket ID: $TICKET_ID"
+              fi
+            else
+              echo "Comment already exists, skipping curl."
+            fi
+          done
+
+      - name: Always succeed
+        if: always()
+        run: exit 0

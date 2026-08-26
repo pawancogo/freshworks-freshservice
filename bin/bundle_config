@@ -1,0 +1,25 @@
+#!/bin/bash
+
+if ! test -f ~/fw-secrets-util; then
+  echo "Secret util does not exist."
+  echo "Downloading from S3, Please wait .."
+  aws s3 cp s3://fs-attachment-test/fwss/fw-secrets-util ~
+  chmod +x ~/fw-secrets-util
+else
+  echo "Secret util present already, skipping download."
+fi
+
+echo "Fetching secret from FWSS ..."
+gem_contribsys_key=$(~/fw-secrets-util get secret freshservice/gem-contribsys-key --region=us-east-1 --tenant freshservice --environment=staging --assume-role arn:aws:iam::442227716440:role/fwss-secret-reader-freshservice)
+result=$(echo "$gem_contribsys_key" | sed -n 's/.*"gem-contribsys-key":"\([^"]*\)".*/\1/p')
+updated_gem_contribsys_key=$result
+
+if [[ -n "$updated_gem_contribsys_key" ]]; then
+    bundle config gems.contribsys.com $updated_gem_contribsys_key
+    echo "bundle config set successfully, you can trigger bundle install"
+else
+    echo "Sorry, unable to fetch secret, ${gem_contribsys_key}"
+fi
+
+echo "Copying all the cert configs from s3"
+aws s3 cp s3://fs-attachment-test/config/cert ./config/cert --recursive

@@ -1,0 +1,159 @@
+<%#==== Create Ticket Sidepane for Freshcaller ====%>
+
+<div id="sidepanel-createticket"></div>
+<div id="sidepanel-serivcereq"></div>
+<a id="open_side_panel_serivcereq" href="#" rel="freshdialog" data-width="860px" title="<%=I18n.t("catalog.service_request.request_item")%>" data-submit-label="<%=I18n.t("catalog.index.place_request")%>" data-backdrop="static" data-destroy-on-close="true"  data-target="#sidepanel-serivcereq" data-classes="side-modal"></a>
+<a id="open_side_panel" href="#" rel="freshdialog" data-width="700px" title="<%=I18n.t("itil.schedule.create_ticket")%>" data-submit-label="<%=I18n.t("submit")%>" data-backdrop="static" data-destroy-on-close="true"  data-target="#sidepanel-createticket" data-classes="side-modal"></a>
+<%= javascript_include_tag :'cdn/expression_validation_util.js' %>
+<script>
+var sidemodalMessagingUtils = {}
+	sidemodalMessagingUtils.closeExistingPopups=function(){
+		if(jQuery(".modal .close").length>0){
+			jQuery(".modal .close").trigger('click')
+		}
+	}
+
+	sidemodalMessagingUtils.createTicket=function(callDetails){
+	if(typeof(callDetails.callId)!='undefined'){
+			sidemodalMessagingUtils.closeExistingPopups();
+			jQuery.get( "/helpdesk/tickets/new?format=sidepanel")
+				.done(function(data) {
+				jQuery("#sidepanel-createticket").html('');
+				jQuery("#sidepanel-createticket").html(data);
+					setTimeout(function(){
+						/*delaying the tag search script since dom will append in ajax call */
+							jQuery('#sidepanel-createticket-content #helpdesk_tags').select2({
+										multiple: true,
+										quietMillis: 500,
+										ajax: {
+											url: '/search/autocomplete/tags',
+											dataType: 'json',
+											data: function (term) {
+												return { q: term };
+											},
+											results: function (data) {
+												var results = [];
+												jQuery.each(data.results, function(i, item){
+													var result = escapeHtml(item.value);
+													results.push({ id: result, text: result });
+												});
+												return { results: results }
+											}
+										},
+										createSearchChoice:function(term, data) {
+											//Check if not already existing & then return
+											if (jQuery(data).filter(function() {
+												return this.text.localeCompare(term)===0; }).length===0
+											)
+											return { id: term, text: term };
+										}
+									});
+
+									jQuery('#sidepanel-createticket #helpdesk_ticket_group_id').on('change',function(e){
+										var sel_id = jQuery('#sidepanel-createticket #helpdesk_ticket_group_id').val();
+										var url = '/helpdesk/commons/group_agents/'+sel_id;
+										jQuery.get(url).done(function(data){
+											jQuery('#sidepanel-createticket #helpdesk_ticket_responder_id').html(data).trigger('change');
+										});
+									});
+
+							},500)
+
+							jQuery("#fc_call_id").val(callDetails.callId);
+							window.fcCallId = callDetails.callId;
+							jQuery("#open_side_panel").click();
+							//selecting phone as default source while creating ticket
+							jQuery("#sidepanel-createticket #helpdesk_ticket_source").select2("val","3")
+							if(callDetails.call.currentExternalContact && callDetails.call.currentExternalContact.email){
+								if(jQuery("#sidepanel-createticket-content input.requester").length>0){
+									jQuery("#sidepanel-createticket-content input.requester").val(callDetails.call.currentExternalContact.email);
+									populate_department(callDetails.call.currentExternalContact.id);
+								}
+
+							}
+
+
+				});
+
+		}
+	};
+
+	/* dummy function for callback to  prevent error*/
+	function changeCatalogImages(val, data, settings){
+
+	}
+
+	sidemodalMessagingUtils.createserviceRequest=function(callId){
+		if(typeof(callId)!='undefined'){
+			sidemodalMessagingUtils.closeExistingPopups()
+			jQuery.get("/catalog/request_items?view=sidepanel").done(function(data){
+					jQuery("#sidepanel-serivcereq").html(data);
+					jQuery("#open_side_panel_serivcereq").click();
+					loading_box('#sidepanel-serivcereq-content #catalog_items_container_sr');
+					if(jQuery("#sidepanel-serivcereq-content #categories li").eq(0).find('a').length>0){
+						jQuery("#sidepanel-serivcereq-content #categories li").eq(0).find('a')[0].click();
+					}
+					jQuery("#sidepanel-serivcereq").attr('fc_call_id',callId)
+			});
+		}
+	};
+
+	jQuery(document).on("pjax:beforeSend", function(e, contents) {
+		/* resetting popups to prevent duplication */
+		jQuery("#sidepanel-serivcereq").html('');
+		jQuery("#sidepanel-createticket").html('');
+	});
+
+  function toggleBlockingOverlay(canShow) {
+      if (canShow) {
+          var $overlay = jQuery('<div/>').addClass('fc-body-overlay');  // 1. Create overlay element
+          jQuery('iframe#fc-widget').addClass('stay-above-overlay');    // 2. Update widget z-index to stay on top of overlay
+          jQuery('body').prepend($overlay);                             // 3. Attach overlay to body
+      } else {
+          jQuery('.fc-body-overlay').remove();                          // 1. Remove overlay
+          jQuery('iframe#fc-widget').removeClass('stay-above-overlay'); // 2. Reset widget z-index
+      }
+  }
+
+	/* listening window messages from freshcaller iframe widget & triggers event */
+	window.onmessage = function(e) {
+      var data = e.data;
+      var type = data.type;
+      var status = data.status;
+      var actionName = data.actionName;
+      var canShowOverlay = !<%= Account.current.block_fc_overlay? %>;
+      
+      if (['createTicket', 'requestItem'].indexOf(actionName) > -1) {
+          if (actionName === 'createTicket') {
+              sidemodalMessagingUtils.createTicket(data.data);
+          } else if (actionName === 'requestItem') {
+              sidemodalMessagingUtils.createserviceRequest(data.data.callId);
+          }
+      } else if(canShowOverlay){
+				/**
+				 * Ref: fc-widget.js
+				 * 
+				 * For call progress:
+				 * 	type: "call_status", status: "in progress"
+				 * 	-> FS has to show blocking overlay
+				 * 
+				 * For warm transfer:
+				 * 	type: "call_status", status: "completed"
+				 * 	-> FS has to remove the blocking overlay
+				 * 
+				 * For cold transfer:
+				 * 	type: “call_status”, status: “transferred”
+				 * 	-> FS has to remove the blocking overlay
+				 * 
+				*/
+      	if (type === 'call_status') {
+          if (status === 'in progress') {
+              toggleBlockingOverlay(true);
+          } else if (status === 'completed' || status === 'transferred') {
+              toggleBlockingOverlay(false);
+          }
+      	}
+      }
+	}
+</script>
+

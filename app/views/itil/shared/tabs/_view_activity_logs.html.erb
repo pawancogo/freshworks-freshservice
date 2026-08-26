@@ -1,0 +1,102 @@
+<script type="text/javascript">
+	jQuery(function(){
+		var initActivitiesPageLess = _.once(initPageless);
+		
+		jQuery(document).off('.activity_log');
+		jQuery(document).on('click.activity_log', '.itil_tabs #activityTab', function(e){
+			initActivitiesPageLess();
+		});
+		jQuery(".api_activity_export").off("click").on('click', function(e){
+				e.preventDefault();
+				jQuery.ajax({
+					url: '<%= export_url %>',
+					type: 'get',
+					dataType: 'json',
+					success: function(res){
+						toastr.info("<%= t('js_translations.common.export_success', display_id: @item.human_display_id) %>");
+					},
+					error: function(err){
+						toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+					}
+				});
+		});
+
+		function showError(){
+			jQuery('.api_activity_export').hide();
+			jQuery('.api_activities_log_list').before(HBSUtils.getTemplates('activities').error());
+			jQuery('.itil-activity-failure-msg').removeClass('hide');
+			jQuery('.loading-box').hide();
+		}
+
+		function initPageless(){
+			var api_activities_log = jQuery('.api_activities_log');
+			api_activities_log.pageless({
+				url: '<%= endpoint_url %>?tab_type=activity',
+				loaderMsg: '<%= t("loading.activities") %>',
+				container: ".api_activities_log",
+				dataType: "json",
+				params: {
+					init: true
+				},
+				complete: function(res, settings){
+					// hide loading box after pageless init, pageless loader will take precedence
+					api_activities_log.find('.loading-box').addClass('hide');
+					// always returns an array
+					if(res.data && res.data.length){
+						var last_item = res.data.last();
+						settings.params['start_token'] = last_item.start_token;
+						settings.params['start_time'] = last_item.before_time;
+						if (res.data.length === 1 && !last_item['content'] && last_item.start_token) {
+							api_activities_log.scroll();
+						}
+						if (!last_item.start_token){
+							api_activities_log.off('.pageless');
+						}
+						loadActivities(res.data);
+					// service down hanlding, returns nil from load activities
+					}else if(res.data === null){
+						if(!api_activities_log.find('.activity-log').length){
+							showError();
+						}else{
+							toastr.error(I18n.t('js_translations.log_activities.activities_failure_message'));
+							jQuery('.api_activity_export').hide();
+						}
+					}
+				},
+				// service down 500 handling
+				error: showError
+			});
+		}
+
+		function loadActivities(activities){
+			var new_activity;
+			var api_activities_container = jQuery('.api_activities_log');
+			var api_activities_log = jQuery('.api_activities_log .api_activities_log_list');
+			var activity_log = HBSUtils.getTemplates('activities').log;
+
+			_.each(activities, function(activity){
+					new_activity = jQuery(activity_log({
+						created_at: activity.created_at,
+						content: activity.content,
+						is_system_executed: activity.system_executed || false,
+						actor_name: activity.system_executed ? I18n.t('js_translations.log_activities.system') : activity.actor.name,
+						actor_url: activity.system_executed ? '#' : ('/users/' + activity.actor.id),
+            is_agent_assumed: activity.agent_assumed || false,
+            original_actor_name: activity.actor.original_name,
+            original_actor_url: ('/users/' + activity.actor.original_id),
+						sub_contents: activity.sub_contents || [],
+						system_executed: activity.system_executed ? "system-executed" : ""
+					}));
+
+					api_activities_log.append(new_activity);
+			});
+			/* Since pagination logic uses scroll to load, we need to load content to 
+			 * fill container to a certain height, so that the container becomes scrollable
+			 */
+
+			 if (api_activities_log.height() < 420 && activities.length && activities[activities.length - 1].start_token) {
+				api_activities_container.scroll();
+			 }
+		}
+	});
+</script>

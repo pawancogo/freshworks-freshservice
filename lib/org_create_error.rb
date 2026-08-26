@@ -1,0 +1,2 @@
+class OrgCreateError < StandardError
+end

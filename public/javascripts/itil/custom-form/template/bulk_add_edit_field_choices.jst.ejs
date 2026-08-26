@@ -1,0 +1,361 @@
+<div class="bulk-add-edit-choices modal hide fade side-modal <%= modalClass %>"  data-backdrop="static" id='BulkAddEditModal' data-reset-on-close="false">
+	<div class='dialog_heading_wrapper clearfix' id="bulk_edit_title">
+ 		<span class="ns-back-btn">
+			<button id="ns-back-btn" type="button" class="semi-bold btn-link"> <i class="ficon-arrow-left delimiter mr8"></i> <%= translate.get('back') %></button>
+		</span>
+
+	</div>
+	<div class="modal-body custom-itil-modal">
+		<h2 class="bold"><%= I18n.t('js_translations.add_edit_choices')%></h2>
+		<div class="mt16">
+			<div class="dialog-description"><%= I18n.t('js_translations.bulk_edit_dependent_choices_info')%></div>
+			<div class="mt8 bulk-edit-text-normal"><%= I18n.t('js_translations.bulk_edit_dependent_choices_example')%></div>
+			<div class="mt8 bulk-edit-text-normal"><%= I18n.t('js_translations.bulk_edit_dependent_choices_note', { learnMoreUrlLink: learnMoreUrlLink })%></div>
+		</div>
+
+		<section class="nested-field-choices mt16">
+			<div class="froala-container">
+				<div class="froala-editor">
+					<div id="bulkChoicesEditor" class="froala-custom-editable" aria-label="choices Editor">
+					</div>
+					<div class="hide bulk-edit-error-message mt4"> <%= I18n.t('js_translations.bulk_edit_error_message')%> </div>
+				</div>
+			</div>
+		</section>
+	</div>
+	<div class="alignright modal-footer">
+		<button id="ns-cancel-btn" type="button" class="btn"><%= translate.get('cancel') %></button>
+		<button id="updateNestedOptions" type="submit" class="btn btn-primary"><%= translate.get('update') %></button>
+	</div>
+</div>
+
+<!-- The `onload` and `document.ready` functions in the script are not working as expected because arguments are undefined when the script runs after parsing. Therefore, I used `setTimeout` here to ensure proper execution. -->
+<%
+	setTimeout(function(){
+
+		// Define patterns to detect different levels of indentation
+		var tabPatterns = [
+			/(&nbsp;\s&nbsp;\s&nbsp;\s&nbsp;\s)/, // 2 tabs with space
+			/(&nbsp;\s&nbsp;\s&nbsp;\s&nbsp;&nbsp;)/, // 2 tabs
+			/(&nbsp;\s&nbsp;\s&nbsp;\s&nbsp;)/, // 2 tabs
+			/(&nbsp;\s&nbsp;\s)/, // 1 tab with space
+			/(&nbsp;\s&nbsp;&nbsp;)/, // 1 tab
+			/(&nbsp;\s&nbsp;)/ // 1 tab
+		];
+		var singleTabIndentMargin = '16px';
+		var doubleTabIndentMargin = '32px';
+
+		// Create a new instance of AgentPortalEditorFroala and assign it to the global window object
+		// The editor is initialized with an ID selector for the editor element and an onEditorInsert callback function
+		agentEditorFroalaInstance = new AgentPortalEditorFroala({ id: '#bulkChoicesEditor', onEditorInsert: onEditorInsert });
+
+		/**
+		 * Callback function to be executed when the editor inserts content.
+		 * Prepares the HTML data based on existing nested column data and populates the editor with it.
+		 */
+		function onEditorInsert() {
+			var htmlData = CustomNestedField.prototype.prePopulateNestedChoicesInEditor(nested_column_data, 0);
+			agentEditorFroalaInstance.prePopulateData(htmlData);
+		}
+
+		// Set up click event handlers for back and cancel buttons
+		jQuery(".bulk-add-edit-choices .ns-back-btn, #ns-cancel-btn" ).off('click').on('click',function(){
+			closeBulkAddEditModal();
+		})
+
+		// Set up click event handler for the close icon in the modal
+		modalElement.find('.ficon-close1, .close').on('click',function(){
+			closeBulkAddEditModal();
+			// delete the modal element and destroy the editor instance on modal close
+			jQuery('#BulkAddEditModal').remove();
+			if (agentEditorFroalaInstance) agentEditorFroalaInstance.destoryCurrentEditor();
+		})
+
+		// Set up click event handler for the "Update" button
+		jQuery("#updateNestedOptions").on('click',function(){
+			// Retrieve child nodes from the editor's content
+			var childNodes = jQuery('#bulkChoicesEditor .fr-wrapper .fr-element')[0].childNodes;
+
+			jQuery(".bulk-add-edit-choices .bulk-edit-error-message").hide(); // Clear the error message before parsing the editor data
+
+			// Parse the editor content to build a nested structure
+			var choicesObj = parseEditorContentToNestedStructure(childNodes);
+
+			// return if the first choice in level1 is empty in the editor
+			if (jQuery(".bulk-add-edit-choices .bulk-edit-error-message").is(":visible")) return;
+
+			// Track updated changes by comparing existing data with newly parsed data
+			var aggregatedChoices = trackUpdatedChanges(nested_column_data, choicesObj);
+
+			// Update the nested columns in the UI with the aggregated choices
+			updateNestedColumns(aggregatedChoices, modalElement);
+			updateNestedColumnData(aggregatedChoices); // Update the underlying nested column data
+			closeBulkAddEditModal(); // Close the bulk add/edit modal
+			jQuery('#BulkAddEditModal').remove(); // Remove the bulk add/edit modal from DOM
+		})
+		
+		/**
+		 * Parses a collection of child nodes from the editor and converts them into a nested hierarchical structure.
+		 * 
+		 * - The function processes each child node to determine its hierarchical level based on indentation.
+		 * - It then creates a structured representation of the content, organizing it into nested categories and subcategories.
+		 * 
+		 * @param {NodeList} childNodes - The list of child nodes to be parsed, typically from an HTML element.
+		 * @returns {Object[]} The nested structure array representing the parsed content.
+		 * 
+		 * @example
+		 * // Example input: A list of child nodes
+		 * 
+		 * // Example output: The nested structure array
+		 *  var result = [
+		 * 	{
+		 * 		label: 'Category 1',
+		 *		value: 'Category 1',
+		 *		dataTempId: 1,
+		 *		choice_enabled: true,
+		 *		nested_options: [
+		 *			{
+		 *				label: 'Sub Category 1',
+		 *				value: 'Sub Category 1',
+		 *				dataTempId: 2,
+		 *				choice_enabled: true,
+		 *				nested_options: [
+		 *					{
+		 *						label: 'Item 1',
+		 *						value: 'Item 1',
+		 *						dataTempId: 3,
+		 *						choice_enabled: true,
+		 *					},
+		 *					{
+		 *						label: 'Item 2',
+		 *						value: 'Item 3',
+		 *						dataTempId: 4,
+		 *						choice_enabled: true,
+		 *					}
+		 *				]
+		 *			},
+		 *			{
+		 *				label: 'Sub Category 2',
+		 *				value: 'Sub Category 2',
+		 *				dataTempId: 5,
+		 *				choice_enabled: true,
+		 *				nested_options: [
+		 *					{
+		 *						label: 'Item 3',
+		 *						value: 'Item 3',
+		 *						dataTempId: 6,
+		 *						choice_enabled: true,
+		 *					}
+		 *				]
+		 *			}
+		 *		]
+		 *	}
+		 * ];
+		 */
+		function parseEditorContentToNestedStructure(childNodes) {
+			// Initialize an empty array to hold the output structure
+			var output = [];
+		
+			// Variables to keep track of the current level 1 and level 2 options
+			var currentLevel1 = null;
+			var currentLevel2 = null;
+			var textContent, indentLevel, nodeId, masterItem, option, hasL1Choice, hasL2Choice, hasL3Choice;
+		
+			// Iterate over each child node
+			for (var node of childNodes) {
+				if (node.nodeType !== Node.ELEMENT_NODE) continue; // Skip non-element nodes
+		
+				// Extract and clean the text content from the node
+				textContent = (node.innerHTML || node.textContent).replace('<br>', '').replace(/\u200B/g, '').trim(); // replace the <br> and &ZeroWidthSpace; with empty string
+
+				indentLevel = 0; // Default indentation level
+				nodeId = node.getAttribute('id'); // Get the ID attribute from the node
+		
+				// Determine the indentation level based on the text content
+				if (node.hasAttribute('style')) {
+					var marginLeft = node.getStyle('margin-left');
+					indentLevel = (marginLeft == doubleTabIndentMargin) ? 2 : (marginLeft == singleTabIndentMargin ? 1 : 0);
+				} else {
+					for (var j = 0; j < tabPatterns.length; j++) {
+						if (tabPatterns[j].test(textContent)) {
+							// Set the indentation level based on the pattern matched
+							indentLevel = j < 3 ? 2 : 1
+							textContent = textContent.replace(tabPatterns[j], '').trim(); // Remove the indentation from text
+							break;
+						}
+					}
+				}
+		
+				// Extract and sanitize the text content from the node
+				textContent = DOMPurify.sanitize(unescapeHtml(textContent.replace(/&nbsp;/g, '').trim()));
+
+				// Manually unescape special characters to prevent double-escaping due to Dompurify sanitize
+				textContent = ItilUtil.unEscapeSpecialChars(textContent);
+
+				// Escape HTML since the BE expects the escaped html values
+				textContent = escapeHtml(textContent);
+
+				// Skip empty text content after cleaning
+				if (!textContent) continue;
+
+				// Check if the first choice in level1 is empty
+				if (!output.length && [1, 2].includes(indentLevel) && !currentLevel1) {
+					jQuery(".bulk-add-edit-choices .bulk-edit-error-message").show();
+					break;
+				}
+
+				// Find the master item based on the ID, label, and indentation level
+				masterItem = findMasterDataById(nodeId, textContent, indentLevel, currentLevel1, currentLevel2);
+		
+				// Create an option object based on whether the master item was found
+				option = masterItem ? {
+					id: masterItem.id,
+					display_id: masterItem.display_id,
+					value: textContent,
+					label: textContent,
+					position: masterItem.position,
+					choice_enabled: masterItem.choice_enabled,
+					nested_options: [],
+					dataTempId: masterItem.dataTempId
+				} : {
+					label: textContent,
+					value: textContent,
+					dataTempId: CustomNestedField.prototype.extractUniqId(textContent),
+					choice_enabled: true,
+					nested_options: []
+				};
+		
+				// Add the option to the appropriate level in the output structure
+				if (indentLevel === 0) {
+					// Level 0: Add to the top level of the output array
+					hasL1Choice = _.find(output, function(choice){ return ((choice.value).toLowerCase() == (option.value).toLowerCase()) });
+					if (!hasL1Choice) {
+						currentLevel1 = option;
+						output.push(currentLevel1);
+					}
+				} else if (indentLevel === 1 && currentLevel1) {
+					// Level 1: Add as a nested option under the current level 1
+					hasL2Choice = _.find(currentLevel1.nested_options, function(choice){ return ((choice.value).toLowerCase() == (option.value).toLowerCase()) });
+					if (!hasL2Choice) {
+						currentLevel2 = option;
+						currentLevel1.nested_options.push(currentLevel2);
+					}
+				} else if (indentLevel === 2 && currentLevel2) {
+					// Level 2: Add as a nested option under the current level 2
+					hasL3Choice = _.find(currentLevel2.nested_options, function(choice){ return ((choice.value).toLowerCase() == (option.value).toLowerCase()) });
+					if(!hasL3Choice) currentLevel2.nested_options.push(option);
+				}
+			};
+		
+			return output; // Return the constructed nested structure
+		}
+
+		// Helper function to recursively search nested options
+		function findMasterDataById(nodeId, nodeLabel, indentLevel, currentCategory, currentSubCategory) {
+			var parentCategory, parentSubCategory, matchedOption;
+			nodeLabel = nodeLabel.toLowerCase();
+			// Iterate through each option in the current level of nested options
+			for (var option of nested_column_data) {
+				// Case for Level 0: Direct match by ID or label
+				if (indentLevel === 0) {
+					var choiceLabel = (option.label).replace(/\u200B/g, '').toLowerCase(); // replace &ZeroWidthSpace; with empty string if present
+					var normalizedLabel = escape_tags(choiceLabel); // Replace unescapeHtml choice with encoded html for backward compatibility
+
+					// Check if the current option matches by ID or label
+					if (option.id == nodeId || choiceLabel === nodeLabel || normalizedLabel === nodeLabel) {
+						return option; // Return the matched option
+					}
+				}
+				// Case for Level 1: Match within nested options of a parent category
+				else if (indentLevel === 1) {
+					// Identify the parent category by comparing IDs
+					parentCategory = (option.id && currentCategory.id && option.id == currentCategory.id) ? option : '';
+
+					// If parentCategory is found, search within its nested options
+					matchedOption = parentCategory && _.find(parentCategory.nested_options, function(nestedOption) {
+						var nestedChoiceLabel = (nestedOption.label).replace(/\u200B/g, '').toLowerCase(); // replace &ZeroWidthSpace; with empty string if present
+						var normalizedNestedLabel = escape_tags(nestedChoiceLabel);
+
+						return (nestedOption.id == nodeId || nestedChoiceLabel === nodeLabel || normalizedNestedLabel === nodeLabel)
+					});
+					
+					if (matchedOption) return matchedOption; // Return the matched option
+				}
+				// Case for Level 2: Match within nested options of a subcategory under a parent category
+				else if (indentLevel === 2) {
+					// Identify the parent category by comparing IDs
+					parentCategory = (option.id && currentCategory.id && option.id == currentCategory.id) ? option : '';
+
+					// If parentCategory is found, find the subcategory within its nested options
+					parentSubCategory = parentCategory && currentSubCategory && _.find(parentCategory.nested_options, function(nestedOption) {
+						return (nestedOption.id == currentSubCategory.id);
+					});
+
+					// If parentSubCategory is found, search within its nested options
+					matchedOption = parentSubCategory && _.find(parentSubCategory.nested_options, function(nestedOption) {
+						var nestedChoiceLabel = (nestedOption.label).replace(/\u200B/g, '').toLowerCase(); // replace &ZeroWidthSpace; with empty string if present
+						var normalizedNestedLabel = escape_tags(nestedChoiceLabel);
+
+						return (nestedOption.id == nodeId || nestedChoiceLabel === nodeLabel || normalizedNestedLabel === nodeLabel)
+					});
+
+					if (matchedOption) return matchedOption // Return the matched option
+				}
+			};
+			return null; // Return null if no match is found
+		}
+
+		/**
+		 * Updates the nested columns in a modal element based on the provided choices object.
+		 * 
+		 * - The function updates the columns for different hierarchical levels by replacing the existing HTML with new content generated from a template.
+		 * - It handles three levels of nested columns: Level 1, Level 2, and Level 3.
+		 * 
+		 * @param {Object[]} choicesObj - An array of choice objects representing the hierarchical data.
+		 * @param {jQuery} modalElement - The jQuery object representing the modal element that contains the nested columns.
+		 */
+		function updateNestedColumns(choicesObj, modalElement) {
+			var levels = [
+				{ level: 1, data: choicesObj },
+				{ level: 2, data: (choicesObj[0] || {}).nested_options, parentEnabled: (choicesObj[0] || {}).choice_enabled },
+				{ level: 3, data: ((choicesObj[0].nested_options || [])[0] || {}).nested_options, parentEnabled: ((choicesObj[0].nested_options || [])[0] || {}).choice_enabled }
+			];
+			
+			// Iterate through each level to update the corresponding nested column
+			levels.forEach(function (level) {
+				// Find the nested column element for the current level and replace its content
+				modalElement.find('.nested-column.level-' + level.level).replaceWith(
+					// Generate new HTML content using the provided template and data
+					JST['itil/custom-form/template/nested_field_column_list']({
+						choices: level.data,
+						parent_choice_enabled: level.parentEnabled || true,
+						level: level.level,
+						btn_checks: btn_checks,
+						isSharedFields: isSharedFields
+					})
+				);
+			});
+		}
+
+		/**
+		 * Tracks changes between the original and updated arrays by merging them.
+		 * 
+		 * @param {Array} originalArray - The original array of items.
+		 * @param {Array} updatedArray - The updated array of items.
+		 * @return {Array} - The result array containing the merged items with changes tracked.
+		 */
+		function trackUpdatedChanges(originalArray, updatedArray) {
+			return CustomNestedField.prototype.deepMergeNestedFields(originalArray, updatedArray);
+		}
+
+		/**
+		 * Closes the bulk add edit modal dialog.
+		 * 
+		 * - This function uses jQuery to hide the modal with the ID 'BulkAddEditModal'.
+		 */
+		function closeBulkAddEditModal() {
+			// Use jQuery to select the modal by its ID and hide it
+			jQuery('#BulkAddEditModal').modal('hide');
+		}
+	});
+%>

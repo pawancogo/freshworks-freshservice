@@ -1,0 +1,226 @@
+module Itil::RedisKeys
+	include Redis::RedisKeys
+
+	TOTAL_ASSETS = "TOTAL_ASSETS:%{account_id}"
+	REQUESTER_LIMIT_REACHED = "REQUESTERS_LIMIT_REACHED:%{account_id}"
+	GOOGLE_OAUTH_TOKEN = "GOOGLE_OAUTH_TOKEN:%{domain_name}"
+	YAMMER_OAUTH_SSO = "YAMMER_OAUTH_SSO:%{domain}"
+	JAMF_AUTH_TOKEN = "JAMF_AUTH_TOKEN:%{account_id}"
+	AURORA_JWT_TOKEN = "AURORA_JWT_TOKEN"
+
+	# TinyMCE hosting mode ("cloud" | "self-hosted"). Missing / empty value is
+	# treated as "self-hosted" on the frontend. Exposed via bootstrap_account to
+	# flip the editor bundle between Tiny Cloud and our self-hosted CDN at runtime.
+	TINYMCE_EDITOR_HOSTING_MODE = "TINYMCE_EDITOR_HOSTING_MODE".freeze
+
+	FEATURE_DATA_DROP = "FEATURE_DATA_DROP"
+	FEATURE_DATA_DISABLE = "FEATURE_DATA_DISABLE:%{account_id}"
+
+	V3_PLAN_MIGRATION = "V3_PLAN_MIGRATION"
+	DAY_PASS_DISCOUNTED_ACCS = "DAY_PASS_DISCOUNTED_ACCS:%{account_id}"
+
+	CMDB_APP_SYNC_ACCOUNTS = "CMDB_APP_SYNC_ACCOUNTS"
+
+	# redis keys for data retained features
+	Saas::SubscriptionActions::DATA_RETENTION_FEATURES.each { |feature| const_set("#{feature.upcase}_DATA_DROP", "#{feature.upcase}_DATA_DROP") }
+
+	ONCALL_DATA_MIGRATION_FLAG = "ONCALL_FLAG_%{flag_name}"
+
+	SHOW_TICKET_TYPE = "SHOW_TICKET_TYPE:%{account_id}"
+
+	ADD_FWD_CC = "ADD_FWD_CC:%{account_id}"
+
+	DO_NOT_SHOW_ATTACH_CI = "DO_NOT_SHOW_ATTACH_CI:%{account_id}"
+	CHANGE_ATTACH_CI = "CHANGE_ATTACH_CI:%{account_id}"
+
+	SHOW_SERVICE_REQUEST = "SHOW_SERVICE_REQUEST:%{account_id}".freeze # to show service request (ticket of type SR) only for existing accounts
+
+	REPORT_MIGRATION_REGENERATE_KEY = "REPORT_MIGRATION_REGENERATE:%{account_id}"
+
+	ITIL_CHANGE_FILTERS = "ITIL_CHANGE_FILTERS:%{account_id}:%{user_id}:%{session_id}"
+
+	ITIL_PROBLEM_FILTERS = "ITIL_PROBLEM_FILTERS:%{account_id}:%{user_id}:%{session_id}"
+
+	ITIL_RELEASE_FILTERS = "ITIL_RELEASE_FILTERS:%{account_id}:%{user_id}:%{session_id}"
+
+	SNOOZE_ALERT_NOTIFICATIONS = "SNOOZE_ALERT_NOTIFICATIONS:%{account_id}:%{ticket_id}"
+
+	SKIP_FOOTER = "SKIP_FOOTER:%{account_id}"
+
+	URGENCY_IMPACT_KEY = "URGENCY_IMPACT:%{account_id}"
+
+	REQUEST_ITEM_SUMMARY = "REQUEST_ITEM_SUMMARY:%{account_id}:%{ticket_id}"
+
+	AD_USER_SYNC_ERRORS = "AD_USER_SYNC_ERRORS:%{account_id}:%{probe_id}"
+
+	AD_USER_SYNC_STATUS = "AD_USER_SYNC_STATUS:%{account_id}:%{probe_id}"
+
+	NOTIFY_AD_USER_SYNC = "NOTIFY_AD_USER_SYNC:%{account_id}:%{probe_id}"
+
+	AD_USERS = "AD_USERS:%{account_id}:%{probe_id}"
+
+	DOMAIN_FILTERS = "DOMAIN_FILTERS:%{account_id}"
+
+	CMDB_ASSET_FILTERS = "CMDB_ASSET_FILTERS:%{account_id}:%{user_id}:%{session_id}"
+
+	SPAM_ACTIVITY_MONITOR_EMAIL_RECIPIENTS = "SPAM_ACTIVITY_MONITOR_EMAIL_RECIPIENTS:%{id}"
+
+	SPAM_ACTIVITY_MONITOR_EMAIL_COUNT = "SPAM_ACTIVITY_MONITOR_EMAIL_COUNT:%{id}"
+
+	SPAM_ACTIVITY_MAX_EMAIL_RECIPIENTS_COUNT = "SPAM_ACTIVITY_MAX_EMAIL_RECIPIENTS_COUNT"
+
+	SPAM_ACTIVITY_MAX_EMAIL_OCCURRENCE_COUNT = "SPAM_ACTIVITY_MAX_EMAIL_OCCURRENCE_COUNT"
+
+	RESTRICTED_SIGNUP_DOMAINS = "SIGNUP_RESTRICTED_DOMAINS"
+
+	RESERVED_DOMAINS = "RESERVED_DOMAINS"
+	RESERVED_DOMAINS_REGEX = "RESERVED_DOMAINS_REGEX"
+        SUBSCRIPTION_CREATION_FAILED = 'SUBSCRIPTION_CREATION_FAILED:%{account_id}'
+
+	CSAT_MIGRATED = "CSAT_MIGRATED:%{account_id}".freeze
+
+	CSAT_ANALYTICS_TIMESTAMP = "CSAT_ANALYTICS_TIMESTAMP"
+
+	SUBSCRIPTION_CANCEL_REVERTIBLE = "SUBSCRIPTION_CANCEL_REVERTIBLE:%{account_id}"
+
+	REMOVE_SCHEDULED_SUBSCRIPTION_CANCEL = "REMOVE_SCHEDULED_SUBSCRIPTION_CANCEL:%{account_id}"
+
+	NO_PUSH_TO_UBX = "NO_PUSH_TO_UBX"
+	NO_PUSH_MIG_ADDON_TO_UBX = "NO_PUSH_MIG_ADDON_TO_UBX"
+
+	# Switching all traffic to v2. For backup key is persisted.
+	ENABLE_CENTRAL_V2 = "MARKETPLACE_CENTRAL_V2"
+
+	WF_JID = 'WF_JID:%{account_id}:%{mod}:%{mod_id}'
+	WF_JOB_ID = 'WF_JOB_ID:%{account_id}:%{mod}:%{mod_id}:%{workflow_id}'
+	WORKFLOW_EXECUTION_ID = 'WF_JOB_ID:%{account_id}_%{jid}_%{workflow_id}'
+	SUBFLOW_EXECUTION_ID = 'SUBFLOW_JOB_ID:%{account_id}_%{jid}_%{evaluate_on_id}_%{subflow_node_id}'
+	WF_LOOP_EXECUTION_ID = 'WF_LOOP_JOB_ID:%{account_id}_%{jid}_%{evaluate_on_id}_%{loop_node_id}_%{iteration}'
+	WF_EXECUTION_COUNT = 'WF_EXECUTION_count:%{wf_process_id}'
+	WF_EXECUTION_LIMIT = 'WF_EXECUTION_LIMIT:%{account_id}'
+	WF_EVENT_CONTEXT = 'EVC:%{wf_jid}:%{workflow_id}'
+	WF_CONTEXT_VALIDATION = 'CONTEXT_VALIDATION:%{wf_jid}:%{workflow_id}'
+	WF_CONTEXT_VALIDATION_V2 = 'CONTEXT_VALIDATION:%{wf_jid}:%{mod_id}:%{workflow_id}'
+	WF_CONTEXT_VALIDATION_V3 = 'CONTEXT_VALIDATION:%{wf_jid}:%{mod_id}:%{workflow_id}:%{current_iteration}'
+	WF_APPROVAL_JOB_IDS = 'WF_APPROVAL_JOB_IDS:%{account_id}'
+	WF_EXECUTION_LOCK = 'WF_EXECUTION_LOCK:%{account_id}:%{mod_type}:%{mod_id}:%{wf_jid}:%{event_id}'
+	SF_EXECUTION_LOCK = 'SF_EXECUTION_LOCK:%{account_id}:%{mod_type}:%{mod_id}:%{wf_jid}:%{event_id}:%{subflow_node_id}'
+	LOOP_EXECUTION_LOCK = 'LOOP_EXECUTION_LOCK:%{account_id}:%{mod_type}:%{mod_id}:%{wf_jid}:%{event_id}:%{loop_node_id}:%{current_iteration}:%{subflow_node_id}'
+	TRIGGER_EVENT_DATA = 'TRIGGER_EVENT_DATA:%{execution_job_id}:%{evaluate_on_id}:%{subflow_node_id}:%{current_iteration}'
+	LOOP_TRIGGER_EVENT_DATA = 'LOOP_TRIGGER_EVENT_DATA:%{execution_job_id}:%{evaluate_on_id}:%{loop_node_id}:%{current_iteration}'
+	LOOP_PARENT_TRIGGER_EVENT = 'LOOP_TRIGGER_EVENT_DATA:%{execution_job_id}:%{evaluate_on_id}:%{loop_node_id}'
+	SCHEDULED_WF_TICKET_1Y_LOOKBACK = 'SCHEDULED_WF_TICKET_1Y_LOOKBACK:%{account_id}'.freeze
+
+	DOWNGRADE_POLICY_CUTOFF_DATE = "DOWNGRADE_POLICY_CUTOFF_DATE"
+
+	GLOBAL_OMNI_PROXY_SWITCH = "GLOBAL_OMNI_PROXY_SWITCH"
+	OMNI_PROXY_SWITCH = "OMNI_PROXY_SWITCH"
+
+	ALLOWED_IMPORT_DOMAINS = "ALLOWED_IMPORT_DOMAINS"
+
+	FAILED_ADMIN_LOGIN = "FAILED_ADMIN_LOGIN:%{email_id}"
+
+	# Version Info related keys
+	SOFTWARE_VERSION = "SOFTWARE_VERSION"
+
+	FRESHCHAT_SIGNUP = "FRESHCHAT_SIGNUP:%{account_id}"
+	FRESHCHAT_SIGNUP_CALLBACK = "FRESHCHAT_SIGNUP_CALLBACK:%{bundle_id}"
+	EMAIL_BANNER = 'EMAIL_BANNER'
+	CENTRAL_SYNC_STATUS = "CENTRAL_SYNC_STATUS:%{account_id}:%{job_id}"
+
+	INTERESTED_VA_SLACK = 'INTERESTED_VA_SLACK:%{account_id}'
+	VA_ANNOUNCED_ACCOUNTS = 'VA_ANNOUNCED_ACCOUNTS'
+
+	# Getting Started Guide
+	BASIC_SETUP_SUCCESS = "BASIC_SUCCESS:%{account_id}"
+
+	# FR PM related keys
+	REQUESTER_FR_PM_LICENSE_USERS = "REQUESTER_FR_PM_LICENSE_USERS:%{account_id}"
+	# CSP related keys
+	CSP_URLS = 'CSP_URLS'
+	ACCOUNT_SPECIFIC_CSP_URLS = "ACCOUNT_SPECIFIC_CSP_URLS:%{account_id}".freeze
+	RESET_CSP = 'RESET_CSP'.freeze
+	MEE_CSP_REVAMP_ENABLED = 'MEE_CSP_REVAMP_ENABLED'.freeze
+
+	SLA_LIMIT = "SLA_LIMIT:%{account_id}"
+	WF_OSR = "OSR:%{account_id}"
+	OAUTH2_CREDENTIAL = "OAUTH2:%{account_id}:%{obj_id}"
+	OAUTH2_REFRESH_REQUIRED = "OAUTH2_REFRESH_REQUIRED:%{account_id}"
+
+	# Async bulk job related keys
+	ASYNC_JOB_STATUS_V2 = "ASYNC_BULK_JOB_V2:%{account_id}:%{request_id}"
+	JAMF_SYNC_STATUS = "JAMF_SYNC_STATUS:%{account_id}:%{config_id}"
+	JAMF_SYNC_JOBS_COUNTER = "JAMF_SYNC_JOBS_COUNTER:%{account_id}:%{config_id}"
+	INTERACTIVE_CONFIG_ATTRIBUTE_FEATURE = "IS_INTERACTIVE_CONFG_ATTRIBUTE_ENABLED:%{account_id}"
+
+	# New Gen PM pricing migration related keys
+	NEW_GEN_PM_SKIP_LIST = "NEW_GEN_PM_SKIP_LIST"
+	FR_API_USERS_LIST = "FR_API_USERS_LIST"
+	FR_NATIVE_ACCOUNTS_LIST = "FR_NATIVE_ACCOUNTS_LIST"
+	WF_TIMER_LIMIT = "WF_TIMER_LIMIT:%{account_id}"
+	TIMER_EXE_LIMIT = "TIMER_EXE_LIMIT:%{account_id}"
+	PURGE_TIME_PERIOD = "PURGE_TIME_PERIOD"
+
+	WLM_WORKFLOWS_MAP = "WLM_WORKFLOWS_MAP:%{account_id}"
+
+	# UBX migration related keys
+	UBX_MIGRATION_STATUS = "UBX_MIGRATION_STATUS:%{account_id}"
+
+	# Workato keys
+	WORKATO_APPS = "WORKATO_APPS"
+
+	# RouteIQ keys
+	ROUTE_IQ_MIGRATION_IN_PROGRESS = "ROUTE_IQ_MIGRATION_IN_PROGRESS:%{account_id}"
+
+	# csat
+	CSAT_SURVEY_TRIGGER_LIMIT = "CSAT_SURVEY_TRIGGER_LIMIT:%{account_id}"
+
+  # if tkt export data needs to be added with out virus validation
+  TKT_EXPORT_WITHOUT_VIRUS_VALIDATION = "TKT_EXPORT_WITHOUT_VIRUS_VALIDATION"
+
+  USE_CIRCUIT_BREAKER = "USE_CIRCUIT_BREAKER"
+
+	WS_DATA_MIGRATION_FAILURE_COUNTER = "WORKSPACE_DATA_MIGRATION:%{account_id}:FAILURE_COUNTER".freeze
+	WS_DATA_MIGRATION = "WORKSPACE_DATA_MIGRATION:%{account_id}"
+  ORGANIZE_WORKSPACE_ENABLE_TRACKER = "ORGANIZE_WORKSPACE_ENABLE_TRACKER:%{account_id}"
+  ORGANIZE_WORKSPACE_MIGRATION = "ORGANIZE_WORKSPACE_MIGRATION:%{account_id}"
+  WORKSPACE_ORGANIZER_ANNOUNCEMENT = "WORKSPACE_ORGANIZER_ANNOUNCEMENT:%{account_id}"
+	WS_DATA_MIGRATION_WITHOUT_CALLBACKS = "WORKSPACE_DATA_MIGRATION_WITHOUT_CALLBACKS"
+  IM_CO_RECORD_IMPORT = "IM_CO_IMPORT:%{source_account_id}:%{target_account_id}"
+  IM_CO_RECORD_IMPORT_UPDATE = "IM_CO_RECORD_IMPORT_UPDATE:%{source_account_id}:%{target_account_id}"
+  USED_CO_PILOT_LICENSE_COUNT = "USED_CO_PILOT_LICENSE_COUNT:%{account_id}"
+	SAVE_CONDITION_REDIS_KEY = "SAVE_CONDITION_REDIS_KEY:%{account_id}:%{module}"
+  COPILOT_GA = "COPILOT_GA:%{region}"
+	SKIP_SUBSCRIPTION_SCHEDULE_EMAIL = "SKIP_SUBSCRIPTION_SCHEDULE_EMAIL:%{account_id}"
+	CB_DAY_PASS_PURCHASE = "CB_DAY_PASS_PURCHASE:%{region}"
+	IM_COMPUTE_DEPENDENCIES_KEY = "IM_COMPUTE_DEPENDENCIES_KEY:%{account_id}:%{config_id}"
+	INCREASE_WS_LIMIT_FOR_AGENT_IMPORT = "INCREASE_WS_LIMIT_FOR_AGENT_IMPORT:%{account_id}"
+	SKIP_LOGOUT_PARAM = "SKIP_LOGOUT_PARAM:%{account_id}"
+	NUMBER_OF_WORKFLOW_EXECUTIONS_ON_PARENT_ENTITY = "NUMBER_OF_WORKFLOW_EXECUTIONS_ON_PARENT_ENTITY:%{account_id}"
+	INDEX_FOR_CONTACT_LIST_PAGE = "INDEX_FOR_CONTACT_LIST_PAGE:%{account_id}"
+	API_V2_CREATE_APPROVAL_FOR_REQUESTED_APPROVABLE = "API_V2_CREATE_APPROVAL_FOR_REQUESTED_APPROVABLE"
+	USER_ACTIVATION_AND_INVITATION_CUSTOM_EMAIL_CONFIG_ID = "USER_ACTIVATION_AND_INVITATION_CUSTOM_EMAIL_CONFIG_ID:%{account_id}"
+	CMDB_PICKLIST_POSITION_LOCK = "CMDB_PICKLIST_POSITION:%{account_id}:%{dd_field_id}"
+	IM_SDK_CLONE_BASE = "IM_SDK_CLONE:%{account_id}:%{config_id}:%{service_id}"
+	IM_CROSS_POD_SIGN_UP_PARAMS = "IM_CROSS_POD_SIGN_UP_PARAMS:%{account_id}:%{cloned_instance_id}"
+  IM_CROSS_POD_EXTRA_META = "IM_CROSS_POD_EXTRA_META:%{account_id}"
+	IM_INLINE_IMAGE_ATTACHMENT_KEY = "IM_INLINE_IMAGE_ATTACHMENT_KEY:%{account_id}:%{source_attachment_id}"
+
+	SIGNUP_IN_PROGRESS = "SIGNUP:INPROGRESS:%{account_id}"
+	SIGNUP_COMPLETED_AT = "SIGNUP:COMPLETED_AT:%{account_id}"
+	FREDDY_INSIGHT_POPUP = "FREDDY_INSIGHT_POPUP:%{region}"
+
+	CATALOG_HIERARCHY_LEVEL = "CATALOG_HIERARCHY_LEVEL"
+	CATALOG_CATEGORY_MOVE = "CATALOG_CATEGORY_MOVE:%{account_id}"
+	PORTAL_CUSTOMIZATION_KEY = "PORTAL_CUSTOMIZATION_KEY:%{account_id}:%{key_name}"
+
+	# frontend logger
+	FE_LOGGER = "FE_LOGGER:%{region}"
+
+	JOURNEY_SCHEDULED_JOB = "JOURNEY_SCHEDULED_JOB:%{account_id}:%{entity_id}:%{type}"
+
+	# Marks a portal conversation thread as involving a user other than the ticket owner (ticket ownership mismatch).
+	THREAD_OTHER_USER_INVOLVED = "THREAD_OTHER_USER_INVOLVED:%{account_id}:%{conversation_id}".freeze
+
+	CHAT_AGENT_STUDIO_PLAN_CHANGE = "CHAT_AGENT_STUDIO_PLAN_CHANGE".freeze
+end

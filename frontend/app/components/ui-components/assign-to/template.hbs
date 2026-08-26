@@ -1,0 +1,336 @@
+{{! template-lint-disable require-context-role}}
+{{#if (or @row ( gt @selectedRows.length 0))}}
+	<div class="agent-group-wrapper {{if this.showNoAgentSuggestedTooltip 'show-no-agent-tooltip'}} {{if @displayAvatars "assign-to-avatar-trigger"}} {{@customClass}}" data-test-id="agent-group">
+		{{#if this.canRenderTrigger}}
+			{{#if @displayAvatars}}
+				<div class="hide" {{did-update this.updateAvatarUrl this.responderId}}></div>
+			{{/if}}
+			<BasicDropdown
+				@renderInPlace 		 = {{true}}
+				@calculatePosition = {{this.calculateNestedPosition}}
+				@onClose					 = {{this.closeNestedDropdown}}
+				as |nested|>
+
+				{{#if this.isAgentsGroupsFetchPending}}
+					<UiComponents::Shimmer @type={{if @displayAvatars "avatar" "single-line"}} />
+				{{else}}
+					<BasicDropdown
+						@renderInPlace 			= {{true}}
+						@onOpen				 			= {{this.loadModelData}}
+						@onClose						= {{fn this.closeDropdown nested}}
+						@calculatePosition 	= {{fn this.calculatePosition nested}}
+						as |dropdown|>
+						<dropdown.trigger aria-haspopup="true" aria-label={{t "fs.common.choose_agent_group"}}
+							class={{unless @assignToButton "agent-group-trigger" "assign-btn-trigger"}} >
+
+							{{#if @assignToButton}}
+								{{!-- Button mode: show button --}}
+								<span class="btn assign-btn">{{this.buttonLabel}}</span>
+							{{else if @displayAvatars}}
+								{{!-- Avatar mode --}}
+								<UiComponents::TippyTooltip @text={{this.dropdownTriggerTooltipText}} @offset={{array 0 15}}>
+									<span class="assign-to-avatar group-agent-result">
+										{{#if this.responderId}}
+											<AppComponents::AvatarUser
+												@name								=	{{this.selectedGroupAgent.agent.name}}
+												@imageUrl						=	{{this.agentAvatarUrl}}
+												@user								= {{this.selectedGroupAgent.agent}}
+												@onAvatarUrlRefetch	=	{{this.onAvatarUrlRefetch}}
+												@addPlaceholder			= {{this.avatarUrlLoading}}/>
+										{{else}}
+											<div class="assign-to-svg {{this.avatarSvg}}">
+												{{svg-jar this.avatarSvg class="ember-svg size-22"}}
+											</div>
+										{{/if}}
+									</span>
+								</UiComponents::TippyTooltip>
+							{{else}}
+								{{!-- Dropdown mode: show selected values text --}}
+								<UiComponents::TippyTooltip @text={{this.dropdownTriggerTooltipText}} @offset={{array 0 20}} @wrapperClass="group-agent-result">
+									{{#if this.selectedValue.none}}
+										<span class="none-result">{{ t "fs.common.none"}}</span>
+									{{else}}
+										<span class="group-ellipsis ellipsis">{{this.selectedValue.group}}</span>
+										<span class="agent-ellipsis ellipsis"> / {{this.selectedValue.agent}}</span>
+									{{/if}}
+								</UiComponents::TippyTooltip>
+								{{svg-jar "chevron-down" role="presentation" class="dropdown-chevron"}}
+							{{/if}}
+						</dropdown.trigger>
+
+						<dropdown.content @class="agent-group-content {{if @showAssignAgentUsingPolicy "with-assignment-policy-btn"}} {{if @assignToButton "assign-to-btn-position" }}"
+							@menuItemSelector={{this.menuSelector}} >
+
+							<div class="search_group_agent">
+								{{svg-jar "search" class="dropdown-search ember-svg size-20"}}
+								<Input @type="text" aria-label={{t "fs.common.agent_group_search"}}
+									placeholder={{if @searchPlaceholder (t @searchPlaceholder) (t "fs.common.agent_group_search")}}
+									@value={{this.searchName}}
+									{{on "keyup" (perform this.loadGroupAgentList)}} {{autofocus}}
+									class="agent-group-search-input" autocomplete="off" />
+							</div>
+
+							{{#if (and @assignToButton (not this.defaultSelectedValue))}}
+
+								<div class="heading-section">
+									<button type="button" class="btn-list-item assign-to-me"
+									{{on 'click' (perform this.updateSelectedGroupAgent this.emptyObject this.currentAgent dropdown nested false false)}} >
+										<div class="ellipsis" title="{{this.currentAgent.displayName}}">
+											{{this.currentAgent.displayName}}
+										</div>
+									</button>
+								</div>
+
+							{{else}}
+								<div class="heading-section" role="menu">
+									{{#unless this.defaultSelectedValue}}
+										<button type="button" role="menuitem" class="btn-list-item none-option {{if this.selectedNone "selected"}}"
+										{{on 'click' (perform this.updateSelectedGroupAgent this.emptyObject this.emptyObject dropdown nested false false)}} >
+											{{ t "fs.common.none"}}
+										</button>
+									{{/unless}}
+									{{#if this.selectedGroupAgent.group.id}}
+										<UiComponents::TippyTooltip
+											@text={{this.selectedGroupAgent.group.name}}
+											@disabled={{lte this.selectedGroupAgent.group.name.length this.ellipsisWidth}}>
+											<nested.trigger  @tagName="button" role="menuitem"
+												class="btn-list-item selected-group-trigger selected"
+												{{on 'click' (perform this.loadNestedData this.selectedGroupAgent.group nested)}}
+												{{did-insert (fn this.openSelectedNestedDropdown nested)}} >
+												<span class="ellipsis">
+													{{this.selectedGroupAgent.group.name}}
+												</span>
+												{{svg-jar "arrow-down" class="dropdown-arrow-right"}}
+											</nested.trigger>
+										</UiComponents::TippyTooltip>
+									{{else if this.selectedGroupAgent.agent.id}}
+										<UiComponents::TippyTooltip
+											@text={{this.selectedGroupAgent.agent.displayName}}
+											@disabled={{lte this.selectedGroupAgent.agent.displayName.length this.ellipsisWidth}}>
+											<button type="button" role="menuitem" class="btn-list-item selected"
+												{{on 'click' (perform this.updateSelectedGroupAgent this.emptyObject this.selectedGroupAgent.agent dropdown nested false false)}} >
+												<span class="ellipsis">
+													{{this.selectedGroupAgent.agent.displayName}}
+												</span>
+											</button>
+										</UiComponents::TippyTooltip>
+									{{/if}}
+								</div>
+							{{/if}}
+
+							{{#if (or this.updateSelectedGroupAgent.isRunning (and @customSearchTask @customSearchTask.isRunning) ) }}
+								<div class="loader-container">
+									{{svg-jar "loading" class="ember-loader"}}
+								</div>
+							{{else}}
+								<div id="live-content-assignto-region" class="screen-reader-only" aria-live="assertive"></div>
+								<UiComponents::Tabs class="agent-group-tab" @activeTabIndex={{if this.canSetAgentsTabActive 1 0}} as |tab| >
+									<div class="agent-group-content-body
+									  {{if (or this.selectedGroupAgent.group.id this.selectedGroupAgent.agent.id) "content-with-selected-option"}}" >
+										{{#unless @agentOnlyAssignment}}
+											<tab.pane
+												@elementId		 = "group-tab-id"
+												@showCount     = {{true}}
+												@showEmptyCount= {{true}}
+												@count         = {{this.updatedGroupLength}}
+												@paneItemClass = "group-tab"
+												@callbackFn	   = {{this.enableGroupTab}}
+												@title				 = {{t "fs.common.groups"}}
+												@showEllipsis  = {{true}}
+												{{on 'focusin' (fn this.updateLiveRegion this.groupTabAriaLabelText) }} >
+
+												{{#if this.groupMarker}}
+													{{#if this.groupList.length}}
+														<VerticalCollection
+															@items 					   = {{this.groupList}}
+															@tagName           = "div"
+															@estimateHeight    = {{1}}
+															@bufferSize				 = {{100}}
+															@staticHeight      = {{true}}
+															@containerSelector = ".agent-group-content-body"
+															@class						 = "agent-group-section"
+															role             	 = 'menu'
+															aria-label				 = {{this.groupTabAriaLabelText}}
+															as |group|
+															>
+
+															<UiComponents::TippyTooltip
+																@text={{group.name}}
+																@disabled={{lte group.name.length this.ellipsisWidth}}>
+																<nested.trigger
+																	@tagName="button"
+																	role="menuitem"
+																	class="btn-list-item group-trigger agent-group-item"
+																	{{on 'click' (perform this.loadNestedData group nested)}}>
+																	<span class="ellipsis">
+																		{{group.name}}
+																	</span>
+																	{{svg-jar "arrow-down" class="dropdown-arrow-right"}}
+																</nested.trigger>
+															</UiComponents::TippyTooltip>
+
+														</VerticalCollection>
+													{{else}}
+														<p class="not-available" tabindex="0" aria-label="{{t "fs.common.no_groups_available"}}">
+															{{t "fs.common.no_groups_available"}}
+														</p>
+													{{/if}}
+												{{/if}}
+
+											</tab.pane>
+										{{/unless}}
+										<tab.pane
+											@elementId		 = "agent-tab-id"
+											@showCount     = {{true}}
+											@showEmptyCount= {{true}}
+											@count         = {{this.updatedAgentLength}}
+											@paneItemClass = "agent-tab"
+											@callbackFn 	 = {{this.enableAgentTab}}
+											@title				 = {{t "fs.common.agents"}}
+											@showEllipsis  = {{true}}
+											{{on 'focusin' (fn this.updateLiveRegion this.agentTabAriaLabelText) }} >
+											{{#if (or (not this.groupMarker) @agentOnlyAssignment)}}
+												{{#if @showAssignAgentUsingPolicy}}
+													<AgentAssignPolicyBtn @onClick={{perform this.assignAgentByPolicy}} />
+												{{/if}}
+												{{#if this.agentList.length}}
+													<VerticalCollection
+															@items 					   = {{this.agentList}}
+															@tagName           = "div"
+															@estimateHeight    = {{1}}
+															@bufferSize				 = {{100}}
+															@staticHeight      = {{true}}
+															@containerSelector = ".agent-group-content-body"
+															@class					   = "agent-group-section"
+															role          		 = 'menu'
+															aria-label				 = {{this.agentTabAriaLabelText}}
+															as |agent|
+															>
+														<UiComponents::TippyTooltip
+															@text={{agent.displayName}}
+															@disabled={{lte agent.displayName.length this.ellipsisWidth}}>
+															<button
+																type="button"
+																role="menuitem"
+																class="btn-list-item agent-group-item"
+																{{on 'click' (perform this.updateSelectedGroupAgent this.emptyObject agent dropdown nested false false)}}>
+																<span class="ellipsis">
+																	{{agent.displayName}}
+																</span>
+															</button>
+														</UiComponents::TippyTooltip>
+													</VerticalCollection>
+												{{else}}
+													<p class="not-available" tabindex="0" aria-label="{{t "fs.common.no_agents_available"}}">
+														{{t "fs.common.no_agents_available"}}
+													</p>
+												{{/if}}
+											{{/if}}
+
+										</tab.pane>
+									</div>
+								</UiComponents::Tabs>
+							{{/if}}
+
+						</dropdown.content>
+						<nested.content @menuItemSelector={{this.menuNestedSelector}} @elementToFocusNext={{this.previousGroupElement}}
+							@class="{{if (eq this.nestedPosition "right") "trim-left-border-radius" "trim-right-border-radius"}} nested-agent-group-content" >
+							{{#if this.showSearchBox}}
+								<Input @type="text"
+									aria-label={{t "fs.common.search_agent"}}
+									placeholder={{t "fs.common.placeholders.search"}}
+									@value={{this.agentSearchName}} class="nested-agent-search" autocomplete="off"
+								/>
+							{{/if}}
+							<div role="listbox" aria-label={{t "fs.common.agents_in_group"}}>
+								{{#unless @assignToButton}}
+									{{#unless this.searchNestedAgent}}
+										<button type="button" role="option" aria-selected="{{this.selectedNestedNone}}"
+											class="btn-list-item agent-group-item basic-dropdown-item {{if this.selectedNestedNone "active"}}"
+											{{! template-lint-disable}}
+											{{on 'click' (perform this.updateSelectedGroupAgent this.nestedGroupAgent.group this.emptyObject dropdown nested false false)}}>
+											{{ t "fs.common.none"}}
+										</button>
+									{{/unless}}
+								{{/unless}}
+								{{#if this.updatedNestedAgents}}
+									<VerticalCollection
+											@items 					   = {{this.updatedNestedAgents}}
+											@tagName        	 = "div"
+											@estimateHeight 	 = {{1}}
+											@bufferSize				 = {{100}}
+											@staticHeight   	 = {{true}}
+											@containerSelector = ".nested-agent-group-content"
+											as |nestedAgent|
+											>
+
+										{{#let (and (eq this.selectedGroupAgent.agent.id nestedAgent.id) (not this.defaultSelectedValue)) as |isSelectedAgent|}}
+											<button type="button" role="option" aria-selected="{{isSelectedAgent}}"
+												class="btn-list-item agent-group-item basic-dropdown-item {{if isSelectedAgent "nested-selected"}}"
+												{{! template-lint-disable}}
+												{{on 'click' (perform this.updateSelectedGroupAgent this.nestedGroupAgent.group nestedAgent dropdown nested false false)}} >
+													<span class="ellipsis" title={{nestedAgent.displayName}}>
+														{{nestedAgent.displayName}}
+													</span>
+												{{#if isSelectedAgent}}
+													{{svg-jar "checkmark" class="ember-svg size-15"}}
+												{{/if}}
+											</button>
+										{{/let}}
+									</VerticalCollection>
+								{{else}}
+									<p class="not-available">{{t "fs.common.no_agents_available"}}</p>
+								{{/if}}
+							</div>
+						</nested.content>
+					</BasicDropdown>
+				{{/if}}
+
+			</BasicDropdown>
+		{{else}}
+			{{#if this.isAgentsGroupsFetchPending}}
+				<UiComponents::Shimmer @type={{if @displayAvatars "avatar" "single-line"}} />
+			{{else}}
+				<div class="agent-group-non-trigger" data-test-id="agent-group">
+					<UiComponents::TippyTooltip @text={{this.dropdownTriggerTooltipText}} @offset={{array 0 15}}>
+						<span class="group-agent-result {{if @displayAvatars "assign-to-avatar"}} " tabindex="-1">
+							{{#if @displayAvatars}}
+								{{!-- Avatar mode --}}
+								{{#if this.responderId}}
+									<AppComponents::AvatarUser
+										@name								=	{{this.selectedGroupAgent.agent.name}}
+										@imageUrl						=	{{this.agentAvatarUrl}}
+										@user								= {{this.selectedGroupAgent.agent}}
+										@onAvatarUrlRefetch	=	{{this.onAvatarUrlRefetch}}/>
+								{{else}}
+									<div class="assign-to-svg {{this.avatarSvg}}">
+										{{svg-jar this.avatarSvg class="ember-svg size-22"}}
+									</div>
+								{{/if}}
+							{{else}}
+								{{#if this.selectedValue.none}}
+									<span class="none-result">{{ t "fs.common.none"}}</span>
+								{{else}}
+									<span class="group-ellipsis ellipsis">
+										{{this.selectedValue.group}}
+									</span>
+									<span class="agent-ellipsis ellipsis">
+										/ {{this.selectedValue.agent}}
+									</span>
+								{{/if}}
+							{{/if}}
+						</span>
+					</UiComponents::TippyTooltip>
+				</div>
+			{{/if}}
+		{{/if}}
+		{{#if this.showNoAgentSuggestedTooltip}}
+			<UiComponents::TippyTooltip
+				@text={{t "fs.assignment_policies.no_agent_suggested_msg"}}
+				@offset={{array 0 15}}
+				@wrapperClass="no-agent-suggested-tooltip-text">
+				{{svg-jar "info-circle" class="ember-svg size-16 no-agent-suggested-tooltip"}}
+			</UiComponents::TippyTooltip>
+		{{/if}}
+	</div>
+{{/if}}

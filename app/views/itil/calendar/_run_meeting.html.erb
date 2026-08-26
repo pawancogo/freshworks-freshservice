@@ -1,0 +1,141 @@
+<div class="cab-banner p15 clearfix hide">
+  <div id="cab-change-list" class="pull-left btn-group dropup">
+    <button class="btn btn-link dropdown-toggle" data-toggle="dropdown"><span id="current_change"></span>/<span id="total_changes"></span> <i class="ficon-right_arrow fsize-8"></i></button>
+    <ul class="dropdown-menu mt5" role="menu">
+    </ul>
+  </div>
+  
+  <div class="pull-right">
+    <a class="btn mr10 exit-btn" href="/itil/cab_meetings/<%= params[:meeting_id]%>"><%= I18n.t('js_translations.change_windows.exit')%></a>
+    <%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+    <a id="trigger-send-meeting"class="btn ml5" href="javascript:void(0)" title="<%= I18n.t('js_translations.change_windows.send_meeting_summary')%>" data-width="500px" data-classes="auto-height modal-medium" rel="freshdialog" data-target="#send-meeting"
+       data-submit-label="<%= I18n.t('js_translations.send')%>" data-close-label="<%=I18n.t('change_fields.update.skip')%>"><%= I18n.t('js_translations.change_windows.end_meeting')%></a>
+  </div>
+
+	<div class="pull-right close-cal-link">
+		<a href="changes/<%= params[:change_display_id]%>?meeting_id=<%= params[:meeting_id]%>"><%= t('itil.calendar.close_calendar') %></a>
+	</div>
+
+  <div id="send-meeting" class="hide">
+    <p><%= I18n.t('js_translations.change_windows.send_summary_msg')%></p>
+  </div>
+
+  <a id="trigger-meeting-summary"class="hide" href="javascript:void(0)" title="<%= I18n.t('js_translations.change_windows.send_meeting_summary')%>" data-width="500px" data-classes="side-modal auto-height" rel="freshdialog" data-target="#meeting-summary"></a>
+
+  <div id="meeting-summary" class="hide mt10">
+    <div class="modal-btns">
+      <button id="cancel-summary" class="btn" type="button"><%=I18n.t('cancel')%></button>
+      <button id="send-summary" class="btn btn-primary" type="button"><%= I18n.t('js_translations.send')%></button>
+    </div>
+    <form class="row-fluid">
+      <label><%= I18n.t("js_translations.api_form_fields.change.subject")%> <span class="required_star">*</span></label>
+      <input id="meeting-summary-subject" class="span12 required" type="text" value="" />
+    </form>
+    <div class="row-fluid mt20">
+      <div id="meeting-desc-div"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+	function getChangesForPlayMode(meeting_id) {
+		privateApiAjax({
+			url: API_V2_PATH + "/cab_meetings/"+meeting_id+"/associated_changes",
+			type: 'get',
+			dataType: "json",
+			success: function(res){
+				if(res && res.itil_changes.length){
+					var li = '', change_list = jQuery('#cab-change-list ul'), curr_change, curr_change_index, addClass;
+					var changeDisplayId = <%=params[:change_display_id]%>;
+
+					jQuery.each(res.itil_changes, function(index){
+						addClass = '';
+						if(this.id == changeDisplayId) {
+							addClass = 'active';
+							curr_change_index = index;
+						}
+					  li += '<li data-change-id="'+this.id+'" class="'+addClass+'"><a href="changes/'+this.id+'?meeting_id='+meeting_id+'">'+this.subject+' <span class="muted">'+this.title+'</span></a></li>';
+					});
+
+					change_list.html(li);
+					jQuery('#current_change').text(curr_change_index + 1);
+					jQuery('#total_changes').text(res.itil_changes.length);
+					jQuery('.cab-banner').show();
+				}
+			}
+		});
+	};
+
+	function sendCABSummary(window_id, change_id){
+		var data = { subject: jQuery('#meeting-summary-subject').val(),
+								description: jQuery('#meeting-summary-desc').val() };
+
+		privateApiAjax({
+			url: API_V2_PATH + "/cab_meetings/"+window_id+"/send_cab_summary?change_id=" + change_id,
+			type: 'post',
+			dataType: "json",
+			data: ItilUtil.jsonStringifyWrapper(data),
+			success: function(res){
+					jQuery('#meeting-summary .close').trigger('click');
+					window.location = "/itil/cab_meetings/"+window_id;
+			}
+		});
+	};
+
+	function getCabDetails(window_id){
+		privateApiAjax({
+			url: API_V2_PATH + "/cab_meetings/"+window_id+"/meeting_summary",
+			type: 'get',
+			dataType: "json",
+			success: function(res){
+				jQuery('#meeting-summary-subject').val(res.subject);
+
+				jQuery('#meeting-desc-div').html('<textarea id="meeting-summary-desc" class="span12 desc_info" rows="5"></textarea>');
+				jQuery('#meeting-summary-desc').val(res.description);
+				invokeRedactor('meeting-summary-desc', 'wf-cnt-fwd');
+				jQuery('#meeting-desc-div [contenteditable]').attr('data-gramm','false');
+				jQuery('#trigger-meeting-summary').trigger('click');
+			}
+		});
+	};
+
+  jQuery(document).ready(function(){
+    var meeting_id = <%= params[:meeting_id] %>;
+
+    jQuery('body').append(jQuery('.cab-banner'));
+
+    getChangesForPlayMode(meeting_id);
+
+    // Redactor dropdowns fix
+    jQuery(document).on("click", "#meeting-desc-div .redactor_btn_link, #meeting-desc-div .redactor_btn_table", function(){
+      var dropdown = jQuery('body > .redactor_dropdown:visible');
+      dropdown.css('left', parseInt(dropdown.css('left')) - dropdown.width() + 22);
+    });
+    
+    jQuery(document).on("click", "#send-meeting-submit", function(){
+      jQuery('#send-meeting').modal('hide');
+      getCabDetails(meeting_id);      
+    });
+
+    jQuery(document).on("click", "#send-summary", function(){
+      if(jQuery('#meeting-summary-subject').valid())
+        sendCABSummary(meeting_id, '<%= params[:change_id] %>');
+    });
+
+    jQuery(document).on("click", "#send-meeting-cancel", function(){
+      window.location = "/itil/cab_meetings/"+<%= params[:meeting_id] %>;
+    });
+
+    jQuery(document).on("click", "#cancel-summary", function(){
+      jQuery('#meeting-summary').modal('hide');
+    });
+
+    jQuery(document).on("pjax:beforeSend", function(e, contents) {
+      var cab_banner = jQuery('.cab-banner');
+      if(cab_banner.length){
+        cab_banner.remove();
+      }
+    });
+  });
+</script>

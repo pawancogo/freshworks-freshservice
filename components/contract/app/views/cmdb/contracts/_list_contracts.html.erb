@@ -1,0 +1,222 @@
+<% show_ws = Workspace.multi_workspace_mode? %>
+<table class="row-fluid cmdb-item-list dataTable contract_data_table contract_list" id="contract_data_table">
+    <thead>
+        <tr>
+          <% unless @vendor_page%>
+            <% if privilege?(:delete_contracts) && !@contracts.empty?%>
+				      <th class="contract_checkbox"><input id="select_all" type="checkbox"></th>
+            <% else %>
+                <th class="contract_checkbox"></th>
+            <% end %>
+          <% end %>
+        
+				<th id="name" title="<%= t("cmdb.contract.name")%>"><%= t("cmdb.contract.name")%></th>
+				<th id="type" title="<%= t("cmdb.contract.type")%>"><%= t("cmdb.contract.type")%></th>
+				<th id="status" class="contract_status" title="<%= t("cmdb.contract.status")%>"><%= t("cmdb.contract.status")%></th>
+        <th id="renewal_status" class="tooltip contract_renewal_status" title="<%= t("cmdb.contract.renewal_status")%>" ><%= t("cmdb.contract.renewal_status") %></th>
+				<th id="contract_id" class="tooltip" title="<%= t("cmdb.contract.id")%>" ><%= t("cmdb.contract.id")%></th>
+        <% if show_ws %>
+          <th id="workspace_id" class="tooltip" title="<%= t("cmdb.contract.workspace") %>"><%= t("cmdb.contract.workspace") %></th>
+        <% end %>
+        <% unless @vendor_page%>
+          <th id="vendor" title="<%= t("cmdb.contract.vendor")%>"><%=  t("cmdb.contract.vendor")%></th>
+        <% end %>
+				<th id="expiry" title= "<%= t("cmdb.contract.expiry")%>"><%=  t("cmdb.contract.expiry") %></th>
+        </tr>
+    </thead>
+    <tbody> 
+        <% if !@contracts.empty? %>
+        <div id="cmdb_contracts">
+            <% @contracts.each_with_index do |contract, index| %>
+                <tr class="contract <%= index%2 != 0 ? 'even' : 'odd' %>">
+                  <% unless @vendor_page%>
+                    <% if privilege?(:delete_contracts)%>
+                     <td><input type="checkbox" class="chkbox" id='ids_' name='ids[]' value='<%= contract.display_id %>'/></td>
+                    <% else %>
+                        <td/>
+                    <% end %>
+                  <% end %>
+                 <td><%= link_to contract.name, cmdb_contract_path(contract), :title => contract.name%></td>
+                   <% type_name = fetch_contract_types.key( contract.contract_type ) %>
+                 <td title='<%= type_name %>'><%= type_name %></td>
+                  <% status = Contract::ContractConstants.status_names.key(contract.status)%>
+                 <td title='<%= status %>'><span class="<%= status_class(contract) %> status"><%= status %></span></td>
+                   <% if contract.current_data.cancelled? %>
+                    <td/>
+                   <% else %>
+                    <td title='<%= contract.current_renewal.try(:status_name) %>'><%= contract.current_renewal.try(:status_name).present? ? contract.current_renewal.try(:status_name) : '--' %></td>
+                   <% end %>
+                  <td title='<%= contract.contract_id %>' ><%= contract.contract_id %></td>
+                  <% if show_ws %>
+                    <td title='<%= contract.workspace.name %>'>
+                      <%= render(partial: 'admin/workspace/logo', locals: {workspace_id: contract.workspace.try(:display_id), css_cls: 'small-drop', show_name: true}) %>
+                    </td>
+                  <% end %>
+                  <% unless @vendor_page%>
+                      <% vendor_name = contract_vendor_name(contract) || '--' %>
+                      <% if privilege?(:manage_configuration_settings, contract ) %>
+                          <td><%= link_to vendor_name, vendor_link(contract), :title => vendor_name %></td>
+                      <% else %>
+                          <td title='<%= vendor_name %>'><%= vendor_name %></td>
+                      <% end %>
+                  <% end %>
+                 <td><%= get_expiry(contract) %></td>
+                </tr>
+            <% end %>
+          </div>
+        <% end %> 
+    </tbody>
+</table>
+<input type="hidden" id="contract-export-view"/>
+<input type="hidden" id="contract-export-filter"/>
+<% if @contracts.present? && !@vendor_page %>
+<%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+<%= will_paginate @contracts, :renderer => Itil::BootstrapPjaxPaginationRenderer,
+                                            :previous_label => (classic_ui_enabled? ? "<b class='arrow-left'></b>" : "<i class='ficon-arrow-left'></i>"),
+                                            :next_label => (classic_ui_enabled? ? "<b class='arrow-right'></b>" : "<i class='ficon-arrow-right'></i>"),
+                                            :class => "pagination pagination-centered",
+                                            :target => "cmdb_contract_list", loading_target: "contract_data_table" %>
+<% end %>
+<%= javascript_tag do %> 
+
+jQuery(document).ready(function(){
+
+var filterName = "<%= params['filter_name']%>";
+var notVendorList = <%= !@vendor_page %>
+var filterHash = <%= params['data_hash'].to_json.html_safe%>;
+var messageType = "<%= t('cmdb.contract.no_contract')%>";
+var link="";
+var linkName="";
+if(!filterHash && filterName === 'active'){
+  messageType = "<%= t('cmdb.contract.no_active_contract')%>";
+  link = "/cmdb/contracts/filter/all";
+  linkName = "<%=t('cmdb.contract.view_all')%>";
+}
+if(!filterHash && filterName === 'all' && <%= privilege?(:manage_contracts)%>){
+   link = "/cmdb/contracts/new";
+   linkName = '<%=t("cmdb.contract.create_new")%>';
+}
+
+
+    jQuery(".pagearea").off('ajax:beforeSend', '.pjax-pagination a');
+    jQuery(".pagearea").off('ajax:success', '.pjax-pagination a');
+    jQuery(".pagearea").on('ajax:beforeSend', '.pjax-pagination a', function(evt, xhr, settings){
+      loading_target = evt.target.getAttribute("data-loading-target");
+      if(loading_target) {
+        loading_box('#'+ loading_target);
+      }
+    }).on('ajax:success', '.pjax-pagination a', function(evt, data, status, xhr){
+      target_element = evt.target.getAttribute("data-element");
+      jQuery('#'+ target_element).html(data);
+    });
+
+if(notVendorList){ //not to show sort icon in vendor list page
+   jQuery(function($){
+     var bsort = true;
+     var column = [];
+     var columns_to_disable = ["contract_checkbox", "contract_renewal_status"];
+     column = [{ bSortable: false, aTargets: columns_to_disable }]
+    $LAB.script(LAB_URL_LIST.data_table).wait()
+    .script(LAB_URL_LIST.data_table_plugins).wait(function(){
+         jQuery("table.cmdb-item-list").dataTable({
+         "bPaginate": false,
+         "bInfo": false,
+         "bFilter": false,
+         "bRetrieve": true,
+         "bSort": bsort,
+         "bAutoWidth": false,
+         "aoColumnDefs": column,
+         "oLanguage":{"sEmptyTable": "<div class='empty-contracts-div'><div class='no-contracts-icon'></div><div class='empty-contract-message'>"+messageType+"</div><div class='empty-contract-message'><a href="+link+">"+linkName+"</a></div></div>"}
+        });
+  
+     var $table = jQuery("table.cmdb-item-list");
+     var tableSortOrder = "<%= @order_type %>" || "ASC" ; // Current Sorting Order, defaults to ASC
+     var tableSortColumn = "<%= @order_by %>" || "" ; // Current Sorting column
+
+      // Initializing custom sorting action to the datatable 
+     jQuery.when( ItilUtil.dataTableColumnSortAction({ 
+       tableSortOrder: tableSortOrder, 
+       $table: $table, 
+       module: "contract",
+       tableSortCol: tableSortColumn,     // To keep track of which column is being selected for sorting
+       currentFilter: filterName,
+       filterParam: filterHash
+     })).done(function() {
+     jQuery(".cmdb-item-list #contract_id").addClass("tooltip"); //to add tooltip which was removed
+     jQuery(".twipsy").remove();   //remove existing twipsy
+    });
+   });
+  });
+ }
+   
+  // Independent vendor column sort control (event-driven, with fallback)
+  jQuery(function($){
+    var disableVendorSort = <%= Account.current.itam_powered_from_device42? %>
+    
+    if(disableVendorSort) {
+      var $table = jQuery("table.cmdb-item-list");
+
+      var disableVendor = function(){
+        var $vendorHeader = $table.find('#vendor');
+        if($vendorHeader.length > 0) {
+          $vendorHeader.removeClass('sorting sorting_asc sorting_desc')
+                       .addClass('sorting_disabled')
+                       .attr('aria-sort', null);
+          $vendorHeader.off('click');
+        }
+      };
+
+      if (jQuery.fn.dataTable && ((jQuery.fn.dataTable.isDataTable && jQuery.fn.dataTable.isDataTable($table[0])) || $table.hasClass('dataTable'))) {
+        disableVendor();
+      }
+
+      $table.on('init.dt draw.dt', function(){
+        disableVendor();
+      });
+    }
+  });
+  
+  jQuery("#contract-export-view").val(filterName);
+  jQuery("#contract-export-filter").val(filterHash);
+
+var chk_boxes = new Array();
+jQuery('#select_all').click(function() {
+    var checkAll = jQuery(this).prop('checked');
+    if(checkAll){
+      enableDeleteBtn();
+      jQuery('.chkbox').prop('checked', true);
+    }
+    else {
+      disableDeleteBtn();
+      jQuery('.chkbox').prop('checked', false);
+      chk_boxes = [];
+    }
+  });
+
+jQuery('.chkbox').on('click', function(){
+    jQuery('.chkbox:checked').length == 0 ? disableDeleteBtn() : enableDeleteBtn();
+        if(jQuery('.chkbox').length == jQuery('.chkbox:checked').length){
+            jQuery('#select_all').prop('checked', true);
+        }   else    {
+            chk_boxes = [];
+            jQuery('#select_all').prop('checked', false);
+        }
+});
+
+function disableDeleteBtn() {
+    jQuery('#delete').prop('disabled','true')
+}
+
+function enableDeleteBtn()  {
+    jQuery('#delete').enable();
+}
+
+checkedItems = function(){
+    jQuery('.chkbox:checked').each(function(index){
+        chk_boxes[index] = jQuery(this).attr('id');
+    });
+    return chk_boxes;
+}
+});
+
+<%end %>

@@ -1,0 +1,1 @@
+export default {"feedbacks":{"SI":{"event_type":"similar_incident_tab_clicked","trace_id":null}}};

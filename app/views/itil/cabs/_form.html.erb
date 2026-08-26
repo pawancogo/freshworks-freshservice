@@ -1,0 +1,149 @@
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :page_title => title, :back_text => t('itil.cab.title'), :show_button => false, :no_sticky_header => true) %>
+<% end %>     
+     <%= form_for(@item, :url => url,:html => {:id => "cab_form"}) do |f|  %>
+	  <%= f.error_messages %>
+	  <%= generate_breadcrumbs(params, f, :ignore_path => true, :page_title => title) %>
+	  <ul class="ui-form">
+		  <li>
+		    <%= f.label :name, t('itil.cab.name') %>
+		    <%= f.text_field :name ,:class => "text required" %>
+		  </li>
+		  <li>
+		    <%= f.label :description, t('description') %>
+		    <%= f.text_area :description, :class => "smallpara" %>
+		  </li>
+		  <li>
+                    <label> <%=I18n.t('project_tasks.sidepane.watchers.add_users')%> </label>
+                    <div class="department-header">
+                        <div class="add-member-input">
+                            <i class="ficon ficon-search search_icon" aria-hidden="true"></i>
+                            <%= text_field_tag I18n.t("itil.departments.search"), nil, :size => 75, :placeholder => t('itil.departments.search_to_add'), :id => "department_users" %>
+                        </div>
+                        <div class="clear"></div>
+                    </div>
+            
+
+
+
+            <div id="members_list">
+                  <table class="depart-user-list">
+                     <tbody>
+                        <% unless @item.agents.empty? %>
+                          <% @item.agents.each do |user|%>
+                          <%= render :partial => "list_users", :locals => {:user => user, :item => @item}%>
+                          <%end%>
+                        <%end%>
+                     </tbody>
+                  </table>
+            </div>
+
+            <%= fields_for "AgentGroups", @item.agent_groups do |agent| %>
+				        <%= agent.hidden_field :agent_list, { :id =>"agent_list", :value => ""} %>
+			      <%end%>
+          
+            
+		
+		  </li>
+
+	  </ul>
+
+<% end %>
+
+
+<%= javascript_tag do %>
+    jQuery(document).ready(function () {
+        jQuery("#cab_form").on("submit", function (event) {
+            var membersCount = jQuery(".depart-user-list .user_record").length;
+            var errorMessage = jQuery("#member-error");
+
+            if (membersCount < 1) {
+                event.preventDefault();
+                if (errorMessage.length === 0) {
+                    jQuery("<label>", {
+                        id: "member-error",
+                        class: "error-message",
+                        text: "<%=I18n.t('itil.departments.cab_members_mandatory')%>"
+                    }).insertAfter(".add-member-input");
+                }
+                jQuery("#department_users").addClass("error");
+            } else {
+                if (errorMessage.length > 0) {
+                    errorMessage.remove();
+                }
+                jQuery("#department_users").removeClass("error");
+            }
+    });
+});
+
+jQuery("#department_users").autocomplete({
+    source: function (request, response) {
+        jQuery.ajax({
+            url: "/search/autocomplete/requesters",
+            data: {
+                q: request.term,
+                module: "exclude_phone_requesters"
+            },
+            success: function (data) {
+
+                response(jQuery.map(data.results,
+                    function (item) {
+                        return {
+                            name: item.value,
+                            id: item.id,
+                            email: item.details
+                        }
+                    }));
+            }
+        });
+    },
+    select: function (event, ui) {
+        var user_id = "user_" + ui.item.id;
+        if (jQuery("#" + user_id).length == 0) {
+            jQuery(".depart-user-list tbody").prepend("<tr class='user_record new-record' id=" + user_id + "></tr>");
+            var str = "";
+            var userLink = '/users/'+ ui.item.id;
+            str += "<td><a class='user_name ellipsis' target='_blank' href='"+ userLink +"'>"+ escape_tags(ui.item.name) +"</a></td>" 
+            str += "<td>" + escape_tags(ui.item.email) + "</td>"
+            str += "<td>" + I18n.t('js_translations.unsaved') + "</td>"
+            str += "<td class='overlay'><a href='#' onclick='remove_element(" + ui.item.id + ")'><img src='/assets/itil/admin/minus-red.svg'/></a></td>";
+            jQuery("#" + user_id).html(str);
+            if(jQuery("#agent_list").val())
+            var user_arr = jQuery("#agent_list").val().split(",");
+            else 
+            var user_arr = jQuery("#agent_list").val().split("");
+            user_arr.push(ui.item.id);
+            jQuery("#agent_list").val(user_arr.toString());
+            jQuery("#member-error").remove();
+        } else {
+            alert(I18n.t('js_translations.member_already_exist'));
+        }
+    },
+    open: function () {
+        jQuery(this).removeClass('ui-corner-all');
+    }
+}).data("ui-autocomplete")
+    ._renderItem = function (ul, item) {
+        return jQuery("<li></li>")
+            .data("ui-autocomplete-item", item)
+            .append("<a>" + escape_tags(item.email) + "</a>")
+            .appendTo(ul);
+}
+
+
+jQuery("#department_users").bind("keydown", function (ev) {}).trigger("keydown");
+
+jQuery("#add_member_btn").bind("click", function(e){
+  jQuery(".add-member-link a").trigger("click");
+  jQuery(this).fadeOut();
+});
+
+function remove_element(itemtoRemove){
+  var user_arr = jQuery("#agent_list").val().split(',');
+  user_arr.splice(jQuery.inArray(itemtoRemove, user_arr),1);
+  jQuery("#agent_list").val(user_arr.join(','));
+  jQuery("#user_"+itemtoRemove).remove();
+}
+
+<%end%>
+

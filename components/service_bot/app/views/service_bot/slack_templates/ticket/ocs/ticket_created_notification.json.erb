@@ -1,0 +1,114 @@
+{
+  "text": "<%= @params[:notification_type] == 'agent' ? I18n.t('integrations.slack_template.ticket.agent_reference', notifier_name: @params[:notifier_name]) : I18n.t('integrations.slack_template.ticket.reference') %>",
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "<%= @params[:notification_type] == 'agent' ? I18n.t('integrations.slack_template.ticket.agent_reference', notifier_name: @params[:performer_name]) : I18n.t('integrations.slack_template.ticket.reference') %>"
+      }
+    },
+    { 
+      "type": "divider" 
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": <%= "*<#{@params[:ticket_link]}|[##{@params[:human_display_id]}]>*\n\n #{"*#{@params[:subject]}*" if  @params[:subject].present?}".to_json %>
+        }
+        <% if @params[:icon_url].present? %>,
+        "accessory": { 
+          "type": "image",
+          "image_url": "<%= @params[:icon_url] %>",
+          "alt_text": "Image"
+        }
+        <%end%>
+    }
+    <% if @params[:description].present? %>,
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": <%= @params[:description].to_json %>
+        }
+      }
+    <%end%>
+    <% if @params[:status].present? || @params[:priority].present? || @params[:due_by].present? %>,
+    {
+      "type": "section",
+      "fields": 
+      [
+      <% if @params[:status].present? %>
+      { 
+        "type": "mrkdwn",
+        "text": "<%= I18n.t('integrations.slack_template.ticket.status', status_name: @params[:status][:name]) %>"
+      }
+      <% end %>
+      <% if @params[:priority].present? %>,
+      {
+        "type": "mrkdwn",
+        "text": "<%= I18n.t('integrations.slack_template.ticket.priority', priority_name: @params[:priority][:name]) %>"
+      }
+      <% end %>
+      <% if @params[:group].present? %>,
+      {
+        "type": "mrkdwn",
+        "text": "<%= I18n.t('integrations.slack_template.ticket.group', group_name: @params[:group][:name]) %>"
+      }
+      <% end %>
+      <% if @params[:due_by].present? %>,
+      {
+        "type": "mrkdwn",
+        "text": "<%= I18n.t('integrations.slack_template.ticket.due_by',due_by: DateTime.parse(@params[:due_by]).strftime('%s')) %>"
+      }
+      <% end %>
+      ]
+    }
+    <%end%>
+    <% if @params.dig(:ocs_agent_actions, :buttons).present? || @params[:private_note_privilege] %>,
+    <% 
+       button_list = (@params.dig(:ocs_agent_actions, :buttons) || []) 
+       button_list << :private_note if @params[:private_note_privilege]
+    %>
+    {
+      "type": "actions",
+      "elements": [
+        <% button_list.each do |action| %>
+          <% if action.eql?(:private_note) %>
+            {
+              "type": "button",
+              "text": {
+                "type": "plain_text",
+                "text": "<%= I18n.t('integrations.slack_template.note.add_private_note') %>",
+                "emoji": true
+                },
+              "value": <%= { "ticket_id": @params[:display_id] }.to_json.to_json %>,
+              "action_id": "FS_SERVICE_BOT_OPEN_PRIVATE_NOTE_MODAL_IN_DM",
+              "style": "primary"
+            }
+            <%else%>
+            {
+              "type": "button",
+              "text": {
+                "type": "plain_text",
+                "text": "<%= I18n.t("integrations.slack_template.ticket.#{action}") %>",
+                "emoji": true
+                },
+              "value": <%= {
+                  notification_log_id: @params.dig(:callback_meta, :notification_log_id),
+                  ticket_display_id: @params[:display_id],
+                  product: @params.dig(:callback_meta, :product)
+                }.to_json.to_json %>,
+              "action_id": "<%= "FS_SERVICE_BOT_OCS_TICKET_#{action.upcase}_IN_DM" %>",
+              "style": "primary"
+            }
+          <%end%>
+          <%= ',' unless action.eql?(button_list.last) %>
+        <% end %>
+      ]
+    }
+    <% end %>
+  ]
+}
+

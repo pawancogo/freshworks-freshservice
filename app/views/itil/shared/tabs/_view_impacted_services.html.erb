@@ -1,0 +1,53 @@
+<div id="impacted-services-list-container"></div>
+<script type="text/javascript">
+  jQuery(document).ready(function () {
+    var url = API_V2_PATH,
+        id  = "<%= @ticket.id %>",
+        display_id= "<%= @ticket.display_id %>",
+        path = "/tickets/"+display_id+"/impacted-services",
+        serviceTypeId = "<%= current_account.ci_types.services.id %>",
+        isSingleWorkspaceMode = <%= !!Workspace.single_workspace_mode %>,
+        allWorkspaceLogos = JSON.parse('<%= raw Account.current.ws_logo_from_cache.to_json %>');
+
+
+    var healthStatusTranslated = {
+      operational: "<%= t('ci_type_fields.health.operational') %>",
+      needs_attention: "<%= t('ci_type_fields.health.needs_attention') %>"
+    }
+    privateApiAjax({
+      'url'      : url + path,
+      'success'  : renderResponse,
+      'error'    : function() {
+        jQuery('#impacted_services').html("<div class='no_data'><%= t('common.something_went_wrong') %></div>");
+      },
+    });
+
+    function renderResponse(response, status) {
+      if(response && response.associated_impacted_services && response.associated_impacted_services.length) {
+        var managed_by_text = '<%= t("cmdb.items.new.managed_by") %>';
+        var managed_by_group_text = '<%= t("cmdb.items.new.group") %>';
+        response.associated_impacted_services.forEach((impactedService) => {
+          var service = impactedService.service;
+          var healthKey = 'health_'+ serviceTypeId;
+          var healthStatus = service.type_fields[healthKey];
+          service['health_key'] = stringToSnakeCase(healthStatus);
+          service['health'] = healthStatusTranslated[service['health_key']]
+          service['agent_name'] = service.agent_id ? service.agent_name : '--';
+          service['group_name'] = service.group_id ? service.group_name : '--';
+          service['managed_by_text'] = managed_by_text;
+          service['managed_by_group_text'] = managed_by_group_text;
+          service['isMultiWorkspaceMode'] = !isSingleWorkspaceMode;
+          service['workspace'] = allWorkspaceLogos[service.workspace_id];
+          jQuery('#impacted-services-list-container').append(HBSUtils.getTemplate('tickets/tabs/impacted_services')(impactedService));
+        });
+      } else {
+        jQuery('#impacted_services').html("<div class='no_data'><%= t('itil.tabs.no_impacted_services') %></div>");
+      }
+
+    }
+
+    function stringToSnakeCase(key) {
+      return key.split(' ').join('_').toLowerCase();
+    }
+  });
+</script>

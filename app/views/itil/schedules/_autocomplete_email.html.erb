@@ -1,0 +1,84 @@
+<script type="text/javascript" charset="utf-8">
+  var _default_departments = null;
+  var workspace_id = <%= ((local_assigns.has_key?(:workspace_id) && workspace_id) ? workspace_id : nil).to_json %>;
+  function lookup(searchString, callback) {
+    var autoCompleteQueryParamsByWorkspaceStrategy = {};
+    if (window.WorkspaceStrategiesUtils && window.WorkspaceStrategiesUtils.getAutoCompleteQueryParams) {
+        autoCompleteQueryParamsByWorkspaceStrategy = window.WorkspaceStrategiesUtils.getAutoCompleteQueryParams({
+            strategy: (window.account_attributes && window.account_attributes.mode) || null,
+            entity: 'requesters',
+            workspaceId: workspace_id
+        });
+    }
+    new Ajax.Request('<%= url %>?q='+encodeURIComponent(searchString),
+                        { parameters: Object.assign({name: searchString, rand: (new Date()).getTime()}, autoCompleteQueryParamsByWorkspaceStrategy),
+                          method: 'GET',
+                          onSuccess:  function(response) {
+                                        var choices = $A();
+                                        response.responseJSON.results
+                                          .each(function(item){
+                                            choices.push(item.details);
+                                          });
+
+                                          if (_default_departments === null)
+                                            _default_departments = jQuery("#<%=object_name%>_department_id").html();
+
+                                        _partial_list = jQuery("#<%=object_name%>_email").data("partialRequesterList") || []
+
+                                        jQuery("#<%=object_name%>_email")
+                                          .data("partialRequesterList",
+                                              _partial_list.concat(response.responseJSON.results))
+                                        if (<%= !department_search %>){
+                                          jQuery("#<%=object_name%>_department_id").select2("val", 0);
+                                          if (_default_departments !== null){
+                                            jQuery("#<%=object_name%>_department_id").html(_default_departments);
+                                          }
+                                        }
+                                        else {
+                                          jQuery("#<%=object_name%>_department_id").select2("data", {id: "", name: ""});
+                                        }
+                                        callback(choices);
+                                      }
+                               });
+
+  }
+  var cachedBackend = new Autocompleter.Cache(lookup, {choices: 20});
+  var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+</script>
+<% ticket_details = @schedule.requester_info %>
+
+  <%= text_field "itil_schedule[handler_attributes][handler_data][helpdesk_ticket]", :email, :value => ticket_details && ticket_details[:email], :class => "required requester", "data-requester-check" => false, "data-current-user" => "",  "data-initial-requester" => ticket_details && ticket_details[:email], "data-initial-requesterid" => ticket_details && ticket_details[:requester_id] %>
+
+<div id="<%=object_name%>_email_choices" class="autocomplete"></div>
+<script type="text/javascript" charset="utf-8">
+  jQuery(document).ready(function(){
+    new Autocompleter.Json("<%=object_name%>_email", "<%=object_name%>_email_choices", cachedLookup, {
+      afterUpdateElement: function(element, choice){
+        _partial_list = jQuery("#<%=object_name%>_email").data("partialRequesterList")
+        _partial_list.each(function(item){
+          if(element.value == item.details){
+            if(jQuery("#<%=object_name%>_department_id").length > 0){
+              if(<%= department_search %>) {
+                populate_department_autocomplete(item.id, "<%= object_name %>")
+              }
+              else {
+                populate_department(item.id,"<%=object_name%>");
+              }
+            }
+            jQuery("#<%=object_name%>_requester_id").val(item.id);
+          }
+        });
+      }
+    });
+  });
+
+  jQuery("#<%=object_name%>_email").bind("keyup", function(){
+    jQuery(this).data("requesterCheck", false);
+  });
+
+  jQuery(document).on("click", "#add_requester_btn_proxy", function(ev){
+    ev.preventDefault();
+    jQuery('#add_requester_btn').trigger("click");
+});
+
+</script>

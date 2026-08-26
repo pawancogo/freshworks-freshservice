@@ -1,0 +1,305 @@
+<AppLayout::PageWrapper class="work-calendar calendar-with-advanced-filters" as |layout|>
+	<layout.appTitle>
+		<UiComponents::LongBreadcrumbs
+			@breadcrumbs={{this.breadcrumbs}}
+			@showFirstBreadcrumb={{true}}
+			@breadcrumbClass="breadcrumb"
+			@allPathsLoaded={{false}}
+			@isAdminPage={{false}} />  
+	</layout.appTitle>
+	{{#unless this.agentGroupServiceIsLoading}}
+		<layout.title>
+		 <section class="module-calendar-header-container">
+			 <ul class="module-calendar-header">
+				 <li class="module-calendar-header-item">
+					 <ModuleCalendar::CalendarTypeSwitcher
+						@calendarType = 'work'/>
+				 </li>
+					{{#if this.showAgentGroupToggler}}
+						<li class="module-calendar-header-item">
+							<ModuleCalendar::AgentGroupToggler
+								@pmRequestersResult = {{this.pmRequestersResult}}
+								@setPMRequesters = {{this.setPMRequesters}}
+								@currentEntity = {{this.selectedEntityType}}
+								@selectedAgentId={{this.agentGroupParams.user_id}}
+								@selectedGroupId={{this.agentGroupParams.group_id}}
+								@selectedTab={{this.agentGroupParams.agent_group_tab}}
+								@onChange={{this.onSelectAgentGroup}} />
+						</li>
+					{{/if}}
+					{{#if this.currentUser.isAgent}}
+					 <li class="module-calendar-header-item">
+					 	<ModuleWorkloads::ManageAssignmentSlider::List::EntitySwitcher
+							@showAllEntityTypeOption = {{this.showAllEntity}}
+							@currentEntity = {{this.selectedEntityType}}
+							@onChangeEntityType = {{this.onChangeEntityType}}
+						/>
+					 </li>
+					{{/if}}
+			 </ul>
+			 <ul class="module-calendar-header-sub-section">
+				 <li class="module-calendar-header-item">
+					 {{#if (and (eq this.selectedEntityType 'change') (hasabilities "manage_change_lifecycle"))}}
+							<BasicDropdown class="calendar-type-change-schedule" @renderInPlace={{true}} as |dropdown|>
+								<dropdown.trigger data-test-id="calendar-type-change-schedule-trigger">
+									<button type="button" class="btn btn-primary">+ {{t "fs.oncall_schedule.schedule.name"}}</button>
+								</dropdown.trigger>
+								<dropdown.content>
+									<ul>
+										{{#each this.changeScheduleTypes as |changeOption|}}
+											<li class="basic-dropdown-item">
+												<a data-pjax="#body-container" data-test-id="go-to-{{changeOption.id}}-calendar" href="{{changeOption.path}}"
+													rel="noopener noreferrer" class="ellipsis link">
+													{{t changeOption.label}}
+												</a>
+											</li>
+										{{/each}}
+									</ul>
+								</dropdown.content>
+							</BasicDropdown>
+					 {{/if}}
+				 </li>
+				 {{#if this.workloadService.isWorkloadEnabled}}
+					 {{svg-jar "calendar-date" class="ember-svg"}}
+					 <li data-test-id="calendar-plot-type" class="calendar-plot-type module-calendar-header-item">
+						 <PowerSelect @classNames="action-choice"
+						 	@options={{this.plottingDateOptions}}
+							@selected={{this.selectedPlottingOption}}
+							@onchange={{this.selectPlottingType}}
+							@disabled={{if (eq this.plottingDateOptions.length 1) true}}
+							@hidden={{unless this.workloadService.isWorkloadEnabled true}}
+							@optionsComponent="ui-components/dropdown/options-component/workload/plot-dates-option"
+							@searchEnabled={{false}}
+							@renderInPlace={{true}} as |option|>
+							 {{option.label}}
+						 </PowerSelect>
+					 </li>
+				 {{/if}}
+			 </ul>
+		 </section>
+		</layout.title>
+		<layout.content class="{{if this.showFilter "work-calendar-content-with-filter"}} {{if this.workCalendarService.isSearchServiceDown "service-degradation"}}">
+			{{#if this.workCalendarService.isSearchServiceDown}}
+				<div class="ember-alert ember-alert-warning">
+					{{svg-jar "circle-warning" class="ember-svg size-16"}}
+					<span class="alert-content">
+						{{t "fs.errors.search_service_down_banner" }}
+					</span>
+				</div>
+			{{/if}}
+			{{#unless this.isImportingLib}}
+				<div class="dhx_wrap {{if this.showFilter "fullcalendar-container-active"}}">
+					<div id="{{this.mountAt}}" class="fullcalendar-container" {{did-insert (fn this.didInsertSchedulerElement this.selectedEntityType)}} {{did-update (fn this.didInsertSchedulerElement this.selectedEntityType) this.selectedEntityType}}></div>
+					{{#if this.isLoadingData}}
+						<div class="dhx-wrap-loader">
+							<div class="dhx-wrap-loader-content">
+								{{svg-jar "loading" class="ember-loader"}}
+							</div>
+						</div>
+					{{/if}}
+				</div>
+				{{#if this.showEditAssignmentSlider}}
+					<ModuleWorkloads::ManageAssignmentSlider
+						@selectedUser={{this.currentUser}}
+						@isSliderOpen = {{true}}
+						@hideShowBackLink = {{true}}
+						@modalStyleClass = 'hide-footer gantt-form-wrapper'
+						@ganttAssignment = {{this.selectedAssignement}}
+						@closeSlider = {{fn (mut this.showEditAssignmentSlider) false}}
+						@refreshMatrixData={{this.refreshCalendarData}}
+					/>
+				{{/if}}
+			 <UiComponents::UiModal @toggleModal={{this.exportModalState}}
+				@modalTitle={{t "fs.calendar_view.change_calendar.export_calendar_window.title" }} @defaultModal={{false}}
+				@showSubmit={{false}}
+				@cancelText={{t "fs.common.cancel"}}
+				@modalClassBindings="export-change-calendar" @closeOnOutsideClick={{false}} @sideModalDirection="right"
+				@closeAction={{this.closeExportSlider}} as |modal|>
+				 <modal.header />
+				 <modal.body>
+					 <FormFor class="export-calendar-form" data-test-id="export-calendar-form"
+					 @object={{this.exportModelSchema}}
+					 @update={{this.updateExportForm}}
+						 as |f|>
+						 <section class="calendar-export-row">
+							 <h4 class="option-title">
+								 {{t "fs.common.export_fields.export_as"}}
+							 </h4>
+							 <div class="export-options">
+									<f.radio-field
+							@propertyName = "export_type"
+							@optionValuePath = "id"
+							@optionLabelPath = "label"
+							@options = {{this.exportCalendarOptions}}
+							@labelClasses = "hide"
+						/>
+							 </div>
+						 </section>
+						 <section class="calendar-export-row">
+							 <h4 class="option-title">
+								 {{t "fs.calendar_view.change_calendar.export_calendar_window.field_label.duration.label"}}
+							 </h4>
+							 <div class="date-field-wrapper">
+									{{f.date-field
+										"from"
+										classNames = "date-field"
+										fieldClasses = "calendar-from-date"
+										fieldOptions = this.dateFieldOptions
+										placeholder = this.datePlaceholder
+										renderInPlace=true
+										editable = true
+									}}
+									{{#if (includes "from" this.exportErrorFields)}}
+									 <div class="form-field--errors">{{t "fs.blank"}}</div>
+									{{/if}}
+							 </div>
+							 <div class="date-field-wrapper">
+									{{f.date-field
+										"to"
+										classNames = "date-field"
+										fieldClasses = "calendar-to-date"
+										fieldOptions = this.dateFieldOptions
+										placeholder = this.datePlaceholder
+										renderInPlace=true
+										editable = true
+										}}
+									{{#if (includes "to" this.exportErrorFields)}}
+										<div class="form-field--errors">{{t "fs.blank"}}</div>
+									{{/if}}
+							 </div>
+						 </section>
+						 <section class="calendar-export-row">
+								<h4 class="option-title">
+									{{t "fs.common.filter_by"}}
+								</h4>
+								<div class="export-calendar-filters">
+									{{#each this.changeExportOptions as |option|}}
+										{{f.checkbox-field option.id
+										label = (t option.label)
+										}}
+									{{/each}}
+								</div>
+					  </section>
+					 </FormFor>
+				 </modal.body>
+					<modal.footer>
+						<button type="button" {{on "click" this.exportCalendarData}} class="btn btn-primary">
+							{{t "fs.common.export"}}
+						</button>
+					</modal.footer>
+			 </UiComponents::UiModal>
+				<UiComponents::UiModal
+					@closeOnOutsideClick={{false}}
+					@closeOnEscape={{false}}
+					@showSubmit={{false}}
+					@showCancel={{false}}
+					@toggleModal={{this.showLimitExceededPopup}}
+					@modalClassBindings="limit-work-calendar-popup"
+					@modalTitle={{t "fs.calendar_view.title" }}
+					@defaultModal={{false}} as |modal|>
+					<modal.header />
+					<modal.body>
+						{{#if (call this.shouldShowFormForLimit)}}
+							<div class="title-section">
+								<p class="calendar-limit-section-title">{{t "fs.calendar_view.exceeds_maximum_limit_popup.limit_text" count=(get this.maxLimit this.calendar.view.type)}}</p>
+							</div>
+							<div class="module-calendar-limit-item">
+								<p class="calendar-limit-section-field-title">
+									{{#if (eq this.agentGroupParams.agent_group_tab "agent") }}
+										{{t "fs.common.user"}}
+									{{else}}
+										{{t "fs.common.group"}}
+									{{/if}}
+								</p>
+								<ModuleCalendar::AgentGroupToggler
+									@location="popup"
+									@pmRequestersResult = {{this.pmRequestersResult}}
+									@setPMRequesters = {{this.setPMRequesters}}
+									@currentEntity = {{this.selectedLimitEntityType}}
+									@selectedAgentId={{this.agentGroupParams.user_id}}
+									@selectedGroupId={{this.agentGroupParams.group_id}}
+									@selectedTab={{this.agentGroupParams.agent_group_tab}}
+									@onChange={{this.setLimitFilter}} />
+							</div>
+							<div class="module-calendar-limit-item">
+								<p class="calendar-limit-section-field-title">{{t "fs.calendar_view.exceeds_maximum_limit_popup.week_view.field_label.work_type"}}</p>
+								<ModuleWorkloads::ManageAssignmentSlider::List::EntitySwitcher
+									@showAllEntityTypeOption={{this.shouldShowAllInLimitFilters}}
+									@currentEntity={{this.selectedLimitEntityType}}
+									@hideEntity={{if (eq this.agentGroupParams.agent_group_tab 'group') 'project_task'}}
+									@onChangeEntityType={{fn (mut this.selectedLimitEntityType)}} />
+							</div>
+							<div class="module-calendar-limit-item">
+								<p class="calendar-limit-section-field-title">{{t "fs.common.view"}}</p>
+								<PowerSelect
+								 @classNames="calendar-view-dropdown"
+								 @options={{this.viewOptions}}
+								 @onchange={{this.setLimitFilter}}
+								 @selected={{this.selectedViewOption}}
+								 @renderInPlace={{true}} as |viewOption|>
+									{{viewOption.label}}
+								</PowerSelect>
+							</div>
+						{{else}}
+							{{t "fs.calendar_view.exceeds_maximum_limit_popup.caption" count=(get this.maxLimit this.calendar.view.type)}}
+						{{/if}}
+					</modal.body>
+					<modal.footer>
+						{{#if (call this.shouldShowFormForLimit)}}
+						 <button data-test-id="cancel-enable-button" {{on "click" (fn (mut this.showLimitExceededPopup) false)}} type="button" class="btn btn-ghost">
+							 {{t "fs.form.button.cancel"}}
+						 </button>
+							<button type="button" class="btn btn-primary" {{on "click" this.applyLimitFilters}}
+							data-test-id="calendar-limit-filter-apply-button">
+								{{t "fs.common.module_views.apply"}}
+							</button>
+						{{else}}
+							<button type="button" class="btn btn-primary" {{on "click" (fn (mut this.showLimitExceededPopup) false)}}
+								data-test-id="calendar-limit-proceed-button">
+								{{t "fs.common.proceed"}}
+							</button>
+						{{/if}}
+					</modal.footer>
+				</UiComponents::UiModal>
+			{{/unless}}
+			<InteractivityBeacon />
+		</layout.content>
+		{{#if this.showFilter}}
+		 <layout.sidebar class= "work-calendar-sidebar-with-filter">
+				<section class="work-calender-filter-section {{if this.hideFilterForm 'hide-filter-form'}} {{unless this.isMultiWorkspaceMode "single-workspace-mode"}}">
+					{{#if this.filterDependenciesLoaded}}
+						<div id="calendar-workspace-dropdown-placeholder"></div>
+						<div id="work-calendar-entity-checkboxes">
+							{{#each this.changeModuleRelatedEntitiesConfig as |config|}}
+								<div class="change-related-entity-checkbox">
+									<FormFields::CheckboxField
+										@propertyName={{config.name}}
+										@object={{this.workCalendarService.changeModuleRelatedEntitiesSchema}}
+										@update={{this.modifyChangeRelatedEntities}}
+										@label={{t config.label}} />
+								</div>
+							{{/each}}
+						</div>
+						<UiComponents::CommonModule::BasicAndAdvancedFilterCombo
+							@formType					= "commonList"
+							@moduleConfig			= {{this.moduleConfig}}
+							@callback					= {{this.applyQueries}}
+							@modelParams			= {{this.modelSchema}}
+							@modelView				= {{this.selectedView}}
+							@isDataLoading		= {{this.isLoadingData}}
+							@listPageFeatures	= {{this.workCalendarService.changeListPageFeatures}}
+							@moduleService		= {{this.changesService}}
+							@associationEntitiesFormFields = {{this.associationEntitiesFormFields}}
+							@ignoreLocalStorageData = {{true}}
+							@discardCallback = {{this.discardCallback}}
+							@wormholeWSDropdownTo = "calendar-workspace-dropdown-placeholder"
+							@sidebarFilterTopCalcInfo			= {{this.sidebarFilterTopCalcInfo}}
+						/>
+					{{else}}
+						<UiComponents::Shimmer @type="basic-advanced-filter-combo" @colorType="dark" @customClassNames="basic-adv-shimmer-wrapper"/>
+					{{/if}}
+				</section>
+			</layout.sidebar>
+		{{/if}}
+	{{/unless}}
+</AppLayout::PageWrapper>

@@ -1,0 +1,142 @@
+<% content_for :helpcard do %>
+<%= render partial: 'helpnote_agent_rebranding' %>
+<% end %>
+<% content_for :header_title do-%>
+    <% if classic_ui_enabled? == false && Account.current.try_portal_designer_erm? %>
+        <%= generate_breadcrumbs(params, nil, :page_title => I18n.t('account.portal_rebrand.title'), :show_button => false, :no_sticky_header => true, :back_text => t("admin.helpdesk_rebranding.helpdesk_settings.title"), :back_url => edit_account_path, :parent_breadcrumbs => [
+                    { text: t("admin.home.index.rebranding"), url: '/admin/helpdesk-rebranding' }
+                ]) %>
+    <% else %>
+        <%= generate_breadcrumbs(params, nil, submit_text: "account.save", redirect_to_admin: true, cancel_text: "account.cancel", force_admin: "Admin", back_url: edit_account_path, back_text: rebranding_page_title, page_title: I18n.t('account.portal_rebrand.title'), show_button: false, no_sticky_header: true) %>
+    <% end %>
+<%- end %>
+
+<% if classic_ui_enabled? == false %>
+  <%= javascript_include_tag('cdn/account_portal_prefernce_utils') %>
+<% else %>
+  <%= javascript_include_tag('cdn/account_portal_prefernce_utils_old') %>
+<% end %>
+<%= stylesheet_link_tag('cdn/colpick') %>
+<%= stylesheet_link_tag_with_rtl('cdn/ui_theme_selection') %>
+<%= javascript_tag do %>
+    window.classic_retirement_date = '<%= dew_force_rollout_date %>';
+    jQuery(document).ready(function(){
+        if (colorPickerUtils) {
+          colorPickerUtils.changeColorLoggedInPortal = true;
+        }
+    });
+  <% end %>
+
+<div id="admin-account-rebraning-page" class="rebrand-page portal-rebranding-page">
+  <%= form_for @account, url: { action: "update_portal_preference" },
+                        html: { multipart: true , method: :patch, "data-rebrand-form" => true,
+                                   id: "edit_form", class: "form-horizontal portal-rebrand-form", rel: "validate"  } do |f| %>
+
+
+
+  <div class="top-actions">
+    <div class="title-section">
+      <h3 class="title"><%= I18n.t('account.portal_rebrand.title') %></h3>
+      <div class="subtitle"><%= sanitize(I18n.t('account.portal_rebrand.subtitle')) %></div>
+    </div>
+    <div class="buttons_container">
+
+      <%= link_to( t('admin.products.portal.restore_title'), restore_default_account_path, id: "reset-settings", method: 'delete', class: 'reset-rebrand delete-dialog',
+      "freshdialog-confirm": t("admin.products.portal.restore_default_with_theme"),
+      "data-title": t("admin.products.portal.reset_settings"),
+      "data-submit_label": t("reset"),
+      "data-targetid": "reset-settings-confirm") %>
+      <input type="hidden" name="redirect_option" id="redirect_option" value="portal_preference" />
+      <input type="hidden" name="favicon_option" id="favicon_option" value="" />
+      <a class="btn" href="/account/edit"><%= I18n.t('cancel') %></a>
+      
+      <%# Hidden submit button %>
+      <input type="submit" name="commit" value="<%= I18n.t('save') %>" id="account_submit"
+        class="btn btn-primary has_attachment_form hide">
+      
+      <%# Link button with dynamic modal behavior %>
+      <a href="javascript:void(0);" id="save-link-button" class="btn btn-primary">
+        <%= I18n.t('save') %>
+      </a>
+      
+    </div>
+  </div>
+
+  <div class="rebrand-container control-group">
+    <div class="row-fluid">
+      <%= f.fields_for :main_portal do |portal| %>
+        <div class="fields">
+          <div class="col-msg"> <%= I18n.t("logo") %></div>
+          <div>
+            <div class="span8 logo-container">
+              <%= render partial: "/shared/logo_image_new", locals: { item: @account.main_portal_from_cache, field_name: "account[main_portal_attributes]" } %>
+            </div>
+          </div>
+
+          <div class="span12 pull-right linkback-container">
+            <div class="link-bank"><%= I18n.t("linkback_overlabel") %></div>
+            <label class="overlabel" for="link_back_text">
+              http://<%= @account.main_portal_from_cache.portal_url.presence || @account.full_domain %>
+            </label>
+            <input name="account[main_portal_attributes][preferences][logo_link]" id="link_back_text"
+              value="<%=portal_pref(@account.main_portal_from_cache, :logo_link) %>" class="text url auto" size="50" />
+            <div class="help-block"> <%= msp_content_change("linkback_info") %> </div>
+          </div>
+          <%= portal.fields_for :preferences do |p| %>
+            <%# Option 1: DEW color and theme palette only %>
+            <%# Only this block will stay after classic ui retirement %>
+            <% if dew_theme_rolled_out? %>
+              <div class="span12 color-container ui-theme-selection-area">
+                <h4 class="theme-header"><%= I18n.t('account.portal_rebrand.theme_header') %></h4>
+                <div class="ui-theme-selection-desc">
+                  <%= I18n.t('account.portal_rebrand.theme_description') %>
+                </div>
+                <div class="ui-theme-option-wrapper new-user">
+                  <%= render 'dew_color_picker', hide_themes: @account.subscription_from_cache.trial? || @account.features_included?(:multiple_portals) %>
+                </div>
+              </div>
+            <%# Option 2: Toggle between Classic and DEW modes %>
+            <%# TODO [CLEANUP_CLASSIC_UI]: Remove this block when classic UI is sunset %>
+            <% elsif current_account.emb_modern_ui_switcher? %>
+              <%= render 'classic_dew_toggle', hide_themes: @account.subscription_from_cache.trial? || @account.features_included?(:multiple_portals) %>
+            <%# Option 3: Old Classic Section %>
+            <%# TODO [CLEANUP_CLASSIC_UI]: Remove this block when classic UI is sunset %>
+            <% else %>
+              <%= render 'old_classic_section' %>
+            <% end %>
+          <% end %>
+        </div>
+      <% end %>
+
+      <%# Holiday Theme Section for Old Classic Mode %>
+      <%# TODO [CLEANUP_CLASSIC_UI]: Remove this block when classic UI is sunset %>
+      <% if !current_account.emb_modern_ui_switcher? && !dew_theme_rolled_out? %>
+        <% unless @account.subscription_from_cache.trial? || @account.features_included?(:multiple_portals) %>
+          <div class="theme-area">
+            <h4> <%= I18n.t("js_translations.themes.title") %> </h4>
+            <div class="area-desc"> <%= I18n.t("js_translations.themes.desc").html_safe %> </div>
+            <input type="text" name="account[main_portal_attributes][preferences][theme_id]" id="themeIdClassic"
+              value="<%= portal_pref(@account.main_portal_from_cache, :theme_id) %>"
+              class="hide" maxlength="7" data-hex="true" data-loadedScript="true" />
+            <ul class="themes-list">
+              <% AccountConstants::SUPPORTED_HOLIDAY_THEMES.each do |theme| %>
+                <li class="theme-container">
+                  <input type="checkbox" id="<%= theme[:id] %>"/>
+                  <%= image_tag theme[:img], alt: I18n.t("js_translations.themes.#{theme[:display_name]}")%>
+                  <div class="theme-details">
+                    <div class="theme-title"> <%= I18n.t("js_translations.themes.#{theme[:display_name]}") %> </div>
+                    <div class="theme-desc"> <%= I18n.t("js_translations.themes.#{theme[:desc]}") %> </div>
+                    <a class="preview btn-link" data-theme-id="<%= theme[:id] %>"> <i class="ficon-enable-new"></i> <span> <%= I18n.t("js_translations.themes.preview") %> </span> </a>
+                  </div>
+                </li>
+              <% end %>
+            </ul>
+          </div>
+        <% end %>
+      <% end %>
+
+    </div>
+  <% end %>
+</div>
+
+<%= javascript_include_tag 'cdn/dew_color_customization' %>

@@ -1,0 +1,1 @@
+//=require integrations/workflow_max.js

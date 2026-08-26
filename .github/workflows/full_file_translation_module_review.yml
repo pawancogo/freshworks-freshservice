@@ -1,0 +1,112 @@
+#### Scenarios:
+# 1. Files Changed - en.yml, en.json, hu.yml, hu.json
+#       Results - Reviewers are requested.
+# 2. Files Changed - en.json, hu.yml, hu.json
+#       Results - Reviewers are requested.
+# 3. Files Changed - en.json, hu.yml, hu.json, ko.yml
+#       Results - Reviewers are not requested. If already requested due to previous commits, they will remain requested. But their approval won't be mandatory for the CI to pass.
+# 4. Files changed - hu.yml, hu.json
+#       Results - Reviewers are requested.
+# 5. Files Changed - hu.yml, hu.json, model.rb
+#       Results - Reviewers are requested.
+# 6. Files Changed - en.yml, en.json
+#       Results - Reviewers are not requested. If already requested due to previous commits, they will remain requested. But their approval won't be mandatory for the CI to pass.
+#  7. Files Changed - en.yml, en.json, hu.yml, hu.json, ko.yml, es-LA.json
+#       Results - Reviewers are not requested. If already requested due to previous commits, they will remain requested. But their approval won't be mandatory for the CI to pass.
+#  8. Files Changed - en.yml, en.json, alpha.json, alpha.yml
+#       Results - Reviewers are not requested. If already requested due to previous commits, they will remain requested. But their approval won't be mandatory for the CI to pass.
+name: Full-File-Translation
+on:
+  pull_request:
+    paths:
+      - config/locales/**
+      - frontend/translations/**
+      - '!frontend/translations/alpha.json'
+      - '!config/locales/alpha.yml'
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  OWNER: ${{ github.repository_owner }}
+  REPO: ${{ github.event.repository.name }}
+  PR_NO: ${{ github.event.pull_request.number }}
+  TRANSLATION_REVIEWERS: '["schandramouli_fwinc", "cmouli_fwinc"]'
+  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+  LATEST_COMMIT: ${{ github.event.pull_request.head.sha }}
+
+concurrency:
+  group: Full-File-Translation-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  Request-Review:
+    runs-on: [fs-shared]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 200
+
+      - name: Check for exactly one non-english translation file changes.
+        id: check_criteria
+        uses: ./.github/actions/full-file-translations-check
+        with:
+          base_branch: ${{ github.event.pull_request.head.ref }}
+          target_branch: ${{ github.event.pull_request.base.ref }}
+          latest_commit: ${{ github.event.pull_request.head.sha }}
+          locale_folder: config/locales/**
+          translation_folder: frontend/translations/**
+          excluded_translation_file: frontend/translations/alpha.json
+          excluded_locale_file: config/locales/alpha.yml
+          
+      # Check whether PR Author is also a lead reviewer, if event is pull_request
+      - name: Check whether PR Author is also a lead reviewer
+        if: ${{ steps.check_criteria.outputs.translation_condition_met  == 'true' }}
+        id: reviewers_to_request
+        uses: actions/github-script@v7
+        with:
+          script: |
+              const leadReviewers = ${{ env.TRANSLATION_REVIEWERS }};
+              const isLeadReviewer = leadReviewers.includes("${{ env.PR_AUTHOR }}");
+              console.log(isLeadReviewer);
+              let reviewersList = leadReviewers;
+              if (isLeadReviewer) {
+                reviewersList = leadReviewers.filter(reviewer => reviewer !== '${{ env.PR_AUTHOR }}');
+              }
+              return JSON.stringify(reviewersList);
+
+      # Request Translation Reviewers  if event is pull_request
+      - name: Request Translation Reviewers
+        if: ${{ steps.check_criteria.outputs.translation_condition_met == 'true' }}
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/request_reviewers@main
+        with:
+          github_token: ${{ env.GITHUB_TOKEN }} 
+          reviewers:  ${{ steps.reviewers_to_request.outputs.result }}
+          github_owner: ${{ env.OWNER }} 
+          github_repo:  ${{ env.REPO }}
+          pr_no:        ${{ env.PR_NO }}
+          
+      # Get the list of approvers
+      - name: Get Approvers List
+        if: ${{ steps.check_criteria.outputs.translation_condition_met == 'true' }}
+        id: approvers_list
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/get_approvers@main
+        with:
+          github_token: ${{ env.GITHUB_TOKEN }} 
+          github_owner: ${{ env.OWNER }} 
+          github_repo:  ${{ env.REPO }}
+          pr_no:        ${{ env.PR_NO }}
+        
+      # Verify Required reviewers have approved
+      - name: Verify Required reviewers have approved.
+        if: ${{ steps.check_criteria.outputs.translation_condition_met == 'true' }}
+        id: approval_status
+        uses: ./.github/actions/approval-validation
+        with:
+          module: "Full_File_Translations"
+          latest_commit: ${{ env.LATEST_COMMIT }}
+          run_id: ${{ github.run_id }}
+          owner: ${{ env.OWNER }}
+          repo: ${{ env.REPO }}
+          github_token: ${{ env.GITHUB_TOKEN }}
+          required_reviewers: ${{ toJson(env.TRANSLATION_REVIEWERS) }}
+          current_approvers: ${{ steps.approvers_list.outputs.current_approvers }}

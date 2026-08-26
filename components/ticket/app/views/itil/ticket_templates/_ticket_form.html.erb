@@ -1,0 +1,98 @@
+<% ticket_fields = @item.workspace.active_ticket_fields_from_cache %>
+<% ticket_fields.each do |field|
+    next if (field.section_field? || ["email"].include?(field.field_name) || 
+      (field.source_field? && !field.visible_to_agents?))
+    @ticket ||= current_account.tickets.new(workspace_id: @item.workspace_id)
+    if is_edit
+      field_value = Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type) ? nested_ticket_field_value(@tkt_template, field) : @tkt_template.field_value(field.field_name)
+      field_value = Time.zone.parse(field_value) if field.dom_type.eql?("date") && field_value.present?
+    elsif field.is_default_field?
+      field_value = @ticket[field.field_name]
+    end
+    field_label = ticket_field_label(field).html_safe
+  %>
+  <% field.field_options.stringify_keys! if field.field_options %>
+  <% scoped_to_ws = WorkspaceStrategies::Helpers::LookupField.fetch(:scoped_to_workspace?) %>
+  <% tkt_template_ws_id = @tkt_template.try(:workspace_id) %>
+  <% if field.field_type.eql?("custom_content") && field.field_options["visible_to_agents"] || (!(field.field_type.eql?("custom_content")) && !WorkspaceStrategies::Helpers::TicketField.fetch(:ticket_template_field_visibility, field)) %>
+  <%= construct_ticket_element f, :template_data,
+                                  field,
+                                  field_label,
+                                  field.dom_type,
+                                  field.required,
+                                  field_value,
+                                  "",
+                                  false,
+                                  is_edit,
+                                  nil,
+                                  scoped_to_ws,
+                                  tkt_template_ws_id
+                                    %>
+  <% end %>
+
+  <% if field.has_section?
+    section_container = construct_section_fields(f, field, is_edit, @tkt_template, false, :template_data, true, scoped_to_ws, tkt_template_ws_id) %>
+    <%=content_tag(:li, section_container.html_safe)%>
+  <% end %>
+<% end %>
+<li class = "text default_tags field">
+    <%= fields_for :template_data  do |ticket| %>
+      <%= ticket.label(:tags, t('ticket_fields.fields.tags')) %>
+      <%= ticket.text_field :tags , :value => @tkt_template.template_data[:tags], :class => "select2 input-xxlarge"%>
+      <%= render :partial => "/helpdesk/tickets/tag_scripts", :locals => {:tag_item => @tkt_template.template_data[:tags] , :templates => true, item: @tkt_template} unless params['format'].eql?('widget') %>
+    <%end%>
+</li>
+<%unless @ticket.loaner_service_request?%>
+  <%= ci_fields(ticket_form) %>
+<%end%>
+
+<% content_for :onload_script do -%>
+jQuery(document).ready(function(){
+  var MAX_TAG_LENGTH_MSG = "<%= I18n.t('helpdesk.tickets.show.max_tag_length_msg') %>";
+  invokeRedactor('template_data_ticket_body_attributes_description_html', 'template');
+  jQuery('input.requester').focus();
+  jQuery('#template_data_group_id').on("change", function(e){
+    var g_spinner = '<div id="g_spinner" class="loading-small loading-right"></div>';
+    var prev_val = jQuery("#template_data_responder_id").val();
+    var url = prev_val == "" ? '/helpdesk/commons/group_agents/'+this.value : '/helpdesk/commons/group_agents/'+this.value+"?agent="+prev_val;
+
+    jQuery('#ticket_template .default_agent').append(g_spinner);
+      jQuery('#template_data_responder_id').html("<option value=''>...</option>");
+      jQuery.ajax({
+        type:        'GET',
+        url:         url,
+        data:        {workspace_id: '<%= @item.workspace_id %>' },
+        contentType: 'application/text',
+        success:     function(data){
+                        jQuery("#template_data_responder_id").html(data).trigger('change');
+                        jQuery('#ticket_template .default_agent').find('#g_spinner').remove();
+                     }
+      });
+  });
+
+  //Commenting as in Ticket templates ,ticket_type is hidden
+  //jQuery("#template_data_ticket_type")
+  //  .on("change", function(e){
+  //    var id = jQuery("option:selected", this).data("id");
+  //    jQuery('ul.ticket_section').remove();
+  //    var element = jQuery('#picklist_section_'+id).parent();
+  //    if(element.length != 0) {
+  //      element.append(jQuery('#picklist_section_'+id).val()
+  //              .replace(new RegExp('&lt', 'g'), '<')
+  //             .replace(new RegExp('&gt', 'g'), '>'));
+  //    }
+  //}).trigger("change");
+
+  jQuery('.invalid_attachment a').livequery(function(ev){
+    jQuery(this).text(jQuery(this).text().substring(0,19)+"...");
+  });
+    
+  //Disable button on submit
+  jQuery("#ticket_template").on('submit', function(){
+    if(jQuery(this).valid()){
+     jQuery(this).find(".btn").attr("disabled", true);
+    }
+  });
+})
+<%- end %>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>

@@ -1,0 +1,192 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, ready_for_review, unlocked, synchronize]
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  FR_TOKEN: ${{ secrets.FR_SECRET }}
+  TITLE: ${{ github.event.pull_request.title }}
+  TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+  BASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+  OWNER: ${{ github.repository_owner }}
+  REPO: ${{ github.event.repository.name }}
+  PR_NO: ${{ github.event.pull_request.number }}
+  PR_URL: ${{ github.event.pull_request.html_url }}
+  LATEST_COMMIT: ${{ github.event.pull_request.head.sha }}
+
+concurrency:
+  group: common-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  Basic-Checks:
+    runs-on: [fs-shared]
+    steps:
+      - name: Checkout repository code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Extract Repository Name
+        run: |
+          REPO_NAME=$(basename "${{ env.REPO }}")
+          echo "Extracted REPO_NAME=$REPO_NAME"
+          echo "REPO_NAME=$REPO_NAME" >> $GITHUB_ENV
+
+      - name: Validate Base Branch
+        id: validate_base_branch
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/validations/pr_validation/base_branch_validation@main
+        with:
+          target_branch: ${{ env.TARGET_BRANCH }}
+          expected_target_branch: prestaging
+
+      - name: Close PR If Base Branch Incorrect
+        if: always()
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/validations/pr_validation/incorrect_base_branch_validation@main
+        with:
+          base_branch: ${{ env.BASE_BRANCH }}
+          pr_no: ${{ env.PR_NO }}
+          repo: ${{ env.REPO }}
+          org: ${{ env.OWNER }}
+          github_token: ${{ env.GITHUB_TOKEN }}
+
+      - name: Check Squad Branch Naming Convention
+        if: always() && !startsWith(env.BASE_BRANCH, 'copilot/')
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/validations/pr_validation/squad_branch_validation@main
+        with:
+          base_branch: ${{ env.BASE_BRANCH }}
+          pr_no: ${{ env.PR_NO }}
+          repo: ${{ env.REPO }}
+          org: ${{ env.OWNER }}
+          github_token: ${{ env.GITHUB_TOKEN }}
+
+      - name: Run Merge Conflict Check
+        if: always()
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/validations/pr_validation/conflict_check@main
+
+      - name: Validate FR Ticket ID in PR Title
+        if: always()
+        id: fr_ticket_check
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/validations/pr_validation/check_fr_ticket@main
+        with:
+          pr_title: ${{ env.TITLE }}
+
+      - name: Verify FR Ticket Validity
+        if: always() && steps.fr_ticket_check.outputs.fr_ticket_ids != ''
+        id: fr_validation
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/validations/fr_validation/valid_fr_ticket@main
+        with:
+          fr_ticket_ids: ${{ steps.fr_ticket_check.outputs.fr_ticket_ids }}
+          fr_secret: ${{ env.FR_TOKEN }}
+
+      - name: Get FR Ticket ID
+        if: always() && steps.fr_validation.outputs.valid_tickets != ''
+        id: get_ticket_id
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/fr_actions/get_ticket_id@main
+        with:
+          fr_ticket_keys: ${{ steps.fr_validation.outputs.valid_tickets }}
+          fr_secret: ${{ env.FR_TOKEN }}
+
+      - name: Fetch FR Ticket Comments
+        if: always() && steps.fr_validation.outputs.valid_tickets != ''
+        id: get_ticket_comments
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/fr_actions/fetch_comment@main
+        with:
+          fr_ticket_ids: ${{ steps.get_ticket_id.outputs.ids }}
+          fr_secret: ${{ env.FR_TOKEN }}
+          search_item: "<pre>${{ env.REPO_NAME }}"
+
+      - name: Get Ticket IDs & Comments
+        if: always() && steps.fr_validation.outputs.valid_tickets != ''
+        id: fetch_tickets
+        run: |
+          TICKET_IDS="${{ steps.get_ticket_id.outputs.ids }}"
+          COMMENT_MAP_JSON='${{ steps.get_ticket_comments.outputs.comment_map }}'
+          
+          COMMENT_MAP=$(echo "$COMMENT_MAP_JSON" | jq -c '.' || echo '{}')
+          IFS=',' read -ra ID_ARRAY <<< "$TICKET_IDS"
+          
+          ADD_NEW_TICKETS=()
+          JSON_ARRAY='[]'
+          
+          for TICKET_ID in "${ID_ARRAY[@]}"; do
+            COMMENT_ENTRY=$(echo "$COMMENT_MAP" | jq -c --arg id "$TICKET_ID" '.[$id] // empty')
+            COMMENT_ID=$(echo "$COMMENT_ENTRY" | jq -r '.id // 0')
+            COMMENT_DATA=$(echo "$COMMENT_ENTRY" | jq -r '.comment // "empty"')
+            ID_NO="${TICKET_ID##*:}"
+          
+            if [[ "$COMMENT_ID" == "0" && "$COMMENT_DATA" == "empty" ]]; then
+              ADD_NEW_TICKETS+=("$ID_NO")
+            else
+              JSON_OBJECT=$(jq -n --arg ticket_id "$ID_NO" \
+                --arg comment_id "$COMMENT_ID" \
+                --arg comment_text "$COMMENT_DATA" \
+               '{ ticket_id: $ticket_id, comment_id: $comment_id, comment_text: $comment_text }')
+                JSON_ARRAY=$(echo "$JSON_ARRAY" | jq ". + [$JSON_OBJECT]")
+            fi
+          done
+          
+          ADD_NEW_STRING=$(IFS=','; echo "${ADD_NEW_TICKETS[*]}")  
+          echo "add_new_tickets=$ADD_NEW_STRING" >> $GITHUB_ENV
+          echo "update_ticket_json=$(echo "$JSON_ARRAY" | jq -c .)" >> $GITHUB_ENV
+
+      - name: Add New Comment
+        if: always() && env.add_new_tickets != ''
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/fr_actions/add_comment@main
+        with:
+          fr_ticket_id: ${{ env.add_new_tickets }}
+          fr_secret: ${{ env.FR_TOKEN }}
+          repo: ${{ env.REPO_NAME }}
+          url: ${{ env.PR_URL }}
+
+      - name: Update Existing Comment
+        if: always() &&  env.update_ticket_json != '[]' && steps.fr_validation.outputs.valid_tickets != ''
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/fr_actions/update_comment@main
+        with:
+          ticket_comment_data: '${{ env.update_ticket_json }}'
+          fr_secret: '${{ env.FR_TOKEN }}'
+          repo: '${{ env.REPO_NAME }}'
+          url: '${{ env.PR_URL }}'
+
+      - name: Checking removed FR Tickets
+        if: always()
+        id: removed_tickets
+        run: |
+          CURRENT_TICKETS="${{ steps.fr_validation.outputs.valid_tickets }}"
+          PREVIOUS_TITLE="${{ github.event.changes.title.from || '' }}"
+          if [[ -z "$CURRENT_TICKETS" || "$CURRENT_TICKETS" == "null" ]]; then CURRENT_TICKETS=""; fi
+          if [[ -z "$PREVIOUS_TITLE" ]]; then exit 0; fi
+          TITLE_REGEX="FS-[0-9]+"
+          PREVIOUS_TICKETS=$(echo "$PREVIOUS_TITLE" | grep -oE "$TITLE_REGEX" | tr '\n' ',' | sed 's/,$//')
+          if [[ -z "$PREVIOUS_TICKETS" ]]; then REMOVED_TICKETS=""; else
+            REMOVED_TICKETS=$(echo "$PREVIOUS_TICKETS" | tr ',' '\n' | grep -Fxv -f <(echo "$CURRENT_TICKETS" | tr ',' '\n') | tr '\n' ',')
+            REMOVED_TICKETS=$(echo "$REMOVED_TICKETS" | sed 's/,$//')
+          fi
+          echo "REMOVED_TICKETS=$REMOVED_TICKETS" >> $GITHUB_ENV
+
+      - name: Fetch Removed Ticket ID
+        id: get_removed_ticket_id
+        if: always() &&  env.REMOVED_TICKETS != ''
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/fr_actions/get_ticket_id@main
+        with:
+          fr_ticket_keys: ${{ env.REMOVED_TICKETS }}
+          fr_secret: ${{ env.FR_TOKEN }}
+
+      - name: Fetch Removed Ticket Comments
+        id: get_removed_ticket_comments
+        if: always() &&  env.REMOVED_TICKETS != ''
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/fr_actions/fetch_comment@main
+        with:
+          fr_ticket_ids: ${{ steps.get_removed_ticket_id.outputs.ids }}
+          fr_secret: ${{ env.FR_TOKEN }}
+          search_item: "<pre>${{ env.REPO_NAME }}"
+
+      - name: Remove PR Link from FR Tickets
+        if: always() &&  env.REMOVED_TICKETS != ''
+        uses: freshdesk/fs_git_workflows_helper/.github/actions/fr_actions/remove_pr_link@main
+        with:
+          ticket_comment_data: ${{ steps.get_removed_ticket_comments.outputs.comment_map }}
+          fr_secret: ${{ env.FR_TOKEN }}
+          url: ${{ env.PR_URL }}

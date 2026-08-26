@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<%
+  @content_for_sidebar = content_for?(:sidebar)
+  @content_for_helpcard = content_for?(:helpcard)
+  #account_receivables - sandclock_modal show condition
+  if current_account.subscription.restricted?
+    is_agent = current_user && current_user.agent? && !current_user.privilege?(:manage_account)#strictly for agents
+    @can_show_account_restricted_modal = 'true' if is_agent
+  end
+  ui_mode = classic_ui_enabled? ? 'classic-ui' : 'modern-ui'
+  ui_color_mode = apply_accessible_contrast? ? '' : 'override-accessible-color'
+  mfe_vue_body_class = itam_powered_from_d42? ? ' d42-mfe-vars' : ''
+%>
+  <%= open_html_tag(true) %>
+
+  <%= render :partial => "layouts/shared/head" %>
+
+	<body class="<%= ui_mode %> <%= ui_color_mode %> <%= mfe_vue_body_class %> <% unless(@content_for_sidebar || @content_for_helpcard) %>single<% end %> <%= yield :layoutType %>" <%=yield :bodyDataOptions%> >
+		<div role="main" id="wrap" class="<%= 'account_restricted' if @can_show_account_restricted_modal %> <%= 'personalised-onboarding-enabled' if personalized_onboarding_enabled? || (current_account.msp? && admin_trial_user?) %> <%= 'dew-migration-banner-enabled' if dew_migration_banner_enabled? && (current_user&.agent? && !dew_migration_info_dismissed?) %>">
+      <%# Holiday theme feature will not be available for trial accounts %>
+      <%
+        show_banner = !current_account.subscription_from_cache.trial? && 
+                      current_account_theme_id && 
+                      !current_user&.agent&.holiday_theme_toggled?
+        
+        # If emb_modern_ui_switcher is OFF, always show banner (ignore classic_ui_enabled check)
+        # If emb_modern_ui_switcher is ON, only show banner in Dew mode
+        show_banner = show_banner && (!current_account.emb_modern_ui_switcher? || !classic_ui_enabled?)
+      %>
+      <% if show_banner %>
+        <%= render :partial => "layouts/holiday_theme" %>
+      <% end %>
+			<%= render(:partial => '/layouts/shared/header') %>
+
+      <%# This element must be on top of ember/react/vue content so it can be positioned properly %>
+      <div class="fs-react-view" id='copilot-sidebar-container'></div>
+      <%= render :partial => 'layouts/shared/copilot_sidebar_wrap_listener' %>
+
+       <%#
+        The "ember-body-content" will only render the Ember content.
+        Never change this element down to the '#body-container'.!!!!
+        Some time '#ember-body-content' is getting removed, if we have any closing tag issues in the '#body-content'
+      %>
+      <%= sandbox_prod_header_message if current_account.ws_sandbox? || (current_account.instance_management_enabled? && current_account.cloned_account?) %>
+      <div class="content hide" id="ember-body-content"></div>
+
+      <%#
+        The "react-body-content" will only render the React content.
+        Never change this element down to the '#body-container'.!!!!
+      %>
+      <div class="content hide" id="react-body-content"></div>
+
+      <%#
+        The "vue-body-content" will only render the Vue content.
+        Never change this element down to the '#body-container'.!!!!
+      %>
+      <div class="content hide" id="vue-body-content"></div>
+
+  		<div class="content" id="body-container">
+  		  <%= render template: 'layouts/maincontent' %>
+  		</div>
+
+      <% if modern_page? %>
+        <script>
+          window.appLoadedInModernPage = true;
+          <% if ember_page? %>
+            console.log('ℹ️ In to EMBER full page load flow --->');
+          <% elsif react_page? %>
+            console.log('ℹ️ In to REACT full page load flow --->');
+          <% elsif vue_page? %>
+            console.log('ℹ️ In to VUE full page load flow --->');
+          <% end %>
+        </script>
+
+        <%# Landing in Modern (Ember/React/Vue) page ? defer legacy assets %>
+        <%= render :partial => "layouts/shared/legacy_assets_defer_handler" %>
+      <% else %>
+        <script>console.log('ℹ️ In to LEGACY full page load flow --->');</script>
+
+        <%# Landing in Legacy page ? load all legacy assets %>
+        <%= render :partial => "layouts/shared/legacy_assets_scripts", :locals => { :delayed_load => false } %>
+      <% end %>
+
+  		<%= render :partial => "layouts/shared/footer" %>
+      <%= render :partial => "layouts/shared/scripts", :locals => { :is_legacy_app => true } %>
+    </div>
+  </body>
+</html>

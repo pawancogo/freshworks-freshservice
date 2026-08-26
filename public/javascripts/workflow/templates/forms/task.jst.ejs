@@ -1,0 +1,123 @@
+<%
+  if(data == undefined){
+    var data = {};
+    var edit = false;
+  }else{
+    var edit = true;
+  }
+  var fields = obj.fields;
+  if(edit){
+    var editDataFunc = function(id, data){
+      var task = jQuery('.workflow-task[data-id="'+id+'"]');
+      if (!window.isSingleWorkspace){
+        var workspaceId = (typeof data.workspace_id === 'undefined') ? workflowModal.workspace_data.current : data.workspace_id;
+        task.find('select[name="workspace_id"]').select2('val', workspaceId || '').trigger('change', function (){
+          task.find('select[name="group_belongs"]').select2('val', data.group_belongs || '');
+        }); 
+      } else {
+        task.find('select[name="workspace_id"]').select2('val', data.workspace_id || '').trigger('change');
+        task.find('select[name="group_belongs"]').select2('val', data.group_belongs || '');  
+      }
+      task.find('select[name="due_in"]').select2('val', data.due_in || '');   
+      task.find('select[name="notify_before"]').select2('val', data.notify_before || '');
+      task.find('select[name="assign_to"]').select2('val', data.assign_to || '');
+      jQuery.each(fields, function(index, field) {
+        if (field.field_type == 'custom_dropdown' && !field.default) {
+          task.find('select[name="'+ field.name +'"]').select2('val', data['custom_field'] ? data['custom_field'][field.name] : '');
+        } 
+      });
+    }
+
+    setTimeout(editDataFunc.bind(this, obj._formid, data), 100);
+  }else{
+    setTimeout(function(){
+      jQuery('.workflow-task[data-id="'+id+'"] select[name="group_belongs"]').trigger('change');
+      jQuery('.workflow-task[data-id="'+id+'"] select[name="workspace_id"]').trigger('change');
+    }, 100);
+  }
+%>
+
+<div class="row-fluid workflow filter-form workflow-task" data-id="<%= id %>" data-edit="<%= edit %>">
+  <% fields.forEach(function (field) { %>
+    <% field_value = field.default ? (data[field.name] ? data[field.name] : '') : (data['custom_field'] && data['custom_field'][field.name] ? data['custom_field'][field.name] : '') %>
+    <div class='span12 <%= (field.name == "title" || field.name == "note") ? "redactor-area" : "" %>'>
+      <% if(field.name === 'due_in' && olaPolicyEnabled) { %>
+        <%
+          var className ='disable-due-date', showInfo = I18n.t("js_translations.ola_policy.warn_msg");
+        %>
+        <div class="align-duedate-label">
+          <label><%=  field.label %>
+            <% if(field.required) { %>
+              <span class="required_star">*</span>
+            <% } %>
+          </label>
+          <i class="ficon-info-small tooltip align-tooltip" title="<%= showInfo %>"></i>
+        </div>
+      <% } else if(field.field_type != 'custom_checkbox') { %>     
+        <label><%=  field.label %>
+          <% if(field.required) { %>
+            <span class="required_star">*</span>
+          <% } %>
+        </label>
+      <% } %>
+      <% let required = field.required ? "required" : "" %>
+      <% if(field.name == 'title') { %>
+          <a class="l_placeholder"><%= translate('insert_placeholder') %></a>
+          <input type="text" class="required insert-placeholder-target" placeholder="<%= field.placeholder %>" name="title" value='<%- WF_UTILS.normalizeValueForTemplates(data[data.identity]) %>' autocomplete="off">
+        <% } else if(field.name == 'workspace_id') { %> 
+            <% if(context.module != 'task') { %>
+              <%= FactoryUI.dropdownWithImg(context.addToObj(field.choices), field.name, required + " dropdown", '').prop('outerHTML') %>
+            <% } else { %>
+                <%= FactoryUI.dropdown(context.addToObj(field.choices), field.name, required + " dropdown", '').prop('outerHTML') %>
+            <% } %>
+        <% } else if(field.name == 'note') { %>
+          <textarea name="note" placeholder="<%= field.placeholder %>" class="<%= required %> insert-placeholder-target add-task-wf ca_content_body"><%- WF_UTILS.normalizeValueForTemplates(DOMPurify.sanitize(data.note), true) %></textarea>
+        <% } else if(field.name == 'due_in') { %> 
+          <%= FactoryUI.dropdown(context.addToObj(field.choices), field.name, required+ " dropdown " + className, '').prop('outerHTML') %>
+        <% } else if(field.field_type == 'custom_dropdown') { %> 
+          <% var customCls = (field.name == 'group_belongs' || field.name == 'assign_to') ? 'show-search' : ''; %>
+          <%= FactoryUI.dropdown(context.addToObj(field.choices), field.name, required+ " dropdown " + customCls, '').prop('outerHTML') %>
+        <% } else if(field.field_type == 'custom_paragraph') { %>
+          <%= FactoryUI.paragraph(field.placeholder, field.name, field_value, required+' paragraph', '').prop('outerHTML') %>
+        <% } else if(field.field_type == 'custom_text') { %>      
+          <%= FactoryUI.text(field.placeholder, field.name, field_value, required + " text").prop('outerHTML') %>
+        <% } else if(field.field_type == 'custom_url') { %>      
+          <%= FactoryUI.url(field.placeholder, field.name, field_value, required + " url").prop('outerHTML') %>
+        <% } else if(field.field_type == 'custom_number') { %>
+          <%= FactoryUI.numberWithoutDecimal(field.placeholder, field.name, field_value, required+ ' number').prop('outerHTML') %>
+        <% } else if(field.field_type == 'custom_decimal') { %>
+          <%= FactoryUI.number(field.placeholder, field.name, field_value, required+ ' number').prop('outerHTML') %>
+        <% } else if(field.field_type == 'custom_date' && field.date_only) { %>    
+            <div class="date_time_box ">
+              <input class="datepair date <%= required %>" placeholder="<%= placeholder_format %>" data-date-format="<%= date_format %>"  type="text" name="<%= field.name%>_date" value="<%= field_value[0] %>" >
+              <span class="clear_date_time"><%= I18n.t("js_translations.datepicker.clear") %></span>
+            </div>
+        <% } else if(field.field_type == 'custom_date') { %>
+            <div class="date_time_box ">
+              <input class="datepair date <%= required %>" placeholder="<%= placeholder_format %>" data-date-format="<%= date_format %>"  type="text" name="<%= field.name %>_date" value="<%= field_value && field_value[0] %>">
+              <input class="datepair time_input <%= required %> ui-timepicker-input" placeholder="HH:MM"  type="text" name="<%= field.name %>_date"  aria-required="true" autocomplete="off" value="<%= field_value && field_value[1] %>">
+              <span class="clear_date_time"><%= I18n.t('js_translations.datepicker.clear') %></span>
+            </div>
+        <% } else if(field.field_type == 'custom_checkbox') { %>
+          <% let checked = field_value ? "checked" : "" %>
+          <div class="workflow-task-checkbox">
+            <input type="checkbox" class="task-custom-checkbox <%= required %>" name="<%=field.name%>" value="<%= field_value %>"  <%= checked %>  />
+            <label><%=field.label%>
+              <% if(field.required) { %>
+                  <span class="required_star">*</span>
+              <% } %>
+            </label>
+          </div>
+        <% } %>
+    </div>
+  <% });%>
+
+</div>
+<%
+  setTimeout(function(){
+    jQuery('[data-id="'+id+'"] select.show-search').select2({minimumResultsForSearch: 10});
+    jQuery('[data-id="'+id+'"] select:not(.show-search)').select2({minimumResultsForSearch: -1});
+    invokeRedactor('workflow-task[data-id="'+id+'"] .add-task-wf', "task", "class");
+    ItilUtil.redefineWsSelect2("select.ws-dropdown");
+  });
+%>

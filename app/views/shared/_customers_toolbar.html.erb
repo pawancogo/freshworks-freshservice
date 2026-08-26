@@ -1,0 +1,101 @@
+<%= javascript_tag do %>
+	function delete_customer(bulk_delete_sidebar){
+		var confirm_text
+		var checked_items = jQuery('.customers_selector:checked')
+		confirm_text =  "<%= t('company.info15')%> " + checked_items.size()
+		
+		<% user_title = msp_content_change('itil.requesters.requester_header.requesters')
+		   single_user = user_title.singularize.downcase
+		   multiple_user = user_title.downcase
+		%>
+
+		var requesters_text = (checked_items.size() == 1) ? " <%= single_user %>" : " <%= multiple_user %>"
+		if(jQuery("#contacts-table").get(0) != undefined)
+		{
+			confirm_text = confirm_text + requesters_text + "?"
+		}
+		else
+		{
+			confirm_text = confirm_text + " <%= t('company.title1')%>" + "\n" + 
+				"<%= t('company.info10')%>"
+		}
+		
+		jQuery(bulk_delete_sidebar).data('title',confirm_text); // Title change for initial call.
+
+		jQuery(".modal-title").text(confirm_text); // Title change for successive calls.
+
+		jQuery('document').ready(function() {
+			jQuery("body").on('click',"#requesters_index_sidebar_container-submit",function(){
+      			validate_then_submit('<%= path %>/destroy', 'delete')
+			});
+		});
+
+	}
+
+	validate_then_submit = function(url, method, params){
+		var customer_type = '<%=type.eql?('user') ? t('flash.contacts.info_select') : t('flash.customers.info_select')%>';
+		if (!jQuery('.customers_selector:checked').length)
+		{
+			toastr.success(customer_type);
+		}
+		else
+		{
+			var form = $("contacts-expanded");
+			if(method) form.down('input[name=_method]').value = method;
+			form.action = url;
+			form.submit();
+		}
+	}
+	function bulk_send_activation(){
+		var selected_items = jQuery("#contacts-table .diffColor")
+		var flash_text = "<%= t('users.activations.bulk_send_invite_success')%> "+selected_items.length
+		selected_items.find(".send-activation").trigger('click');
+		flash_text =  flash_text + ( ( selected_items.length ==  1 ) ? " <%= t('users.activations.user')%>" : 
+																		" <%= t('users.activations.users')%>")
+		toastr.success(flash_text);
+		selected_items.find(".customers_selector").prop("checked",false);	
+		selected_items.removeClass("diffColor");
+		jQuery("#customers-toolbar .bulk-action .btn").attr('disabled','disabled');
+	}
+<% end %>
+
+<div id="requesters_index_sidebar_container" class="hide">
+	<div class='deactivate_modal'>
+		<%= content_tag('p',content_tag('strong',msp_content_change("user.requester_deactivation.modal_message_info1").html_safe)) %></br>
+    <ul>
+    	<li><%= msp_content_change("user.requester_deactivation.modal_message_info2").html_safe %></li>
+    	</br>
+    	<li><%= t("user.requester_deactivation.modal_message_info3").html_safe %></li>
+    	</br>
+			  <li><%= msp_content_change("user.requester_deactivation.modal_message_info4").html_safe %></li>
+			</br>
+     </ul>
+    </div>
+</div>
+
+<% @view_toolbar = (params[:state].eql?("unverified") && privilege?(:view_contacts)) || privilege?(:delete_contact) %>
+<% if @view_toolbar %>
+	<div class="customers-toolbar <%= class_name %>" id="customers-toolbar">
+  	<input type="checkbox" id="customers-select-all" />
+  	<div class="bulk-action">
+      <% if privilege?(:view_contacts) and cookies[:contacts_sort].eql?("unverified") %>
+  		  <%= button_to_function(t('contacts.send_activation'), "bulk_send_activation()",  :class => "btn", :disabled => "disabled" ) %>
+      <% elsif cookies[:contacts_sort].eql?("deleted") && privilege?(:delete_contact) %>
+  				<%= button_to_function(t('user.requester_deactivation.activate'), "validate_then_submit(
+  				'#{ path }/restore', 'restore')", :class => "btn", :disabled => "disabled") %>
+  		<% elsif cookies[:contacts_sort].eql?("blocked") %>  	
+        	<%= button_to_function(t('unblock'), "validate_then_submit('#{ path }/unblock', 'unblock')", :class => "btn", :disabled => "disabled") %>
+  		<% elsif privilege?(:delete_contact) %> 
+			<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>			
+  			<a id="requesters_index_sidebar" class="btn" href="#" data-width="600px" data-backdrop="static"  onclick="delete_customer(this)"
+									rel="freshdialog"
+									data-target="#requesters_index_sidebar_container"
+									data-submit-label="<%=t('user.requester_deactivation.modal_confirm')%>" 
+									data-close-label="<%= t('plain_no') %>" data-classes="side-modal"
+									data-title="" >
+									<%= t('user.requester_deactivation.deactivate') %>
+			</a>
+  		<% end %>
+  	</div>
+	</div>
+<% end %>

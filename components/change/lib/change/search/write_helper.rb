@@ -1,0 +1,71 @@
+# frozen_string_literal: true
+module Change
+  module Search
+    module WriteHelper
+      class << self
+        include ::Search::Association::HelperMethods
+
+        def user_write_conditions(id, model_changes)
+          {
+            requester: "itil_changes.requester_id = #{id}",
+            change_user_lookup: user_name_modified?(model_changes) ? fetch_change_lookup_conditions(:user, id) : nil
+          }
+        end
+
+        def location_write_conditions(id)
+          { change_location_lookup: fetch_change_lookup_conditions(:location, id) }
+        end
+
+        def department_write_conditions(id)
+          {
+            department: "itil_changes.department_id = #{id}",
+            change_department_lookup: fetch_change_lookup_conditions(:department, id)
+          }
+        end
+
+        def group_write_conditions(id)
+          { group: "itil_changes.group_id = #{id}" }
+        end
+
+        def asset_write_conditions(id, model_changes)
+          {
+            asset: "(cmdb_requests.item_id = #{id} AND cmdb_requests.item_type = 1)",
+            service: "(cmdb_requests.item_id = #{id} AND cmdb_requests.item_type = 3)",
+            change_asset_lookup: model_changes&.key?(:name) ? fetch_change_lookup_conditions(:asset, id) : nil
+          }
+        end
+
+        def asset_write_joins
+          "INNER JOIN cmdb_requests ON cmdb_requests.account_id = #{Account.current.id} AND cmdb_requests.requestable_id = itil_changes.id AND cmdb_requests.requestable_type = 'Itil::Change'"
+        end
+
+        def workspace_write_conditions(id)
+          { workspace: "itil_changes.workspace_id = #{id}" }
+        end
+
+        def fetch_change_lookup_conditions(lookup_type, id, bo_id = nil)
+          conditions = fetch_change_lookup_fields(lookup_type, bo_id).map do |_k, v|
+            (v.workspace_id == Workspace::GLOBAL_WORKSPACE_DISPLAY_ID) ? "(itil_change_additional_data.#{v.column_name} = #{id})" : "(itil_change_additional_data.#{v.column_name} = #{id} AND itil_changes.workspace_id = #{v.workspace_id})"
+          end
+          conditions.join(' OR ')
+        end
+
+        private
+
+        def fetch_change_lookup_fields(lookup_type, bo_id = nil)
+          return change_bo_lookup_fields(bo_id) if lookup_type.eql?(:business_object) && bo_id.present?
+          datasources = fetch_datasources(lookup_type)
+          Account.current.memoized_change_lookup_fields.select do |_k, v|
+            datasources.include?(v.data_source_label)
+          end
+        end
+
+        def change_bo_lookup_fields(bo_id)
+          Account.current.memoized_change_lookup_fields.select do |_k, v|
+            v.data_source_label.eql?("bo_#{bo_id}")
+          end
+        end
+      end
+    end
+  end
+end

@@ -1,0 +1,147 @@
+<% curr_status = '' %>
+<ul class="history">
+<% if @history.size <= 1 %>
+	<li class="no_data"><%= t("cmdb.contract.no_history") %></li>
+<% else %>
+<% hide_rejected = false %>
+
+<% @history.each do |renewal| %>
+<% hide_rejected = hide_rejected || ((renewal.future? && (renewal.approved? || renewal.cancelled? || renewal.esigned?) ) || renewal.current? )%>
+<% next if hide_rejected && (renewal.rejected? || renewal.decline_esign?) %>
+
+	<li class="event_list ml15">
+		<div class="secondary_txt pull-left"><%= get_history_date(renewal) %></div>
+		<div class="event_details">
+			<span class="list_icon <%= get_history_icon(renewal) %> "></span>
+			<!-- <span class='<%= get_current_icon(renewal) %>'></span> -->
+			<div class="bdr-cls">
+				<div class="mb8">
+					<% if (renewal.active? || renewal.expired? || renewal.cancelled?) && renewal.current? %>
+						<% curr_status = formated_date(renewal.updated_at, {:format => :short_day_separated, :include_year => true}) %>
+					<% end %>
+					<strong class="cntrct_status"><%= get_status_name(renewal) %></strong>
+					<% if renewal.active? && renewal.current? %>
+						<span class="overdue current"> <%= t("cmdb.contract.current")%> </span>
+					<% elsif renewal.expired? && renewal.current? %>
+						<span class="overdue expired"> <%= t("cmdb.contract.expired")%> </span>
+					<% elsif renewal.cancelled? && renewal.current? %>	
+						<span class="overdue terminated" data-cnrt-status = "1"> <%= t("cmdb.contract.cancelled")%> </span>
+					<% end %>
+				</div>	
+				<div class="secondary_txt mb5">
+					<%= formated_date(renewal.start_date, {:format => :short_day_separated, :include_year => true}) %> - <%= formated_date(renewal.end_date, {:format => :short_day_separated, :include_year => true}) %>
+				</div>
+				<div class="clearfix">
+					<div class="uw_cont">
+						<span class="secondary_txt"><%= t("cmdb.contract.cost")%> :</span>
+						<span class="primart_txt"> <%= renewal.cost ? "#{@currency_symbol} " + number_with_precision(renewal.cost, :precision => 2) : "--" %> </span>
+					</div>
+					<div class="uw_cont ml20">
+						<% if @contract.contract_type == Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software] %>
+							<span class="secondary_txt "><%= t("cmdb.contract.license_count")%> : </span>
+							<span class="primart_txt"> <%= renewal.license_count || "--" %></span>
+						<% end %>
+					</div>
+				</div>
+				<div class="clearfix">
+					<div class="uw_cont">
+						<span class="secondary_txt"><%= t("cmdb.contract.created_by")%> :</span> 
+						<%if privilege?(:view_contacts)%>
+							<%= link_to(renewal.requester.name,renewal.requester, :class => "tooltip", :title => renewal.requester.email ) %>
+						<% else %>
+							<span class="tooltip" title="<%= renewal.requester.email %>"><%= renewal.requester.name %></span>
+            			<%end%>
+					</div>
+					<div class="uw_cont ml20">
+						<span class="secondary_txt "><%= t("cmdb.contract.approver")%> :</span>
+						<%if privilege?(:view_contacts) && renewal.approver %>
+							<%= link_to(renewal.approver.name,renewal.approver, :class => "tooltip", :title => renewal.approver.email) %>
+						<% else %>
+							<span class="tooltip" title="<%= renewal.approver.try(:email) %>"><%= renewal.approver.try(:name) || "--" %></span>
+            			<%end%>
+					</div>
+				</div>
+				<div class="clearfix">
+					<% if (renewal.rejected? || renewal.decline_esign?) %>
+						<div class="renew_comment"><span class="secondary_txt"><%= t("cmdb.contract.remark")%>:</span><%= renewal.comments %></div>
+					<% end %>
+				</div>
+				<% new_row = true %>
+				<% count = 0 %>
+				<% if renewal.renewal_type_name != "extension" %>
+					<div class="custom_fields_container">
+						<% ff_data = renewal.flexifield %>
+						<% @template_fields.each_with_index do |f, i| %>
+							<% count+= 1 %>
+							<% if (new_row) ||  f.dom_type == :paragraph %>
+							    <% new_row = false %>
+							    <% if count == 2 %>
+							    	</div>
+							    <% end %>
+							    <div class="clearfix">
+							<% end %>
+							<div class="uw_cont <%= f.dom_type == :paragraph ? 'paragraph_text' : '' %>">
+								<% label, value = show_field( f, ff_data[f.column_name], ff_data.new_record? ) %>
+								<span class="secondary_txt"><%= label %> : </span>
+								<span class="primary_txt <%= f.dom_type == :paragraph ? 'cust_para' : 'ellipsis' %>"><%= value %></span>
+							</div>
+							<% if (count == 2) || f.dom_type == :paragraph %>
+							    </div>
+							    <% new_row = true %>
+							    <% count = 0 %>
+							<% end %>
+						<% end %>
+						<% unless new_row %>
+						  </div>
+						<% end %>
+					</div>
+				<% end %>
+				</div>
+			</div>
+		</div>
+	</li>
+<% end %>
+</ul>
+<% end %>
+<%= javascript_tag do %>
+	var curr_stat_val = '<%= curr_status %>';
+	var terminated_text = '<%= t("cmdb.contract.terminate_on")%>'
+	var curr_stat= jQuery('span.overdue').data('cnrtStatus');
+	if(curr_stat == 1)
+		display_tooltip();
+    function display_tooltip(){
+    	var tip_string = terminated_text + " " + curr_stat_val;
+		jQuery('span.overdue').qtip({
+          prerender: false,
+          position: { 
+            my: 'top left',
+            at: 'bottom  left',
+            viewport: jQuery(window) 
+          }, 
+          style : {
+            classes: 'ui-tooltip-ticket ui-tooltip-rounded contract-tooltip',
+	          tip: {
+	            mimic: 'center'
+	          }
+	      },             
+	      content: {
+	        text: tip_string,
+	      },
+	      show: {
+	        solo: true,
+	        delay: 500,
+	        effect: function(offset) {
+	          jQuery(this).show("fade", 200); // "this" refers to the tooltip
+	        }
+	      },
+	    });
+    } 
+    jQuery(".custom_fields_container").readmore({
+    	selector: ".custom_fields_container",
+    	collapsedHeight:0,
+    	moreLink: '<a href="#">Show more</a>',
+    	lessLink: '<a href="#">Show less</a>'
+    });
+    jQuery("#list_history li.event_list:eq(0) a[data-readmore-toggle]").trigger('click');
+<% end %>
+

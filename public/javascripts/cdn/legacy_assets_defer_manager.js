@@ -1,0 +1,1 @@
+//= require legacy_assets_defer_manager

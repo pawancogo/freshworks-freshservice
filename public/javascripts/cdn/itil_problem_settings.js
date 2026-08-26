@@ -1,0 +1,1 @@
+//= require itil/custom-form/custom-form-page/problem_fields.js

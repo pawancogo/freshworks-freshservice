@@ -1,0 +1,373 @@
+{{#if (and @newPage this.isLoading)}}
+	<div data-test-id="fs-animation-loader" id="page_loader" class="fs-animation page_loader"></div>
+{{else}}
+	{{#if this.fetchFormOptions.isRunning}}
+		<UiComponents::Shimmer
+			@type="form"
+			@mode="full"
+		/>
+	{{else}}
+		<div class="ember-form project--new-form {{if this.formSubmit.isRunning "submit-in-progress"}}">
+			{{!-- template-lint-disable no-passed-in-event-handlers --}}
+			<FormFor
+				data-test-id    = "project-new-form"
+				@object         = {{this.modelSchema}}
+				@update			    = {{this.update}}
+				@submit         = {{perform this.formSubmit}} as |f|>
+
+				{{f.text-field "name"
+					required        = true
+					label           = (t "freshrelease.project_name")
+					placeholder     = (t "freshrelease.enter_project_name")
+					maxlength				= "255"
+				}}
+
+				{{f.textarea-field "description"
+					label           = (t "fs.common.description")
+					required        = false
+					placeholder     = (t "fs.common.placeholders.description")
+				}}
+
+				{{#if @newPage}}
+					<div data-test-id="new-page-template-field" class="form-field">
+						<label>
+							{{t "freshrelease.select_project_template"}}
+						</label>
+						<UiComponents::Card @class="template-selection-card" as |card|>
+							<card.content>
+								<div class="sub-detail">
+									<div class="radio-buttons-group">
+										<div class="template-view-container">
+											<input  {{on "change" (fn this.setCurrentTemplateType "blank-project")}} type="radio" id="new-blank-project" checked={{eq this.currentTemplateType "blank-project"}}/>
+											<label for="new-blank-project">
+												{{t "freshrelease.blank_project"}}
+											</label>
+										</div>
+										<div class="template-view-container">
+											<input  {{on "change" (fn this.setCurrentTemplateType "template-project")}} type="radio" id="new-template-project" checked={{eq this.currentTemplateType "template-project"}}/>
+											<label for="new-template-project">
+												{{t "freshrelease.from_templates_gallery"}}
+											</label>
+										</div>
+									</div>
+									{{#if this.selectedTemplate}}
+										<hr/>
+										<div data-test-id="selected-template" class="selected-template">
+											<UiComponents::Card @class="short-template-card" as |card|>
+												<card.content>
+													{{svg-jar (if this.isCustomTemplate 'template-project' this.selectedTemplate.icon)}}
+													<div class="template-card-contents">
+														<UiComponents::TippyTooltip
+															@text={{this.selectedTemplate.name}}
+															@delay={{200}}>
+															<p class="template-name">
+																{{this.selectedTemplate.name}}
+															</p>
+														</UiComponents::TippyTooltip>
+														{{#let (call (fn this.templateDescriptionContent this.selectedTemplate.description)) as |templateDescription|}}
+															{{#if templateDescription}}
+																<UiComponents::TippyTooltip
+																	@text={{templateDescription}}
+																	@delay={{200}}>
+																	<p class="template-description">
+																		{{templateDescription}}
+																	</p>
+																</UiComponents::TippyTooltip>
+															{{else}}
+																<p class="empty-description">{{t 'freshrelease.no_description'}}</p>
+															{{/if}}
+														{{/let}}
+													</div>
+												</card.content>
+											</UiComponents::Card>
+										</div>
+										<button data-test-id="change-selected-template" class="change-template btn-link btn-link-copy" type="button" {{on "click" this.changeTemplate}}>{{t 'freshrelease.change_template'}}</button>
+									{{/if}}
+								</div>
+							</card.content>
+						</UiComponents::Card>
+						{{#if this.selectedTemplate}}
+							<p class="selected-template-copy-resource-hint">{{t (if (eq this.selectedTemplate.project_category this.businessCategory) 'fs.project_management.business_category_copied_hint'  'fs.project_management.software_category_copied_hint')}}</p>
+						{{/if}}
+					</div>
+				{{else}}
+					{{f.power-select-field "templateProjectId"
+						options=this.templateSearch.lastSuccessful.value
+						search=(perform this.templateSearch)
+						onOpen=(perform this.templateSearch '')
+						optionLabelPath="name"
+						optionValuePath="id"
+						renderInPlace=true
+						searchEnabled=true
+						required=false
+						allowClear=true
+						label= (t "freshrelease.select_project_template")
+						placeholder= (t "freshrelease.select_project_template")
+					}}
+					{{#if this.selectedTemplate}}
+						<div class="project-template-info">
+							<span>
+								{{#if (eq this.selectedTemplate.project_category '0')}}
+									{{t "freshrelease.project_template_software_info"}}
+								{{else}}
+									{{t "freshrelease.project_template_business_info"}}
+								{{/if}}
+							</span>
+							<a href={{concat '/a/project_management/ws/' this.selectedTemplate.key}} class="project-template--link" target="_blank" rel="noopener noreferrer">
+								<span>{{t "freshrelease.explore_project_template"}}</span>
+								{{svg-jar "arrow-right" class='app-icon'}}
+							</a>
+						</div>
+					{{/if}}
+				{{/if}}
+
+
+				<div class="form-date--field-wrap">
+					{{f.date-field "startDate"
+						editable    = true
+						label       = (t "fs.common.start_date")
+						fieldOptions= this.dateFieldOptions
+						placeholder = this.dateFieldOptions.dateFormat
+					}}
+
+					{{f.date-field "endDate"
+						editable    = true
+						label       = (t "fs.common.end_date")
+						fieldOptions= this.dateFieldOptions
+						placeholder = this.dateFieldOptions.dateFormat
+					}}
+				</div>
+
+				{{#if this.showProductCategory}}
+					<div class="project-category--wrap form-field {{if this.selectedTemplate 'project-template--enabled'}}">
+						<label>
+							{{t "freshrelease.project_type"}}
+						</label>
+						<fieldset class="form-field">
+							<div data-test-field-name="projectCategory-business" class="text-field project-category--field form-field {{if (eq this.selectedCategory '1') "active"}}">
+								<input type="radio" id={{"business-category"}} checked={{eq this.selectedCategory '1'}} name="projectCategory" data-test-id="test-rd-new-tickets" class="rd-btn" {{on "click" (fn this.setNewCategory this.modelSchema '1')}}/>
+								<label for="business-category">
+									<div class="content">
+										<span class="content--title">
+											{{t "freshrelease.business_project"}}
+										</span>
+										<p>{{t "freshrelease.business_project_desc"}}</p>
+									</div>
+									<img src="/a/assets/images/projects/business-project.svg" alt={{t "freshrelease.business_project"}}/>
+								</label>
+							</div>
+							<div data-test-field-name="projectCategory-software" class="text-field project-category--field form-field {{if (eq this.selectedCategory '0') "active"}}">
+								<input type="radio" id={{"software-category"}} checked={{eq this.selectedCategory '0'}} name="projectCategory" data-test-id="test-rd-existing-tickets" class="rd-btn" {{on "click" (fn this.setNewCategory this.modelSchema '0')}}/>
+								<label for="software-category">
+									<div class="content">
+										<span class="content--title">
+											{{t "freshrelease.software_project"}}
+										</span>
+										<p>{{t "freshrelease.software_project_desc"}}</p>
+									</div>
+									<img src="/a/assets/images/projects/software-project.svg" alt="" />
+								</label>
+							</div>
+						</fieldset>
+					</div>
+				{{/if}}
+
+				{{f.power-select-field "projectManager"
+					options=this.projectOwnerSearch.lastSuccessful.value
+					search=(perform this.projectOwnerSearch)
+					onOpen=(perform this.projectOwnerSearch '')
+					optionLabelPath="name"
+					allowClear=true
+					renderInPlace=true
+					searchEnabled=true
+					required=true
+					label= (t "freshrelease.project_manager")
+					placeholder= (t "freshrelease.select_project_manager")
+				}}
+
+				<div data-test-field-name="publicWorkspace" class="dropdown-field form-field">
+					<label for="projectVisibility">
+						{{t "freshrelease.visibility_label"}}
+					</label>
+					<BasicDropdown @renderInPlace={{true}} id="projectVisibility" as |dropdown|>
+						<dropdown.trigger class="project-visibility-wrapper btn btn-ghost" aria-haspopup="true" aria-label="">
+							<div class="visibility--icon">
+								{{svg-jar (if (eq this.selectedPublicWorkspace '0') 'lock-3' 'unlock') class="app-icon"}}
+							</div>
+							<div class="visibility--label">
+								{{if (eq this.selectedPublicWorkspace '0') (t "freshrelease.private_project") (t "freshrelease.public_project")}}
+							</div>
+							{{svg-jar "chevron-down" class="dropdown-arrow-down"}}
+
+							<span class="visible-project--hint">
+								<UiComponents::TippyTooltip
+									@text={{if (eq this.selectedPublicWorkspace '0')
+										(t "freshrelease.private_project_note_tip")
+										(t "freshrelease.visible_to_everyone")
+									}}>
+									{{svg-jar "info-circle" class="app-icon"}}
+								</UiComponents::TippyTooltip>
+							</span>
+						</dropdown.trigger>
+						<dropdown.content @class="animate-dropdown-below visibility--dropdown-content">
+							<div role="menu">
+								<button 
+									id={{"private-project"}} 
+									class="{{if (eq this.selectedPublicWorkspace '0') 'active'}}" 
+									type="button" 
+									{{on "click" (fn this.setPublicWorkspace '0' dropdown)}}
+									role="menuitem">
+									<div for="private-project">
+										<div class="project-visibility--icon">
+											{{svg-jar 'lock-3' class="app-icon"}}
+										</div>
+										<div class="project-visibility--content">
+											{{t "freshrelease.private_project"}}
+											<p>
+												{{t "freshrelease.private_project_note_tip"}}
+											</p>
+										</div>
+									</div>
+								</button>
+								<button 
+									id={{"public-project"}} 
+									class="{{if (eq this.selectedPublicWorkspace '1') 'active'}}" 
+									type="button"
+									{{on "click" (fn this.setPublicWorkspace '1' dropdown)}}
+									role="menuitem">
+									<div for="public-project">
+										<div class="project-visibility--icon">
+											{{svg-jar 'unlock' class="app-icon"}}
+										</div>
+										<div class="project-visibility--content">
+											<span>{{t "freshrelease.public_project"}}</span>
+											<p>{{t "freshrelease.visible_to_everyone"}}</p>
+										</div>
+									</div>
+								</button>
+							</div>
+						</dropdown.content>
+					</BasicDropdown>
+				</div>
+
+				{{f.auto-complete "members"
+					searchEnabled=true
+					allowClear=true
+					url=this.memberSuggestUrl
+					minSearchCharLength=1
+					optionLabelPath="name"
+					optionTargetPath="users"
+					multiple=true
+					creatable=false
+					renderInPlace=true
+					hasDefaultChoices=true
+					label=(t "freshrelease.invite_members")
+					placeholder=(t "freshrelease.select_members")
+					fieldOptions=(hash
+						searchMessage=(t "fs.applications.select2.input_too_short" minCharacter="2")
+						allowExternalAction=true
+					)
+				}}
+
+				{{#if this.slackCollabEnabled}}
+					<div class="slack-collaboration-wrap">
+						<div class="slack-info-wrap">
+							<div class="slack-wrap--left">
+								<label>
+									{{t "freshrelease.collaborate_on_slack"}}
+								</label>
+								<div class="slack-helptext">
+									{{t "freshrelease.collaboration_description"}}
+								</div>
+							</div>
+							<UiComponents::UiToggleSwitch
+								@class       = "slack-field-toggle-btn"
+								@dataTestId  = "toggle-slack-toggle-btn"
+								@value       = {{this.showSlackField}}
+								@onchange    = {{fn this.toggleShowSlackField this.showSlackField}} />
+						</div>
+
+						{{#if this.showSlackField}}
+							<fieldset class="form-field">
+								<div class="toggle-buttons">
+									<input type="radio" id={{"new-channel"}} checked={{this.newChannel}}
+										name="new-create-channel" data-test-id="test-rd-new-channel"
+										class="{{if this.newChannel "active"}} rd-new-btn"
+										{{on "click" (fn this.setNewChannel true)}} />
+									<label for="new-channel">
+										{{t "freshrelease.create_slack_channel"}}
+										<span class="hint">
+											<UiComponents::TippyTooltip @text={{t "freshrelease.new_channel_tooltip"}}>
+												{{svg-jar "info-circle" class="ember-svg size-16"}}
+											</UiComponents::TippyTooltip>
+										</span>
+									</label>
+									<input type="radio" id={{"existing-channel"}} checked={{not this.newChannel}}
+										name="link-channel" data-test-id="test-rd-existing-channel"
+										class="{{unless this.newChannel "active"}} rd-existing-btn"
+										{{on "click" (fn this.setNewChannel false)}} />
+									<label for="existing-channel">
+										{{t "freshrelease.link_slack_channel"}}
+									</label>
+								</div>
+
+								<div class="form-fields-wrap">
+									{{#if this.newChannel}}
+										<div class="slack-private-icon">
+											{{svg-jar 'lock-3' class="app-icon ember-svg size-13"}}
+										</div>
+										<Input
+											class = "new-slack-field disabled"
+											disabled			= {{true}}
+											aria-label 		= {{t "freshrelease.create_slack_channel"}}
+											@type		  		=	"text"
+											@value  			= {{this.channelName}}/>
+									{{else}}
+										<PowerSelect
+											@options       = {{this.fetchFormOptions.lastSuccessful.value.slack.slack_channels}}
+											@selected      = {{this.selectedChannel}}
+											@optionsComponent =	"module-itil-common/project/new-project/slack-options"
+											@searchField   = 'text'
+											@optionLabelPath= "text"
+											@optionValuePath= "id"
+											@onchange      = {{this.onUpdateChannel}}
+											@renderInPlace = {{true}}
+											@searchEnabled = {{true}}
+											as |slack|>
+											{{slack.text}}
+										</PowerSelect>
+									{{/if}}
+								</div>
+							</fieldset>
+						{{/if}}
+					</div>
+				{{/if}}
+
+				<EmberWormhole @to={{@footerTargetId}}>
+					<button
+						type="button"
+						class="btn new-project-cancel-btn"
+						data-test-id="new-project-cancel"
+						{{on "click" this.cancelForm}}>
+						{{t "fs.form.button.cancel"}}
+					</button>
+					<f.submit class="btn btn-primary" data-test-id="project-form-submit" disabled={{this.formSubmit.isRunning}}>
+						{{if @newPage (t "fs.common.create") (t "fs.common.save")}}
+					</f.submit>
+				</EmberWormhole>
+			</FormFor>
+		</div>
+	{{/if}}
+{{/if}}
+
+{{#if (and @newPage this.isTemplateSliderOpen) }}
+	<ModuleItilCommon::Project::TemplateModal
+		@isSliderOpen = {{this.isTemplateSliderOpen}}
+		@useTemplate  = {{this.useTemplate}}
+		@closeSlider  = {{this.closeSlider}}
+		@selectedTemplate = {{this.selectedTemplate}}
+		@customTemplate = {{this.isCustomTemplate}}
+		@templateDescriptionContent = {{this.templateDescriptionContent}}
+		@hideITTemplates = {{or this.currentAccount.isEsmCloudType this.currentUser.isBusinessAgent}}
+	/>
+{{/if}}

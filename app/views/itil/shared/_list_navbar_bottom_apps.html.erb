@@ -1,0 +1,133 @@
+<%= javascript_tag do %>
+jQuery(document).ready(function () {
+
+  loadNavbarBottomApps();
+
+  async function loadNavbarBottomApps() {
+    var mkpConfig = {
+      appConfigs: {}
+    };
+
+    try {
+      await loadFullPageApps(mkpConfig);
+      if (!bottomAppsConfig.apps?.cti)
+        await loadCtiGlobarSidebarApps(mkpConfig);
+
+      renderBottomApps((mkpConfig.hasFullPageApp || mkpConfig.hasCtiGlobalSidebarApp) ? mkpConfig : false);
+    } catch (e) {
+      renderBottomApps(false);
+      var errMsg = '<%= t('marketplace.apps_unavailable') %>';
+      toastr.error(errMsg);
+    }
+  }
+
+  async function loadFullPageApps(mkpConfig) {
+    try {
+      var apps = await getApps(MarketplaceConstants.FULL_PAGE_APP);
+
+      window.appsData = {};
+      window.appsData['full_page_app'] = apps;
+      jQuery(document).trigger("full_page_data");
+
+      if (window.loadConnectorAppsPromise) {
+        await window.loadConnectorAppsPromise;
+      }
+
+      // When workspace-level app installation is enabled, we use MAX_SAFE_INTEGER to effectively allow unlimited full-page apps.
+      // Number.MAX_SAFE_INTEGER returns the largest integer that can be safely represented in JavaScript, i.e. 9007199254740991 (2^53 - 1).
+      var maxFullpageAppsCount = MarketplaceUtils.isWorkspaceLevelAppInstallationEnabled() ? Number.MAX_SAFE_INTEGER : MarketplaceConstants.MAX_FULL_PAGE_APPS;
+      processNavbarAppsData({
+        apps,
+        mkpConfig,
+        appLocation: MarketplaceConstants.FULL_PAGE_APP,
+        maxAppCount: maxFullpageAppsCount,
+        appPresenceFlag: 'hasFullPageApp',
+        nonNavApps: window.CONNECTOR_APPS_IDS
+      });
+
+      var fullPageAppsPlaceholder = new FullPageAppsPlaceholder();
+      fullPageAppsPlaceholder.render(apps);
+    } catch (error) {
+      console.error("Error executing loadFullPageApps", error);
+    }
+    
+  };
+
+  async function loadCtiGlobarSidebarApps(mkpConfig) {
+    var apps = await getApps(MarketplaceConstants.CTI_GLOBAL_SIDEBAR);
+
+    if (MarketplaceUtils.isWorkspaceLevelAppInstallationEnabled()) {
+      // CTI global sidebar should render only account level apps
+      apps = apps.filter(function(app) {
+        return !app.appInstance.workspaceId;
+      });
+    }
+
+    processNavbarAppsData({
+      apps,
+      mkpConfig,
+      appLocation: MarketplaceConstants.CTI_GLOBAL_SIDEBAR,
+      maxAppCount: MarketplaceConstants.MAX_CTI_GLOBAL_SIDEBAR_APPS,
+      appPresenceFlag: 'hasCtiGlobalSidebarApp',
+      nonNavApps: []
+    });
+    
+    var ctiGlobalSidebarAppPlaceholder = new CtiGlobalSidebarAppPlaceholder();
+    ctiGlobalSidebarAppPlaceholder.renderApps(apps);
+  }
+
+  async function getApps(appLocation) {
+    window.marketplace_attributes = window.marketplace_attributes || <%=fetch_marketplace_attributes.html_safe%>;;
+    var mkpAdapter = new MarketplaceAdapter();
+    var mkpManager = new MarketplaceManager(mkpAdapter.getAdapter(appLocation));
+
+    if (appLocation === MarketplaceConstants.FULL_PAGE_APP) {
+      window.mkpFPAManager = new MarketplaceApp({ placeholder: MarketplaceConstants.FULL_PAGE_APP });
+    } else if (appLocation === MarketplaceConstants.CTI_GLOBAL_SIDEBAR) {
+      window.mkpCtiManager = mkpManager;
+      window.mkpCtiAppManager = new MarketplaceApp({ placeholder: MarketplaceConstants.CTI_GLOBAL_SIDEBAR });
+    }
+
+    var apps = await mkpManager.getApps({ location: appLocation });
+    return apps;
+  }
+
+  function processNavbarAppsData(navbarAppsData) {
+    const { apps, mkpConfig, appLocation, maxAppCount, appPresenceFlag, nonNavApps } = navbarAppsData;
+    
+    if (apps && apps.length) {
+      var count = Math.min(apps.length, maxAppCount);
+      var appConfigs = [];
+
+      for (var i = 0; i < count; i++) {
+        if(!nonNavApps.includes(apps[i].id))
+          addBottomAppConfig(apps[i], appConfigs, appLocation);
+      }
+
+      mkpConfig[appPresenceFlag] = appConfigs.length > 0;
+      mkpConfig['appConfigs'][appLocation] = appConfigs;
+    }
+  }
+
+  function addBottomAppConfig(app, appConfigs, appLocation) {
+    if (
+      appLocation === MarketplaceConstants.FULL_PAGE_APP &&
+      MarketplaceUtils.isWorkspaceLevelAppInstallationEnabled() &&
+      appConfigs.find(config => config.appId === app.id)
+    ) {
+      // We need to show only one instance of the full page app in the bottom apps dropdown if it is installed in multiple workspaces
+      return;
+    }
+
+    var config = {
+      appId: app.id,
+      appName: app.displayName,
+      iconUrl: app.iconURL
+    };
+
+    appConfigs.push(config);
+    bottomAppsConfig['count']++;
+  }
+  
+});
+<% end %>

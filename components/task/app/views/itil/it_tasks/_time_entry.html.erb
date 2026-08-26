@@ -1,0 +1,86 @@
+<% 
+	user = @users[time_entry["user_id"]] ? @users[time_entry["user_id"]] : @removed_members[time_entry["user_id"]]
+	url_to_delete =  "/projects/#{project['display_id']}/time_sheets/#{time_entry['id']}"
+	selected_task = tasks.find {|x| x['id'] == time_entry["it_task_id"]}
+	can_edit_time_entry = current_account.has_features?([:project, :timesheets])  && !project['deleted'] && task_admin?(project)
+%>
+
+<li id="time_entry_<%= time_entry['id'] %>" class="time_entry_detail_container clearfix">
+	<div class="time_entry_details">
+		<div>
+        	<%= content_tag :span, get_time_in_hours(time_entry['running_time']), 
+                            :class => "time",
+                            "data-running-time" => time_entry['running_time'],
+                            "data-timer-running" => time_entry['timer_running'],
+                            :id => "task_time_entry_timer_#{time_entry['id']}" %>
+        	<span class="time_unit"><%= t('itil.hrs') %></span>
+		</div>
+
+		<% if can_edit_time_entry %>	
+			<span class="action_btns">
+
+				<%= link_to_remote "", 
+				    :url => url_to_delete, 
+				    :method => :delete, 
+	                :html => { :class => "pull-right icon-trash delete_time_entry delete_edit_timer_btn",  :title => I18n.t('itil.time_sheets.delete_time_sheet') }, 
+	                :confirm => I18n.t('itil.time_sheets.delete_this_entry'), 
+	                :success => "on_time_entry_delete_success(jQuery(this))",
+	                :failure => "on_time_entry_delete_failure(jQuery(this))" %>
+
+	            <%= link_to "", "#",
+	                :class => "pull-right delete_edit_timer_btn icon-pencil-3 edit_time_entry #{time_entry['timer_running'] ? "hide" : "show" } ",
+	                :id => "edit_time_entry_#{time_entry['id']}_btn", 
+	                :rel => "edit_time_entry", 
+	                :title => I18n.t('itil.time_sheets.edit_time_sheet'),
+	                "data-edit-time-entry-container" => "#edit_time_entry_form_container_#{ time_entry['id'] }" %>
+
+	            <%= link_to "", "/projects/#{project['display_id']}/time_sheets/#{time_entry['id']}/toggle_timer",
+		            :method => :get,
+		            :remote => true,
+		            :class => "pull-right delete_edit_timer_btn toggle_timer ficon-timer #{!time_entry['timer_running'] ? "start" : "stop" }", 
+		            :title => time_entry['timer_running'] ? I18n.t('project_tasks.sidepane.time_enteries.stop_timer') :  I18n.t('project_tasks.sidepane.time_enteries.start_timer') %>
+	        </span>
+        <% end %>
+        
+		<div class = "mt10">
+			<span>by <%= user.name %></span>
+			<span class="pl5">
+				<span class="task_bullet"></span>
+				#TSK - <%= selected_task['display_id'] %>
+			</span>
+			<span class="badge">
+				<%= time_entry['billable'] ? I18n.t('project_tasks.sidepane.time_enteries.billable') : I18n.t('project_tasks.sidepane.time_enteries.non_billable') %>		
+			</span>
+		</div>
+	</div>
+	<div id="edit_time_entry_form_container_<%= time_entry['id'] %>" class="edit_time_entry_form_container ui-form hide dont-validate">
+      <%= render :partial => "itil/it_tasks/edit_time_entry_form", :locals => { :project => project, :tasks => tasks, :task => task, :time_entry => time_entry } %>
+    </div>
+</li>
+
+<script type="text/javascript">
+
+	 window.on_time_entry_delete_success = function (form_element){
+	   	var projectId = <%= project['display_id'] %>;
+  		var taskId = <%= task['id'] %>;
+  		var url = ItilUtil.createUrl('projects', projectId, 'tasks', taskId, 'fetch_time_sheets');
+  		fetchSidePaneTimeEntryDataWithUrl('modal_task_container', url);
+	 }
+
+	 window.on_time_entry_delete_failure = function (){
+	 	ItilUtil.showToastr('<%= t('project_tasks.sidepane.time_enteries.delete_time_entry_failure') %>', 'error');	
+	 }
+
+	jQuery(".toggle_timer").on('ajax:error', function(evt, xhr, status){
+		var msg = "";
+		if(jQuery(this).hasClass('start')) {
+			msg = '<%= t('project_tasks.sidepane.time_enteries.start_timer_failure') %>'
+		}
+		else {
+			msg = '<%= t('project_tasks.sidepane.time_enteries.stop_timer_failure') %>'
+		}
+		ItilUtil.showToastr(msg, 'error');	
+	});
+
+
+</script>

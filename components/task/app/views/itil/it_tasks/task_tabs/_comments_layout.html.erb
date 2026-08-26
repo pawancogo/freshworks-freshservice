@@ -1,0 +1,377 @@
+<%
+	project = results['project']
+	task = results['task']
+	comments = results['comments']
+%>
+
+<a id="load_old_comments" class="<%= '_hide' unless results['count'] > 10 %>" href="#"><%= t("project_tasks.sidepane.comments.previous") %></a>
+
+<div class="tasks_comments">
+	<% comments.each do |comment| %>
+			<%= render :partial => "itil/it_tasks/task_tabs/comments", locals: {comment: comment, project: project} %>
+	<% end %>
+	<div class="no-comments-text <%= 'hide' if comments.count > 0 %>">
+		<div class="info_message_v2 mt20">
+			<div class="projects-icon-empty_chat">
+			</div>
+			<span>
+				<%= t("project_tasks.sidepane_validations.comments.no_comment") %>
+			</span>
+		</div>
+	</div>
+</div>
+
+<div class="task-comment-box <%= 'hide' if project['deleted'] %>">
+	<ul class="autocomplete-holder">
+		<li></li>
+	</ul>
+
+	<div class="task-avatar">
+		<%= user_avatar(current_user) %>
+		<div class="comment_chars_remains">255</div>
+	</div>
+	<div class="task-comment">
+		<textarea id="comment-box" placeholder="<%= t('project_tasks.sidepane.comments.add') %>" maxlength="255" autocomplete="off" spellcheck="true"></textarea>
+	</div>
+</div>
+
+<script type="text/javascript">
+	
+	var URL = "<%= project_task_comments_path(:project_id => task['taskable_display_id'], :task_id => task['id']) %>" + "/";
+	
+	function createComment(res) {
+		var desc = jQuery('<div>').addClass('task_tabs_comment_description');
+		var para = jQuery('<div>').addClass('task_owner_name_time');
+		var avatar = jQuery('<div>').addClass('task_avatar').append(jQuery('.itil_task_tabs_content .task-comment-box .preview_pic').clone());
+		para.append(jQuery('<span>').text('<%= current_user.name %>'));
+		para.append(jQuery('<span>').text(' on ' + moment(res.updated_at).format('ddd[,] DD MMM ' + current_user_time_format['moment'])));
+		para.append(jQuery('<span class="ficon-delete">'));
+		desc.append(avatar);
+		desc.append(para);
+		desc.append(jQuery('<p class="task_user_comment">').html(res.comment));
+		desc.append(jQuery('<input type="text" class="edit_task_user_comment" val="" />'));
+		var comment = jQuery("<div class='task_tabs_comment' data-id=" + res.id + ">").append(desc);
+		jQuery(".itil_task_tabs_content .tasks_comments").append(comment);
+		
+		// animate comment and scroll to bottom
+		var $cont = jQuery('.modal_task_container');
+		$cont.animate({scrollTop: $cont.get(0).scrollHeight}, 500, function () {
+			jQuery('.itil_task_tabs_content .task_tabs_comment').last().effect("highlight", {color: '#FFF8DC'}, 500);
+		});
+		
+		jQuery('.itil_task_tabs_content .no-comments-text').addClass('hide');
+		
+		// reset counter
+		jQuery('.itil_task_tabs_content .comment_chars_remains').text('255');
+	}
+	
+	function updateComment(res) {
+		jQuery('.itil_task_tabs_content .task_tabs_comment[data-id=' + res.id + ']').find('.task_user_comment').text(res.comment);
+	}
+	
+	function create_comment_call(comment, mentions) {
+
+		var payload = {
+			task_comment: {
+				comment: comment,
+				//mention_ids: mentions
+			}
+		};
+
+		jQuery.ajax({
+			url: '<%= project_task_comments_path(:project_id => task['taskable_display_id'], :task_id => task['id']) %>',
+			type: 'POST',
+			data: payload,
+			dataType: 'html',
+			success: function (data) {
+				var res = JSON.parse(data);
+				if(res.status) {
+					createComment(res.item);
+					jQuery('.itil_task_tabs_content .task-comment textarea').val('');
+					toastr.success("<%= t("project_tasks.sidepane_success.comments.created") %>");
+				} else {
+					toastr.error("<%= t("project.error_txt") %>" + ' : ' + res.errors[0]);
+				}
+			},
+			error: function (e) {
+				toastr.error("<%= t("project_tasks.sidepane.add_comment_failure") %>");
+			}
+		});
+	}
+	
+	function update_comment_call(comment, _comment_id) {
+		jQuery.ajax({
+			url: URL.concat(_comment_id),
+			type: 'PUT',
+			data: {
+				task_comment: {
+					comment: comment
+				}
+			},
+			dataType: 'html',
+			success: function (data) {
+				var res = JSON.parse(data);
+				if(res.errors) {
+					toastr.error("<%= t("project_tasks.sidepane.error") %>" + ' : ' + res.errors[0]);
+				} else {
+					updateComment(res.item);
+					toastr.success("<%= t("project_tasks.sidepane_success.comments.updated") %>");
+				}
+			},
+			error: function () {
+				toastr.error("<%= t("project_tasks.sidepane.update_comment_failure") %>");
+			}
+		});
+	}
+	
+	function load_previous_comments() {
+		var before_id = jQuery('.itil_task_tabs_content .tasks_comments').find('.task_tabs_comment').first().data('id');
+		var url = createURL('projects', '<%= task['taskable_display_id'] %>', 'tasks', '<%= task['id'] %>', 'view_tab', '?').concat(jQuery.param({
+			tab_type: 'comments',
+			before_id: before_id
+		}));
+		jQuery.ajax({
+			url: url,
+			success: function (data) { // rjs template of commments
+				jQuery('.itil_task_tabs_content .tasks_comments').prepend(data);
+				if(data.trim().length === 0) {
+					jQuery("#load_old_comments").fadeOut();
+				}
+			},
+			error: function (error) {
+			}
+		});
+	}
+	
+	function getCaretPosition (elem) {
+
+		// Initialize
+		var iCaretPos = 0;
+
+		// IE Support
+		if (document.selection) {
+
+		// Set focus on the element
+		elem.focus ();
+
+		// To get cursor position, get empty selection range
+		var oSel = document.selection.createRange ();
+
+		// Move selection start to 0 position
+		oSel.moveStart ('character', -elem.value.length);
+
+		// The caret position is selection length
+		iCaretPos = oSel.text.length;
+		}
+		// Firefox support
+		else if (elem.selectionStart || elem.selectionStart == '0')
+		iCaretPos = elem.selectionStart;
+
+		// Return results
+		return (iCaretPos);
+	}
+
+	function setCaretPosition(elem, caretPos) {
+		if(elem != null) {
+		    if(elem.createTextRange) {
+		        var range = elem.createTextRange();
+		        range.move('character', caretPos);
+		        range.select();
+		    }
+		    else {
+		        if(elem.selectionStart) {
+		            elem.focus();
+		            elem.setSelectionRange(caretPos, caretPos);
+		        }
+		        else
+		            elem.focus();
+		    }
+		}
+	}
+
+	function getAgents(term, cb) {
+	            
+	    // { id: "andrea@freshservice.com", user_id: 2, value: "Andrea" } 
+
+	   jQuery.ajax({
+			url: '<%= project_users_search_autocomplete_index_path %>' + '?q=' + term,
+			type: 'GET',
+			dataType: 'json',
+			success: function (res) {
+				cb(res); 
+			},
+			error: function(e){
+				cb(null);
+			}
+		});
+	}
+
+	var autoCompleteSelections = [];
+
+	jQuery(document).ready(function ($) {
+
+		/* 
+			@mention autocompletion
+		*/
+		$("#comment-box").autocomplete({
+			appendTo: "ul.autocomplete-holder li:first-child",
+			minLength: 2,
+			delay: 250,
+	        source: function(request, response) {
+			    var term = request.term;
+	            var pos = getCaretPosition(this.element.get(0));
+	            var sub = term.substring(0, pos);
+	            var lastIndex = -1;
+
+	            // case: entering '@' as the first character
+	            lastIndex = sub.lastIndexOf('@');
+
+	            lastIndex = (lastIndex === 0) ? lastIndex : sub.lastIndexOf(' @');
+	            var delta = (lastIndex === 0) ? 1 : 2; // character distance to check incase of {'@' | ' @'} case
+
+	            if (lastIndex >= 0){
+	                var username = sub.substr(lastIndex + delta);
+	                if (username.length && (/^\w+$/g).test(username)){
+	                    getAgents(username, function(data) {
+	                        response(data && $.map(data.results, function(el) {
+	                            return { value: el.value, userId: el.user_id, email: el.id }
+	                        }));
+	                    });
+	                    return;
+	                }
+	            }
+	            response({}); 
+	        },
+	        open: function(a, b){
+	        	jQuery('.ui-autocomplete').css({'top': 'initial', 'border-radius':'5px 5px 0px 0px'});
+	        	jQuery('#comment-box').css({'border-radius': '0px 0px 5px 5px', 'border-color':'#e4e4e4'});
+	        },
+	        close: function(){
+				jQuery('#comment-box').css({'border-radius': '5px', 'border-color':'#5897FB'});
+	        },
+	        focus: function() {
+	            return false; // prevent value inserted on focus
+	        },
+	        select: function(event, ui) { // ui.item -> { label, value, userId, email }
+	            var pos = getCaretPosition(this);
+	            var substr = this.value.substring(0, pos);  // current text in the box
+	            var lastIndex = substr.lastIndexOf('@');	// last index of '@'
+	            if (lastIndex >= 0) {
+	                var prependStr = this.value.substring(0, lastIndex); // text before '@'
+	                _.pluck(autoCompleteSelections, 'userId').indexOf(ui.item.userId) === -1 && autoCompleteSelections.push(ui.item);
+	                this.value = prependStr + ('+' + ui.item.email + ' ') + this.value.substr(pos);   // '@' + ui.item.value
+	                setCaretPosition(this, prependStr.length + ui.item.email.length + 2);
+	            }    
+	            return false;
+	        }
+	    });
+
+		// Autocomplete dropdown list item override
+	    $("#comment-box").data("autocomplete")._renderItem = function(ul, item) {
+	        return $("<li>")
+	            .data("item.autocomplete", item)
+	            .append("<a>" + item.label + "&nbsp;<span class='count'>(" + item.email + ")</span></a>")
+	            .appendTo(ul);
+	    };
+
+	    function extractCommentMentions(comment) {
+	    	var mentions = _.compact(comment.split(' ').map(function(str){ return str.indexOf('@') > -1 && str.slice(1); }));
+	    	var validMentions = _.filter(autoCompleteSelections, function(selection){
+	    		return _.find(mentions, function(mention){ return selection.email === mention; } );
+	    	});
+	    	return _.compact(_.pluck(validMentions, 'userId'));
+	    }
+
+		var task_comments = jQuery('.itil_task_tabs_content .tasks_comments');
+		var input_comment = jQuery('.itil_task_tabs_content .task-comment');
+		var load_previous_comments_btn = jQuery('.itil_task_tabs_content #load_old_comments');
+		
+		// Load previous comments
+		load_previous_comments_btn.on('click', function (e) {
+			e.preventDefault();
+			load_previous_comments();
+			return false;
+		});
+		
+		// Save on enter key
+		input_comment.find('textarea').on('input keypress', function (e) { // input - event to detect pasting content
+
+			var value = jQuery(this).val();
+			var key = e.which || e.keyCode;
+			var $counter = jQuery('.itil_task_tabs_content .comment_chars_remains');
+			$counter.text(255 - value.length);
+			if(key === 13 && !e.shiftKey) { // save on enter
+				var validMentionIds =  extractCommentMentions(value).join(); // "31,23,44"
+				create_comment_call(value, validMentionIds);
+			}
+		});
+
+		// Comment edit [ Disabled intentionally as per requirement ]
+		task_comments.on('click', '.task_user_comment', function (e) {
+			/*	var context = jQuery(this);
+			 var comment = context.text().trim();
+			 context.hide();
+			 var el = context.next();
+			 el.val(comment);
+			 el.show();
+			 el.focus(); */
+		});
+
+		// Flip to comment-text on comment-edit on focusout
+		task_comments.on('focusout', '.edit_task_user_comment', function (e) {
+			var context = jQuery(this);
+			context.hide();
+			context.prev().show();
+		});
+
+		// Update comment on enter key in edit box
+		task_comments.on('keypress', '.edit_task_user_comment', function (e) {
+			var context = jQuery(this);
+			var comment = context.val();
+			if(e.keyCode === ItilUtil.KEYS.ENTER || e.which === ItilUtil.KEYS.ENTER && comment) {
+				var comment_id = context.closest('.task_tabs_comment').data('id');
+				update_comment_call(comment, comment_id);
+				context.val("");
+				context.hide();
+				context.prev().show();
+			}
+		});
+		
+		// Delete comment
+		task_comments.on('click', '.ficon-delete', function (e) {
+			var $this = jQuery(this);
+			var comment_id = jQuery(this).closest('.task_tabs_comment').data('id');
+			$this.addClass('disabled');
+			jQuery.ajax({
+				url: URL.concat(comment_id),
+				type: 'DELETE',
+				dataType: 'html',
+				success: function (res) {
+					res = JSON.parse(res);
+					if(res.status) {
+						task_comments.find("[data-id='" + comment_id + "']").remove();
+						var $loadMore = jQuery('.itil_task_tabs_content a#load_old_comments');
+						var comments = jQuery('.itil_task_tabs_content .tasks_comments .task_tabs_comment');
+						
+						// trigger load more manually when load more link is visible & existing comments count is 1
+						if($loadMore.is(':visible') && comments.length === 1) {
+							load_previous_comments_btn.click();
+						}
+						if(!$loadMore.is(':visible') && comments.length === 0) {
+							jQuery('.itil_task_tabs_content .no-comments-text').removeClass('hide');
+						}
+						
+						toastr.success("<%= t("project_tasks.sidepane_success.comments.deleted") %>");
+					} else {
+						toastr.error('<%= t('project.error_txt') %>' + ' : ' + res.errors[0]);
+					}
+					$this.addClass('disabled');
+				},
+				error: function (e) {
+					$this.addClass('disabled');
+					toastr.error("<%= t("project_tasks.sidepane.delete_comment_failure") %>");
+				}
+			});
+		});
+	});
+</script>

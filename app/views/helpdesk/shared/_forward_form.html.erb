@@ -1,0 +1,196 @@
+<% hide_class = conv_id.nil? ? "hide" : ""
+  note_details_id = conv_id.nil? ? "" : "note_details_#{@note.id}"  
+%>
+<%= javascript_tag do %> 
+  function lookup(searchString, callback) { 
+    new Ajax.Request('<%= autocomplete_helpdesk_authorizations_path %>?v='+searchString, 
+                                              { parameters: {name: searchString, rand: (new Date()).getTime()},
+                                              onSuccess: function(response) {
+                                                var choices = $A();
+                                                response.responseJSON.results.each(function(item){
+                  if(item.value == "") {
+                    choices.push([item.id, item.id]);
+                  } else {
+                  choices.push([item.value +" <"+item.id+">", item.value +" <"+item.id+">" ]);
+                  } 
+                                                });                                                
+                                                callback(choices);
+                                              } });
+                                            }
+  var cachedBackend = new Autocompleter.Cache(lookup, {searchKey: 0, choices: 10});
+  var cachedLookup = cachedBackend.lookup.bind(cachedBackend);
+
+<% end %>
+  <div class="reply_box">
+    <%= form_for note, :url => forward_helpdesk_ticket_conversations_path(@ticket), :html => {:multipart => true, :id => "HelpdeskFwd_#{cntid}" } do |f| %>
+    <%= f.error_messages %>       
+    <ul class="ui-form dont-validate">
+        <div class="request_form_options">
+          <a href="#" class="slim-button" rel="fwd_cc_button_<%=cntid%>" data-input="#fwd_include_cc_<%=cntid%>" data-parent="#fwd-cc-form-container-<%=cntid%>" data-show-text="<%= t(".addcc")%>" data-hide-text="<%= t(".removecc")%>" id="add_fwd_cc_btn">
+            <%= t(".addcc") %>
+          </a>
+          <a href="#" class="slim-button"  rel="fwd_cc_button_<%=cntid%>" data-input="#fwd_include_bcc_<%=cntid%>" data-parent="#fwd-bcc-form-container-<%=cntid%>" data-show-text="<%= t(".addbcc")%>" data-hide-text="<%= t(".removebcc")%>" id="add_fwd_bcc_btn" >
+            <%= (bcc_drop_box_email.blank?)? t(".addbcc"): t(".removebcc")  %>
+          </a>
+          <a href="#" data-current-forward="<%=cntid%>-body" id="forward_response" class="forward-resp slim-button"> <%= t('canned_folders.responses') %> &raquo;</a>
+        </div>
+        <%= javascript_tag do %>
+          jQuery('a[rel=fwd_cc_button_<%= cntid %>]').click(function(ev){
+            ev.preventDefault();
+            jQuery(jQuery(this).data("parent")).toggle();
+            jQuery(this).trigger("textChange");
+            
+          }).bind("textChange", function(ev){
+            _condition = (jQuery(jQuery(this).data("parent")).css("display") != "none");
+            jQuery(this).text( _condition ? jQuery(this).data("hideText") : jQuery(this).data("showText")); 
+            jQuery(jQuery(this).data("input")).prop("checked", _condition);
+          });
+          <% end %>
+        <%= content_tag( :h4, t("fwd_to"), :class => "title", :id => "fwd_title" ) %>
+      <li class="inline-field field" >
+            <%= f.label(:reply_email, "From:", :class => "caption" ) %>
+            <div class="fields">
+              <%= select :reply_email, :id, options_for_select(@reply_emails, @selected_reply_email) %>
+              <input type="checkbox" class="hide" id="fwd_include_cc_<%=cntid%>" name="include_cc"  />              
+              <input type="checkbox" class="hide" id="fwd_include_bcc_<%=cntid%>" name="include_bcc" <%=bcc_drop_box_email.blank? ? "" : "checked" %> />
+          </div>
+        </li>
+        <li class="inline-field field" id="fwd_to_mail">
+            <%= f.label(:forward_email, "To:", :class => "caption" ) %>
+            <div class="fields">
+                
+                <input type="text" id="to_emails_<%=cntid%>" name="helpdesk_note[to_emails]" />
+                <%= javascript_tag do -%>
+                  new Autocompleter.MultiValue("to_emails_<%=cntid%>", cachedLookup, $A(), {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/});
+                <%- end %>
+            </div>
+        </li>
+        <li class="inline-field field hide" id="fwd-cc-form-container-<%=cntid%>" style='display:none'>
+            <label class="caption">
+                <%= t(".cc").html_safe %>:
+            </label>
+            <div class="fields" id="fwd_cc_emails_id" rel="fwd_cc_div" data-button="#add_fwd_cc_btn" data-parent="#fwd-cc-form-container"> 
+                
+            <input type="text" id="fwd_cc_emails_<%=cntid%>" name="helpdesk_note[cc_emails]" />
+              <%= javascript_tag do -%>
+                  new Autocompleter.MultiValue("fwd_cc_emails_<%=cntid%>", cachedLookup, $A(), {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/});
+              <%- end %>
+            </div>
+        </li>
+        <li class="inline-field field" id="fwd-bcc-form-container-<%=cntid%>" style='display:<%= bcc_drop_box_email.blank? ? "none": "block" %>;'>
+          <label class="caption">
+            <%= t(".bcc").html_safe %>:
+          </label>
+
+          <div class="fields">
+            
+            <input type="text" id="bcc_emails_<%=cntid%>" name="helpdesk_note[bcc_emails]" />
+            <%= javascript_tag do -%>
+              new Autocompleter.MultiValue("bcc_emails_<%=cntid%>", cachedLookup, $A(<%= bcc_drop_box_email.to_json.html_safe unless bcc_drop_box_email.blank? %>), {frequency: 0.1, acceptNewValues: true,separatorRegEx:/;|,/});
+            <% end %>
+          </div>
+        </li>
+        <li class="inline-field field">
+            <label class="caption">
+                <%= t("message").html_safe %>:
+            </label>
+            <div class="fields">
+              <% conv_item = conv_id.nil? ? @ticket : @note %>
+                <%= f.fields_for(:note_body, Helpdesk::NoteBody.new) do |ff| %>
+                <%= ff.text_area :body_html, :class => "required", :id => "#{cntid}-body", :value => bind_last_conv(conv_item, @signature, true), :"data-wrap-font-family" => true %>
+                <%= ff.text_area :full_text_html, :id => "#{cntid}-body-fulltext", :value => "", 
+                                  :style => "display:none;"%>
+              <% end %>
+            </div>
+        </li>
+        <!-- forward will be always private -->
+        <%= f.hidden_field :private , :value => true %>
+        <%= f.hidden_field :source , :value => Helpdesk::Note::SOURCE_KEYS_BY_TOKEN["forward_email"] %>
+<%= f.hidden_field :from_email , :id => "fwd_from_email_#{cntid}", :value => @selected_reply_email %>
+        <%= hidden_field_tag(:page , params[:page], :id=>:page  ) unless params[:page].nil? %>
+        <li class="inline-field field">
+            <div class="attachment-options fields" id="attachment-options-forward-<%=cntid%>">
+              <% attachments = conv_item.class.name=="Helpdesk::Note" ? conv_item.all_attachments : conv_item.attachments  %>
+              <% if(attachments.length > 0) %>
+                Attachments
+                <div class="attachments">
+                  <% attachments.each do |attachment| %>
+                    <div class="item">
+                      <span> <%= attachment.content_file_name %> 
+                      - <a href="javascript:void(0)" onclick="jQuery(this).parent().parent().remove(); return false;">remove</a>
+                        <input type="hidden" name="helpdesk_note[attachments][][resource]" value="<%=attachment.id%>" />
+                      </span>
+                    </div>
+                    <% end %>
+                </div>
+              <% end %>
+              <% cloud_files = conv_item.cloud_files %>
+              <% if(cloud_files.length > 0) %>
+                <div class="attachments">
+                  <% cloud_files.each do |cloud_file| %>
+                    <div class="item">
+                      <span> <%= cloud_file.filename || URI::DEFAULT_PARSER.unescape(cloud_file.url.split('/')[-1]) %> 
+                      - <a href="javascript:void(0)" onclick="jQuery(this).parent().parent().remove(); return false;">remove</a>
+                        <input type="hidden" name="[cloud_file_attachments][]" value="<%=cloud_file.serialize%>" />
+                      </span>
+                    </div>
+                    <% end %>
+                </div>
+              <% end %>
+
+                <% unless local_assigns[:no_attachments] %>
+                <%= render :partial => "/helpdesk/shared/attachment_form", :locals => { :attach_id => "attachments_#{cntid}", :nsc_param => "helpdesk_note" } %>
+                <% end %>
+            </div>            
+        </li>
+    </ul>
+    <div class="button-container">         
+      <%= submit_tag(t('forward'), :class => "uiButton special" ) %>
+      <%= button_to_function(t('cancel'), "jQuery('##{cntid}').hide();jQuery('##{cntid}-body').destroyEditor();", :class => "uiButton cancel" ) %>
+    </div>
+
+    <% end %>
+  </div>
+
+<% unless conv_id.nil? %>
+  <%= javascript_tag do %>
+    jQuery(document).ready(function(ev) {
+      invokeRedactor('<%= "#{cntid}-body" %>', 'cnt-reply');
+    })
+  <% end %>
+<% end %>
+
+<%= javascript_tag do %>
+    jQuery("#HelpdeskFwd_<%=cntid%>").bind("submit", function(ev){ 
+          var body_text = jQuery('<div class="hide">'+jQuery('#<%=cntid%>-body').val()+'</div>');
+
+          jQuery("body").append(body_text);
+
+          if(!jQuery('#fwd_include_cc_<%=cntid%>').is(':checked'))
+            jQuery('[name="helpdesk_note[cc_emails][]"]').val('');
+          if(!jQuery('#fwd_include_bcc_<%=cntid%>').is(':checked'))
+            jQuery('[name="helpdesk_note[bcc_emails][]"]').val('');  
+
+          jQuery('#<%=cntid%>-body-fulltext').val(body_text.html());
+          body_text.find('div.freshdesk_quote').remove();
+          jQuery('#<%=cntid%>-body').val(body_text.html());
+
+          body_text.remove();
+
+          }).validate()
+<% end %>
+<% content_for :pagefixed do %>
+  <%= javascript_tag do %>
+    jQuery('#HelpdeskFwd_<%=cntid%> select#reply_email_id').live('change',function(e){
+    var selectObj = jQuery(e.target),
+        form = e.target.form,
+        fromEmail = selectObj.val();
+        form['helpdesk_note[from_email]'].value = fromEmail;
+  });
+  jQuery(".forward-resp").live('click', function(ev){
+    ev.preventDefault();
+    jQuery("#canned_response_show").attr('data-editor-id', jQuery(this).data('current-forward'));
+    jQuery("#canned_response_show").trigger('click');
+  });
+  <% end %>
+<% end %>

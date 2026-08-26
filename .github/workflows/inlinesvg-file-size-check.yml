@@ -1,0 +1,60 @@
+name: Ember assets
+
+on:
+  pull_request:
+    paths:
+    - "frontend/public/assets/inline-svg/**/*.svg"
+    types: [opened, reopened, edited, synchronize]
+
+jobs:
+  inline-svg-file-size-check:
+    runs-on: [self-hosted, Linux]
+    
+    steps:
+    - uses: actions/checkout@v3.5.0
+      with: 
+        ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+    - run: git fetch --no-tags --prune --depth=1 origin prestaging
+
+    - run: |
+        failed_files=()
+        while IFS= read -r -d '' file; do
+        size=$(wc -c < "$file")
+          if [[ $size -gt 2048 ]]; then
+            failed_files+=("$file")
+            if [ ${#failed_files[@]} -eq 1 ]; then
+              echo "The following files are too big for inline SVG. They should be 2 KiB or less. Please get a new SVG from the UX or consider uploading this to /assets/image/ dir. and using as an SVG image"
+            fi
+            echo "${#failed_files[@]} : $file "
+          fi
+        done < <(git diff origin/prestaging --name-only --diff-filter='ACMR' | grep 'frontend/public/assets/inline-svg/.*\.svg$' | xargs -I {} find {} -type f -name '*.svg' -print0)
+
+        if [ ${#failed_files[@]} -ne 0 ]; then
+          echo -e "\nTo rerun this CI: Use GitHub Actions by clicking the \033[1;34m'Re-run jobs'\033[0m button located in the top-right corner of this page.\n"
+          echo -e "For exception in intake bot: Mandatory CI. Exception Not Applicable. Kindly check with Preethi Sathiyanarayanan for queries.\n"
+          echo -e "Confluence Link: \033[1;34mhttps://confluence.freshworks.com/display/FRES/inline-svg-file-size-check\033[0m\n"
+          exit 1
+        fi
+
+
+    #- name: Add comment on pull request
+    #  if: ${{ failure() }}
+    #  uses: actions/github-script@v5
+    #  with:
+    #    github-token: ${{ secrets.GITHUB_TOKEN }}
+    #    script: |
+    #      const { data: pullRequest } = await github.rest.pulls.get({
+    #        owner: context.repo.owner,
+    #        repo: context.repo.repo,
+    #        pull_number: context.payload.pull_request.number
+    #      });
+    #      const commentBody = "The pull request contains SVG files in the `inline-svg` folder that are too big. Please reduce the size of these files before merging or consider moving those files to another folder.";
+    #      await github.rest.pulls.createReview({
+    #        owner: context.repo.owner,
+    #        repo: context.repo.repo,
+    #        pull_number: context.payload.pull_request.number,
+    #        body: commentBody,
+    #        event: 'COMMENT',
+    #        comments: [{ path: 'frontend/public/assets/inline-svg', position: 1, body: commentBody }],
+    #        commit_id: pullRequest.head.sha
+    #      });

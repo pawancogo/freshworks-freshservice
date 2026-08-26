@@ -1,0 +1,135 @@
+<% content_for :layoutType do %>sr_catalog_portal<% end %>
+<% content_for :bodyDataOptions do %>data-spy='scroll' data-target='#catalog_nav_bar' data-offset='60'<% end %>
+
+<%= form_for @item,
+  url: resource_locator(:catalog_item, :index, id: @item.display_id),
+  html: {
+    multipart: true,
+    id: "catalogItem",
+    class: "esm edit_item generic_custom_fields_form clearfix"
+  } do |f| %>
+<% content_for :header_title do %>
+
+<%=
+  generate_breadcrumbs(
+    params,
+    nil,
+    page_title: truncate(@item.name, length: 37, escape: false),
+    show_button: false,
+    no_sticky_header: true,
+    back_url: resource_locator(:catalog_items, :index),
+    back_text: t("catalog.category.service_catalog")
+  )
+%>
+
+<% end %>
+  <%= render :partial => "/itil/getting_started/continue_setup_progress" %>
+  <%= render :partial => "generate_catalog_sticky_head", :locals => {:page => "edit"}%>
+  <%= render :partial => "catalog_nav_bar" %>
+  <div class="catalog_form_container clearfix <%= 'hide-redactor_btn_image' if current_account.is_sandbox?%>"">
+    <%= render :partial => "form", :locals => { :f => f, :page => "edit"} %>
+  </div>
+<% end %>
+
+<%= form_tag({:id => @item.display_id, :action => 'reorder_additional_items', }, {:method => :put, :class => 'hide', :id => 'reorderAdditionalItems'})  do%>
+  <input type="hidden" name="reorderlist" />
+<% end %>
+
+<div id="save_as_dialog" class = "hide">
+  <div>
+    <b><%= label_tag "#{t('name')}", required_star(t('catalog.category.item.item_name')), :class => "control-label" %></b>
+  </div>
+  <div>
+    <%= text_field_tag "Name", "", :id => "save_as_item_name" %>
+    <label class='error hide' id='cust_error'></label>
+    <%= hidden_field_tag "save_and_preview", "false" %>
+  </div>
+</div>
+
+<div id= 'item_preview' class= 'hide'>
+  <% if (params[:preview] == "true") && @item.errors.blank? %>
+    <script>
+      window.open('/a/catalog/request-items/<%= @item.display_id %>?preview=true');
+    </script>
+  <% end %>
+</div>
+
+<% req_placeholders = UserFields::Service.new(current_user: nil).pre_population_user_placeholder_fields_legacy %>
+<% hasFormulaAttachmentFeature = Account.current.features_included?(:formula_attachment_fields) && Account.current.itsm_sr_new_fields? && Account.current.support_v2? %>
+<%= render :partial => "itil/custom_fields/custom_fields_formfield_props", locals: { api_requested_for_supported: Account.current.api_requested_for_lookup?, restrictChoiceLength: true, isDropdownSortingEnabled:true, enableBulkEdit: true, hasPrePopulateFeature: true, placeholders: req_placeholders, openFieldPropsInASlider: true, canShowLookupInfoBanner: WorkspaceStrategies::Helpers::ServiceCatalog.fetch('can_see_workspace_fields'), attachmentFieldEnabled: hasFormulaAttachmentFeature, formulaFieldEnabled: hasFormulaAttachmentFeature, hasFieldValidationFeature: Account.current.service_catalog_custom_validation?} %>
+
+<%= javascript_tag do %>
+  jQuery(document).ready(function(){
+    var empty_error = "This field is required.",
+        exist_error = "Service Item Name has already been taken.";
+
+    jQuery("body").on('click','#clone_service_item',function(e){
+      jQuery('#save_as_dialog #save_as_item_name').val("Copy of " + jQuery('#catalog_item_name').val());
+      jQuery("#cust_error").hide();
+    });
+    //Adding parameters when a Service Item is cloned
+    jQuery("body").on('click', '#save_as_dialog-submit, #itil-service-item-clone-dialog-submit_preview', function(e){
+      e.preventDefault();
+      var inputElement = jQuery("#save_as_dialog #save_as_item_name"),
+          data = {"catalog_item_name" : inputElement.val().trim(),"category_id" : jQuery('#item_category').val()},      
+          is_preview = jQuery(this).data('sr-preview');
+      jQuery.ajax({
+        type: "POST",
+        url: "<%= resource_locator(:catalog_items, :validate_catalog_item_name) %>",
+        dataType: "json",
+        async: false,
+        data: data,
+        beforeSend: function(){
+          jQuery("#save_as_dialog-submit").addClass("disabled");
+          jQuery("#itil-service-item-clone-dialog-submit_preview").addClass("disabled");
+        },
+        success: function(data){
+          jQuery("#save_as_dialog-submit").removeClass("disabled");
+          jQuery("#itil-service-item-clone-dialog-submit_preview").removeClass("disabled");
+          if(data)
+            jQuery("#cust_error").text(exist_error).show();
+          else
+            save_item(is_preview);
+        }
+      });
+    });
+
+    function save_item(is_preview) {
+      jQuery("#cust_error").hide();
+
+      var _this = jQuery('#catalogItem');
+      var _item_val = jQuery('#save_as_dialog #save_as_item_name').val().trim();
+
+      if (_item_val != '' && _item_val != null) {
+        jQuery("#cust_error").hide();
+
+        if(_this.valid()) {
+          jQuery('#save_as_dialog #save_as_item_name').clone().attr('name',"catalog_item[name]").hide().appendTo(_this);
+
+          if (is_preview) {
+            jQuery("#save_as_dialog #save_and_preview").val("true").clone().attr('name',"preview").hide().appendTo(_this);
+            _this.prepend("<input type='hidden' name='format' value='js' />");
+          }
+
+          jQuery(_this).append('<input type="hidden" name="catalog_item[icon_name]" id = "icon_name" value="<%= @item[:icon_name] if @item[:icon_name] %>" />');
+
+          if (jQuery('#icon_name').val() == "") jQuery('#icon_name').remove();
+
+          jQuery(_this).append('<input type="hidden" name="parent_ID" id = "parent_ID" value="<%= @item.display_id %>" />');
+          jQuery("#additional_items_list .item_info").each(function(){jQuery(this).next().remove()});
+
+          _this.attr('action',"<%= resource_locator(:catalog_items, :index) %>");
+
+          jQuery("input[name='_method']").remove();
+          formUpdated = true;
+          _this.submit();
+        } else {
+          jQuery("#save_as_dialog-cancel").trigger('click');
+        }
+      } else{
+        jQuery("#cust_error").text(empty_error).show();
+        jQuery('#save_as_dialog #save_as_item_name').val('').focus();
+      }
+  }
+});
+<% end %>

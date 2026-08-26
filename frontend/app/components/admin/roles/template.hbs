@@ -1,0 +1,153 @@
+<AppLayout::PageWrapper class="roles-page" as |section|>
+	<section.content class="roles-list">
+		<EmberWormhole @to="header-page-title-container">
+			<UiComponents::LongBreadcrumbs
+				@breadcrumbs={{this.breadcrumbs}}
+				@showFirstBreadcrumb={{true}}
+				@breadcrumbClass="breadcrumb"
+				@allPathsLoaded={{false}}
+				@isAdminPage={{true}}
+			/>
+		</EmberWormhole>
+		
+		<StickyElement @top={{this.stickyTop}}>
+			<div class="page_layout__title-bar">
+				<div class="page-title">
+					<h3 class="title">{{t 'fs.common.roles'}}</h3>
+					<div class="titlebar-btns">
+						{{#if this.manageRoles}}
+							<BasicDropdown @class="new-role-dropdown" @horizontalPosition="right" @renderInPlace={{true}} data-test-id="roles-type" as |dropdown|>
+								<dropdown.trigger>
+									<button class="btn btn-primary" data-test-id="add-new-role" type="button">
+										{{t 'fs.roles.new_role'}}
+									</button>
+								</dropdown.trigger>
+
+								<dropdown.content>
+									<ul class="role-dropdown">
+										<li>
+											<LinkTo class="basic-dropdown-item" data-test-id="create-admin-role-button" @route="admin.roles.new" @query={{hash type="admin"}}>
+												{{t 'fs.roles.admin_role'}}
+												<div class="caption">{{t 'fs.roles.admin_role_caption'}}</div>
+											</LinkTo>
+										</li>
+										<li>
+											<LinkTo class="basic-dropdown-item" data-test-id="create-agent-role-button" @route="admin.roles.new" @query={{hash type="agent"}}>
+												{{t 'fs.roles.agent_role'}}
+												<div class="caption">{{t 'fs.roles.agent_role_caption'}}</div>
+											</LinkTo>
+										</li>
+									</ul>
+								</dropdown.content>
+							</BasicDropdown>
+						{{/if}}
+					</div>
+				</div>
+
+				<div class="role-types flex" role="tablist">
+					<button type="button" role="tab"
+						aria-selected="{{if (eq this.activeTab 'admin') 'true'}}"
+						aria-controls="roles-admin"
+						class="btn btn-link type {{if (eq this.activeTab 'admin') 'active'}}"
+						{{on "click" (fn (mut this.activeTab) 'admin')}}>
+						{{t 'fs.roles.admin_roles'}}
+						<div class="active-indicator"></div>
+					</button>
+					<button type="button" role="tab"
+						aria-selected="{{if (eq this.activeTab 'agent') 'true'}}"
+						aria-controls="roles-agent"
+						class="btn btn-link type {{if (eq this.activeTab 'agent') 'active'}}"
+						{{on "click" (fn (mut this.activeTab) 'agent')}}>
+						{{t 'fs.roles.agent_roles'}}
+						<div class="active-indicator"></div>
+					</button>
+				</div>
+			</div>
+		</StickyElement>
+
+		{{!-- roles --}}
+		<ul class="roles-list-container roles-{{this.activeTab}}-view" role="tabpanel">
+			{{#each this.roles as |role|}}
+				<li class="role flex f-align-center f-justify-space-between {{role.class}}" data-test-id="role-list-item-{{role.id}}">
+					<div class="info">
+						<LinkTo @route="admin.roles.edit" @model={{role}} class="name ellipsis">{{role.name}}</LinkTo>
+						{{#if role.description}}
+							<div class="desc mt8">{{role.description}}</div>
+						{{/if}}
+					</div>
+					{{#if this.showAgentsCount}}
+						<div class="count" data-test-id="agent-count">
+							{{#if role.userCount}}
+								<button type="button" class={{if this.isModernPage "btn-as-hyperlink" "btn btn-link"}} {{on "click" (fn this.showRoleAgents role)}}>
+									{{role.userCount}} {{#if (eq role.userCount 1)}}{{t 'fs.common.agent'}}{{else}}{{t 'fs.common.agents'}}{{/if}}
+								</button>
+							{{else}}
+								<span class="no-agents-text">{{t 'fs.common.no_agents'}}</span>
+							{{/if}}
+						</div>
+					{{/if}}
+					<div class="actions">
+						{{#if this.manageRoles}}
+							{{#unless role.default}}
+								<LinkTo @route="admin.roles.edit" @model={{role}} class="btn btn-mini action edit-role">{{t 'fs.common.edit'}}</LinkTo>
+							{{/unless}}
+							<UiComponents::TippyTooltip @text={{t 'fs.common.clone'}}>
+								<LinkTo @route="admin.roles.clone" @model={{role.id}} class="btn btn-mini action">
+									{{svg-jar "copy" alt=(t 'fs.common.clone') class="ember-svg size-10"}}
+								</LinkTo>
+							</UiComponents::TippyTooltip>
+							{{#unless role.default}}
+								<UiComponents::TippyTooltip @text={{t 'fs.common.delete'}}>
+									<button type="button" {{on "click" (fn this.showDeleteRoleConfirmModal role)}} class="btn btn-mini action">
+										{{svg-jar "delete" alt=(t 'fs.common.delete') class="ember-svg size-10"}}
+									</button>
+								</UiComponents::TippyTooltip>
+							{{/unless}}
+						{{/if}}
+					</div>
+				</li>
+			{{/each}}
+		</ul>
+
+		{{!-- roles - infinity loader --}}
+		{{#if this.roles.length}}
+			<InfinityLoader
+				@infinityModel={{this.roles}}
+				@infinityLoad={{this.loadMoreroles}}
+				@hideOnInfinity={{true}}>
+				<AppComponents::LoadingSpinner/>
+			</InfinityLoader>
+		{{/if}}
+
+	</section.content>
+
+	<section.sidebar class="roles-helptext">
+		<Admin::Roles::Helptext />
+	</section.sidebar>
+
+	<InteractivityBeacon />
+</AppLayout::PageWrapper>
+
+{{#if this.showRoleAgentsModal}}
+	<Admin::Roles::Agents @role={{this.selectedRole}} @showRoleAgentsModal={{this.showRoleAgentsModal}} />
+{{/if}}
+
+{{#if this.showDeleteRoleModal}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick = {{false}}
+		@closeOnEscape	     = {{true}}
+		@toggleModal         = {{this.showDeleteRoleModal}}
+		@modalTitle          = "{{t "fs.common.delete"}} {{this.roleToDelete.name}}?"
+		@cancelText          = {{t "fs.common.cancel"}}
+		@submitText          = {{t "fs.common.delete"}}
+		@submitAction        = {{this.deleteRole}}
+		@confirmModal        = {{true}}
+		@modalClassBindings  = "role-delete-confirmation-modal"
+		@defaultModal        = {{false}} as |modal| >
+		<modal.header/>
+		<modal.body>
+			{{t "fs.roles.delete_confirm_text"}}
+		</modal.body>
+		<modal.footer/>
+	</UiComponents::UiModal>
+{{/if}}

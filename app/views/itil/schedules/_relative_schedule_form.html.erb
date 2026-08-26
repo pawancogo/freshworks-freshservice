@@ -1,0 +1,289 @@
+<%= stylesheet_link_tag_with_rtl :'cdn/itil_relative_schedule' %>
+<%
+  schedule_data = prepare_schedule_arrays
+  month_array = schedule_data[:month_array]
+  day_array = schedule_data[:day_array]
+  date_array = schedule_data[:date_array]
+  is_create_once = @schedule.frequency == 3
+  schedule_data_present = @schedule.schedule_data.present?
+  if edit
+    update_schedule_data(@schedule) if is_create_once
+    migrate_old_schedule(@schedule) if !is_create_once && schedule_data_present
+  end
+  date_format = AccountConstants::DATA_DATEFORMATS[AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format]][:datepicker].to_json
+  date_placeholder= AccountConstants::DATA_DATEFORMATS[AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format]][:datetime_placeholder] 
+%>
+<%= javascript_include_tag :'cdn/timeentry' %>
+<%= javascript_include_tag :'cdn/itil_schedules' %>
+<% content_for :layoutType do -%>itil_new_form schedule-container<%- end %>
+<div class="scheduleform-wrapper relative-schedule-container">
+  <div class="control-group mb20">
+    <%= f.label(:name, required_star(t('itil.schedule.name')), :class => "rel-label ") %>
+    <div class="controls">
+      <%= f.text_field :name, :value=>@schedule.name, :class => "name required ", autofocus: true%>
+    </div>
+  </div>
+
+<%= f.fields_for :period_attributes, @schedule.period  do |p| %>
+  <%= p.fields_for :schedule_data, @schedule.schedule_data  do |s| %>
+    <div class="relative-schedule">
+    <%= f.label(:name, t('itil.schedule.relative.occurrence'), :class=>"rel-label text-uppercase") %>
+      <label class="order-one mb10 cursor-pointer">
+        <input type="radio" name="toggle-option" id="create-once" value="create-once" <%= 'checked' if (is_create_once || !schedule_data_present)%>/>
+        <%= t('itil.schedule.relative.create_once')%>
+        <%= f.hidden_field :frequency, :id => "frequency_value"	 %>
+      </label>
+      <div class="control-group order-two effective-date-panel ml25 pl20" id="effective-date-panel">
+        <%=s.label(:start_date_time, t('itil.schedule.ends_type.ends_on'), class: "rel-label", id: 'starts-on-label') %>
+        <div class=" display-flex" id="effect-date-time">
+            <div class="date_time_box relative_date">
+
+              <input id="itil_schedule_period_attributes_schedule_data_start_date_sel" type="text"  aria-required="true"
+                    autocomplete="off" class="datepair date" required data-time-format="<%= date_format %>" />
+              <i class="datepair-icon icon-calendar"></i>
+              <%= s.hidden_field :one_time_schedule_date, :id => "one_time_schedule_date"	 %>
+              <%= s.hidden_field :start_date, value: formatted_start_date(@schedule, edit) %>
+
+            </div>
+            <div class="relative_time" id="time">
+              <input type="text" id="start_time" name="start_time" class="required mock-time schedule_start_time" data-timeEntry="show24Hours: <%=(Account.current.time_format === '24h')%>" />
+
+              <div class="hide">
+                <%= s.text_field :start_hour,
+                value: (edit ? ( @schedule.schedule_data[:start_hour].present? ? @schedule.schedule_data[:start_hour] : @schedule.created_at.strftime("%H") ): Time.zone.now.strftime("%H")), id: "start_hour"
+                  %>
+                <%= s.text_field :start_min,
+                value: (edit ? ( @schedule.schedule_data[:start_min].present? ? @schedule.schedule_data[:start_min] : @schedule.created_at.strftime("%M") ): Time.zone.now.strftime("%M")), id: "start_min"
+                %>
+              </div>
+              <i class="datepair-icon icon-clock relative-time-icon"></i>
+            </div>
+        </div>
+      </div>
+      <label class="order-three  cursor-pointer">
+          <input type="radio" name="toggle-option" id="repeat" value="repeat" <%= 'checked' if schedule_data_present && !is_create_once  %>  />
+          <%= t('itil.schedule.relative.repeat')%>
+          <span class="hide">
+            <%= s.text_field :schedule_mode,
+            value: schedule_data_present ? (@schedule.schedule_data[:schedule_mode].blank? ? (is_create_once ? 'once' : 'repeat') : @schedule.schedule_data[:schedule_mode]) : 'once',
+              id: 'schedule_mode' %>
+          </span>
+       </label>
+  </div>
+
+
+<!-- Hidden Div for Repeat -->
+<div id="relative-schedule-repeat-div" class="control-group hide mt10 ml20">
+  <div>
+    <%=s.label :every, t('itil.schedule.relative.every'), :class => "rel-label mb10" %>
+    <div class="display-flex align-center mb20">
+
+      <input type="number"
+             name="itil_schedule[period_attributes][schedule_data][every]"
+             value="<%= if (@schedule.schedule_data && @schedule.schedule_data[:every])
+                          @schedule.schedule_data[:every]
+                        else
+                          1
+                        end %>"
+             id="every"
+             min="1"
+             max="31"
+             step="1"
+             oninput="this.value = this.value.replace(/\D/, '')"
+             class="span2 mr10 <%= 'required' if edit && !is_create_once %>">
+      <%= f.select :frequency, options_for_select(Itil::ScheduleConstants::FREQUENCY_TYPE.map { |label, value| [t(label), value] },
+          selected:  @schedule.frequency), {include_hidden: false},{:id=>"frequency", :class => 'select2 frequency-select-main mr5 '} %>
+    </div>
+  </div>
+
+  <div class="hide" id="relative-months">
+    <p class="rel-label">
+      <%= t("itil.schedule.relative.in") %>
+    </p>
+    <div class="mb8">
+      <%= s.select :months,
+            options_for_select(month_array, selected:(schedule_data_present ? @schedule.schedule_data[:months] : "")),
+            { include_hidden: false },
+            { multiple: true, class: 'select2 m0  months-select', 'data-placeholder': t('itil.schedule.select_months') } %>
+    </div>
+  </div>
+<div>
+<div id="week-day-selector" class="mb10 hide">
+  <p class="rel-label">
+    <%= t("itil.schedule.ends_type.ends_on") %>
+  </p>
+  <div class="change-window-form" id="week-day" >
+      <% selected_days = schedule_data_present && @schedule.schedule_data[:days] || [] %>
+      <ul class="day-select mt5 clearfix">
+      <% day_array.each_with_index do |(short_day, full_day), index| %>
+        <li>
+          <label>
+            <input 
+              type="checkbox" 
+              name="itil_schedule[period_attributes][schedule_data][days][]" 
+              value="<%= full_day %>" 
+              id="<%= index %>"
+              class="day-checkbox"
+            <%= selected_days.include?(full_day.to_s) ? "checked" : "" %>>
+            <span class="day-circle"><%= short_day %></span>
+
+          </label>
+        </li>
+      <% end %>
+      </ul>
+  </div>
+  <p class="error mt5 mb5 hide" id="week-day-error" for="week-day"><%= t('validation.required') %></p>
+</div>
+
+<div id="month-repeat-selector" class="mb20 hide">
+  <div id="month-schedule-type-panel">
+    <p class="rel-label">
+      <%= t("itil.schedule.ends_type.ends_on") %>
+    </p>
+      <%= s.select :monthly_schedule_type, 
+        options_for_select(
+        Itil::ScheduleConstants::MONTHLY_SCHEDULE_TYPE.map { |label, value| [t(label), value] },
+        selected:(schedule_data_present ? @schedule.schedule_data[:monthly_schedule_type] : "")
+        ),
+        { include_hidden: false },
+        { class: 'select2 frequency-select mr8 mb5 schedule-type' }
+      %>   
+  </div>
+  <div class="display-flex">
+    <span id="specific-week-panel" class="mr10">
+      <%= s.select :repeat_monthly_week, 
+        options_for_select(
+        Itil::ScheduleConstants::REPEAT_MONTHLY_WEEKS.map { |week, label, value| [t(label), value] },
+          selected: (schedule_data_present ? @schedule.schedule_data[:repeat_monthly_week] : "")
+        ),
+        { include_hidden: false }, 
+        { class: 'select2 frequency-select mr8' }
+      %>
+      
+      <%= s.select :repeat_monthly_day, 
+        options_for_select(
+          day_array.each_with_index.map { |(abbr, value,copy), index| [copy.capitalize, index ] },
+          selected: (schedule_data_present ? @schedule.schedule_data[:repeat_monthly_day] : "")
+        ),
+        { include_hidden: false }, 
+        { class: 'select2 frequency-select', placeholder: t('itil.schedule.select_days') }
+      %>
+    </span>
+    
+    <span id="specific-day-panel" class="hide mr10">
+      <%= s.select :on_date,
+        options_for_select(
+          date_array,
+          selected: (schedule_data_present ? @schedule.schedule_data[:on_date] : "")
+        ),
+        { include_hidden: false }, 
+        { class: 'select2 frequency-select on-date', placeholder: t('itil.schedule.select_days') }
+      %>
+    </span>
+
+    <div>
+
+      <div class="rel-label mb10" id="time-label">
+        <%= t("itil.schedule.relative.at") %>
+      </div>
+      <div class="relative_time " id="time">
+        <input type="text" id="mocktime" name="mocktime" class="required mock-time" data-timeEntry="show24Hours: <%=(Account.current.time_format === '24h')%>" />
+
+        <div class="hide">
+          <%= s.text_field :hour,
+                           value: (edit ? ( @schedule.schedule_data[:hour].present? ? @schedule.schedule_data[:hour] : @schedule.created_at.strftime("%H") ): Time.zone.now.strftime("%H")), id: "hour"
+          %>
+          <%= s.text_field :min,
+                           value: (edit ? ( @schedule.schedule_data[:min].present? ? @schedule.schedule_data[:min] : @schedule.created_at.strftime("%M") ): Time.zone.now.strftime("%M")), id: "min"
+          %>
+        </div>
+        <i class="datepair-icon icon-clock relative-time-icon"></i>
+      </div>
+    </div>
+
+  </div>
+</div>
+</div>
+    <hr class="mt15 mb10"/>
+      <div class="rel-label mb10">
+        <%= t("itil.schedule.relative.start_on") %>
+      </div>
+      <div class="date_time_box relative_date">
+        <input id="repeat-start-date" type="text"  aria-required="true"
+              autocomplete="off" class="datepair date" required data-time-format="<%= date_format %>" />
+        <i class="datepair-icon icon-calendar"></i>
+      </div>
+  <div>
+      <label class="mb10 mt15 rel-label"> <%= t('itil.schedule.relative.ends')%></label>
+     <div class="display-flex align-center mb20">
+          <input type="radio" name="end-schedule" value="2" id="never" 
+         <%=  (!schedule_data_present ||@schedule.schedule_data[:schedule_ends].to_i == 2 || @schedule.schedule_data[:schedule_ends].blank?) ? 'checked' : '' %> > 
+        <label class="pull-right mr10"> <%= t('itil.schedule.ends_type.never_ends')%></label>
+    </div>
+
+    <div class="display-flex align-center mb20 schedule-end-item">
+      <div class="display-flex">
+           <input type="radio" name="end-schedule" value="3" id="after" 
+         <%= @schedule.schedule_data && @schedule.schedule_data[:schedule_ends].to_i == 3 ? 'checked' : '' %> > 
+          <label class="mr10"> <%= t('itil.schedule.ends_type.max_no_of_occurrences')%></label>
+      </div>
+       
+      <div class=" display-flex align-center max_occurence ">
+            <%= p.text_field :max_no_of_occurrences, 
+                     :value => @schedule.max_no_of_occurrences, 
+                     :class => "input-mini positive_number mr5 #{'required' unless is_create_once}",
+                    :disabled => !schedule_data_present || @schedule.schedule_data[:schedule_ends].to_i != 3,    :min => 1,:type=>"number",   oninput: "this.value = this.value.replace(/[^0-9]/g, '')"%>
+        <label class="pull-right"><%= t('itil.schedule.occurrence')%></label>
+      </div>
+    </div>
+
+      <div class="display-flex align-center schedule-end-item">
+        <div>
+            <input type="radio" name="end-schedule" value="1" id="on" 
+              <%= schedule_data_present && @schedule.schedule_data[:schedule_ends].to_i == 1 ? 'checked' : '' %> > 
+        <label class="mr10"><%= t('itil.schedule.ends_type.ends_on')%></label>
+        </div>
+        <div>
+      <div class="relative_date">
+        <input type="text"
+               id="schedule_ends_on_sel"
+               value=""
+               name="schedule_ends_on_sel"
+               class="datepair date <%= 'required' if !is_create_once %>"
+               placeholder="<%= date_placeholder %>"
+               <%= !schedule_data_present || @schedule.schedule_data[:schedule_ends].to_i != 1 ? 'disabled' : '' %>>
+        <%= p.hidden_field :schedule_ends_on ,:value =>(@schedule.schedule_ends_on ? account_date_format(@schedule.schedule_ends_on  ,"date"): "")%>
+        <i class="datepair-icon icon-calendar"></i>
+      </div>
+
+        </div>
+       
+      </div>
+      <%= s.text_field :schedule_ends, value: (schedule_data_present ? @schedule.schedule_data[:schedule_ends] : 2),  class:'hidden'  ,id:'schedule_end' %>
+</div>
+
+  <label id="summary" class="rel-label hide"></label>
+</div>
+    <% end %>
+
+   <%end%>
+
+<input type="hidden" value="<%=(Time.zone.now).strftime("%Y-%m-%d")%>"  id="todayDate">
+<input type="hidden" value="<%=(Time.zone.now + 1.day).strftime("%Y-%m-%d")%>"  id="nextDate">
+<input type="hidden" value="<%=(Time.zone.now + 4500).strftime("%H:%M")%>" id="oneTimeScheduleTime">
+<!-- one hour five mins from now for one time schedule -->
+<script type="text/javascript">
+    var date_format = JSON.parse('<%= date_format.html_safe %>');
+      var todayDate = jQuery('#todayDate').val();
+      var nextDate = jQuery('#nextDate').val();
+      ItilSchedule.RelativeScheduleBindFormSubmit(todayDate, nextDate);
+      jQuery(document).ready(function(){
+        jQuery('html').data('dateFormat',  '<%= AccountConstants::DATEFORMATS[Account.current.account_additional_settings.date_format] %>');
+        var isNewPage = <%= params[:action] == "new" %>;
+        var monthArray = <%= raw month_array.to_json %>
+        var dateArray = <%= raw date_array.to_json %>
+        var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+        ItilSchedule.init(isNewPage, todayDate, nextDate, <%= current_account.ticket_custom_lookup? %>, dateArray, isWLMEnabled);
+      });
+</script>
+</div>

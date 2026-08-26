@@ -1,0 +1,292 @@
+{{page-title this.detailsPageTitle}}
+
+<div class="change-details-page-wrapper"
+	{{did-update this.applyHiddenTabs this.model.hideAssetTabforBR}} {{did-update this.applyHiddenTabs this.model.hideTaskTabforBR}}>
+
+	<EmberWormhole @to="header-page-title-container">
+		<UiComponents::LongBreadcrumbs
+			@breadcrumbs={{this.breadcrumbs}}
+			@showFirstBreadcrumb={{true}}
+			@breadcrumbClass="breadcrumb"
+			@allPathsLoaded={{false}}
+		/>
+	</EmberWormhole>
+
+	<AppLayout::PageWrapper class="change-show-page tcpr-show-page entity-show-page" as |pageSection|>
+		<StickyElement @enabled={{true}} @top={{this.stickyTop}} as |state|>
+
+			<pageSection.title
+				@stickyState={{state}}
+				@onStickStateChangeCB={{fn this.onStickStateChangeCB state}}>
+
+				<div class="tcpr-summary-and-actions change-summary-and-actions"
+					{{did-insert this.addBannerListener}}>
+
+					<div class="quick-actions-bar">
+						<h2 class="subject-text title ellipsis">
+							<span>{{@model.subject}}</span>
+						</h2>
+						<h3 class="status-text ellipsis {{this.stickySeparatorClassName}}" data-test-id="sticky-status-due-by">
+							<span class="status-info">{{@model.summaryStatus.name}}</span>
+							{{#if @model.dueBy}}
+								<span class="due-by-info">, {{this.getDueByInfo}}</span>
+							{{/if}}
+						</h3>
+
+						<ModuleChanges::Details::QuickActions
+							@isPlanningFieldsLoading    = {{this.options.isDependenciesLoading}}
+							@isFormFieldsLoading        = {{this.isFormFieldsLoading}}
+							@model                      = {{this.model}}
+							@switchTab                  = {{this.switchTab}}
+							@module                     = {{this.moduleConfig.module}}
+							@permissions                = {{this.permissions}}
+							@refreshModel               = {{this.refreshModel}}
+							@redirectCB                 = {{this.redirectCB}}
+							@reRouteModel               = {{this.reRouteModel}}
+							@canViewTimeEntries         = {{this.canViewTimeEntries}}
+							@isClosedChange             = {{this.modelState.isClosed}}
+							@isDeletedChange            = {{this.modelState.isDeleted}}
+							@associationsConfig         = {{this.quickActionsAssociationOptions}}
+							@beforeEditFormOpen         = {{this.beforeEditFormOpen}}
+							@afterEditFormClose         = {{this.afterEditFormClose}}
+							@afterEditCb                = {{this.maintenanceWindowUpdateCb}}
+							@changeLifecycleNavigation  = {{this.changeLifecycleNavigation}}
+							@showCABMeeting             = {{this.showCABMeeting}}
+							@config                 	= {{this.moduleConfigForDetails}}
+						/>
+					</div>
+
+					{{!-- CHEVRON VIEW --}}
+					{{#if this.model.stateFlowId}}
+						{{#if this.lifeCycleLoaded}}
+							<UiComponents::ChevronView
+								@model={{this.model}}
+								@statusList={{this.statusList}}
+								@registeredCallbacks={{this.registeredCallbacks}}
+							/>
+						{{else}}
+							<UiComponents::Shimmer @customClassNames="chevron-view-shimmer" @type="single-line" @count={{2}} />
+						{{/if}}
+					{{/if}}
+
+					<AppComponents::Subject
+						@model                     = {{this.model}}
+						@module                    = {{this.moduleConfig.module}}
+						@iconName                  = {{this.iconName}}
+						@editPermission            = {{this.permissions.canEdit}}
+						@deletePermission          = {{this.permissions.canDelete}}
+						@tooltipPopperContainer    = ".change-summary-and-actions"
+					/>
+				</div>
+				{{! START - TABS SECTION }}
+				<div class="tcpr-tabs change-tabs" id="change-tabs-container"></div>
+			</pageSection.title>
+		</StickyElement>
+
+		<pageSection.content class="page-content-with-sidebar">
+			<div class="tcpr-details-page-content">
+				<AppComponents::TcprCommon::Details::AutoRefresh @onAutoRefreshReload={{this.refreshModel}} />
+
+				{{!-- PLANNING FIELD DEPENDENT ON CHANGE FORM FIELDS + TABS --}}
+				{{#if this.fetchEntityTabs.isRunning}}
+					<UiComponents::Shimmer @type="default" @count={{3}} @colorType="dark" />
+				{{else}}
+					<UiComponents::MultitabNav
+						@tabs                   = {{this.tabs}}
+						@bgLoadTabs             = {{this.bgLoadTabs}}
+						@hideTabs               = {{this.hiddenTabs}}
+						@module                 = "change-details"
+						@destination            = "change-tabs-container"
+						@renderInPlace          = {{false}}
+						@retainCurrentTab       = {{true}}
+						@responsiveTabNav       = {{true}}
+						@isStaticPaneRender     = {{false}}
+						@onTabSelect            = {{this.onTabSelect}}
+						@onTabCountUpdate       = {{this.onTabCountUpdate}}
+						@notificationOptions    = {{this.notificationOptions}}
+						@responsiveTabNavConfig = {{this.responsiveTabConfig}}
+						as |parentNav|
+					>
+						{{#each parentNav.tabs as |tab|}}
+							<UiComponents::MultitabPane
+								@setPaneReference = {{parentNav.setPaneReference}}
+								@contextFor       = {{tab.name}}
+								@paneId           = {{parentNav.id}}
+							as |multitabPane|>
+								{{#if tab.componentName}}
+									{{component tab.componentName
+										config                 = this.moduleConfigForDetails
+										moduleName             = this.moduleConfig.module
+										parentModel            = @model
+										permissions            = this.permissions
+										updateTabCount         = parentNav.updateTabCount
+										updateTabTitle         = parentNav.updateTabTitle
+										options                = this.options
+										shortcutCallback       = this.shortcutCallback
+										planningFields         = this.planningFields
+										lcLockedFields         = this.lcLockedFields
+										lcMandatedFields       = this.lcMandatedFields
+										additionalOps          = (compute this.additionalOptions tab.name)
+										currentTab             = parentNav.currentTab
+										page                   = this.moduleConfig.module
+										addInteractivityBeacon = (not multitabPane.isLoadedInBackground)
+					tabCount               = this.tabCount
+					showActionBtn          = true
+				  }}
+								{{/if}}
+							</UiComponents::MultitabPane>
+						{{/each}}
+
+						{{compute (fn this.setMultiTabNavFn parentNav.updateTabPane)}}
+					</UiComponents::MultitabNav>
+				{{/if}}
+				{{! END - TABS SECTION }}
+			</div>
+
+			{{!-- CAB MEETING --}}
+			{{#if (and (and (hasabilities "manage_change_lifecycle") this.showCABMeeting) (not this.isFormFieldsLoading))}}
+				<UiComponents::CabMeeting @moduleName={{this.moduleConfig.module}} @parentModel={{this.model}} />
+			{{/if}}
+		</pageSection.content>
+
+		<pageSection.sidebar>
+			<ModuleChanges::Details::Sidebar
+				@model                         = {{@model}}
+				@hasStatusPageFeature          = {{this.hasStatusPageFeature}}
+				@maintenanceWindowFieldState   = {{this.maintenanceWindowFieldState}}
+				@defaultFieldsWithCustomLabel  = {{this.defaultFieldsWithCustomLabel}}
+				@sidebarLoading	               = {{this.isCustomLabelLoading}}
+				@isInvalidEntity               = {{this.model.deleted}}
+				@canViewTimeEntries            = {{this.permissions.timeEntries.show}}>
+
+				{{#if this.fetchEntityTabs.isRunning}}
+					<UiComponents::Shimmer @type="widget-sidebar" @colorType="dark" />
+				{{else}}
+					{{! 1. Summary section }}
+					<ModuleChanges::Details::Summary
+						@moduleConfig                = {{this.moduleConfig}}
+						@model                       = {{this.model}}
+						@editPermission              = {{this.permissions.canEdit}}
+						@isInvalidEntity             = {{this.isInvalidEntity}}
+						@isFormFieldsLoading         = {{this.isFormFieldsLoading}}
+						@isCustomLabelLoading        = {{this.isCustomLabelLoading}}
+						@calculateDateMenuPosition   = {{this.calculateDateMenuPosition}}
+						@matchingWindows             = {{this.matchingWindows}}
+						@currentEntity               = {{this.currentEntity}}
+						@updateCurrentEntity         = {{this.updateCurrentEntity}}
+						@updateMatchingWindows       = {{this.updateMatchingWindows}}
+						@maintenanceLoadFailure      = {{this.maintenanceLoadFailure}}
+						@changeLifecycleNavigation   = {{this.changeLifecycleNavigation}}
+						@lcLockedFields              = {{this.lcLockedFields}}
+						@lcMandatedFields            = {{this.lcMandatedFields}}
+						@hasStatusPageFeature        = {{this.hasStatusPageFeature}}
+						@summaryFieldLabels          = {{this.defaultFieldsWithCustomLabel}}
+					/>
+
+					{{! 2. Risk Assessment Widget }}
+					{{#if this.hasChangeRiskManagementFeature}}
+						<ModuleChanges::Details::RiskAssessmentWidget
+							@model={{this.model}}
+							@switchTab={{this.switchTab}}
+						/>
+					{{/if}}
+
+					{{! 3. Maintenance Window with status page section }}
+					{{#if this.hasStatusPageFeature}}
+						<div class="maintenance-window-widget">
+							{{#if this.isFormFieldsLoading}}
+								<UiComponents::Shimmer @type="multiple-lines" />
+							{{else}}
+								<ModuleChanges::Details::MaintenanceWindowWidget
+									@model                        = {{this.model}}
+									@isInvalidEntity              = {{this.isInvalidEntity}}
+									@editPermission               = {{this.permissions.canEdit}}
+									@permissions                  = {{this.permissions}}
+									@moduleConfig                 = {{this.moduleConfig}}
+									@matchingWindows              = {{this.matchingWindows}}
+									@currentEntity                = {{this.currentEntity}}
+									@isCompletedItem              = {{this.isCompletedItem}}
+									@updateCurrentEntity          = {{this.updateCurrentEntity}}
+									@maintenanceWindowFieldState  = {{this.maintenanceWindowFieldState}}
+									@updateMatchingWindows        = {{this.updateMatchingWindows}}
+									@maintenanceLoadFailure       = {{this.maintenanceLoadFailure}}
+									@maintenanceWindowUpdateCb    = {{this.maintenanceWindowUpdateCb}}
+									@changeLifecycleNavigation    = {{this.changeLifecycleNavigation}}
+									@hasStatusPageFeature         = {{this.hasStatusPageFeature}}
+									@defaultFieldsWithCustomLabel = {{this.defaultFieldsWithCustomLabel}}
+								/>
+							{{/if}}
+						</div>
+					{{/if}}
+
+					{{! 4. Property Form}}
+
+					<AppComponents::TcprCommon::PropertyForm
+						@config                       = {{this.moduleConfigForDetails}}
+						@model                        = {{this.model}}
+						@hidePropertyForm             = {{this.model.deleted}}
+						@page                         = "change"
+						@reloadBaseComponent          = {{this.reloadBaseComponent}}
+						@afterFieldsFetchedCallback   = {{this.afterFieldsFetchedCallback}}
+						@setReferenceToParent         = {{fn this.setChildReference "propertyForm"}}
+						@moduleBasedFieldConfig       = {{this.moduleBasedFieldConfig}}
+						@reloadBaseModel              = {{this.refreshModel}}
+						@redirectCB                   = {{this.redirectCB}}
+						@onFieldChangeCallback        = {{this.onFieldChangeCallback}}
+						@beforeSubmitCallback		      = {{this.beforeChangePropertyUpdate}}
+						@afterSubmitCallback          = {{this.afterChangePropertyUpdated}}
+						@statusNameAttr               = "selectedStatusName"
+						@lifecycleData                = {{this.lifecycle}}
+						@switchTab                    = {{this.switchTab}}
+						@onLifecycleDataUpdate        = {{this.onLifecycleDataUpdate}}
+						@changeLifecycleNavigation    = {{this.changeLifecycleNavigation}}
+					/>
+
+					{{! 5. Time entry}}
+
+					{{#if this.permissions.timeEntries.show}}
+						<AppComponents::TcprCommon::TimeEntries
+							@model  		 = {{this.model}}
+							@module 		 = {{this.moduleConfig.module}}
+							@permissions = {{this.permissions.timeEntries}}
+							@page 			 = "change"
+						/>
+					{{/if}}
+
+					{{! 6. Native integration}}
+
+					{{#if this.nativeIntegration.isListAppsFetched}}
+						{{#if this.jiraAppInstalled}}
+							<AppComponents::NativeIntegrations::Jira
+								@model 	= {{this.model}}
+								@module = {{this.moduleConfig.module}}
+							/>
+						{{/if}}
+					{{/if}}
+
+					{{! 7. MKP apps}}
+
+					<Marketplace::AppList
+						@mkpPlaceholder = "change_sidebar"
+						@page= {{this.moduleConfig.module}}
+						@workspaceId = {{this.model.workspaceId}}
+					/>
+					<Marketplace::AppList
+							@mkpPlaceholder = "change_background"
+							@page= {{this.moduleConfig.module}}
+							@workspaceId = {{this.model.workspaceId}}
+						/>
+				{{/if}}
+			</ModuleChanges::Details::Sidebar>
+		</pageSection.sidebar>
+	</AppLayout::PageWrapper>
+
+	{{#if this.toggleAssetCollisionModal}}
+		<ModuleChanges::Common::ChangeConfirmationModals
+			@toggleAssetCollisionModal		= {{this.toggleAssetCollisionModal}}
+			@assetCollisionResult			= {{this.assetCollisionResult}}
+			@triggerSaveFromMatchingWindows	= {{this.triggerSaveFromAssetCollision}}
+		/>
+	{{/if}}
+
+</div>

@@ -1,0 +1,368 @@
+<p class="subheading">{{I18n "js_translations.fw_support_agent.side_modal.subheading"}}</p>
+<div class='fw-agent-access-form-container'>
+    <form id="manage-fw-agent-access-form" class="manage-fw-agent-access-form">
+        <div class="toggle-btn-container">
+            <input type="checkbox" name="active" id="access-toggle" data-value="{{data.active}}" />
+            <span class="ml10">{{I18n
+                "js_translations.fw_support_agent.side_modal.control_labels.access_toggle"}}</span>
+        </div>
+
+        {{!-- Freshworks support Agent Access Form --}}
+        <div id="fw-agent-form" class="hide">
+            {{!-- Access date and time section --}}
+            <div class="control-group row-fluid">
+                <div class="control span8">
+                    <label class="control-label" for="fw-access-date">{{I18n
+                        "js_translations.fw_support_agent.side_modal.control_labels.grant_access"}}</label>
+                    <input type="text" id="fw-access-date" name="access_date" class="form-control fw-datepicker" data-value="{{data.access_end_date}}"
+                        required readonly>
+                </div>
+                <div class='control span4'>
+                    <label for="fw-access-time" class="control-label hidden">{{I18n
+                        "js_translations.fw_support_agent.side_modal.control_labels.access_time"}}</label>
+                    <select placeholder="Select" id="fw-access-time" name="access_time" data-value="{{data.access_end_date}}"
+                        class="form-control w100 fw-time-select" required>
+                        <!-- Options will be populated by JS -->
+                    </select>
+                </div>
+            </div>
+
+            {{!-- Roles section --}}
+            <div class="control-group roles-section">
+                <h4>{{I18n "js_translations.fw_support_agent.side_modal.Roles"}}</h4>
+                <div class="control">
+                    <label class="control-label" for="fw-account-roles">{{I18n
+                        "js_translations.fw_support_agent.side_modal.control_labels.account_roles"}}</label>
+                    <select placeholder="Select" id="fw-account-roles" name="account_wide_role_ids"
+                        class="form-control select2-multi w100" multiple="multiple" data-value="{{data.account_wide_role_ids}}" required>
+                        {{#each accountRoles}}
+                        <option value="{{this.id}}">{{this.label}}</option>
+                        {{/each}}
+                    </select>
+                    <span class='hint'>{{I18n "js_translations.fw_support_agent.side_modal.control_labels.hint"}}</span>
+                </div>
+            </div>
+
+            {{#unless singleWorkspaceMode}}
+                {{!-- Workspace permissions and role section --}}
+                <div class="control-group">
+                    <h4>{{I18n "js_translations.fw_support_agent.side_modal.workspace_permission"}}</h4>
+                    <div class="control">
+                        <label class="control-label" for="fw-workspaces">{{I18n
+                            "js_translations.fw_support_agent.side_modal.control_labels.workspaces"}}</label>
+                        <select placeholder="Select" id="fw-workspaces" name="workspace_ids" data-value="{{data.workspace_ids}}"
+                            class="form-control select2-multi w100" multiple="multiple" required>
+                            {{#each workspaces}}
+                             <option value="{{this.workspace.display_id}}">{{this.workspace.name}}</option>
+                            {{/each}}
+                        </select>
+                    </div>
+
+                    <div class="control">
+                        <label class="control-label" for="fw-workspace-roles">{{I18n
+                            "js_translations.fw_support_agent.side_modal.control_labels.workspace_roles"}}</label>
+                        <select placeholder="Select" id="fw-workspace-roles" name="workspace_wide_role_ids" data-value="{{data.workspace_wide_role_ids}}"
+                            class="form-control select2-multi w100" multiple="multiple" required>
+                            {{#each workspaceRoles}}
+                            <option value="{{this.id}}">{{this.label}}</option>
+                            {{/each}}
+                        </select>
+                    </div>
+                </div>
+            {{/unless}}
+        </div>
+    </form>
+    <div class="fw-agent-footer">
+        <div class="btn-container">
+            <button class="btn btn-secondary" id="cancel-fw-agent-access">{{I18n "js_translations.cancel"}}</button>
+            <button class="btn btn-primary" id="save-fw-agent-access" disable>{{I18n "js_translations.save"}}</button>
+        </div>
+    </div>
+</div>
+
+{{!-- Warning message for revoking access --}}
+<div id="support_agent_access_revoke_warning" class="hide info-warning">
+    <img src="/images/info-warning.svg" role="presentation" alt="warning" />
+    <span class="desc"> {{I18n 'js_translations.fw_support_agent.side_modal.account_access_revoke_warning'}} </span>
+</div>
+
+<script type="text/javascript">
+    jQuery(document).ready(function ($) {
+        // Initialize select2 for all multi-selects
+        $('.select2-multi').select2({
+            width: '100%',
+        });
+        $('.fw-time-select').select2({
+            width: '100%',
+            minimumResultsForSearch: -1
+        });
+
+        $(document).on('mousedown touchstart', function (e) {
+            // Only close if the click is outside any open select2 dropdown
+            if ($(e.target).closest('.select2-container').length === 0) {
+                $('.select2-multi, .fw-time-select').each(function () {
+                    if ($(this).data('select2')) {
+                        $(this).select2('close');
+                    }
+                });
+            }
+        });
+
+        $('#access-toggle').itoggle();
+
+        // Show/hide support agent form on toggle
+        $('#access-toggle').on('change', function () {
+            if ($(this).is(':checked')) {
+                $('#fw-agent-form').removeClass('hide');
+                $('#support_agent_access_revoke_warning').addClass('hide');
+                $('#save-fw-agent-access').prop('disabled', false); 
+            } else {
+                $('#fw-agent-form').addClass('hide');
+                 {{#if isNewForm }}
+                    $('#save-fw-agent-access').prop('disabled', true); 
+                {{/if }}
+                // Show warning banner if agent is already added, configuration is already available and making toggle inactive
+                {{#if (and (not isNewForm) hasAgentAssigned) }}
+                    $('#support_agent_access_revoke_warning').removeClass('hide');
+                {{/if}}
+            }
+        });
+
+        // Helper to populate fw-access-time options based on selected date
+        function populateAccessTimeOptions(selectedDate, selectedHour, maxDate) {
+            var $accessTime = $('#fw-access-time');
+            var now = new Date();
+            var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            var selDate = selectedDate ? new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate()) : today;
+            var maxDate = maxDate ? new Date(maxDate.getFullYear(), maxDate.getMonth(), maxDate.getDate()) : null;
+            var currentHour = now.getHours();
+            var startHour = 0;
+            var hours = [];
+
+            // If selectedDate and maxDate are the same day, show hours only till current hour
+            if (maxDate && (selDate.getTime() === maxDate.getTime())) {
+                for (var i = 0; i <= currentHour; i++) {
+                    hours.push(i);
+                }
+            } else if (selDate.getTime() === today.getTime()) {
+                startHour = currentHour + 1;
+                for (var i = startHour; i < 24; i++) {
+                    hours.push(i);
+                }
+            } else {
+                for (var i = 0; i < 24; i++) {
+                    hours.push(i);
+                }
+            }
+
+            // Save current value to try to preserve selection
+            var prevVal = typeof selectedHour !== 'undefined' ? selectedHour : $accessTime.val();
+            $accessTime.empty();
+            $.each(hours, function(_, hour) {
+                $accessTime.append('<option value="' + hour + '">' + hour + ':00</option>');
+            });
+            // Try to restore previous value if still valid, else select first
+            if (prevVal && hours.indexOf(Number(prevVal)) !== -1) {
+                $accessTime.val(prevVal);
+            } else {
+                $accessTime.val(hours[0]);
+            }
+            $accessTime.trigger('change');
+        }
+
+        // Populate default values from data-value attributes
+        function populateDefaultsFromDataValue() {
+            // Set default value for access toggle
+            var $accessToggle = $('#access-toggle');
+            var accessToggleVal = $accessToggle.data('value');
+            if (typeof accessToggleVal !== 'undefined') {
+                $accessToggle.prop('checked', accessToggleVal === true || accessToggleVal === 'true' || accessToggleVal === 1 || accessToggleVal === '1');
+                $accessToggle.trigger('change');
+            }
+            // Set default value for datepicker
+            $accessDate = $('#fw-access-date');
+            var accessDateVal = $accessDate.data('value') ? new Date($accessDate.data('value')) : null; 
+            var today = new Date();
+            var maxDate = new Date();
+            var defaultDate = new Date();
+            defaultDate.setDate(today.getDate() + 7);
+            maxDate.setDate(today.getDate() + 30);
+
+            var minDate = new Date();
+            if(today.getHours() >= 23) {
+                // If current time is past 11 PM, then disable today date
+                minDate.setDate(today.getDate() + 1);
+                // If current time is past 11 PM, form is in edit mode and selected date is today date, then set date value as next day 
+                {{#if (not isNewForm)}}
+                    accessDateVal = (accessDateVal.getDate() === today.getDate()) ? minDate : accessDateVal;
+                {{/if}}
+            }
+
+            $accessDate.datepicker({
+                dateFormat: 'dd-mm-yy',
+                minDate: minDate,
+                maxDate: maxDate,
+                defaultDate: defaultDate,
+                onSelect: function(dateText) {
+                    var parts = dateText.split('-');
+                    var selDate = new Date(parts[2], parts[1] - 1, parts[0]);
+                    populateAccessTimeOptions(selDate, undefined, maxDate);
+                }
+            });
+
+            var selectedDate = accessDateVal || defaultDate;
+            $accessDate.datepicker('setDate', selectedDate);
+
+            // Set default value for time select
+            var $accessTime = $('#fw-access-time');
+            var defaultAccessTime = $accessTime.data('value') ? new Date($accessTime.data('value')).getHours() : '12';
+
+            // Populate time options based on selected date and default hour
+            populateAccessTimeOptions(selectedDate, defaultAccessTime, maxDate);
+
+            // Set default value for select2 multi-selects
+            $('.select2-multi').each(function () {
+                var $this = $(this);
+                var val = $this.data('value');
+                if (val) {
+                    var arr = Array.isArray(val) ? val : (typeof val === 'string' ? val.split(',') : [val]);
+                    $this.val(arr).trigger('change');
+                }
+            });
+        }
+        populateDefaultsFromDataValue();
+
+        // Initialize jQuery validate for the form
+        $('#manage-fw-agent-access-form').validate({
+            errorElement: 'label',
+            errorClass: 'error',
+            rules: {
+                access_date: { required: true },
+                access_time: { required: true },
+                'account_wide_role_ids': { required: true },
+                'workspace_ids': { required: true },
+                'workspace_wide_role_ids': { required: true },
+            },
+            messages: {
+                access_date: "Please select a date.",
+                access_time: "Please select a time.",
+                'account_wide_role_ids': "Select at least 1 value",
+                'workspace_ids': "Select at least 1 value",
+                'workspace_wide_role_ids': "Select at least 1 value",
+            },
+            errorPlacement: function (error, element) {
+                if (element.hasClass('select2-hidden-accessible')) {
+                    error.insertAfter(element.next('.select2'));
+                } else {
+                    error.insertAfter(element);
+                }
+            }
+        });
+
+        // Real-time validation for select2, select fields and datepicker
+        $('.select2-multi, .fw-datepicker, .fw-time-select').on('change', function () {
+            $(this).valid();
+        });
+
+        function closeModal() {
+            $('#fw-agent-access-form').modal('hide');
+        }
+
+        $('#cancel-fw-agent-access').on('click', function () {
+            closeModal();
+        });
+
+        // Re-populate form values every time the modal is opened
+        $(document).on('show.freshdialog', '#fw-agent-access-form', function() {
+            setTimeout(function() {
+                populateDefaultsFromDataValue();
+            }, 0);
+        });
+
+        // Handle form submission
+        $('#save-fw-agent-access').on('click', function (event) {
+            event.preventDefault();
+            var $form = $('#manage-fw-agent-access-form');
+            var $btn = $(this);
+            var acessToggleStatus = $form.find('[name="active"]').is(':checked');
+            var formData;
+            if (acessToggleStatus) {
+                if ($form.valid()) {
+                    $btn.prop('disabled', true); 
+                    var formArray = $form.serializeArray();
+                    formData = {};
+                    $.each(formArray, function (_, field) {
+                        if (formData[field.name]) {
+                            if (!Array.isArray(formData[field.name])) {
+                                formData[field.name] = [formData[field.name]];
+                            }
+                            formData[field.name].push(field.value);
+                        } else {
+                            formData[field.name] = field.value;
+                        }
+                    });
+
+                    formData.active = acessToggleStatus;
+
+                    // Ensure multi-select fields are always array of numbers
+                    ['account_wide_role_ids', 'workspace_ids', 'workspace_wide_role_ids'].forEach(function(key) {
+                        if (formData[key]) {
+                            var arr = Array.isArray(formData[key]) ? formData[key] : [formData[key]];
+                            formData[key] = arr.map(function(val) { return Number(val); });
+                        }
+                    });
+                    
+                    if (formData['access_date'] && formData['access_time']) {
+                        formData['access_end_date'] = formatDate(formData['access_date'], formData['access_time']);
+                    }
+                    delete formData['access_date'];
+                    delete formData['access_time'];
+                    delete formData['authenticity_token'];
+                    saveResponse(formData, $btn);
+                }
+            } else {
+                $btn.prop('disabled', true);
+                formData = { active: acessToggleStatus };
+                saveResponse(formData, $btn);
+            }
+        });
+
+        // Combine access_date and access_time in ISO8601 format for access_end_date
+        function formatDate(date, time){
+            if (date && time) {
+                var dateParts = date.split('-');
+                var day = dateParts[0], month = dateParts[1], year = dateParts[2];
+                if (year.length === 2) year = '20' + year;
+                var hour = time.toString().padStart(2, '0');
+                var dateStr = year + '-' + month + '-' + day + 'T' + hour + ':00:00';
+                var dateObj = new Date(dateStr);
+                return dateObj.toISOString();
+            }
+        }
+
+        function saveResponse(payload, $btn) {
+            var method = {{isNewForm}} ? 'POST' : 'PUT';    
+            privateApiAjax({
+                url: API_V2_PATH + '/freshworks_support',
+                type: method,
+                contentType: 'application/json',
+                data: JSON.stringify(payload),
+                success: function (response) {
+                    {{#if isNewForm }}
+                        toastr.success(I18n.t('js_translations.fw_support_agent.side_modal.success_message_for_new_config'));
+                    {{else}}
+                        toastr.success(I18n.t('js_translations.fw_support_agent.side_modal.success_message'));
+                    {{/if}}
+                    closeModal();
+                    window.location.reload();
+                },
+                error: function (xhr) {
+                    toastr.error(I18n.t('js_translations.fw_support_agent.side_modal.failure_message'));
+                },
+                complete: function () {
+                    if ($btn) $btn.prop('disabled', false);
+                }
+            });
+        }
+    });
+</script>

@@ -1,0 +1,128 @@
+<div id="related_incidents_main">
+<% status_hash = Helpdesk::TicketStatus.status_names_by_key(@ticket.account) 
+  consider_archived_tickets = defined?(support_v1) && current_account.ticket_archival?
+%> 
+
+      <% if @ticket.minor_ticket? %>
+        <%= render :partial => "/itil/shared/tabs/view_major_ticket", :locals =>
+        {:major_ticket => consider_archived_tickets ? @ticket.major_ticket || @ticket.major_archived_ticket : @ticket.major_ticket,
+         :status_hash => status_hash }
+        %>
+      <% else %>
+      <%= render :partial => "/itil/shared/tabs/view_minor_tickets", :locals =>
+       {:minor_tickets => (@ticket.major_ticket? ?  @ticket.minor_tickets.exclude_archived_ws.includes([:requester,:responder]).order("helpdesk_major_minor_tickets.id DESC") : []),
+        :minor_archived_tickets => (consider_archived_tickets && @ticket.major_ticket?  ?  @ticket.minor_archived_tickets.exclude_archived_ws.includes([:requester,:responder]).order("helpdesk_major_minor_tickets.id DESC") : []),
+        :ticket_subject => @ticket.subject,
+        :suggested_tickets => @suggested_tickets,
+        :status_hash => status_hash, :parent_ticket => @ticket, child_ticket_action_exist: @child_ticket_action_exist } 
+        %>
+      <% end %>
+</div>
+
+<%= javascript_tag do %>
+function detach_ticket(detach_button){
+  if(jQuery('#minor_incidents_list .remove_minor_incident').length == 1){
+    var ptag = jQuery('<p>').addClass("no_data").text("<%= t("itil.related_tickets.no_child_tickets") %>");
+    jQuery('#related_incident_view').append(ptag);
+  }
+  detach_button.parents('.attach_incident').remove();
+  decrement_counter();
+}
+
+function attach_ticket(attach_button){
+   if(jQuery('#suggested_incidents_view .attach_incident').length == 1){
+      jQuery('.matching-title').hide();
+      var ptag = jQuery('<p>').addClass("no_data").text("<%= t("itil.related_tickets.no_suggestion") %>");
+      jQuery('#suggested_incidents_view').append(ptag);
+    }
+  attach_button.parent().remove();
+
+  //Changing related incidents count
+  var str = jQuery("#related_ticketsCount").text();
+  count = str.match(/\s\((\d+)\)/);
+  count = parseInt(count[1]) + 1;
+  if (count == 0)
+  {
+    count = 1;
+  }
+  if (count >= 1){
+    jQuery("#related_ticketsCount").removeClass("hide");
+    jQuery("#add_notes_to_related_tickets").attr('checked',false)
+      jQuery("#add_notes_to_related_ticket").removeClass('hide')
+  }
+  jQuery("#related_ticketsCount").text(" ("+count+")");
+}
+
+
+function adjust_height(isChildAdded){
+  var rhs_height;
+  if(jQuery('.remove_minor_incident').length > 5){
+      if(jQuery('#related_incident_view').attr("aria-expanded")){
+          var exp_height = jQuery('#related_incident_view').data('expandedHeight'); 
+          var adjusted_lhsheight = isChildAdded ? exp_height + 50 : exp_height - 50;
+          var adjusted_rhsheight = exp_height - 100;
+          if(jQuery('#related_incident_view').attr('aria-expanded')==="true"){
+            jQuery('#related_incident_view').css('height', adjusted_lhsheight);
+            rhs_height = adjusted_rhsheight < 200 ? 200: adjusted_rhsheight;
+          } 
+          else{
+            rhs_height = 200;
+          }
+          jQuery('#related_incident_view').data('expandedHeight', adjusted_lhsheight);
+      }
+      else{
+          addReadMore();
+      }
+  }
+  else{
+      jQuery('#related_incident_view').readmore('destroy');
+  }
+  jQuery('#suggested_incidents_view>div:last').css('max-height', rhs_height); 
+}
+
+
+function decrement_counter(){
+  var str = jQuery("#related_ticketsCount").text();
+  count = str.match(/\s\((\d+)\)/);
+  count = parseInt(count[1]) - 1;
+  if (count <= 0){
+    jQuery("#related_ticketsCount").addClass("hide");
+    jQuery("#major_ticket_tag").addClass("hide");
+    jQuery("#add_notes_to_related_tickets").attr('checked',false)
+    jQuery("#add_notes_to_related_ticket").addClass('hide')
+
+  }
+  jQuery("#related_ticketsCount").text(" ("+count+")");
+}
+
+
+function change_label()
+{
+  var span = jQuery('<span>').html("<%= t('js_translations.ticket_details_page.related_tickets') %>");
+  //space added before 0 since it is added in helper overwrites
+  span.append(jQuery('<span>').addClass('hide').attr('id', "related_ticketsCount").text(" (0)"));
+  jQuery('#related_ticketsTab').html(span);
+}
+
+function addReadMore(){
+   jQuery('#related_incident_view').readmore({
+    selector: '#related_incident_view',
+    collapsedHeight: 250, 
+    afterToggle: function(trigger, element, expanded){
+      var r_height = jQuery('#related_incident_view').height() - 55;
+      if(r_height < 200){
+            r_height  = 200;
+      }
+      jQuery('#suggested_incidents_view>div:last').css('max-height', r_height);
+    }
+  }); 
+}
+
+jQuery(document).ready(function(){
+  addReadMore();
+
+  jQuery('.associate_incidents_button, .remove_minor_ticket_button').live('click', function(){
+      jQuery(this).addClass('disable-link');
+  });
+});
+<% end %>

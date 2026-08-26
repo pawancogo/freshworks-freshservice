@@ -1,0 +1,136 @@
+<AppLayout::PageWrapper @class="dashboard dashboard-edit" as |section|>
+	<section.appTitle>
+		{{page-title this.dashboardName}}
+
+		<h1 class="page-heading" data-test-id="dashboard-page-heading">{{this.dashboardName}}</h1>
+	</section.appTitle>
+
+	<section.title>
+		<div class="dashboard--cta">
+			<button
+				data-test-id  = "dashboard-btn-cancel"
+				type  = "button"
+				class = "btn"
+				{{on "click" this.showCancelDialogBox}}
+				{{did-insert this.didInsert}}>
+				{{t "fs.common.cancel"}}
+			</button>
+			<button
+				data-test-id  = "dashboard-btn-save"
+				type  = "submit"
+				class = "btn btn-primary"
+				{{on "click" (fn this.updateRecord @model)}}>
+				{{if @model.isNew (t 'fs.dashboard.edit.save_dashboard') (t 'fs.dashboard.edit.update_dashboard')}}
+			</button>
+		</div>
+	</section.title>
+
+	<section.content class="dashboard-widgets-container">
+		{{#if this.isGridstackImported}}
+			<GridStack
+				class     = {{concat "grid-stack-animate grid-stack-" this.gridOptions.width}}
+				@onChange = {{this.onWidgetPositionChange}}
+				@options  = {{this.gridOptions}}>
+				{{#each this.currentDashboardWidgets as |widget|}}
+					<GridStack::GridStackItem
+						@class="gridstack-widget"
+						@options={{hash
+							w=widget.width
+							h=widget.height
+							x=widget.x
+							y=widget.y
+							id=widget._uniq}}>
+
+						<button
+							type  = "button"
+							class = "btn gridstack-widget--item dashboard-edit {{unless this.isWidgetList 'widget-config-enabled'}} {{if (eq widget this.selectedWidget) 'active'}} {{dasherize widget.typeName}}"
+							{{on "click" (fn this.widgetConfig widget)}}>
+
+							{{#if widget.widgetData}}
+								{{component (concat 'module-dashboard/dashboard-widgets/widget-' (dasherize widget.typeName))
+									widget = widget
+									showDeleteConfirmation = this.showDeleteConfirmation
+									isEdit = true }}
+							{{else}}
+								<ModuleDashboard::DashboardWidgets::WidgetLayout
+									@dataTestId	= "widget-scorecard"
+									@widget = {{widget}}
+									@widgetBodyClass = "widget--loading"
+									@widgetFeatureAvailability = {{this.widgetFeatureAvailability}}
+									@isEdit = {{true}} as |widget|>
+									<widget.body>
+										{{#unless this.widgetFeatureAvailability}}
+											<div class="loading" aria-busy="true"></div>
+										{{/unless}}
+									</widget.body>
+								</ModuleDashboard::DashboardWidgets::WidgetLayout>
+							{{/if}}
+						</button>
+						<div class="delete-icon-container">
+							<button
+								type       = "button"
+								class      = "delete-icon {{if (eq widget.typeName 'scorecard') widget.configData.color}} {{if (and (eq widget.typeName 'scorecard') (gt widget.configData.thresholdMin 0) (gt widget.widgetData.count widget.configData.thresholdMin)) 'alert-card'}} {{if (and (eq widget.typeName 'scorecard') (gt widget.configData.thresholdAlert 0) (gt widget.widgetData.count widget.configData.thresholdAlert)) 'critical-card'}}"
+								aria-label = {{t 'fs.dashboard.team_dashboard.delete_widget.title'}}
+								id         = "delete-widget-button-{{widget._uniq}}"
+								{{on "click" (fn this.showDeleteConfirmation widget)}}>
+								{{svg-jar 'delete' class='app-icon widget-delete-icon'}}
+							</button>
+						</div>
+
+					</GridStack::GridStackItem>
+				{{else}}
+					<div class="dashboard-empty-wrapper" data-test-id="dashboard-empty-wrapper">
+						<img
+							src   = "/a/assets/images/empty-states/no-widgets.svg"
+							alt   = ""
+							role  = "presentation"
+							class = "widget--empty-icon" />
+						<div class="empty-state--content">
+							<h5> {{t 'fs.dashboard.empty_state.title'}} </h5>
+							<p> {{t 'fs.dashboard.empty_state.content'}} </p>
+						</div>
+					</div>
+				{{/each}}
+			</GridStack>
+		{{/if}}		<InteractivityBeacon/>
+	</section.content>
+
+	<StickyElement @enabled={{true}} @top={{this.sideWrapperOffset}}>
+		<section.sidebar class="widgets-sidebar">
+			<ModuleDashboard::WidgetLibrary
+				@addWidget             = {{this.addWidget}}
+				@clickWidget           = {{this.clickWidget}}
+				@widgets               = {{this.widgets}}
+				@isWidgetInValid       = {{this.isWidgetInValid}}
+				@selectedWidget        = {{this.selectedWidget}}
+				@isWidgetList          = {{this.isWidgetList}}
+				@backWidgets           = {{perform this.backWidgets}}
+				@showErrorMessage      = {{this.showFormErrors}}
+				@model                 = {{@model}}
+				@isAgentsGroupsRunning = {{this.agentsGroups.isRunning}} />
+		</section.sidebar>
+	</StickyElement>
+</AppLayout::PageWrapper>
+
+{{#if this.showDialogBox}}
+	<UiComponents::UiModal
+		@toggleModal               = {{this.showDialogBox}}
+		@modalTitle                = {{t 'fs.dashboard.team_dashboard.delete_widget.title'}}
+		@submitText                = {{t 'fs.common.remove'}}
+		@submitAction              = {{fn this.deleteWidget this.deleteWidgetData}}
+		@confirmModal              = {{true}}
+		@modalTriggerId            = {{this.deleteWidgetButtonId}}>
+		{{t 'fs.dashboard.team_dashboard.delete_widget.content'}}
+	</UiComponents::UiModal>
+{{/if}}
+
+{{#if this.cancelDialogBox}}
+	<UiComponents::UiModal
+		@toggleModal               = {{this.cancelDialogBox}}
+		@modalTitle                = {{t 'fs.dashboard.cancel_state.title'}}
+		@submitText                = {{t 'fs.common.confirm'}}
+		@submitAction              = {{this.cancelButton}}
+		@confirmModal              = {{true}}>
+		{{t 'fs.dashboard.cancel_state.content'}}
+	</UiComponents::UiModal>
+{{/if}}

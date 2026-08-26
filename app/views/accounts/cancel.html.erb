@@ -1,0 +1,107 @@
+<%
+  can_downgrade_now = current_account.subscription_from_cache.can_downgrade_now?   #New downgrade policy
+  next_renewal_at = formated_date(current_account.subscription.next_renewal_at, {:format => :short_day_separated, :include_year => true})
+  cancel_acc_modal_text = can_downgrade_now ? t("accounts.cancel.cancel_request_modal.request_submitted") : t("accounts.cancel.cancel_request_modal.request_submitted_effective_from", next_renewal_at: next_renewal_at).html_safe
+%>
+<% content_for :sidebar do -%>
+<div class="sidepanel">
+	<h3 class="lead"><%= t("accounts.cancel.sidebar_info.need_help") %></h3>
+	<p><%= t("accounts.cancel.sidebar_info.reach_us") %></p>
+	<div>
+		<label class="muted"><%= t("accounts.cancel.sidebar_info.call_us") %></label>
+		<p><i class="ficon-call fsize-18 pull-left mt1 mr5"></i>+1 (866) 832 - 3090</p>
+	</div>
+	<div>
+		<label class="muted"><%= t("accounts.cancel.sidebar_info.email_us") %></label>
+		<p><i class="ficon-mail fsize-18 pull-left mt1 mr8"></i><a href='mailto:<%= Freshservice::Support.email %>'><%= Freshservice::Support.email %></a></p>
+	</div>
+</div>
+<%- end %>
+
+<div class="admin-wrapper cancel-account-page">
+	<div class="tkt-details-sticky collapsed" data-collapsed="true" data-scroll-top="true" data-sticky-bottom="true" id="sticky_header" rel="sticky">
+		<div class="account_header">
+			<div class="mb5">
+				<i class="ficon-arrow-left-0"></i>
+				<a href="<%=account_path%>"><%=t("accounts.back_to")%></a>
+			</div>
+		</div>
+	</div>
+	
+	<h3 class="lead"><%= t("accounts.cancel.leaving_reasons.title") %></h3>
+
+	<div class="lead-desc muted pl20"><%= t("accounts.cancel.info_text") %></div>
+
+	<div id="cancel_feedback_form">
+		<% AccountCancelMethods::CANCEL_REASONS_BY_OPTIONS.each do |cancel_reason_option| %>
+			<div class="accordion">
+				<div class="accordion-head clearfix">
+					<i class="account-icon-<%= cancel_reason_option %>"></i>
+					<h4><%= t(AccountCancelMethods::CANCEL_REASONS_BY_TITLE[cancel_reason_option]) %></h4>
+				</div>
+				<div class="accordion-content">
+					<%= render partial: "cancel_feedback_form", locals: { reason_name: cancel_reason_option } %>
+				</div>
+			</div>
+		<% end %>
+	</div>
+
+  	<%# Account cancellation modal trigger %>
+	<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+	<a id="trigger_cancel_account_request" data-width="560px" title="<%= t("accounts.cancel.cancel_request_modal.title")%>" data-submit-label="<%= t("accounts.cancel.cancel_request_modal.got_it")%>" data-close-on-submit="true" data-backdrop="static" data-target="#cancel_account_request_modal" data-classes="auto-height hide-cancel-btn modal-medium" rel="freshdialog" class="hide"></a>
+
+  <%# Account cancellation modal content %>
+	<div class="hide">
+		<div id="cancel_account_request_modal">
+			<p><%= cancel_acc_modal_text %></p>
+			<p><%= t("accounts.cancel.cancel_request_modal.get_in_touch")%></p>
+		</div>
+	</div>
+</div>
+
+<% content_for :pagefixed do %>
+	<%= javascript_tag do %>
+		
+	jQuery(document).ready(function(){
+		// Accordion
+		jQuery(document).on('click', '#cancel_feedback_form .accordion-head', function(){
+			var accordion = jQuery(this).closest('.accordion');
+			accordion.addClass('active').find('.accordion-content').show().end()
+					.siblings().removeClass('active').find('.accordion-content').hide();
+		});
+
+		// Reset form and hide content
+		jQuery(document).on('click', '#cancel_feedback_form .accordion .cancel-btn', function(){
+			jQuery(this).closest('.accordion').removeClass('active').find('.accordion-content').hide()
+			jQuery(this).closest('form')[0].reset();
+		});
+
+		// Submit data and show modal
+		jQuery(document).on('submit', '#cancel_feedback_form .cancel-feedback-form', function(event){
+			event.preventDefault();
+			if(jQuery(this).valid()){
+				_form = jQuery(this);
+				_form.find(':submit').addClass('disabled').val('<%= t("accounts.cancel.submit_loading")%>');
+				if(<%= current_account.paid?%>){
+					jQuery(this).ajaxSubmit({
+						type: "post",
+						url: "<%= cancel_account_path%>",
+						success: function(res){
+							jQuery('#trigger_cancel_account_request').trigger('click');
+						}
+					});
+				} else{
+					jQuery(this).removeClass('cancel-feedback-form').attr('action', "<%= cancel_account_path%>").submit();
+				}
+			}
+		});
+		
+		// Redirect to Account page
+		jQuery(document).on('hidden', '#cancel_account_request_modal' ,function(event){
+			window.location = "<%= account_url %>";
+		});
+
+	});
+
+	<% end %>
+<% end %>

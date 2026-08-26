@@ -1,0 +1,248 @@
+<%
+	assc_tickets = results[:tickets]
+	ticket_blank = (assc_tickets.length == 0)
+	assc_changes = results[:changes]
+	change_blank = (assc_changes.length == 0)
+	assc_cmdb_items = results[:items]
+	item_blank = (assc_cmdb_items.length ==0)
+%>
+
+<div class="outer_container">
+	<% if project_admin?(@project) %>
+			<div class="btn-group clearfix cust_link_dropdown pull-right">
+				<a class="btn dropdown-toggle ficon-plus pull-right <%= 'hide' if @project['deleted'] %>" data-toggle="dropdown">
+					<%= t('project.associate_button') %>
+				</a>
+				<ul class="dropdown-menu pull-right" role="menu" aria-labelledby="dLabel">
+					<li>
+						<%= link_to I18n.t('itil.tab_section.incidents'),
+												list_incidents_project_path(:id => params[:id]),
+												:title => t('project.associate_incident'),
+												:class => "ficon-tickets",
+												"data-target" => "#link_incident_to_project",
+												"data-submit-label" => "Link",
+												"data-classes" => "attach_from_project side-modal associate-modal",
+												:rel => "freshdialog" %>
+					</li>
+					<% if current_account.features_included?(:itil_modules) && privilege?(:view_changes) %>
+							<li>
+								<%= link_to I18n.t('itil.tab_section.changes'),
+														list_changes_project_path(:id => params[:id]),
+														:title => t('project.associate_change'),
+														:class => "ficon-changes",
+														"data-target" => "#link_change_to_project",
+														"data-submit-label" => "Link",
+														"data-classes" => "attach_from_project side-modal associate-modal",
+														:rel => "freshdialog" %>
+							</li>
+					<% end %>
+					<% if current_account.features_included?(:cmdb) && view_cmdb? %>
+							<li>
+							<%= link_to t(ci_type_to_asset_type('project.associate_ci')).html_safe,
+														list_ci_items_for_module_cmdb_items_path,
+														:id => "add_ci",
+														:class => "itil_item second_add_link ficon-cube",
+														:title => t(ci_type_to_asset_type('itil.shared.add_ci')) %>
+							</li>
+					<% end %>
+				</ul>
+			</div>
+	<% end %>
+	<% if ticket_blank && change_blank && item_blank %>
+		<div class="info_message_v2 mt20 ">
+			<div class="projects-icon-empty_association">
+			</div>
+			<span>
+				<%= t('project.no_associations') %>
+			</span>
+		</div>
+	<% else %>
+			<div class="associated_content">
+				<% if !ticket_blank %>
+						<div class="section assc_incidents clearfix">
+							<h4 class="ficon-tickets"><%= t('project.associate_tickets') %>
+								<span class="count"><%= assc_tickets.length %></span></h4>
+							<ul class="content">
+								<% assc_tickets.each do |associated_incident| %>
+										<li>
+											<% if !@project['deleted'] && project_admin?(@project) %>
+												<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from the modal config below %>
+													<%= link_to '',
+																			"/projects/#{params[:id]}/detach/incident/#{associated_incident.display_id}",
+																			:title => t('project.detach_incident'),
+																			:class => "ficon-minus remove_icon",
+																			"data-target" => "#detach_ticket_from_project",
+																			"data-submit-label" => "Detach",
+																			"data-width" => "600px",
+																			"data-classes" => "itil_new_dialog detach_project_module from_project incident modal-medium",
+																			:rel => "freshdialog" %>
+											<% end %>
+											<%= link_to "#{current_account.ticket_id_delimiter}#{associated_incident.human_display_id} - #{associated_incident.subject}", associated_incident %>
+										</li>
+								<% end %>
+							</ul>
+						</div>
+				<% end %>
+				<% if !change_blank %>
+						<div class="section assc_changes clearfix">
+							<h4 class="ficon-changes"><%= t('itil.tab_section.changes') %>
+								<span class="count"><%= assc_changes.length %></span></h4>
+							<ul class="content">
+								<% assc_changes.each do |associated_change| %>
+										<li>
+											<% if !@project['deleted'] && project_admin?(@project) %>
+												<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from the modal config below %>
+													<%= link_to '',
+																			"/projects/#{params[:id]}/detach/change/#{associated_change.display_id}",
+																			:title => t('project.detach_change'),
+																			:class => "ficon-minus remove_icon",
+																			"data-target" => "#detach_change_from_project",
+																			"data-submit-label" => "Detach",
+																			"data-width" => "600px",
+																			"data-classes" => "itil_new_dialog detach_project_module from_project change modal-medium",
+																			:rel => "freshdialog" %>
+											<% end %>
+											<%= link_to "#{current_account.ticket_id_delimiter}CHN #{associated_change.display_id} - #{associated_change.subject}", associated_change %>
+										</li>
+								<% end %>
+							</ul>
+						</div>
+				<% end %>
+				<% if !item_blank %>
+						<div class="section assc_assets associate_ci_list clearfix">
+							<h4 class="ficon-cube"><%= I18n.t(ci_type_to_asset_type('project.associate_ci')) %>
+								<span class="count"><%= assc_cmdb_items.length %></span></h4>
+							<ul class="content">
+								<% assc_cmdb_items.each do |associated_item| %>
+										<li>
+											<div class="associate_ci_item hide" id="row_<%= associated_item.id%>"></div>
+											<% if !@project['deleted'] && project_admin?(@project) %>
+													<%= link_to_remote "",
+																						 :url => detach_item_from_module_cmdb_item_path(:id => associated_item.display_id,:request_id => associated_item.request_id),
+																						 :before => "",:success => "cmdbCallback();",
+																						 :method => :delete,
+																						 :html => {
+																								 :class => "ficon-minus remove_icon",
+																								 :title => t('project.detach_ci', ci: t(ci_type_to_asset_type('project.config_item.ci'))),
+																						 } %>
+											<% end %>
+											<%= link_to "#{associated_item.name}", (cmdb_item_path(associated_item)), target: "_blank", rel: "noopener noreferrer"%>
+										</li>
+								<% end %>
+							</ul>
+						</div>
+				<% end %>
+
+			</div>
+	<% end %>
+	<form action="<%= attach_ci_project_path(:id => params[:id]) %>" method="POST" data-remote=true class="hide ci_for_modules">
+		<input type="hidden" name="project[requests_attributes][type]" value="item"/>
+		<input type="hidden" name="project[requests_attributes][request_ids]" value="<%= results[:items].map(&:id).join(",") %>" id="project_cmdb_requests_attributes_item_ids"/>
+	</form>
+	<%= render :partial => "itil/shared/associate_ci", :locals => { :moduleName => "project" } %>
+</div>
+
+<%= javascript_tag do %>
+
+jQuery('document').ready(function() {
+    jQuery("#add_ci").on('click',function(e){
+         e.preventDefault();
+         var associate_ci_url="<%= list_ci_items_for_module_cmdb_items_path %>";
+         show_associate_asset_panel(associate_ci_url);
+        });
+    });
+<% end %>   
+<script type="text/javascript">
+
+ 	function cmdbCallback(e){
+ 		window.location.reload(true);
+ 	}
+
+	var model_name = "projects";
+	var itil_class_name = "project";
+
+	if (jQuery("div.cmdb-request-container").find('table.cmdb_requests tbody tr').length === 0) {
+		jQuery("div.cmdb-request-container").find('table.cmdb_requests').hide();
+		jQuery("div.cmdb-request-container").find('div#empty_notes').show();
+	}
+
+	jQuery('#add_ci').live('click', function () {
+		jQuery("#associate-ci-submit").addClass("disabled");
+		if (jQuery('input[name="config_items"]').is(':checked')) {
+			jQuery("#itil-item-list-submit").removeClass('disabled');
+		}
+		else {
+			jQuery("#itil-item-list-submit").addClass('disabled');
+		}
+	});
+
+	jQuery("body").off("click","input:checkbox[name=config_items]").on("click","input:checkbox[name=config_items]", function(){
+		var checkedCount;
+		checkedCount = jQuery("input:checkbox[name=config_items]:checked").length;
+		if(checkedCount > 0){
+			jQuery("#associate-ci-submit").removeClass("disabled");
+		}else{
+			jQuery("#associate-ci-submit").addClass("disabled");
+		}
+	});
+
+	jQuery("#associate-ci-submit").live('click', function () {
+		var arr = jQuery("#" + itil_class_name + "_cmdb_requests_attributes_item_ids").val().split(",");
+		if (arr.length === 1 && arr[0] === "") { // for an empty string, split(",") returns an array with one empty string
+			arr = [];
+		}
+		jQuery("input:checkbox[name=config_items]:checked").each(function () {
+			arr.push(jQuery(this).val());
+			jQuery(this).closest('tr').hide();
+			jQuery(this).removeAttr('checked');
+			jQuery("#" + itil_class_name + "_cmdb_requests_attributes_item_ids").val(arr.uniq().join(','));
+		})
+		item_table = jQuery("#itil-item-list .modal-body").find('table#ci_items_table tbody');
+		add_no_ci_row(item_table);
+		loading_box("#cmdb-request-container");
+		jQuery('form.ci_for_modules').submit();
+		jQuery('#associate-ci-close').trigger('click');
+	});
+
+	jQuery('form.ci_for_modules').bind('ajax:error', function(e, xhr){
+		var errorMsg = xhr.responseText && JSON.parse(xhr.responseText).message;
+		ItilUtil.showToastr(errorMsg, 'error');
+	});
+
+	jQuery('#ci_type_id').live('change', function () {
+		var data;
+		data = {"ci_type": jQuery(this).val()};
+		jQuery.ajax({
+			url: "<%= fetch_selected_ci_items_cmdb_items_path %>",
+			data: data,
+			beforeSend: function () {
+				jQuery("#ci_items_table, #ci_items_table_filter").hide();
+				jQuery(".ci-loading").show();
+			},
+			success: function (data) {
+				jQuery('#ci-container').html(data);
+				jQuery("#ci_items_table_filter").show();
+        		jQuery("#search_filter").val("");
+				jQuery(".ci-loading").hide();
+				item_table = jQuery("#itil-item-list .modal-body").find('table#ci_items_table tbody');
+				add_no_ci_row(item_table);
+			}
+		})
+	});
+
+	/* rails 3 ajax callback */
+	jQuery('.ci_for_modules').on('ajax:success', function (e, data) {
+		if (typeof(after_complete) !== "undefined") {
+			after_complete();
+		}
+		if(data && data.status)
+			window.location.reload(true);
+	});
+
+	function add_no_ci_row(item_table) {
+		item_table.find('tr.no-ci').remove();
+		if (item_table.find('tr:visible').length == 0)
+			item_table.append("<tr class='no-ci' id='no_ci_data'><td colspan='4' style='text-align:center'><div class='no-assets'></div><div class='pagination-centered no-assets-text'><b><%= t(ci_type_to_asset_type('cmdb.no_assets_msg_1')) %></b></div><div class='pagination-centered no-assets-text'><%= t('cmdb.no_assets_msg_2') %></div></td></tr>")
+	}
+
+</script>

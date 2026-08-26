@@ -1,0 +1,68 @@
+<% @ticket ||= OpenStruct.new(@schedule.handler_data[:helpdesk_ticket]) if @schedule.handler_data %>
+<% @ticket.group_id = nil if @ticket && @ticket.group_id.eql?("")%>
+<%= f.fields_for :handler_attributes, @schedule.handler do |h| %>
+  <% ticket_data_hash = @ticket
+  ticket_fields = current_portal.ticket_fields(additional_scope: :all, workspace: Workspace.current)
+  ActiveRecord::Associations::Preloader.new(records: Array(ticket_fields), associations: [:field_choice_ws_mappings, :picklist_values]).call
+  ticket_fields.each do |field| 
+    next if (field.section_field? || field.source_field?)
+    if field.is_default_field?
+      field_value = default_ticket_field(field,ticket_data_hash, @schedule)
+    elsif (ticket_data_hash && ticket_data_hash[:custom_field])
+      field_value = custom_ticket_field(field,ticket_data_hash)
+    else
+      field_value = nil
+    end
+    field_label = ticket_field_label(field)
+    dom_type = (field.field_type == "default_ticket_type") ? "dropdown" : field.dom_type
+      %>
+  <% field.field_options.stringify_keys! if field.field_options %>
+  <% if field.field_type.eql?("custom_content") && field.field_options["visible_to_agents"] || !(field.field_type.eql?("custom_content"))   %>
+    <%= construct_schedule_ticket_component h, @schedule, "itil_schedule[handler_attributes][handler_data][helpdesk_ticket]", field, field_label, dom_type, field.required, field_value , "" , false  %>
+  <% end %>
+  <% if field.has_section?
+      section_container = construct_schedule_section_fields(f, field, ticket_data_hash, false, @schedule) %>
+      <%=content_tag(:li, section_container.html_safe)%>
+  <% end %>
+  <% end %>
+<% end %>
+<%if view_cmdb? %>
+  <%= ci_fields%>
+<%end%>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+<script type="text/javascript">
+
+jQuery(document).ready(function(){
+  jQuery('select').select2();
+  jQuery('#itil_schedule_handler_attributes_handler_data_helpdesk_ticket_email').rules("remove", "requester");
+  jQuery('#itil_schedule_handler_attributes_handler_data_helpdesk_ticket_email').rules("add", {
+    requester : true,
+    messages: {
+      'requester' : "<%=CustomTranslate.by_strategy('itil.schedule.requester_error')%>"
+    }
+  });
+
+  //description redactor
+  jQuery('#itil_schedule_handler_attributes_description_html').redactor({ focus: false, autoresize:false, imageUpload: "/tickets_uploaded_images", buttons:['bold','italic','underline','|','unorderedlist', 'orderedlist',  '|','fontcolor', 'backcolor', '|' ,'link', 'image']});
+  
+  jQuery('#itil_schedule_handler_attributes_handler_data_helpdesk_ticket_group_id')
+    .on("change", function(e){
+      var data_hash = {};
+      data_hash = {workspace_id: '<%= Workspace.current.try(:display_id) %>' };
+      jQuery('#itil_schedule_handler_attributes_handler_data_helpdesk_ticket_responder_id')
+                          .html("<option value='none'>...</option>");
+      jQuery.ajax({
+        type:        'GET',
+        data:        data_hash,
+        url:         '/helpdesk/commons/group_agents/'+this.value,
+        contentType: 'application/text',
+        success:     function(data){
+                        jQuery('#itil_schedule_handler_attributes_handler_data_helpdesk_ticket_responder_id')
+                          .html(data);
+                     }
+
+      });
+      jQuery('#itil_schedule_handler_attributes_handler_data_helpdesk_ticket_responder_id').select2('val','')
+    });
+  });
+</script>

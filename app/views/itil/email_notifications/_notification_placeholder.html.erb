@@ -1,0 +1,54 @@
+<%= javascript_include_tag :'cdn/placeholder' %>
+<div class="placeholder-info" id="place-dialog">		
+    <button type="button" class="close" id="placeholder_close"></button>
+  	<h3 class="title"><%=t('automations.available_placeholders')%></h3>
+	<div class="intro"><%=t('automations.info4')%>.</div>
+	<div id="placeholder-list-1" class="placeholder-list" rel='mouse-wheel' data-scroll-speed="10">
+		<% @notification_type = @notification_type == 'user' ? 'ticket' : @notification_type %>
+		<% if @notification_type.eql?("fr_project") %>
+			<%
+				type = @email_notification.fr_project_task_notification? ? 'task' : 'project'
+				place_holders = safe_send("new_gen_pm_place_holders", type)
+			%>
+		<%elsif @notification_type.eql?('oncall_scheduling') %>
+			<% place_holders = safe_send("#{@notification_type}_place_holders", @email_notification.token) %>
+		<%elsif @notification_type.eql?('status_page') %>
+			<% place_holders = status_page_place_holders(@email_notification.token, @type) %>
+		<% else %>
+			<% place_holders = safe_send("#{@notification_type}_place_holders") %>
+		<% end %>
+		<% if @notification_type.eql?("task")
+				task_fields = place_holders[:task_fields]
+				if !current_account.features_included?(:project) 
+					task_fields.delete(task_fields.detect { |arr| arr.last.eql?("task_start_date") })
+				elsif @email_notification.project_task?
+					task_fields.delete(task_fields.detect { |arr| arr.last.eql?("task_group_name") })
+				end
+			 end
+			nested_subcategories = [:requester, :requested_for, :contact, :parent_journey_requester, :parent_journey_requested_for]
+			place_holders.each do |category, subcategories| %>
+			<% if subcategories.length > 0 %>
+				<div class="placeholder-category">
+					<div class='placeholder-category-title'> <%= CustomTranslate.by_strategy('admin.placeholders.' +category.to_s) %> </div>
+					<div class='placeholder-category-list'>
+						<% if nested_subcategories.include?(category) && subcategories.is_a?(Hash) %>
+							<% subcategories.each do |key, group| %>
+								<div class="user-fg-name <%= 'private-group' if (group[:visibility] === 2) %>">
+									<span><%= group[:label] %></span>
+									<% if group[:visibility] === 2 %>
+										<span class="private-group-info-icon tooltip" data-offset="-7" data-original-title="<div class='email-notification-tooltip'><span class='email-notification-tooltip-text'><%= t("js_translations.user_field_groups.contain_restricted_information") %></span></div>" data-html="true">
+											<i class="ficon-lock-3"></i>
+										</span>
+									<% end %>
+								</div>
+								<%= placeholder_list(group[:placeholders]) %>
+							<% end %>
+						<% else %>
+							<%= placeholder_list(subcategories) %>
+						<% end %>
+					</div>
+				</div>
+			<% end %>
+		<% end %>
+	</div> 
+</div>

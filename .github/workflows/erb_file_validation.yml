@@ -1,0 +1,127 @@
+name: CI
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'app/views/**/*.erb'
+      - 'components/**/app/views/**/*.erb'
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  CONTRIBUTE_GEM: ${{ secrets.CONTRIBUTE_GEM }}
+
+jobs:
+  ERB_File_validation:
+    runs-on: [fs-backend]
+    env:
+      ImageOS: ubuntu20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Get all the erb files
+        id: set_files
+        run: |
+          git fetch --no-tags --prune --depth=1 origin prestaging
+          # Get only the modified/new .erb files in the specified paths
+          files=$(git diff --name-only origin/prestaging --diff-filter='ACMR' | grep -E '^(app/views/.*\.erb|components/[^/]+/app/views/.*\.erb)$') || true
+          # Using multi-line syntax to save the output variable
+          echo "files<<EOF" >> $GITHUB_OUTPUT
+          echo "$files" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Check JS Assignment in ERB at each line
+        if: steps.set_files.outputs.files != ''
+        id: check_js
+        run: |
+          output=""
+          for file in $(echo "${{ steps.set_files.outputs.files }}"); do
+            diff_output=$(git diff origin/prestaging --unified=0 -- "$file")
+            current_line=0
+            file_output=""
+            while IFS= read -r line; do
+              if [[ $line == @@* ]]; then
+                [[ $line =~ \+([0-9]+) ]] && current_line=${BASH_REMATCH[1]}
+                continue
+              fi
+              if [[ $line == +* && $line != "+++"* ]]; then
+                line_content="${line:1}"
+                if echo "$line_content" | grep -qE '^[[:space:]]*(var|let|const)[[:space:]]+\S+[[:space:]]*=[[:space:]]*<%=[[:space:]]*[^%]+%>;?'; then
+                  if [ -z "$file_output" ]; then
+                    file_output="${current_line}"
+                  else
+                    file_output="${file_output}, ${current_line}"
+                  fi
+                fi
+                current_line=$((current_line+1))
+              fi
+            done <<< "$diff_output"
+            # If any matches were found for the file, adding it to the overall output.
+            if [ -n "$file_output" ]; then
+              output+="${file}: ${file_output}"$'\n'
+            fi
+          done
+          # saving the output string as an output variable for later steps.
+          echo "jsAssignments<<EOF" >> $GITHUB_OUTPUT
+          echo -e "$output" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Create or Update Bot Review Comments
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const mappingStr = `\n${{ steps.check_js.outputs.jsAssignments }}`;
+            const mappingLines = mappingStr.split('\n').filter(line => line.trim() !== '');
+            const pullRequestNumber = context.payload.pull_request.number;
+            // Retrieve all existing review comments for this pull request.
+            const allCommentsResponse = await github.rest.pulls.listReviewComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pullRequestNumber
+            });
+            const allComments = allCommentsResponse.data;
+            for (const mappingLine of mappingLines) {
+              const parts = mappingLine.split(': ');
+              if (parts.length !== 2) continue;
+              const file = parts[0].trim();
+              const affectedLines = parts[1].trim();
+              const COMMENT = `⚠️ JS Assignment in ERB: Potential Nil Case Risk
+              Verify nil case handling for this JavaScript assignment. Consider safe assignment pattern (e.g., <%= some_value || default %>) to prevent potential JavaScript errors.
+              Affected lines: ${affectedLines}`;
+              
+              // Filter existing comments for this file.
+              const commentsForFile = allComments.filter(c => c.path === file);
+              const botComments = commentsForFile.filter(c => c.body.startsWith("⚠️ JS Assignment in ERB:"));
+              if (botComments.length > 0) {
+                // Update the first found bot comment.
+                const commentId = botComments[0].id;
+                try {
+                  await github.rest.pulls.updateReviewComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    comment_id: commentId,
+                    body: COMMENT
+                  });
+                } catch (error) {
+                  console.error("Error updating comment for file:", file, error);
+                }
+              } else {
+                // Create a new comment.
+                try {
+                  await github.rest.pulls.createReviewComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    pull_number: pullRequestNumber,
+                    body: COMMENT,
+                    commit_id: context.payload.pull_request.head.sha,
+                    path: file,
+                    position: 1
+                  });
+                } catch (error) {
+                  console.error("Error creating comment for file:", file, error);
+                }
+              }
+            }

@@ -1,0 +1,203 @@
+<%
+	subject = subject || ''
+	description = description_html || ''
+%>
+
+<div class="alert notice hide" id="statusText"></div>
+
+<div class="title-row row-fluid">
+		<div class="mb5 label-name"><%= t("project.title") %></div>
+		<input class="required text" id="new_project_title" maxlength='255' autofocus tabindex="1" autocomplete="off" type="text"
+					 placeholder="<%= t("project.title_tag") %>" name="project[title]" required aria-required="true" value="<%= subject %>">
+		<span id="add-desc-link" tabindex="2"><%= t("project.add_description") %></span>
+</div>
+
+<div class="desc-row row-fluid hide">
+		<div class="mb5 label-name"><%= t("project.description") %></div>
+		<textarea id="project_description_html" class="redactor" data-wrap-font-family="true"><%= description.gsub("\"", "'") %></textarea>
+		<div id="attach-files-link2" class="hide"><%= t("project.attach_files") %></div>
+</div>
+
+<div class="duration-row row-fluid">
+		<div class="mb5 label-name"><%= t("project.start_date") %></div>
+		<div id="date_options_from">
+			<input type="text" required autocomplete="off" readonly id="date_range_from" class="date_range required"
+						 value="<%= account_date_format(DateTime.parse(Time.zone.now.to_s).to_date, 'date') %>">
+			<div class="ficon-calendar"></div>
+		</div>
+</div>
+
+<div class="duration-row row-fluid">
+  <div title="<%= t("project.end_date") %>" class="mb5 label-name"><%= t("project.end_date") %></div>
+  <div id="date_options_to">
+    <input type="text" required autocomplete="off" readonly id="date_range_to" class="date_range required"
+           value="<%= account_date_format(DateTime.parse((Time.zone.now + 30.days).to_s).to_date, 'date') %>">
+    <div class="ficon-calendar"></div>
+  </div>
+</div>
+<div class="status-row row-fluid">
+		<div class="mb5 label-name"><%= t("project.status") %></div>
+    <%= select_tag "project[status]", options_for_select(ProjectConstants::STATUS.collect { |s| [t(s[1]), s[2]] }, :selected => 1), {:class => "select2", :id => "project_status"} %>
+</div>
+
+<div class="priority-row row-fluid">
+		<div class="mb5 label-name"><%= t("project.priority") %></div>
+		<%= select_tag "project[priority]", options_for_select(ProjectConstants::PRIORITY.collect { |s| [t(s[1]), s[2]] }, :selected => 2), {:class => "select2", :id => "project_priority"} %>
+</div>
+<script type="text/javascript">
+jQuery(document).ready(function(){
+	jQuery(function ($) {
+		setTimeout(function () { // setTimeout needed for modal
+			
+			var $modal = jQuery("#new_project_modal, #link-ticket-to-new-project");
+			var $descriptionRow = $modal.find('.desc-row');
+			var $description = $descriptionRow.find('textarea#project_description_html');
+			var $addDescLink = $modal.find('span#add-desc-link');
+			var submitText = $modal.find('.modal-footer > .btn-primary').text();
+			
+			// Initialize & toggle redactor editor
+			invokeRedactor('project_description_html');
+			
+			// Add description link
+			$addDescLink.off('click').on('click', function () {
+				$(this).addClass('hide');
+				$descriptionRow.slideDown('slow', function(){
+					$description.prev('.redactor_editor').trigger('focus');
+				});
+			});
+
+			$description.prev('.redactor_editor')
+				.focus(function(e){
+					jQuery(e.currentTarget).closest('.redactor_box').addClass('input-active');
+				})
+				.blur(function(e){
+					jQuery(e.currentTarget).closest('.redactor_box').removeClass('input-active');
+				});
+			
+			jQuery("#date_range_from, #date_range_to").datepicker({
+				dateFormat: window.getDateFormat('form_datepicker'),
+				beforeShow: function(el, obj) {
+					obj && jQuery('#' + obj['id']).addClass('input-active');
+				},
+				onSelect: function (dateText, inst) {
+					if(inst.id === 'date_range_from') { // open end date calendar automatically when start date is selected
+						setTimeout(function () {
+							jQuery('#date_range_to').datepicker('option', 'minDate', jQuery("input#date_range_from").val());
+							jQuery('#date_range_to').datepicker('show');
+						}, 0);
+					}
+				},
+				onClose: function(date, obj) {
+					obj && jQuery('#' + obj['id']).removeClass('input-active');
+				}
+			});
+			jQuery('#date_range_to').datepicker('option', 'minDate', jQuery("input#date_range_from").val());
+			
+			$('#new_project_form #date_options_from, #new_project_form #date_options_to').on('click', '.ficon-calendar', function () {
+				$(this).prev('input').datepicker('show');
+			});
+			
+			// Modal show 
+			$(document).on('shown', '#new_project_modal, #link-ticket-to-new-project', function (e) {
+				$(this).find('input[type="text"]').first().focus();
+				submitText = jQuery(this).find('.modal-footer > .btn-primary').text();
+			});
+			
+			// Modal hide
+			$(document).on('hide', '#new_project_modal, #link-ticket-to-new-project', function (e) {
+				jQuery('#statusText').find('a.close').click();
+				$descriptionRow.slideUp('slow');
+				$addDescLink.removeClass('hide');
+			});
+			
+			var isCreateClicked = false;
+			$(document)
+				.off('click', '#new_project_modal #new_project_modal-submit, #link-ticket-to-new-project #link-ticket-to-new-project-submit')
+				.on('click', '#new_project_modal #new_project_modal-submit, #link-ticket-to-new-project #link-ticket-to-new-project-submit', function(e){
+					e.preventDefault();
+					isCreateClicked = true;
+					$('#new_project_form').trigger('submit');
+					return false;
+				});
+
+			// New project creation submit
+			$('#new_project_form').on('submit', function (e) {
+				e.preventDefault();
+
+				if(!isCreateClicked || jQuery('#new_project_title').val().length == 0){
+					isCreateClicked = false;
+					return;
+				}
+
+				isCreateClicked = false;
+				var _this = $(this);
+				var startDate = $("input#date_range_from").val();
+				var endDate = $("input#date_range_to").val();
+
+				var extraParams = { // merges this with the input field data, while posting
+					'project[description_html]': $description.val(),
+					'project[start_date]': startDate,
+					'project[end_date]': endDate
+				};
+
+				_this.ajaxSubmit({
+					type: 'POST',
+					url: _this.attr('action'),
+					dataType: 'json',
+					processData: false,
+					data: extraParams,
+					success: function (data, statusText, xhr, $form) {
+						var errors = data && data['errors'];
+						var createdProject = data && data['object'];
+						var redirectUrl = data && data['redirect_to'];
+						
+						if(_.isEmpty(errors)) {
+							if(redirectUrl) {
+
+								var associater = data['associater'];
+								if(associater['module_type'] === 'ticket')
+									xhr['handle_events_from_external_files'] = { eventName: "Project - New Project from Incident", payload: { projectName: createdProject['title'], incidentName: associater['subject'] } };
+      					else if(associater['module_type'] === 'change')
+      						xhr['handle_events_from_external_files'] = { eventName: "Project - New Project from Change", payload: { projectName: createdProject['title'], changeName: associater['subject'] } };
+
+            					setTimeout(function(){ // delaying intentionally here, as the location.href update will abort the above analytics call abruptly.!!
+									window.location.href = redirectUrl;
+            					}, 500);
+							}
+							else if(createdProject) {
+            					var title = $("[role='dialog']#new_project_modal #new_project_form input#new_project_title").val().trim();
+            					xhr['handle_events_from_external_files'] = { 
+            						eventName: "Project - New Project Created", 
+            						payload: { module: 'Project Management', projectName: title },
+            						additional_event_info: true
+            					};
+
+            					setTimeout(function(){  
+									window.location.href = '/projects/' + createdProject['display_id'];
+            					}, 500);
+							}
+						}
+						else {
+							onProjectCreationFailed(errors);
+						}
+					},
+					error: function (err) {
+						onProjectCreationFailed();
+					}
+				});
+				return false;
+			});
+			
+			// Project creation failure handler
+			var onProjectCreationFailed = function (errors) {
+				var errorMsg = (_.isArray(errors) && !_.isEmpty(errors)) ? '<%= t("project.error_txt")%>' + " : " + errors.join(', ') : '<%= t("project.creation_failure")%>';
+				toastr.error(errorMsg);
+				var $modal = jQuery("#new_project_modal, #link-ticket-to-new-project");
+				$modal.find('.modal_container').animate({scrollTop: 0}, "slow");
+				$modal.find("a[data-submit='modal']").removeAttr('disabled').removeClass('disabled').text(submitText);
+			}
+		}, 0);
+		ItilUtil.handleRedactorUpload();
+});
+})
+</script>

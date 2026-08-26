@@ -1,0 +1,188 @@
+
+<%
+	module_type, module_id = get_task_type_and_id(task_json)
+	is_ticket_closed = taskable.is_a?(Helpdesk::Ticket) && taskable.status==::Ticket::TicketField::TicketStatus::CLOSED
+	task_addition_allowed = (taskable.is_a?(Helpdesk::Ticket) ? privilege?(:manage_ticket_tasks) : verify_itil_tasks_permission?(taskable))
+	task_modification_allowed = (task["owner_id"] && task["owner_id"].eql?(current_user.id)) || (task["group_id"] && task["group_id"].in?(current_user.agent_groups.pluck(:group_id)))
+	is_archived_ticket = task.taskable_type.eql?(TicketConstants::ARCHIVED_TICKET_MODEL)
+	disable_edits = is_ticket_closed || !(task_addition_allowed || task_modification_allowed) || is_archived_ticket
+%>
+
+<div class="default_user_img hide">
+	<%= user_avatar(nil) %>
+</div>
+
+<button id="task_modal_close" class="ficon-close task-dashboard-close" data-placement="below" title="<%= t('project_tasks.sidepane.close') %>"></button>
+
+<div class="total_modal_container task-custom-form task-dashboard-form" data-module="<%= module_type.pluralize %>">
+
+	<div class="task-modal-header" 
+		data-itilid="<%= module_id %>"
+		data-tid="<%= task.id %>"
+		data-module="<%= module_type.pluralize%>">
+
+		<%# MODAL TITLE %>
+		<div class="task_modal_title">
+			<div id="task-title" class="task_title">
+				<p id="task_title_text">
+					#TSK-<%= task.display_id %>: <%= task.title.strip.html_safe %>
+				</p>
+			</div>
+		</div>
+
+		<%# LINK TO TASKABLES %>
+		<div class="task-modal-link">
+			<% if taskable.is_a?(Helpdesk::Ticket) || is_archived_ticket %>
+					<div class="taskable-icon">
+						<i class="ficon-ticket"></i>
+					</div>
+					<div class="taskable-link">
+						<bdi>#<%= taskable.human_display_id %></bdi>
+						<a class="module-name" href="/helpdesk/tickets/<%= taskable.display_id %>" target="_blank">
+							<%= taskable.subject %>
+						</a>
+					</div>
+			<% else %>
+					<% module_icon, module_link_text = geticon(module_type) %>
+					<div class="taskable-icon">
+						<i class="ficon-<%= taskable.is_a?(Itil::Release) ? module_type : module_type.pluralize %>"></i>
+					</div>
+					<div class="taskable-link">
+						<bdi>#<%= taskable.human_display_id %></bdi>
+						<a class="module-name" href="/itil/<%= module_type.pluralize %>/<%= taskable.display_id %>" target="_blank">
+							<%= taskable.subject %> 
+						</a>
+					</div>
+			<% end %>
+			<% if is_archived_ticket %>
+				<span class="archived-badge">
+					<%= t('ticket_fields.custom_fields.archived') %>
+				</span>
+			<% end %>
+		</div>
+	</div>
+
+
+	<div class="modal-body">
+		<%= form_for task, as: :it_task, :remote => true, :html => {:class => "edit_itil_it_task ui-form#{' restrict-edit' if disable_edits}", :id => "edit_it_task_#{task.id}", "data-task": task_json} do |f| %>
+			<%= render :partial => "itil/it_tasks/task_side_pane_form", :locals => { :item => task, :f => f, :type => module_id, :is_edit => true, :is_dashboard => true} %>
+		<% end %>
+	</div>
+
+	<div class="modal-footer">
+		<button data-dismiss="modal" class="btn"><%= t("cancel") %></button>
+		<button data-submit="modal" class="btn btn-primary"><%= t("update") %></button>
+	</div>
+</div>
+
+<script type="text/javascript">
+	jQuery('document').ready(function($) {
+		var statusTexts = {
+			1: '<%= ProjectConstants::translate_status_name(1) %>',
+			2: '<%= ProjectConstants::translate_status_name(2) %>',
+			3: '<%= ProjectConstants::translate_status_name(3) %>'
+		};
+		var sidePane= $('#modal_task_container');
+
+		invokeRedactor('it_task_description', 'task');
+
+		if(sidePane.find('form').hasClass('restrict-edit')) {
+			sidePane.find('input, select, textarea, [data-submit=modal]').attr('disabled', true);
+			sidePane.find('.redactor_editor').attr('contenteditable', false);
+			sidePane.find('.redactor_toolbar').hide();
+		}
+
+		// Panel close
+		$('#task_modal_close, .task-dashboard-form [data-dismiss=modal]').off('click').on('click', function (e) {
+			e.preventDefault();
+			closeModal(function(){
+				$('#modal_task_container').removeClass('active').trigger('slideclose');
+			});
+		});
+
+		$('.task-dashboard-form [data-submit=modal]').on('click', function (e) {
+			var form = $('.task-dashboard-form form');
+			var data = $('.task-modal-header').data()
+
+			var url = createURL('itil', 'it_tasks', data.itilid, '?').concat($.param({
+				module: data.module,
+				my_task: true,
+				task_id: data.tid
+			}));
+
+			if(form.valid()) {
+				$.ajax({
+					url: url,
+					type: 'PUT',
+					dataType: 'html',
+					data: form.serialize(),
+					success: function (data) {
+						var res = JSON.parse(data);
+						if(res.errors) {
+							var errorMsg = res.errors['agent_group'] || res.errors['group_id'] || res.errors['owner_id'] || res.errors[0] || (res.errors['task'] ? ("Task "+res.errors['task']) : res.errors['task']) || '<%= t('project_tasks.sidepane.update_task_failure') %>'
+							toastr.error(errorMsg);
+						} else {
+							toastr.success("<%= t("project_tasks.sidepane_success.tasks.updated") %>");
+							updateDashboardTask(res.it_task);
+							closeModal(function(){
+								$('#modal_task_container').removeClass('active').trigger('slideclose');
+							});
+						}
+					},
+					error: function (e) {
+						toastr.error("<%= t("project_tasks.sidepane.update_task_failure") %>");
+					}
+				});
+			}
+		});
+
+		$(document).on('change.task-status-change', '.task-custom-form #it_task_status', function() {
+			var requiredClosureElements = $(this).parents('form').find('.required_closure');
+			var isClosed = $(this).val() === '<%= Itil::ItTask::STATUS_KEYS_BY_TOKEN[:completed] %>';
+
+			requiredClosureElements.each(function(){
+				var element = $(this);
+				element.parents('li').find('label .required_star').remove();
+				element.toggleClass('required', isClosed);
+
+				if(isClosed) {
+					if(element.prop('type') == 'checkbox')
+					element.prev().remove();
+
+					element.parents('li').find('label').append('<span class="required_star">*</span>');
+				} else {
+					element.parents('li').find('label.error').remove();
+					element.removeClass('error');
+
+					if(element.prop('type') === 'checkbox' && element.prev().attr('name') !== element.attr('name')){
+						var hiddenCheckboxInput = FactoryUI.hidden(element.attr('name'), '0');
+
+						element.before(hiddenCheckboxInput);
+						element.parent().siblings('label.error').remove();
+					}
+				}
+			});
+		});
+
+		function updateDashboardTask(task) {
+			var dashboadTask = jQuery('.task-holder[data-task-id="'+task.id+'"]'),
+				groupText = task.group_id == null ? I18n.t('js_translations.task_dashboard.none') : jQuery('#it_task_group_id :selected').text(),
+				agentText = task.owner_id == null ? I18n.t('js_translations.task_dashboard.unassigned') : jQuery('#task_owner_id :selected').text(),
+				wsSelector = jQuery('.task-custom-form #workspace_id :selected'),
+				wsData = wsSelector.data();
+
+			if(wsData) {
+				wsData.text = wsSelector.text();
+			}
+
+			dashboadTask.find('.jsdate').text(I18n.t("js_translations.task_dashboard.due", { due: moment(task.due_date).fromNow() }));
+			dashboadTask.find('.group .name').css('overflow','').removeAttr('data-original-title').attr({ 'title': groupText }).text(groupText);
+			dashboadTask.find('.agent .name').css('overflow','').removeAttr('data-original-title').attr({ 'title': agentText }).text(agentText);
+
+			real_time_dashboard(task, 'title', null, {wsData: wsData});
+			real_time_dashboard(task, 'status', null, {statusTexts: statusTexts});
+		}
+
+		sidePane.find('#it_task_status').trigger('change.task-status-change');
+	});
+</script>

@@ -1,0 +1,378 @@
+<%= stylesheet_link_tag_with_rtl :'cdn/paginator' %>
+<%= javascript_include_tag :'cdn/paginator', :defer => 'defer' %>
+<%= render partial: "admin/workflows/paginated/hbs_helpers" %>
+
+<div id="referenced-workflows-modal" class="hide">
+	<div class="desc mb16 mt4">
+		<p><%= t('js_translations.workflows.subflows.referenced_workflows_description', name: name) %></p>
+	</div>
+	<div class="workflows-container">
+		<div class="pager-container mb16 pl24 pr24"></div>
+		<div id="referenced-workflows"></div>
+	</div>
+</div>
+
+<div id="publish-subflow-confirm-modal" class="hide">
+    <p class="desc-text mb24"></p>
+    <label class="checkbox">
+        <input type="checkbox" id="publish-subflow-confirm"> <%= t('js_translations.workflows.subflows.publish_confirmation_checkbox') %>
+    </label>
+</div>
+
+<div id="subflow-config-output-prompt" class="hide">
+    <p><%= t('js_translations.workflows.subflows.output_data_warning') %></p>
+</div>
+
+<div id="subflow-edit-prompt" class="hide">
+    <p><%= t('js_translations.workflows.subflows.draft_mode_explanation') %></p>
+</div>
+
+<button 
+    id="subflow-config-output-prompt-trigger"
+    class="btn btn-primary hide"
+    title="<%= t('js_translations.workflows.subflows.output_data_warning_title') %>"
+    data-backdrop="static"
+    data-target="#subflow-config-output-prompt"
+    data-reset-on-close="false"
+    data-submit-label="<%= t('js_translations.workflows.subflows.go_back_to_editing') %>"
+    data-close-label="<%= t('js_translations.workflows.subflows.skip_and_publish') %>"
+    data-classes="itil_new_dialog custom_modal"
+    rel="freshdialog">
+    <%=t("activate")%>
+</button>
+
+<button 
+    id="publish-subflow-confirm-modal-trigger"
+    class="btn btn-primary hide"
+    title="<%= t('js_translations.workflows.subflows.publish_impact_warning_title') %>"
+    data-backdrop="static"
+    data-target="#publish-subflow-confirm-modal"
+    data-reset-on-close="true"
+    data-submit-label="<%= t('js_translations.workflows.subflows.publish_changes') %>"
+    data-close-label="<%= t('admin.workflow.cancel') %>"
+    data-classes="itil_new_dialog custom_modal"
+    data-submit-class="btn btn-primary disabled"
+    rel="freshdialog">
+    <%=t("activate")%>
+</button>
+
+<button 
+    id="referenced-workflows-modal-trigger"
+    class="btn hide"
+    title="<%= t('js_translations.workflows.subflows.usage_details_title') %>"
+    data-backdrop="static"
+    data-target="#referenced-workflows-modal"
+    data-reset-on-close="false"
+    data-submit-label="<%= t('js_translations.workflows.subflows.publish_changes') %>"
+    data-close-label="<%= t('admin.workflow.cancel') %>"
+    data-classes="side-modal"
+    data-close-class="workflow_close"
+    rel="freshdialog">
+    <i class="ficon-new_window1 ml5 fsize-13"></i>
+    <span class="referenced-wf-link-text"></span>
+</button>
+     
+<script type="text/javascript">
+    jQuery(document).ready(() => {
+        const REFERENCED_WORKFLOWS_CONFIG = {
+            PER_PAGE: 12,
+            DEFAULT_SORT: 'last_updated',
+            SORT_ORDER_TYPE: 'desc',
+            WORKFLOW_TYPE: 'subflow',
+            COLUMNS: [
+                {
+                    field: 'name',
+                    label: '<%= t('js_translations.workflow_apps.wf_node_label.workflow') %>',
+                    sortable: true,
+                    defaultSort: false
+                },
+                {
+                    field: 'workspace_id',
+                    label: '<%= t('filter_options.workspace') %>',
+                    sortable: true,
+                    defaultSort: false
+                },
+                {
+                    field: 'last_updated',
+                    label: I18n.t('js_translations.workflows.last_updated'),
+                    sortable: true,
+                    defaultSort: true
+                },
+                {
+                    field: 'status',
+                    label: '<%= t('admin.workflow.filter_form.status') %>',
+                    sortable: true,
+                    defaultSort: false
+                }
+            ]
+        };
+
+        const MODAL_MODES = {
+            REFERENCE: 'reference',
+            PUBLISH: 'publish',
+            DELETE: 'delete'
+        };
+
+        class ReferencedWorkflowsManager {
+            constructor(config) {
+                this.config = config;
+                this.state = {
+                    page: 1,
+                    sortBy: config.DEFAULT_SORT,
+                    orderType: config.SORT_ORDER_TYPE,
+                    workflowType: config.WORKFLOW_TYPE
+                };
+                this.paginator = null;
+                this.referencedCount = 0;
+                this.modalMode = MODAL_MODES.REFERENCE;
+                
+                // Load templates
+                this.wrapper = HBSUtils.getTemplate('workflows/referenced-workflows/wrapper');
+                this.list = HBSUtils.getTemplate('workflows/referenced-workflows/list');
+                
+                this.tableContainer = jQuery('#referenced-workflows');
+                this.modalTrigger = jQuery('#referenced-workflows-btn');
+                this.fetchWorkflows = this.fetchWorkflows.bind(this);
+            }
+
+            /** Render the table structure and initialize event handlers */
+            initializeTable() {
+                const tableContext = {
+                    columns: this.config.COLUMNS
+                };
+                
+                this.tableContainer.html(this.wrapper(tableContext));
+                
+                // Set initial sort state using CSS classes
+                this.updateSortIcons();
+                
+                this.initializeSortableHeaders();
+            }
+
+            /** Bind click events to sortable headers */
+            initializeSortableHeaders() {
+                this.tableContainer.find('.sortable-header').off('click').on('click', (e) => {
+                    const field = jQuery(e.currentTarget).data('field');
+                    
+                    if (this.state.sortBy === field) {
+                        this.state.orderType = this.state.orderType === 'asc' ? 'desc' : 'asc';
+                    } else {
+                        this.state.orderType = 'desc';
+                        this.state.sortBy = field;
+                    }
+                    
+                    // Update sort icons using CSS classes
+                    this.updateSortIcons();
+                    
+                    this.state.page = 1;
+                    this.fetchWorkflows(1, this.config.PER_PAGE);
+                });
+            }
+
+            /** Update sort icon classes based on current state */
+            updateSortIcons() {
+                // Remove all sort classes from headers
+                this.tableContainer.find('.sortable-header').removeClass('sort-asc sort-desc sort-active');
+                
+                // Add appropriate classes to the active header
+                const activeHeader = this.tableContainer.find(`[data-field="${this.state.sortBy}"]`);
+                activeHeader.addClass('sort-active');
+                
+                if (this.state.orderType === 'asc') {
+                    activeHeader.addClass('sort-asc');
+                } else {
+                    activeHeader.addClass('sort-desc');
+                }
+            }
+
+            /**
+             * Build the API URL for fetching workflows
+             * @param {number} page - Current page number
+             * @param {number} perPage - Number of items per page
+             * @returns {string} The complete API URL
+             */
+            buildApiUrl(page, perPage) {
+                const config = {
+                    moduleId: <%= moduleId %>,
+                    workspaceId: <%= workspaceId %>,
+                    referenceId: <%= referenceId %>
+                };
+                return `${API_V2_PATH}/automation/ws/${config.workspaceId}/module/${config.moduleId}/subflows/${config.referenceId}/referenced-workflows?sort_by=${this.state.sortBy}&order_type=${this.state.orderType}&page=${page}&per_page=${perPage}&workflow_type=${this.state.workflowType}`;
+            }
+
+            /**
+             * Show loading spinner in the table body
+             */
+            showLoading() {
+                this.tableContainer.find('#referenced-workflows-tbody').html('<tr><td colspan="4"><div class="subflow-loader"></div></td></tr>');
+            }
+
+            /**
+             * Fetch workflows from the API and update the table
+             * @param {number} page - Current page number
+             * @param {number} perPage - Number of items per page
+             */
+            fetchWorkflows(page, perPage) {
+                this.showLoading();
+
+                const url = this.buildApiUrl(page, perPage);
+                privateApiAjax({
+                    url,
+                    type: 'GET',
+                    success: (res) => {
+                        // Update referenced count for first load
+                        const btn = this.modalTrigger;
+                        const getLinkText = (count) => I18n.t('js_translations.workflows.subflows.used_in_workflow', { count: parseInt(count) });
+
+                        if (!this.referencedCount) {
+                            this.referencedCount = res.meta.total_entries;
+                            if (this.referencedCount != 0) {
+                                btn.find('.referenced-wf-link-text').text(getLinkText(this.referencedCount));
+                                btn.removeClass('hide');
+                            } else {
+                                btn.addClass('hide');
+                            }
+                            return;
+                        } else {
+                            this.referencedCount = res.meta.total_entries;
+                            btn.find('.referenced-wf-link-text').text(getLinkText(this.referencedCount));
+                        }
+
+                        this.tableContainer.find('#referenced-workflows-tbody').html(this.list({ workflows: res.workflows, moduleType: '<%= @module_type %>' }));
+                        this.updatePaginator(parseInt(this.referencedCount), page);
+                    },
+                    error: () => {
+                        this.tableContainer.find('#referenced-workflows-tbody').html(this.list({ workflows: [] }));
+                        toastr.error(I18n.t('js_translations.something_went_wrong_msg'));
+                    }
+                });
+            }
+
+            /**
+             * Update or initialize the paginator
+             * @param {number} totalCount - Total number of items
+             * @param {number} page - Current page number
+             */
+            updatePaginator(totalCount, page) {
+                if (!this.paginator) {
+                    this.paginator = new Paginator({
+                        pagerContainerSelector: '.pager-container',
+                        perPage: this.config.PER_PAGE,
+                        totalCount,
+                        isPager: true,
+                        isPagination: false,
+                        pagerTemplate: HBSUtils.getTemplate('paginator/pager'),
+                        paginationTemplate: HBSUtils.getTemplate('paginator/pagination'),
+                        fetchData: null,
+                        onPageChange: (pageNumber) => {
+                            this.state.page = pageNumber;
+                            this.fetchWorkflows(pageNumber, this.config.PER_PAGE);
+                        },
+                        onPerPageChange: () => {}
+                    });
+                } else {
+                    this.paginator.totalCount = totalCount;
+                    this.paginator.page = page;
+                    this.paginator.updateTotalPages();
+                    this.paginator.render();
+                }
+            }
+
+            /**
+             * Update modal content based on mode
+             * @param {string} mode - Modal mode (reference, publish, delete)
+             */
+            updateModalContent(mode) {
+                const modalConfig = {
+                    [MODAL_MODES.REFERENCE]: {
+                        title: `<%= t('js_translations.workflows.subflows.usage_details_title') %>`,
+                        description: `<%= t('js_translations.workflows.subflows.referenced_workflows_description', name: name).html_safe %>`,
+                        showSubmit: false,
+                        cancelText: '<%= t('admin.workflow.close') %>'
+                    },
+                    [MODAL_MODES.PUBLISH]: {
+                        title: `<%= t('js_translations.workflows.subflows.publish_impact_title') %>`,
+                        description: `<%= t('js_translations.workflows.subflows.publish_impact_description') %>`,
+                        showSubmit: true,
+                        cancelText: '<%= t('admin.workflow.cancel') %>'
+                    },
+                    [MODAL_MODES.DELETE]: {
+                        title: `<%= t('js_translations.workflows.subflows.cannot_delete_title') %>`,
+                        description: `<%= t('js_translations.workflows.subflows.cannot_delete_description') %>`,
+                        showSubmit: false,
+                        cancelText: '<%= t('admin.workflow.close') %>'
+                    }
+                };
+                
+                const config = modalConfig[mode];
+                const modal = jQuery('#referenced-workflows-modal');
+                const modalTitle = modal.find('.modal-title');
+                const modalDesc = modal.find('.desc p');
+                const modalSubmit = jQuery('#referenced-workflows-modal-submit');
+                const modalCancel = jQuery('#referenced-workflows-modal-cancel');
+                
+                modalTitle.html(config.title);
+                modalDesc.html(config.description);
+                modalSubmit.toggleClass('hide', !config.showSubmit);
+                modalCancel.text(config.cancelText);
+            }
+
+            /**
+             * Initialize the table and fetch initial data
+             */
+            initialize() {
+                this.initializeTable();
+                this.fetchWorkflows(1, this.config.PER_PAGE);
+            }
+        }
+
+        const workflowsManager = new ReferencedWorkflowsManager(REFERENCED_WORKFLOWS_CONFIG);
+
+        jQuery(document).on('show.bs.modal', '#referenced-workflows-modal', () => {
+            workflowsManager.updateModalContent(workflowsManager.modalMode);
+            workflowsManager.initialize();
+        });
+
+        jQuery(document).on('click', '#referenced-workflows-btn', function(e, mode) {
+            workflowsManager.modalMode = mode || MODAL_MODES.REFERENCE;
+            jQuery('#referenced-workflows-modal-trigger').trigger('click');
+        });
+
+        jQuery(document).on('change', '#publish-subflow-confirm', function(e) {
+            jQuery('#publish-subflow-confirm-modal-submit').toggleClass('disabled', !e.target.checked);
+        });
+
+        jQuery(document).on('show.bs.modal', '#publish-subflow-confirm-modal', function() {
+            var descriptionEl = jQuery(this).find('p.desc-text');
+            var descriptionText = I18n.t(
+                'js_translations.workflows.subflows.publish_impact_warning',
+                { count: parseInt(workflowsManager.referencedCount) }
+            );
+            descriptionEl.html(descriptionText);
+        });
+
+        // Ensure submit button is disabled and checkbox is unchecked when modal is hidden
+        jQuery(document).on('hidden', '#publish-subflow-confirm-modal', function() {
+            jQuery('#publish-subflow-confirm-modal-submit').addClass('disabled');
+            jQuery('#publish-subflow-confirm').prop('checked', false);
+        });
+
+        // Event handlers for modal footer actions
+        jQuery(document).on('click.modal_service', '#referenced-workflows-modal-submit', function(e) {
+            jQuery('#referenced-workflows-modal').modal('hide');
+            jQuery('#publish-subflow-confirm-modal-trigger').trigger('click');
+        });
+
+        jQuery(document).on('click.modal_service', '#subflow-config-output-prompt-submit', function(e) {
+            jQuery('#subflow-config-output-prompt').modal('hide');
+            return false;
+        });
+
+        jQuery(document).on('click.modal_service', '#subflow-edit-prompt-submit', function(e) {
+            jQuery('#subflow-edit-prompt').modal('hide');
+            window.location.href = jQuery('#subflow-edit-link')[0].href;
+        });
+
+        workflowsManager.initialize();
+    });
+</script>

@@ -1,0 +1,206 @@
+{{#if this.fetchAssosiatedSRTicket.lastPerformed.isFinished}}
+
+ <div>
+  {{#if this.hasTicketArchivalFeature}}
+   <BasicDropdown
+    @class="associations-filter"
+    @renderInPlace={{true}}
+    @verticalPosition="below" as |dropdown|
+    >
+    <dropdown.trigger>
+     <span id="associations-filter-btn" class="btn-link associations-filter">
+      {{t (get this.filters this.currentFilterStatusOption)}}
+      {{svg-jar "chevron-down" class="ember-svg size-16 filter-icon"}}
+     </span>
+    </dropdown.trigger>
+    <dropdown.content @role="menu" @class="association-filter-menu">
+     {{#each-in this.filters as |key option|}}
+      <button
+       type="button"
+       role="menuitem"
+       class="basic-dropdown-item association-filter-item
+           {{if (eq this.currentFilterStatusOption key) " active"}}"
+       {{on "click" (fn this.applyFilter key dropdown)}}
+       >
+       {{t option}}
+      </button>
+     {{/each-in}}
+    </dropdown.content>
+   </BasicDropdown>
+  {{/if}}
+
+  {{#if (and (not this.noAssociatedSR) this.canAssociate)}}
+   <p class="associate-request">
+    <button type="button" data-test-id="po-associate-btn-2" {{on "click" this.openSRModal}}>
+     {{ svg-jar "plus-blue" }}
+     <span>{{t "fs.purchase_orders.details.associations_tab.tab_title"}}</span>
+    </button>
+   </p>
+  {{/if}}
+ </div>
+
+ <div class="{{if this.noAssociatedSR 'hide' }}">
+
+  {{#each this.associatedSRList as |associatedSR|}}
+   <UiComponents::Card @class="associated-sr-card" data-test-id="associated-sr-card-{{associatedSR.id}}">
+    <div class="associated-sr-ticket">
+     {{#if (and (hasabilities "create_and_edit_purchase_orders" this.workspaceId) this.statusActions.associations (eq this.currentFilterStatusOption this.defaultFilter))}}
+      <div>
+       <button type="button" class="btn-delete-association" data-test-id="ac-delete-btn-{{associatedSR.id}}" {{on "click" (fn this.removeAssociation associatedSR)}}>
+        {{svg-jar "minus-red-filled" }}
+       </button>
+      </div>
+     {{/if}}
+     <div class="service-request-ticket {{if (and (hasabilities "create_and_edit_purchase_orders" this.workspaceId) this.statusActions.associations (eq this.currentFilterStatusOption this.defaultFilter)) 'hover-transition'}}">
+      <label data-test-id="ac-title-{{associatedSR.id}}" class="subject {{if (hasabilities 'manage_tickets') 'link'}}" title={{associatedSR.subject}} {{on "click" (fn this.openLegacyUrl associatedSR.display_id)}}>
+       {{#if associatedSR.workspace}}
+        <UiComponents::Workspace::Logo @workspace={{associatedSR.workspace}} @class="element-inline mini-logo mr8" @showTooltip="true" @position="top" />
+       {{/if}}
+       <span class="mr6">{{concat (or associatedSR.ticketPrefix this.serviceRequestTicketPrefix) associatedSR.display_id}}</span>
+       <span class="{{if (eq this.currentFilterStatusOption 'archived') "archived-sr-subject"}}">{{associatedSR.subject}}</span>
+       {{#if (eq this.currentFilterStatusOption 'archived')}}
+        <div class="archived-sr-ticket-badge">
+         <div class="ember-badge-warning ember-badge ellipsis">
+          {{t "fs.common.module_views.default_views.archived_tickets"}}
+         </div>
+        </div>
+       {{/if}}
+      </label>
+      <div class="additional-info">
+       <span>
+        <span>{{concat (t "fs.common.created_by") ":"}}</span>
+        <span data-test-id="ac-createdBy-{{associatedSR.id}}">{{associatedSR.requester.name}}</span>
+       </span>
+       <span>
+        <span>{{concat (t "fs.common.agent") ":"}}</span>
+        <span data-test-id="ac-responder-{{associatedSR.id}}">{{associatedSR.responder_name}}</span>
+       </span>
+       <span>
+        <span>{{concat (t "fs.common.status") ":"}}</span>
+        {{#if (get this.ticketStatusMapping associatedSR.status)}}
+         <span data-test-id="ac-status-{{associatedSR.id}}">{{t (get (get this.ticketStatusMapping associatedSR.status) 'value')}}</span>
+        {{else if this.statusMap}}
+         <span data-test-id="ac-status-{{associatedSR.id}}">{{get this.statusMap associatedSR.status}}</span>
+        {{/if}}
+       </span>
+      </div>
+     </div>
+    </div>
+   </UiComponents::Card>
+  {{/each}}
+ </div>
+ <div class="no-association-wrap {{unless this.noAssociatedSR 'hide' }}">
+  <img src='/a/assets/images/empty-states/no-associations.svg' class="no-associations-found" data-test-id="no-associations-img" alt={{t "fs.purchase_orders.details.associations_tab.no_associations_found"}}>
+  <label class="no-associations" data-test-id="no-associations-label">{{t "fs.purchase_orders.details.associations_tab.no_associations_found"}}</label>
+  {{#if this.canAssociate}}
+   <p class="associate-request">
+    <button type="button" data-test-id="po-associate-btn-1" {{on "click" this.openSRModal}}>
+     {{ svg-jar "plus-blue" }}
+     <span>{{t "fs.purchase_orders.details.associations_tab.associate"}}</span>
+    </button>
+   </p>
+  {{/if}}
+ </div>
+{{else}}
+ <div class="dot-loading">{{t "fs.purchase_orders.details.fetching_items"}}</div>
+{{/if}}
+
+{{#if this.toggleModal}}
+ <UiComponents::UiModal class="associate-request-wrap" data-test-id="associate-request-wrap"
+  @toggleModal			=	{{this.toggleModal}}
+  @defaultModal			=	{{false}}
+  @closeOnEscape			=   {{true}}
+  @modalClassBindings		=	"associate-service-request-modal"
+  @modalTitle				=	{{t "fs.purchase_orders.details.associations_tab.tab_title"}}
+  @submitText             =   {{t "fs.purchase_orders.details.associations_tab.associate"}}
+  @closeAction			=	{{ this.modalCloseCallBack }}
+  @submitAction           =   {{ this.associateServiceRequest }}
+  @sideModalDirection		=	"right" as |modal|>
+  <modal.header>
+   {{#if this.noTicketsSelected}}
+    <div class="ember-alert ember-alert-warning" data-test-id="empty-sr-association-error">
+     {{svg-jar "circle-error"}}
+     <p>{{t "fs.purchase_orders.details.associations_tab.associate_alert_msg"}}</p>
+    </div>
+   {{/if}}
+   {{#unless this.noServiceRequestToAssociate}}
+    <UiComponents::DebouncedSearchInput
+     @class		   = "search-item-input"
+     @dataTestId    = "sr-search-field"
+     @showIcons	   = {{true}}
+     @searchTermMinLength = {{0}}
+     @placeholder   = {{t "fs.purchase_orders.details.associations_tab.search_placeholder"}}
+     @searchAction  = {{ this.triggerSearch }}
+     @onClear       = {{ this.handleClearOut }}
+    />
+   {{/unless}}
+  </modal.header>
+  <modal.body>
+   {{#if this.loadServiceRequestModel.lastPerformed.isFinished}}
+    {{#if this.serviceRequestList.length}}
+     {{#each this.serviceRequestList as |serviceRequest|}}
+      <UiComponents::Card @class="service-request-card" data-test-id="po-sr-card-{{serviceRequest.id}}">
+       <label class="service-request-ticket">
+        <div><Input @type="checkbox" data-test-id="associate-checkbox-{{serviceRequest.id}}" @checked={{serviceRequest.isChecked}} {{on "change" (fn this.onClickSRCheckbox serviceRequest.id targetElm="target")}} /></div>
+        <div class="ticket-info" title={{serviceRequest.subject}}>
+         <div class="subject" data-test-id="po-sr-title-{{serviceRequest.id}}">
+          {{#if serviceRequest.workspace}}
+           <UiComponents::Workspace::Logo @workspace={{serviceRequest.workspace}} @class="element-inline mini-logo mr8" @showTooltip="true" @position="top" />
+          {{/if}}
+          <span>{{concat (or serviceRequest.ticketPrefix this.serviceRequestTicketPrefix) serviceRequest.id}}</span>
+          <span>{{serviceRequest.subject}}</span>
+         </div>
+         <div class="status" data-test-id="po-sr-status-{{serviceRequest.id}}">
+          {{t "fs.common.status"}}:
+          {{#if (get this.ticketStatusMapping serviceRequest.status)}}
+           {{t (get (get this.ticketStatusMapping serviceRequest.status) 'value')}}
+          {{else if this.statusMap}}
+           {{get this.statusMap serviceRequest.status}}
+          {{/if}}
+         </div>
+        </div>
+       </label>
+      </UiComponents::Card>
+     {{/each}}
+     <InfinityLoader
+      @infinityModel={{this.serviceRequestList}}
+      @hideOnInfinity={{true}}
+      @loadingText={{" "}}
+      @infinityLoad={{ this.loadMoreServiceRequest }} />
+    {{else}}
+     <div class="empty-results-wrap">
+      {{#if this.searchTerm}}
+       <img src='/a/assets/images/empty-states/no-search-results-box.svg' alt={{ t "fs.common.no_results_found" }}>
+       <label>{{html-safe (t "fs.purchase_orders.details.associations_tab.no_results_found" searchText = this.searchTerm)}}</label>
+      {{else}}
+       <img src='/a/assets/images/empty-states/no-tickets.svg' alt={{t "fs.purchase_orders.details.associations_tab.no_service_request"}}>
+       <label>{{t "fs.purchase_orders.details.associations_tab.no_service_request"}}</label>
+      {{/if}}
+     </div>
+    {{/if}}
+   {{/if}}
+  </modal.body>
+  {{#if (and (not this.noServiceRequestToAssociate) this.serviceRequestList.length)}}
+   <modal.footer/>
+  {{/if}}
+ </UiComponents::UiModal>
+{{/if}}
+
+{{#if this.deleteAssociatedServiceRequestModal}}
+ <UiComponents::UiModal
+  @toggleModal={{ this.deleteAssociatedServiceRequestModal }}
+  @submitAction={{ this.deleteAssociatedServiceRequest }}
+  @defaultModal={{false}}
+  @confirmModal={{true}}
+  @submitText={{t "fs.purchase_orders.details.associations_tab.dissociate"}}
+  @modalClassBindings="sr-dissociate-confirm-modal" as |modal|>
+  <modal.header>
+   <h3 class="title" data-test-id="dissociate-modal-title">{{concat (t "fs.purchase_orders.details.associations_tab.dissociate") '?'}}</h3>
+  </modal.header>
+  <modal.body>
+   <div class="warning-info" data-test-id="dissociate-modal-warning">{{t "fs.purchase_orders.details.associations_tab.dissociate_alert_msg" }}</div>
+   <div data-test-id="dissociate-modal-sr-title"><b>{{concat (or this.deleteAssociatedServiceRequestObj.ticketPrefix this.serviceRequestTicketPrefix) this.deleteAssociatedServiceRequestObj.display_id}} - {{this.deleteAssociatedServiceRequestObj.subject}}</b></div>
+  </modal.body>
+  <modal.footer />
+ </UiComponents::UiModal>
+{{/if}}

@@ -1,0 +1,134 @@
+<% cannot_add_requester = current_account.agent_cannot_add_requester? %>
+  <%= form_for @item , :html => {:multipart => true, :id => "NewChange", :'data-domhelper-name' => 'changeAssociated', :method => :post } do |f| %>
+    <% if @action.eql?(:apply_workspace) && (defined?(association_page) && association_page) %>
+      <%= hidden_field_tag  parent_module.to_sym,  parent_id %>
+      <%= hidden_field_tag  :redirect_to,  redirect_url %>
+    <% else %>
+      <%= hidden_field_tag  "#{type}_id".to_sym,  params[:id] %>
+      <%= hidden_field_tag  :redirect_to,  "#{redirect_to}" %>
+      <%= hidden_field_tag  :page_type,  type %>
+    <% end %>
+    <div id="change-fields-wrapper">
+      <ul class="ui-form">
+        <%= render :partial => "/itil/changes/change_form", :object => f, :locals => { :association_page => (defined?(association_page) && association_page), :is_edit => false || @action.eql?(:apply_workspace), :f => f} %>
+        <% unless @action.eql?(:apply_workspace) %>
+          <li data-field-section="attachment_ids" id="change-attachment-form">
+            <%= render(:partial => "/helpdesk/shared/attachment_form" ,:locals => {:nsc_param => "itil_change" , :attach_id => "change" })%>
+          </li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+<% if @has_business_rules.present? %>
+  <%
+      rules_filters = {form_type: :new_form, user_type: :agent}
+      form_options = {formSelector: '#NewChange', submitSelector: '.associate-modal .btn-primary.has_attachment_form', moduleName: 'itil_change', form_type: 'new_form'}
+  %>
+  <%= render partial: "helpdesk/shared/business_rules_validator", locals: {rules_filters: rules_filters, form_fields: @item.workspace.change_fields_from_cache(with_content: true), form_options: form_options} %>
+<% end %>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+
+
+<script type="text/javascript">
+  (function ($) {
+
+    datetime_pair_automation('#itil_change_planned_start_date_date','#itil_change_planned_start_date_time','#itil_change_planned_end_date_date','#itil_change_planned_end_date_time');
+    var modal_submit = "#" + jQuery("a[data-submit='modal']").attr("id");
+    var start_date_validation_hash = {
+        button_id: modal_submit,
+        error_msg: [ '<%= I18n.t("itil.change.fields.start_if_end")%>' ]
+    };
+
+    jQuery(modal_submit).off('click').on('click', function (event) {
+      if (!validate_start_date_presence('#itil_change_planned_start_date_date','#itil_change_planned_start_date_time','#itil_change_planned_end_date_date','#itil_change_planned_end_date_time',start_date_validation_hash)){
+        event.preventDefault();
+        return false;
+      } 
+    });
+
+    jQuery('.modern-ui #change-attachment-form .attach_file label').on('click', function(){
+		  jQuery('#change-attachment-form .attach_file .uploader input[name="emptyfile"]').click();
+	  });
+    <% if defined?(is_asset_change_creation) %> 
+      var reqEmail = "<%= @config_item.first.user&.email %>";
+      var refreshRequestTabURL = "/cmdb/items/<%= @config_item.first.display_id %>/view_tab?type=requests";
+      
+      // DOM elements, :method => :post 
+      var $requestsContainer = $('#requests');
+      var $requestsTab = $('#requestsTab');
+      var $reqCount = $('#requestsCount');
+
+      var $requesterInputField = $(document).find('#itil_change_email');
+      $requesterInputField.val(reqEmail);
+
+      if(<%= cannot_add_requester %>) {
+			  $requesterInputField.data('requester', reqEmail);
+		  }
+
+      var refreshRequestsTab = function() {
+        $.ajax({
+          url: refreshRequestTabURL,
+          success: function(response) {
+            $requestsContainer.html(response);
+            $requestsContainer.parent().show();
+            $requestsTab.trigger('click');
+            var request_size=jQuery(".cmdb-request-container .cmdb_requests tr").size();
+            
+              request_size = <%= @config_item.first.cmdb_requests.size + 1 %>
+              <% if is_freshrelease_enabled %>
+                  request_size = request_size + <%= associated_freshrelease_item_count(@config_item.first.display_id, 'Asset')%>
+              <% end %>
+            if(request_size == 0)
+              $reqCount.hide();
+            else
+              $reqCount.html(" (" + request_size + ")").removeClass('hide').show();
+          }
+        });
+      };
+   
+      $(document).off('submit', 'form#NewChange').on('submit', 'form#NewChange', function(e) {
+          e.preventDefault();
+          var data = $(this).serializeJSON();
+          data['itil_change']['cmdb_requests_attributes']['item_ids'] = data['itil_change']['cmdb_requests_attributes']['item_ids'].join();
+          $.ajax({
+            url: "/itil/changes.json",
+            type: 'POST',
+            dataType: 'json',
+            data: ItilUtil.jsonStringifyWrapper(data),
+            contentType: 'application/json',
+            success: function(data) {
+              if(data.status) {
+                refreshRequestsTab();
+              }else if(data.business_rule_errors != undefined) {
+                toastr.error(data.business_rule_errors);
+              }else {
+                toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+              }
+              $('.modal#assetModalTicket').modal("hide");
+            }
+          });
+      });
+    <% else %>
+      $(document).off('submit.newChange').on('submit.newChange', 'form#NewChange', function () {
+         if($(this).valid()) {
+          $(this).find("input[type='file'][id*='_file']").prop("disabled", true);   
+         }
+      });
+    <% end %>
+      ItilUtil.handleRedactorUpload();
+
+  }(jQuery));
+
+</script>
+	
+ <%= render :partial => "/itil/changes/change_management_validation" %>
+<% if Workspace.multi_workspace_mode? %>
+  <script type="text/javascript">
+    jQuery(document).ready(function(){
+        setTimeout(function(){
+          ItilUtil.redefineWsSelect2("#itil_change_workspace_id");
+        }, 200);
+    });
+   </script>
+ <% end %>

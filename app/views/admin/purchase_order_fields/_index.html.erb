@@ -1,0 +1,114 @@
+<% enable_ws_reorder = Workspace.multi_workspace_mode? %>
+<% content_for :layoutType do %> purchase_order_fields <%end%>
+<%= javascript_include_tag :'cdn/purchase_order_fields.js' %>
+<%# Help text : right panel %>
+<% content_for :helpcard do %>
+  <div class="po_fields_helpnote">
+    <%= render :partial => "/admin/purchase_order_fields/helpnote" %>
+  </div>
+<% end %>
+<% content_for :header_title do %>
+  <%=  generate_breadcrumbs(params, nil, :page_title => t("purchase_orders.fields.title"), :show_button => false, :no_sticky_header => true, :action => "index") %>
+<% end %>
+<div id="admin-po-fields-page" class="purchase_order-page">
+	<div>
+  <%=  generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t("purchase_orders.fields.title"), :show_button => false, :action => "index", :extra_buttons_html => 
+      "<a class='btn' href='/admin/home'>#{t('general.cancel')}</a>
+          <input type='submit' name='commit' value='#{I18n.t("general.save")}' class='btn btn-primary save-custom-form' data-commit='#{ I18n.t("general.saving")}'>")%>
+    <div class="purchase_order-content">
+        <%= render :partial => "itil/custom_fields/custom_fields_formfield_props",
+                 :locals => {
+                     :id => "po-custom-fields-dialog",
+                     :hide_time_info => true,
+                     :lookup_supported => false,
+                     :show_workspace_banner => enable_ws_reorder
+                 }
+      %>
+      <div id="po-form-section">
+        <%# Custom form fields drag drop %>
+        <%= form_tag "", :id => "purchaseOrderFieldsUpdateForm", :class => "generic_custom_fields_form" do |f| %>
+            <%= render :partial => 'itil/custom_fields/itil_drag_drop_custom_fields', 
+                        :locals => { 
+                            :is_po_fields => true,
+                            :ul_id => "po-fields-form", 
+                            :display_container_id => "po-custom-item-field-form", 
+                            :field_delete_warning_text => t("js_translations.employee_onboarding.errors.field_delete_warning") 
+                        }
+            %>
+        <% end %>
+      </div>
+    </div>
+      <hr class="clear">
+      <% approval_in_pdf = Account.current.purchase_order_form.form_options[:show_approval_in_pdf] %>
+      <div class="show-approval-container">
+        <div class="show-approval-in-pdf-toggle">
+            <%= check_box("show_approval_in_pdf", "show_approval", options = { checked: approval_in_pdf.present? }) %>
+            <span class="show-approval-title"><%= t("purchase_orders.fields.show_approval_in_pdf") %></span>
+        </div>
+        <div class="approval-options hide">
+          <label class="radio">
+            <%= radio_button("approval", "option", "latest", {:checked => approval_in_pdf&.eql?("latest")}) %>
+            <%= t("purchase_orders.fields.show_latest_approval") %>
+          </label>
+          <label class="radio">
+            <%= radio_button("approval", "option", "full_history", {:checked => approval_in_pdf&.eql?("full_history")}) %>
+            <%= t("purchase_orders.fields.show_approval_history") %>
+          </label>
+        </div>
+      </div>
+    <div class="loading-box" id="po-loader"></div>
+	</div>
+</div>
+
+<script type="text/javascript">
+	privateApiAjax({
+		url: API_V2_PATH + "/purchase_order_fields",
+		type: 'get',
+		dataType: 'json',
+    contentType: 'application/json',
+    success: function(data) {
+      jQuery('#admin-po-fields-page #po-loader').hide();
+      //Allowing the default currency, department, workspace fields to be saved without empty choices validation
+      data.purchase_order_fields.forEach(function(item){
+        if(["currency_code", "department_id", "workspace_id"].includes(item.name)) {
+          item.field_options.allow_empty_choices = "true";
+        }
+      })
+    	var formData = {
+    		fields: data.purchase_order_fields
+    	}
+    	var options = {
+				formData: formData,
+        multiWorkspaceMode: <%= Workspace.multi_workspace_mode? %>,
+        custom_field_type_map : <%= ServiceFormField::LEGACY_FIELD_TYPE_TOKENS_BY_KEY.to_json.html_safe %>,
+        custom_field_type_map_inverse : <%= ServiceFormField::LEGACY_FIELD_TYPE_KEYS_BY_TOKEN.to_json.html_safe %>
+			};
+      jQuery('#admin-po-fields-page #po-custom-item-field-form').show();
+			var PO_Fields = new PurchaseOrderFields(options);
+			PO_Fields.init();
+    },
+    error: function(data) {
+      err_msg = JSON.parse(data.responseText).message.error_msg;
+      toastr.error(err_msg);
+    }
+
+	});
+
+  !(function ($) {
+    var showApproval = $(".show-approval-in-pdf-toggle input[type=checkbox]"),
+    approvalOptions = $(".approval-options");
+
+    showApproval.itoggle({
+      checkedLabel: "On",
+      uncheckedLabel: "Off"
+    });
+
+    approvalOptions.toggleClass("hide", !showApproval.is(":checked"));
+
+    showApproval.change(function (e) {
+      $("input[name='approval[option]']").prop("checked", false);
+      approvalOptions.toggleClass("hide", !showApproval.is(":checked"));        
+    });
+  })(jQuery);
+
+</script>

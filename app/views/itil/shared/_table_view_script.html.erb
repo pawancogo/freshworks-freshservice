@@ -1,0 +1,126 @@
+<div id="failed_tickets" class="hide">
+  <% if @failed_item_hash.present? %>
+    <%= render :partial => "/helpdesk/tickets/failed_tickets_list" %>
+  <% else%>
+    <div class='sloading loading-small loading-block'></div> 
+  <% end %>
+</div>
+
+<script type="text/javascript">
+  var module_type = '<%= module_type %>';
+  Fjax.current_page = module_type.substr(0, module_type.length - 1)+"_list";
+  var PAGE = module_type;
+  window.ticket_view_pref = '<%= preferences %>' ;
+  window.ticketTableView = new TicketTableView({
+      module_name: module_type
+    });
+  window.ticket_table_view_const = {
+    cached_filters : <%= json_escape(@cached_filter_data.to_json.html_safe) %>,
+    index_filters : <%= json_escape(params.to_json.html_safe) %>,
+    current_filter: '<%= @current_view %>',
+    new_open_path: <%= module_type.eql?("tickets")%>  ? '<%= helpdesk_filter_view_default_path('new_and_my_open') %>' : '<%= "itil/#{module_type}/filter/myopen" %>' ,
+    all_path: '<%= "/itil/#{module_type}/filter/all_#{module_type}" %>',
+    view_contact_priv : <%= privilege?(:view_contacts)%>,
+    bulk_failed_items_hash : <%= flash[:bulk_failed_items_hash].to_json.html_safe %>,
+    delete_failed_items : <%= flash[:delete_failed_items].to_json.html_safe %>,
+    view_name: '<%= (@is_default_filter)? t("helpdesk.tickets.views.#{@current_view}") : @ticket_filter.name unless (@is_default_filter.nil? or !@cached_filter_data.nil?) or !(module_type.eql?("tickets")) %>'
+  }
+
+  function toggleTicketViews(view){
+    if(view == window.ticket_view_pref){
+      return false;
+    }
+    var data = {view_preference:view};
+    var shortcutCursorEle = "#table.tickets tbody tr";
+    window.ticket_view_pref = view;
+    jQuery("#" + module_type.substr(0, module_type.length - 1) + "-list").html("<div id='initial_loader' class='sloading loading-small loading-block'></div>");
+    jQuery("#index_refresh_alert").hide();
+    if(view == "table"){
+      ticketTableView.init(true);
+      shortcutCursorEle = "#table-list-view .dataTables_scrollBody tbody tr";
+    }else{
+      jQuery("#FilterOptions").trigger("change");
+      ticketTableView.destroy();
+    }
+    if(window.shortcuts || window.shortcuts != null){
+      shortcuts.setListItemCursor(shortcutCursorEle);
+    }
+    privateApiAjax({
+      url: API_V2_PATH+"/"+PAGE+"/set_view_preference",
+      type: "PUT",
+      data: ItilUtil.jsonStringifyWrapper(data)
+    })
+  }
+
+  jQuery(document).ready(function(){
+      jQuery('#sliding').invokeitilslide({cookieName : module_type.substr(0, module_type.length - 1)+"-filter-closed"});
+      set_sidebar_height();
+      jQuery("#ticket_switch_icons").on("click", "span", function(){
+        jQuery("#ticket_switch_icons span").removeClass("selected");
+        jQuery(this).addClass("selected");
+        jQuery(".itil_toolbar,#rightCol")
+        .removeClass('tkt-card-view')
+        .removeClass('tkt-table-view')
+        .addClass("tkt-"+jQuery(this).attr("data-view")+"-view");
+        toggleTicketViews(jQuery(this).attr("data-view"));
+      });
+      jQuery("#rightCol").addClass("tkt-"+window.ticket_view_pref+"-view");
+      jQuery("#ticket_switch_icons").find("[data-view="+window.ticket_view_pref+"]").addClass("selected");
+      $LAB.script(LAB_URL_LIST.itil_table_list).wait(function(){
+        if(window.ticket_view_pref=="table" && !ticketTableView.getInitedState()){
+          ticketTableView.init();
+        }
+
+        window.groupAgentObj = new GroupAgent({
+          module: module_type,
+          currentUser: {
+            id: <%= User.current.id %>,
+            name: '<%= escape_javascript(User.current.name).html_safe %>'
+          },
+          selectCallback: function(){
+              var ticket_id = this.container.data("object-id");
+              var groupAgentHtml = this.container.html();
+              jQuery('[data-ticket=' + ticket_id + '] .group-agent-parent').html(groupAgentHtml)
+              jQuery('[data-ticket=' + ticket_id + '] .group-agent').animateHighlight("transparent");
+          }
+        });
+      });
+      window.ticket_table_view_const.defaultSelectedFields = [];
+      window.ticket_table_view_const.selectedColFields = [];
+      window.ticket_table_view_const.grouped_fields = {"assigned_to":["group_name","responder_id"]}
+      window.ticket_table_view_const.updatedSavedColsInExport = function(){
+        var _exportFields = jQuery("#exportFilter .configure_export #ticket_fields");
+        if(window.ticket_table_view_const.defaultSelectedFields.length == 0){
+          window.ticket_table_view_const.defaultSelectedFields = jQuery("#exportFilter .configure_export #ticket_fields input:checked").map(function(idx, item){
+            return jQuery(item).data("name");
+          });
+        }
+				if(window.ticket_table_view_const.selectedColFields.length == 0){
+					window.ticket_table_view_const.selectedColFields = jQuery("#table-list-view #column_customization .list_wrapper input:checked").map(function(idx, item){
+						return jQuery(item).val();
+					});
+				}
+        _exportFields.find("input").prop("checked", false);
+        for(var i=0; i<window.ticket_table_view_const.defaultSelectedFields.length; i++){
+          _exportFields.find("[data-name='"+window.ticket_table_view_const.defaultSelectedFields[i]+"']").prop("checked", true);
+        }
+        if(window.ticket_view_pref=="table"){
+            for(var j=0; j<window.ticket_table_view_const.selectedColFields.length; j++){
+                _exportFields.find("[data-name='"+window.ticket_table_view_const.selectedColFields[j]+"']").prop("checked", true);
+                var childFields = window.ticket_table_view_const.grouped_fields[window.ticket_table_view_const.selectedColFields[j]];
+                if(childFields){
+                  for(var k=0; k<childFields.length; k++){
+                    _exportFields.find("[data-name='"+childFields[k]+"']").prop("checked", true);
+                  }
+                }
+            }
+        }        
+      };
+      
+      if(window.inlineManualTracking && inlineManualTracking.iswscreator) {
+        // if 'workspace move (103573)' topic is in active, deactivate it and show 'workspace filter - ticket (103650)' topic
+        var wsMoveTopicId = 103650;
+        ItilUtil.reInitWorkspaceInlineManual(wsMoveTopicId);
+      }
+    });
+</script>

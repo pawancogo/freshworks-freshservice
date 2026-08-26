@@ -1,0 +1,66 @@
+<%
+	installed_app = Integrations::InstalledApplication.with_name("google_analytics").first
+	app_config = installed_app[:configs][:inputs] unless installed_app.blank?
+%>
+<% unless app_config.blank? || app_config[current_portal.id.to_s].blank? || app_config[current_portal.id.to_s]['account_number'].blank? %>
+	<!-- Portal specific integrations (Google analytics) -->
+	<!-- google analytics starts here -->
+	<% if app_config[current_portal.id.to_s]['account_number'].start_with?('UA-'.freeze) %>
+		<!-- Google Universal analytics (ga.js) -->
+		<script type="text/javascript">
+			var _gaq = _gaq || [];
+		    _gaq.push(['_setAccount', '<%= app_config[current_portal.id.to_s]['account_number'] %>']);
+		    _gaq.push(['_addDevId', '00P19']);
+		    <% unless app_config[current_portal.id.to_s]['domain'].blank? %>
+		    _gaq.push(['_setDomainName', '<%= app_config[current_portal.id.to_s]['domain'] %>']);
+		    <% end %>
+		    _gaq.push(['_trackPageview']);
+
+			(function() {
+				var ga = document.createElement('script'); ga.type = 'text/javascript'; ga.async = true;
+				ga.src = ('https:' == document.location.protocol ? 'https://ssl' : 'http://www') + '.google-analytics.com/ga.js';
+				var s = document.getElementsByTagName('script')[0];
+				s.parentNode.insertBefore(ga, s);
+			})();
+		</script>
+	<% else %>
+		<!-- Google Tag (gtag.js) -->
+		<script type="text/javascript">
+			(function() {
+				var ga = document.createElement('script');
+				ga.type = 'text/javascript';
+				ga.async = true;
+				ga.src = 'https://www.googletagmanager.com/gtag/js?id=' + '<%= app_config[current_portal.id.to_s]['account_number'] %>';
+				var s = document.getElementsByTagName('script')[0];
+				s.parentNode.insertBefore(ga, s);
+			})();
+
+			window.dataLayer = window.dataLayer || [];
+			function gtag() { dataLayer.push(arguments); }
+			gtag('js', new Date());
+			gtag('config', '<%= app_config[current_portal.id.to_s]['account_number'] %>');
+		</script>
+	<% end %>
+
+	<script type="text/javascript">
+		<% if defined?(support_v2_page) && support_v2_page %>
+			// On page reload, analytics data will be sent from google-analytics.com/ga.js but in v2 portal we are doing page transitions without full page reload so we need to manually push the analytics data by listening to page change event
+			// Added the PageChange event inside window load event so that in case of full page reload multiple events wont go because PageChange event will trigger even for full page reload
+
+			jQuery(window).on('load', function() {
+				jQuery(document).on(FSEVENTS.PAGECHANGE, function(ev) {
+					if(window._gaq) {
+						window._gaq.push(['_trackPageview', ev.detail.pathname]);
+					} else if (window.dataLayer) {
+						function gtag() { dataLayer.push(arguments) }
+						gtag('event', 'page_view', {
+							page_title: ev.detail.title,
+							page_location: ev.detail.pathname
+						});
+					}
+				});
+			});
+		<% end %>
+	</script>
+	<!-- google analytics ends here -->
+<% end %>

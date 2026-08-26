@@ -1,0 +1,77 @@
+<script type='text/javascript'>
+  var page_type = 'contact',
+  context = <%= @user.id %>,
+  current_user = <%= raw current_user.agent && json_escape({:agent => current_user.agent.attributes.except("account_id").merge(current_user.as_json).merge(:group_ids => current_user.agent.groups.map(&:id))}.to_json)
+                    %>;
+  requester = <%= raw json_escape(@user.as_json(api_permitted_data).to_json)
+              %>;
+  department_array = <%= raw json_escape(@user.departments.as_json(api_permitted_data).to_json)
+              %>;
+  var departments = { departments : []};
+  for(var i = 0; i < department_array.length; i++){
+    departments.departments.push(department_array[i]['itil_department']);
+  }
+</script>
+
+<% # Do not remove this div - fa-dev-pholder, It is used by Freshapps SDK for local testing of plugs %>
+<div id="fa-dev-pholder" style="display:none"></div>
+
+
+<script type="text/javascript">
+  Fjax.afterNextPage = function () {
+    jQuery('body').off('click.contact-sidebar');
+  }
+</script>
+
+
+<% current_account.installed_applications.includes(:application).each{ |installed_app|
+  app = installed_app.application
+  unless app.blank?
+    widget  = app.widget
+      unless widget.blank?
+      dip = widget.display_in_pages_option
+      if !dip.blank? && dip.include?('contacts_show_page_side_bar')
+        liquid_objects = {"requester" => user}
+        widget_code = widget_script(installed_app, widget, liquid_objects) %>
+        <% if feature?(:freshplug_plugin) %>
+        <div id="<%=app.name%>" class="widget_panel sidepanel <%=widget.clazz_option%>">
+          <%=widget_code%>
+        </div>
+        <%else%>
+          <div class="fresh-plug-warning">
+            <%= t('freshplug_notavailable').html_safe %>
+          </div>
+          <%break%>
+        <%end%>
+  <%  end
+    end
+  end
+} %>
+
+
+<!-- Marketplace Apps -->
+<div class="tkt-sidebar">
+  <% if can_render_mkp_apps_on_dev? %>
+    <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "contact_sidebar"}%>
+  <% end %>
+</div>
+<script type="text/javascript">
+  jQuery("body").off('click', '.widget.load_on_click.inactive');
+  jQuery("body").off('click', '.widget:not(.load_remote, .load_on_click, .dialog-widget) > h3');
+
+  jQuery("body").on('click.contact-sidebar', '.widget.load_on_click.inactive', function(ev){
+    var widget_code = jQuery(this).find('textarea');
+    jQuery(this).find('.content').append(widget_code.val());
+    widget_code.remove();
+    jQuery(this).removeClass('inactive load_on_click');
+  });
+
+  jQuery("body").on('click.contact-sidebar', '.widget:not(.load_remote, .load_on_click, .dialog-widget) > h3', function(ev){
+    jQuery(this).parent().toggleClass('inactive');
+  });
+
+  if(page_type == "contact"){
+    jQuery(document).trigger("dom_helper_loaded");
+    window.postMessage({type: "FA_INITIATE"}, "*");
+  }
+</script>

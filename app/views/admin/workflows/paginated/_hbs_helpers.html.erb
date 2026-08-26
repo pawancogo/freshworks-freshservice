@@ -1,0 +1,175 @@
+<script type="text/javascript">
+  jQuery(document).ready(function(){
+    var taskParentModuleIdMap = <%= Va::TaskWfAutomationDefinition::TASK_PARENT_INVERTED.to_json.html_safe %>;
+
+    function getModule(workflow) {
+      return { configitem: 'asset', ittask: 'task', applicationuser: 'application_user' }[workflow.module_type] || workflow.module_type;
+    }
+
+    Handlebars.registerHelper('isActive', function(workflow) {
+      return workflow.status === statusIdMap.active;
+    });
+
+    Handlebars.registerHelper('isInActive', function(workflow) {
+      return workflow.status === statusIdMap.inactive;
+    });
+
+    Handlebars.registerHelper('isDraft', function(workflow) {
+      return workflow.status === statusIdMap.draft;
+    });
+
+    Handlebars.registerHelper('statusTag', function(workflow) {
+      let status;
+      
+      if (Handlebars.helpers.isActive(workflow)) {
+        status = 'active';
+        if (Handlebars.helpers.isSubflow(workflow)) {
+          return `<span class="active">${I18n.t('js_translations.workflows.states.published')}</span>`;
+        }
+      } else if (Handlebars.helpers.isInActive(workflow)) {
+        status = 'inactive';
+      } else if (Handlebars.helpers.isDraft(workflow)) {
+        status = 'draft';
+      } else {
+        status = 'unknown';
+      }
+      
+      return `<span class="${status}">${I18n.t(`js_translations.workflows.states.${status}`)}</span>`;
+    });
+
+    Handlebars.registerHelper('highlightedName', function(workflow) {
+      return workflow.highlight_name || workflow.name;
+    });
+
+    Handlebars.registerHelper('highlightedDescription', function(workflow) {
+      return workflow.highlight_description || workflow.description;
+    });
+
+    Handlebars.registerHelper('hasDescription', function(workflow) {
+      return (workflow.highlight_description || workflow.description || '').length > 0;
+    });
+
+    Handlebars.registerHelper('isAsset', function(workflow) {
+      return workflow.module_id === moduleIdMap.asset;
+    });
+
+    Handlebars.registerHelper('isTask', function(workflow) {
+      return workflow.module_id === moduleIdMap.task;
+    });
+
+    Handlebars.registerHelper('isSubflow', function(workflow) {
+      return workflow.workflow_type === 3;
+    });
+
+    Handlebars.registerHelper('taskParentId', function(workflow) {
+      return taskParentModuleIdMap[workflow.task_parent];
+    });
+
+    Handlebars.registerHelper('taskParentName', function(workflow) {
+      return I18n.t(`js_translations.modules.${workflow.task_parent}s`).toUpperCase();
+    });
+
+    Handlebars.registerHelper('workflowModule', function(workflow) {
+      return getModule(workflow);
+    });
+
+    Handlebars.registerHelper('workflowModuleName', function(workflow) {
+      return I18n.t(`js_translations.modules.${getModule(workflow)}s`);
+    });
+
+    Handlebars.registerHelper('workflowType', function(workflow) {
+      if (!workflow.workflow_type) {
+        return I18n.t('js_translations.workflow_apps.wf_node_label.event');
+      }
+
+      var scheduledRange = { min: 10000, max: 15000 };
+      if (workflow.workflow_type >= scheduledRange.min && workflow.workflow_type <= scheduledRange.max) {
+        return I18n.t('js_translations.workflow_apps.wf_node_label.schedule');
+      }
+
+      return I18n.t('js_translations.workflow_apps.wf_node_label.subflow');
+    });
+
+    Handlebars.registerHelper('isWorkflowFullyActive', function(workflow) {
+      return workflow.activated_at && parseInt(workflow.activated_by) >= WORKFLOW_SYSTEM_USER.id && workflow.status === statusIdMap.active;
+    });
+
+     Handlebars.registerHelper('isWorkflowFullyInActive', function(workflow) {
+      return workflow.deactivated_at && parseInt(workflow.deactivated_by) >= WORKFLOW_SYSTEM_USER.id && workflow.status === statusIdMap.inactive;
+    });
+
+    Handlebars.registerHelper('formattedUpdatedAt', function(workflow) {
+      var datetime;
+      if (workflow.module_id === moduleIdMap.alert || window.isWaasBasedAssetWorkflow) {
+        var parsedToken = parseInt(workflow.token, 10);
+        if (!isNaN(parsedToken)) {
+          var timestamp = parsedToken * 1000;
+          var date = new Date(timestamp);
+          datetime = date.toISOString();
+        }
+      } else {
+        datetime = workflow.updated_at;
+      }
+
+      var format = jQuery("html").data("dateFormat");
+      if (moment && datetime) {
+        if(datetime.length > 20) {
+          datetime = datetime.substr(0,19);
+        }
+        return moment(datetime).format(DATE_FORMATS[format]["filter_format"]);
+      }
+
+      return datetime;
+    });
+
+    Handlebars.registerHelper('updatedAtLocaleKey', function(workflow) {
+      var isWaasWorkflow = workflow.module_id === moduleIdMap.alert || window.isWaasBasedAssetWorkflow;
+      if (isWaasWorkflow) {
+        if (workflow.status === statusIdMap.active) {
+          return "js_translations.workflows.activated_on";
+        }
+        if (workflow.status === statusIdMap.inactive) {
+          return "js_translations.workflows.deactivated_on";
+        }
+      }
+
+      return "js_translations.workflows.updated_on";
+    });
+
+    Handlebars.registerHelper('getUserNameByField', function(workflow, options) {
+        var userId = workflow[options.hash.field];
+        return usersMap[userId];
+    });
+
+    Handlebars.registerHelper('formattedDatetimeInfo', function(datetime) {
+
+      var format = jQuery("html").data("dateFormat");
+      if (moment && datetime) {
+        if(datetime.length > 20) {
+          datetime = datetime.substr(0,19);
+        }
+        return moment(datetime).format(DATE_FORMATS[format]["filter_format"]);
+      }
+
+      return datetime;
+    });
+
+    Handlebars.registerHelper('workspaceName', function(workspaceId) {
+      return workspaceIdNameMap[workspaceId];
+    });
+    
+    Handlebars.registerHelper('waasAssetLabel', function(id) {
+      const items = (window.ci_types || []);
+      const item = items.find(i => i.id === id);
+      return item ? item.label : '';
+    });
+
+    Handlebars.registerHelper('automatorPath', function(moduleType) {
+      if (window.isWaasBasedAssetWorkflow) {
+        return 'itam_automators';
+      } else {
+        return moduleType + '_automators';
+      }
+    });
+  });
+</script>

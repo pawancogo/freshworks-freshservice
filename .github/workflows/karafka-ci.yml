@@ -1,0 +1,51 @@
+name: CI
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'karafka.rb'
+
+concurrency:
+  group: backend-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GIT_SECRET }}
+  CONTRIBUTE_GEM: ${{ secrets.CONTRIBUTE_GEM }}
+
+jobs:
+  karafka_topic_check:
+    runs-on: [fs-backend]
+    env:
+      ImageOS: ubuntu20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with: 
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: karafka file check
+        id: modified-files
+        run: |
+          git fetch --no-tags --prune --depth=1 origin prestaging
+          contentdiff=$(git diff origin/prestaging -- karafka.rb | grep -E -e "topic[ \t]+:'[^']+'" || true)
+          echo "contentdiff=$(echo $contentdiff | tr '\n' ',')" >> $GITHUB_ENV
+
+      - name: Add Inline Comment to First Line
+        if: contains(env.contentdiff, 'topic')
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const pullRequestNumber = context.payload.pull_request.number;
+            const COMMENT = "Please ensure that a corresponding PR is raised in fs-k8s to update the scaled-objects file, and that it is reviewed and approved by the SRE team, as a new topic has been added in karafka.rb";
+      
+            await github.rest.pulls.createReviewComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    pull_number: pullRequestNumber,
+                    body: COMMENT,
+                    commit_id: context.payload.pull_request.head.sha,
+                    path: 'karafka.rb',
+                    position: 1 // Add the comment at the first line
+                  }); 

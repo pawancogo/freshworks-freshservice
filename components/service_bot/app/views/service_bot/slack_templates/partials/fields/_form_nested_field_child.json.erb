@@ -1,0 +1,64 @@
+<%
+parent_field_state = @params[:parent_field_state]
+current_field = @params[:current_field]
+current_field_choices =  @params[:current_field_choices]
+return if current_field_choices[:nested_options].blank?
+%>
+,
+{
+  "type": "input",
+  "block_id": "<%= current_field.name %>",
+  "dispatch_action": true,
+  "label": {
+    "type": "plain_text",
+    "text": <%= current_field.label.to_json %>
+  },
+  "element": {
+    "type": "static_select",
+    "placeholder": {
+      "type": "plain_text",
+      "text": "<%= I18n.t('integrations.slack_template.field.pick_an_option') %>",
+      "emoji": true
+    },
+    "option_groups":[
+      {
+        "label": {
+          "type": "plain_text",
+          "text": <%= parent_field_state["text"]["text"].to_json %>
+        },
+        "options": [
+          <%  current_field_choices[:nested_options].each do |level_2| %>
+          {
+            "text": {
+              "type": "plain_text",
+              "text": <%= level_2[:value].to_json %>,
+              "emoji": true
+            },
+            "value": <%= level_2[:value].to_json %>
+          }<% if  current_field_choices[:nested_options].last != level_2 %>,<% end %>
+          <%end%>
+        ]
+      }
+    ],
+    <%
+    current_field_state = selected_option(@params, current_field.name)
+    selected_option_present_in_curent = current_field_state && current_field_choices[:nested_options].find do |choice| choice[:value].eql?(current_field_state["value"]) end
+    if selected_option_present_in_curent %>
+    "action_id": <%= current_action_id(@params, current_field.name).to_json %>
+    <% else %>
+    "action_id": <%= {"action_id": @params[:action_id], "hash": @params[:hash], "level": @params[:level], "field_type": "static_select-action" }.to_json.to_json %>    
+    <% end %>
+  }
+}
+
+<% if selected_option_present_in_curent && @params[:level] < 3 %>
+  <%= SlackBlockKitBuilder.render_json(
+          template: :_form_nested_field_child,
+          params: @params.merge(
+            level: @params[:level] + 1,
+            parent_field_state: current_field_state,
+            current_field: @params[:field][:nested_fields].select {|field| field.level == (@params[:level] + 1)}.first,
+            current_field_choices: current_field_choices[:nested_options].find do |choice| choice[:value].eql?(current_field_state["value"]) end
+          )
+        )  %>
+<% end %>

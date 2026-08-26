@@ -1,0 +1,417 @@
+<% content_for :layoutType do %>admin-page survey-page survey-enhanced esm-page-wrap<% end %>
+<%= stylesheet_link_tag_with_rtl :'cdn/csat_admin' %>
+<%= javascript_include_tag :'cdn/esm-utils' %>
+<% content_for :sidebar do -%>
+  <%= render partial: "/admin/surveys/sidebar" %>
+<% end %>
+<% content_for :header_title do %>
+    <%# Admin > Satisfaction Survey %>
+		<%= generate_breadcrumbs(params, nil, :page_title => t('js_translations.surveys.csat_new'), :force_admin => true, :show_button => false, :no_sticky_header => true)%>
+<% end %>
+<% surveys = Workspace.current.ws_surveys.active_surveys.order_by_position %>
+
+<div class="survey_title_bar title" id="survey_title_bar">
+	<div class="pull-right align-right reorder-btn" >
+		<%= link_to t('reorder'),'#', id: "survey_reorder_button", class: "btn reorder-btns survey-reorder-btns" if surveys.size > 1 %>
+	</div>
+</div>
+
+<div>
+    <%= render partial: "/admin/business_rules/reorder_list", locals: {
+    items: surveys,
+    title: :name, 
+    container_id: "surveys_sort",
+    reorder_id: "survey_reorder_button", 
+    list_id: "survey-list",
+    reorder_url: url_generator("/surveys/reorder"),
+    redirect_url: url_generator("/admin/surveys"),
+    disabled: :is_default} %>
+ </div>
+<div id="survey-list" >
+	<div id="survey_agent" class="<%=' disable_survey_agent' if(!current_user.ws_global_access?(:manage_customer_satisfaction_surveys)) %>"></div>
+		<% unless Workspace.current.global_workspace? %>
+			<div class="toggle-workspace-list ml25 mr25 local-workspace local_rules hide">
+			    <div class="semi-bold">
+			        <i class="fsize-16 mr12 ficon-circle_arrow_down"></i>
+			        <b><%= Workspace.current.name %> <%= I18n.t('surveys')%></b>
+			    </div>
+			</div>
+        <%end%>
+         <div class="toggle-workspace-list ml25 mr25 mt25 global_rules hide">
+            <div class="semi-bold">
+            	<i class="fsize-16 mr12 ficon-circle_arrow_down"></i>
+            	<%= Workspace.global_workspace_name %> <%= I18n.t('surveys')%>
+            </div>
+        </div>
+</div>
+
+<script>
+	!(function () {
+	  	var API_V2_PATH = "<%= API_V2_PATH %>";
+		var agent_survey_checked = <%= Account.current.agent_survey?%>;
+	  	    current_workspace_id = <%= Workspace.current.try(:display_id) || false %>,
+	  	    global_workspace_id = <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>;
+		var survey_modal_template_options = {
+			modal_id: "survey_delete_modal",
+			modal_title: "<%= I18n.t('js_translations.survey.delete_survey')%>",
+			cancel_button_class: "btn",
+			submit_button_class: "btn btn-primary",
+			cancel_button_id: "survey_del_cancel",
+			submit_button_id: "survey_del_submit",
+			cancel_text: "<%= I18n.t('general.cancel')%>",
+			submit_text: "<%= I18n.t('admin.surveys.yes_delete')%>",
+			modal_body_content: "",
+			data_options: {
+				method: "delete"
+			}
+		};
+		var hasNewNameChanges = <%= new_admin_ux_changes? %>;
+
+		jQuery(document).ready(function(){
+			
+			// HBSUtils related methods need to be invoked with document.ready only
+			
+			var survey_modal_template = HBSUtils.getTemplate('components/hbs_modal');
+
+			jQuery("body").append(survey_modal_template(survey_modal_template_options));
+
+			var SURVEYS_PER_PAGE = 30;
+		var header_template = HBSUtils.getTemplate('csat/csat_header');
+			jQuery("#survey_title_bar").prepend(header_template({
+				csat_v4_create_model: <%= (current_user.privilege?(:admin_tasks) || current_user.privilege?(:manage_customer_satisfaction_surveys)) %>,
+				has_new_name_changes: hasNewNameChanges
+			}));
+			new lazyListLoadSurveys({
+		    	elem: "#survey-list",
+		    	url: ESM_UTILS.url_generator(current_workspace_id, '/surveys', true),
+		    	data: {
+		    		per_page: SURVEYS_PER_PAGE
+		    	}
+		    });
+
+			ESM_UTILS.toggleList('div.toggle-workspace-list', '.toggle-workspace-list');
+			<% unless Workspace.current.global_workspace? %>
+				jQuery('.toggle-workspace-list.local-workspace div').append(jQuery('.survey-reorder-btns').addClass('btn-mini'));
+			<% end %>
+
+			/*----------  start of CSAT-v4  ----------*/
+
+				/*----------  create survey - CSAT-v4  ----------*/
+				var survey_create_modal_template_options = {
+					modal_id: "survey_create_modal",
+					classes: "small-modal",
+					modal_title: "<%= I18n.t('js_translations.survey.create_new_survey')%>",
+					cancel_button_class: "btn",
+					submit_button_class: "btn btn-primary",
+					cancel_button_id: "survey_create_cancel",
+					submit_button_id: "survey_create_submit",
+					cancel_text: "<%= I18n.t('cancel')%>",
+					submit_text: "<%= I18n.t('create')%>"
+				};
+				var csat_create_template = HBSUtils.getTemplate("csat/csat_create_edit_title");
+
+				survey_create_modal_template_options.modal_body_content = csat_create_template();
+
+				jQuery("body").append(survey_modal_template(survey_create_modal_template_options));
+
+				var $csatForm = jQuery("#csat-title-form");
+				var $csatFormSubmitBtn = jQuery("#survey_create_modal #survey_create_submit");
+				
+				$csatFormSubmitBtn.on("click", function(evt) {
+					evt.preventDefault();
+					$csatForm.submit();
+				});
+				
+				var handleErrorMessages = function(data, form) {
+					var resp = JSON.parse(data.responseText);
+					if(data.status == "404"){
+						ItilUtil.handleCommonAjaxErrorsHbs(data.status);
+					} else if(data.status == "409"){
+						// handle unique field error
+						var error = resp.errors[0];
+						if(error.code === "duplicate_value") {
+							var input = form.find('input[name="survey_name"]');
+							input.addClass('error');
+							var message = I18n.t("js_translations.survey.name_error");
+							input.after('<label id="' + error.field + '-error" class="error" for="' + error.field + '">' + message + '</label>');
+							return;
+						}
+					}
+					if (typeof (resp.message) == "undefined") {
+						ItilUtil.showToastr(resp.errors[0].message,"error");
+					} else {
+						ItilUtil.showToastr(resp.message,"error");
+					}
+				};
+
+				$csatForm.submit(function(evt) {
+						evt.preventDefault();
+						if ($csatFormSubmitBtn.hasClass('disabled')) return;
+
+						if($csatForm.valid()) {
+						var data = $csatForm.serializeJSON();
+						var surveyName = DOMPurify.sanitize(data['survey_name'], {ALLOWED_TAGS: []});
+						if (!surveyName) {
+							$csatForm.find('[name="survey_name"]').val('').valid();
+							return;
+						};
+						data['name'] = surveyName;
+						delete data['survey_name'];
+							$csatFormSubmitBtn.addClass('disabled');
+							privateApiAjax({
+										type: "POST",
+										contentType: "application/json",
+										data: ItilUtil.jsonStringifyWrapper(data),
+										url: ESM_UTILS.url_generator(current_workspace_id, "/surveys", true),
+										success: function (data, status, xhr) {
+											ItilUtil.sessionStorage.set("csat-toast-succmsg", "create");
+											window.location.href = ESM_UTILS.url_generator(current_workspace_id, "/admin/surveys/"+data.survey.id+"/edit");
+										},
+										error: function (err) {
+												handleErrorMessages(err, $csatForm);
+												$csatFormSubmitBtn.removeClass('disabled');
+										}
+								});
+						}
+				});
+			/*----------  end of CSAT-v4  ----------*/
+		});
+
+		jQuery("#survey_title_bar").stick_in_parent({offset_top: 64});
+		jQuery("#survey_delete_modal #survey_del_submit").on("click",function(){
+			jQuery(this).addClass("disabled");
+			jQuery("#survey_delete_modal #survey_del_cancel").trigger("click");
+		})
+
+		jQuery("#survey-list").on("click","a.del",function(){
+			var _this = jQuery(this);
+			jQuery("#survey_delete_modal #survey_del_submit").attr("href",_this.data("del_url"));
+			jQuery("#survey_delete_modal .modal-body").data("title_name",_this.parents(".csat_item").find(".csat_title a:first").text());
+	 		jQuery("#survey_delete_modal .modal-body").html("<div class=\"loading-box\"></div>");
+			privateApiAjax({
+				url: ESM_UTILS.url_generator(current_workspace_id, '/surveys/response_count', true),
+				type: 'GET',
+				data: {
+					id: jQuery(_this).data("survey_id")
+				},
+				success: function(data){
+					var title_name = jQuery("#survey_delete_modal .modal-body").data("title_name");
+					var delete_content_template = HBSUtils.getTemplate('csat/csat_delete_message');
+					var del_data = {
+						title_name: title_name,
+						count: data.count
+					}
+					jQuery("#survey_delete_modal .modal-body").html(delete_content_template(del_data));
+				}
+			});
+			jQuery("#survey_del_submit").off('click').on('click',function(e){
+				e.preventDefault();
+				e.stopImmediatePropagation();
+				privateApiAjax({
+					url: ESM_UTILS.url_generator(current_workspace_id, '/surveys/'+jQuery(_this).data("survey_id"), true),
+					type: 'DELETE',
+					success: function(data){
+						ItilUtil.sessionStorage.set('csat-del-toast-succmsg', 'true');
+						window.location.href = ESM_UTILS.url_generator(current_workspace_id, "/admin/surveys");
+					}
+				});
+			})
+		});
+
+		/*check if key exist already and show toast accordingly*/
+		var getStoredToastValue = ItilUtil.sessionStorage.get('csat-toast-succmsg');
+		if(getStoredToastValue){
+			var toastMsg, key;
+			if(getStoredToastValue == 'edit'){
+				key = 'survey_update_success';
+			}
+			else if(getStoredToastValue == 'saved_active'){
+				key = 'survey_create_activate_success';
+			}
+			else if(getStoredToastValue == 'edit_active'){
+				key = 'survey_update_activate_success';
+			}
+			else if(getStoredToastValue == 'activate'){
+				key = 'survey_activate_success';
+			}
+			else{
+				key ='survey_create_success';
+			}
+			toastMsg = I18n.t('js_translations.survey.' + key);
+			ItilUtil.showToastr(toastMsg,"success");
+			ItilUtil.sessionStorage.remove('csat-toast-succmsg');
+		}
+
+		/*toast for deleted survey*/
+		if(ItilUtil.sessionStorage.get('csat-del-toast-succmsg')){
+			toastr.success(I18n.t('js_translations.survey.survey_deleted_success'));
+			ItilUtil.sessionStorage.remove('csat-del-toast-succmsg')
+		}
+
+		function lazyListLoadSurveys(options) {
+			// elem, total_pages, url, data, load_message, params
+			this.page = 0, this.total_pages = 1, this.loadingData = false;
+			/*
+      Options:
+        1. elem - Elem container for the list
+        2. template - hbs template to list the data
+        3. url - for API
+        4. data - Data For API Call
+        5. scrollPercent (optional)
+        6. type - HTTP Request Type (optional)
+        7. load_message - Loading message for the data (optional)
+        8. OnBeforePageLoad - callback function before loading every page
+        9. OnPageLoadComplete - callback function after each page load
+        10. OnLoadComplete - callback function after all pages are loaded successfully
+      */
+			var jsonInputData = options.data, _self = this;
+			this.type = options.type || "GET";
+
+			this.render = function(data) {
+				this.removeLoader();
+				var survey_container = jQuery('#survey-list');
+				if(!survey_container.find('.agent-survey').length){
+					survey_container.find("#survey_agent").append(HBSUtils.getTemplate('csat/agent_survey')({agent_survey_checked: agent_survey_checked}));
+				}
+				    var result = {global: [], local: []};
+			            _.each(data, function(item){
+			              if(item.workspace_id == global_workspace_id)
+			                result['global'].push(item);
+			              else if(item.workspace_id == current_workspace_id)
+			                result['local'].push(item);
+			            });
+			            var global_data_html = HBSUtils.getTemplate('csat/csat_items')({
+			            	data: result['global'], 
+							current_workspace_id: current_workspace_id,
+							survey_url: ESM_UTILS.url_generator(global_workspace_id, '/admin/surveys')
+			            });
+			            var local_data_html = HBSUtils.getTemplate('csat/csat_items')({
+			                data: result['local'], 
+			                current_workspace_id: current_workspace_id,
+			                survey_url: ESM_UTILS.url_generator(current_workspace_id, '/admin/surveys')
+			            });
+
+				   		var total_global_survey = result['global'].size(),
+				       		total_local_survey = result['local'].size(); 
+				    
+				    	// need to hide toggle with items are not present in the workspace.
+			            if(total_global_survey == 0){
+			             	survey_container.find('.toggle-workspace-list.global_rules').hide();
+			            }else{
+			            	survey_container.find('.toggle-workspace-list.global_rules').show().after(global_data_html);
+			            }
+			            if(total_local_survey == 0){
+			            	survey_container.find('.toggle-workspace-list.local_rules').hide();
+			            }else{
+			            	survey_container.find('.toggle-workspace-list.local_rules').show().after(local_data_html);
+			            }
+			            if(total_global_survey == 0 && total_local_survey == 0){
+			            	survey_container.find('.global_rules').after(global_data_html);
+			            }
+				jQuery('.toggle-button').itoggle({checkedLabel: 'On', uncheckedLabel: 'Off'}).change(function (e) {
+					var element = jQuery(this),
+						isActive = element.is(":checked"),
+						keySuffix = isActive ? 'activate' : 'deactivate',
+						msgType = 'success',
+						workspace_id = element.parent().closest('div').attr('data-workspace-id'),
+						paramsList = {"state": isActive, "workspace_id": workspace_id};
+					
+					privateApiAjax({
+						url: ESM_UTILS.url_generator(current_workspace_id, '/surveys/' + element.attr('data-item-id') + "/update_state", true),
+						type: 'POST',
+						data: ItilUtil.protoJSONStringify(paramsList),
+						success: function (data) {
+							window.location.href = ESM_UTILS.url_generator(current_workspace_id, "/admin/surveys");
+						}, error: function (data) {
+							var resp = JSON.parse(data.responseText);
+							var message = resp.errors[0].message;
+							var code = resp.errors[0].code;
+							if (code === "operation_not_allowed") {
+								ItilUtil.showToastr(message, "error");
+								setTimeout(function () {
+									element.next("a").removeClass("active");
+									element.prop("checked", false);
+								}, 500);
+							} else {
+								ItilUtil.showToastr(I18n.t('js_translations.common.something_went_wrong'), "error");
+							}
+						}
+					});
+				});
+				jQuery('.toggle_agent_survey').itoggle().change(function () {
+					privateApiAjax({
+						type: "PATCH",
+						url: ESM_UTILS.url_generator(current_workspace_id, "/surveys/toggle-agent-survey", true),
+						error: function(data){
+							var resp = JSON.parse(data.responseText);
+							var message = resp.errors[0].message;
+							var code = resp.errors[0].code;
+							if (code === "operation_not_allowed") {
+								ItilUtil.showToastr(message, "error");
+							} else {
+								ItilUtil.showToastr(I18n.t('js_translations.common.something_went_wrong'), "error");
+							}
+						}
+					});
+				});
+				this.loadingData = false;
+				if(this.page == this.total_pages)
+					this.removeLoader();
+				else
+					this.addLoader();
+				options.OnPageLoadComplete && options.OnPageLoadComplete();
+			}
+
+			this.removeLoader = function () {
+				jQuery(".loading-box").remove();
+			}
+
+			this.addLoader = function () {
+				jQuery(options.elem).append("<div class='loading-box'/>")
+			}
+
+			this.checkScrollHeight = function () {
+				if (jQuery(options.elem).find('.loading-box').length) {
+					var loaderTop = jQuery(options.elem).find('.loading-box').offset().top;
+					var windowTop = jQuery(window).scrollTop();
+					var windowBottom = windowTop + jQuery(window).height();
+					if (loaderTop < windowBottom) {
+						_self.initList();
+					}
+				}
+			}
+
+			this.initList = function() {
+				if(this.page < this.total_pages) {
+					jsonInputData.page = ++this.page;
+					this.loadingData = true;
+					privateApiAjax({
+						url: options.url,
+						data: jsonInputData,
+						type: this.type,
+						success: function(data, condition, responseheaders) {
+							data = data.survey
+							data.total_count = data.total_count || responseheaders.getResponseHeader("X-Total-Count") || 1;
+							_self.total_pages = data.total_pages || Math.ceil(data.total_count / jsonInputData.per_page); //Need total pages or total count
+							_self.render(data);
+							_self.checkScrollHeight();
+						}
+					});
+				}
+			}
+
+			jQuery(options.scroll_elem || options.elem).on('scroll', function () {
+				var scrollPercent = 100 * this.scrollTop / (this.scrollHeight - this.clientHeight);
+				if(!_self.loadingData && scrollPercent > (options.scrollPercent || 99)) {
+					_self.initList();
+				}
+				// For images lazy load
+				setTimeout(function() {
+					jQuery(window).trigger("lookup.unveil");
+				}, 0);
+			});
+
+			this.initList();
+		};
+	})();
+</script>

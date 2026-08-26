@@ -1,0 +1,182 @@
+<div id="assoc-po-modal-source" class="hide">
+  <form id="assoc-po" method="post" action="/">
+    <div class="alert alert-error" class="hide" id="po-no-select-error">
+      <img src="/images/purchase_order/error.svg"/>
+      <span> <%= t('itil.purchase_order.assoc.error')%></span>
+    </div>
+    <div class="search-bar-po">
+      <span class="ficon-search search-items"></span>
+      <input placeholder="<%= t("search.purchase_order.search_po") %>" type="search" id="po-search-box" autocomplete="off"/>
+    </div>
+    <div id="po-lister">
+
+    </div>
+  </form>
+
+</div>
+
+<script>
+
+    jQuery("[id='assoc-po-modal-source']:gt(0)").remove(); // remove duplicate node, undestroyed by bootstrap
+
+    jQuery(document).off('click', '#assoc_po_button').on('click','#assoc_po_button',function(){
+        poAssocInit(jQuery);
+    });
+
+    var TICKET_ID = "<%= @ticket.display_id %>";
+    var SEL_POS_STR = "<%= @ticket.purchase_orders.collect{|po| po.display_id}.join(',') %>";
+
+    var submitBtn = "#assoc-po-modal-source-submit";
+    var errorBtn = "#po-no-select-error";
+
+    var STATUS_MAP = {
+        "5": "<%= t("search.purchase_order.statuses.approved") %>",
+        "10": "<%= t("search.purchase_order.statuses.cancelled") %>",
+        "15": "<%= t("search.purchase_order.statuses.closed") %>",
+        "20": "<%= t("search.purchase_order.statuses.open") %>",
+        "25": "<%= t("search.purchase_order.statuses.ordered") %>",
+        "30": "<%= t("search.purchase_order.statuses.partially_received") %>",
+        "35": "<%= t("search.purchase_order.statuses.pending_approval") %>",
+        "40": "<%= t("search.purchase_order.statuses.received") %>",
+        "45": "<%= t("search.purchase_order.statuses.rejected") %>",
+    };
+    function poAssocInit($) {
+
+        var selPos = SEL_POS_STR ? SEL_POS_STR.split(',') : [];
+
+
+        // jQuery(document).ready(function ($) {
+        var assoc_pos = {};
+        var submitBtnText = $(submitBtn).text();
+        $(errorBtn).hide();
+        $("#assoc-po").submit(function (e) {
+            e.preventDefault();
+            var pos = _.keys(assoc_pos);
+            if (pos.length) {
+                associatePOs(_.keys(assoc_pos));
+            } else {
+                $("#po-no-select-error").show();
+                $.defer(function () {
+                    $(submitBtn).removeClass("disabled").text(submitBtnText).removeAttr("disabled");
+                });
+
+            }
+            // location.reload();
+        });
+        var store = {};
+
+        $('#assoc-po input').on('keypress', function (e) {
+            return e.which !== 13;
+            // Prevents accidental Form submission on pressing ENter
+        });
+
+        getPOs("",Math.min(100,30+selPos.length)).then(renderList.bind(null,""));
+
+
+        $("#po-search-box").keyup(function () {
+            $(errorBtn).hide();
+            assoc_pos = {};
+
+            var query = $(this).val();
+            getPOs(query).then(renderList.bind(null, query));
+
+        });
+
+        $(document).on('click', '.po-checkbox', function (e) {
+            e.stopPropagation();
+            setAssoc(this);
+        });
+
+        $(document).on('click', '.po-card', function () {
+            var el = $(this).find('.po-checkbox');
+            setAssoc(el);
+            return false;
+        });
+
+        function setAssoc(el) {
+            var PO_ID = $(el).data("po-id");
+
+            if (assoc_pos[PO_ID]) {
+                delete assoc_pos[PO_ID]
+                $(el).prop('checked', false)
+            } else {
+                assoc_pos[PO_ID] = true;
+                $(errorBtn).hide();
+                $(el).prop('checked', true)
+            }
+        }
+
+
+        function renderList(query, POs) {
+            POs = appendStatusText(POs);
+            POs = POs.filter(filterSelected);
+
+            $("#assoc-po-modal-source .modal-footer")[POs.length?'show':'hide']();
+            POs.length || query.length || $(".search-bar-po").hide();
+
+            new HBSComponent({
+                el: "#po-lister",
+                data: {POs: POs, query: query},
+                compiledTemplateFn: HBSUtils.getSuffixedTemplates('purchase_order').listTemplate,
+            });
+        }
+
+        function appendStatusText(POs) {
+            POs.forEach(function (PO) {
+                PO.statusText = STATUS_MAP[PO.status];
+                PO.isChecked = assoc_pos[PO.id];
+            });
+            return POs;
+        }
+
+        function filterSelected(PO) {
+            return !_.contains(selPos, PO.id.toString());
+        }
+
+
+        function associatePOs(PO_IDS) {
+            return new Promise(function (resolve) {
+                var data = {
+                    purchase_order_ids: PO_IDS
+                };
+                privateApiAjax({
+                    type: "POST",
+                    url: API_V2_PATH + "/ticket/" + TICKET_ID + "/purchase_orders/",
+                    data: ItilUtil.jsonStringifyWrapper(data),
+                    contentType: "application/json",
+                    success: function (res) {
+                        resolve(res);
+                        ItilUtil.showToastr("<%= I18n.t("itil.ticket.po_associated") %>", "success");
+                        location.reload()
+                    }
+                })
+            })
+        }
+
+
+        function getPOs(query, per_page) {
+            per_page = per_page || 30;
+            if (query.length == 1) query = "";
+            return new Promise(function (resolve) {
+                if (store[query]) {
+                    resolve(store[query]);
+                    return;
+                }
+                privateApiAjax({
+                    type: "GET",
+                    url: API_V2_PATH + "/purchase_orders" + (query ? "/search_po?v=" + query : "?per_page=" + per_page),
+                    contentType: "application/json; charset=utf-8",
+
+                    success: function (res) {
+                        store[query] = query ? res.purchase_order : res.purchase_orders;
+                        resolve(store[query]);
+                    }
+                });
+            });
+        }
+
+
+        // });
+
+    }
+</script>

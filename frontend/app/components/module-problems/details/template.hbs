@@ -1,0 +1,172 @@
+{{page-title this.detailsPageTitle}}
+
+<div class="problem-details-page-wrapper" {{did-update this.applyHiddenTabs this.model.hideAssetTabforBR}} {{did-update this.applyHiddenTabs this.model.hideTaskTabforBR}}>
+	<EmberWormhole @to="header-page-title-container">
+		<UiComponents::LongBreadcrumbs
+			@breadcrumbs={{this.breadcrumbs}}
+			@showFirstBreadcrumb={{true}}
+			@breadcrumbClass="breadcrumb"
+			@allPathsLoaded={{false}}
+		/>
+	</EmberWormhole>
+
+	<AppLayout::PageWrapper class="problem-show-page tcpr-show-page entity-show-page" as |pageSection|>
+		<StickyElement @enabled={{true}} @top={{this.stickyTop}} as |state|>
+
+			<pageSection.title @stickyState={{state}} @onStickStateChangeCB={{fn this.onStickStateChangeCB state}}>
+
+				<div class="tcpr-summary-and-actions problem-summary-and-actions"
+					{{did-insert this.addBannerListener}}>
+
+					<div class="quick-actions-bar">
+
+						<h3 class="subject-text title ellipsis">
+							<span>{{@model.subject}}</span>
+						</h3>
+						<h3 class="status-text ellipsis {{this.stickySeparatorClassName}}" data-test-id="sticky-status-due-by">
+							<span class="status-info">{{@model.summaryStatus.name}}</span>, <span class="due-by-info">{{get-date-time @model.currentDueBy "dateTimeWithoutSecsAt"}}</span>
+						</h3>
+
+						<ModuleProblems::Details::QuickActions
+							@model                      = {{this.model}}
+							@module                     = {{this.moduleConfig.module}}
+							@modulePlural               = {{this.modulePlural}}
+							@switchTab                  = {{this.switchTab}}
+							@isFormFieldsLoading        = {{this.isFormFieldsLoading}}
+							@isPlanningFieldsLoading    = {{this.options.isAnalysisSectionLoading}}
+							@isSolutionLoading          = {{this.options.isSolutionSectionLoading}}
+							@permissions                = {{this.permissions}}
+							@closureRuleNavigation      = {{this.closureRuleNavigation}}
+							@isClosedProblem            = {{this.modelState.isClosed}}
+							@isDeletedProblem           = {{this.modelState.isDeleted}}
+							@canViewTimeEntries         = {{this.canViewTimeEntries}}
+							@associationsConfig         = {{this.quickActionsAssociationOptions}}
+							@refreshModel               = {{this.refreshModel}}
+							@redirectCB                 = {{this.redirectCB}}
+							@reRouteModel               = {{this.reRouteModel}}
+						/>
+					</div>
+
+					<AppComponents::Subject
+						@model                     = {{this.model}}
+						@module                    = {{this.moduleConfig.module}}
+						@iconName                  = {{this.iconName}}
+						@editPermission            = {{this.permissions.canEdit}}
+						@deletePermission          = {{this.permissions.canDelete}}
+						@tooltipPopperContainer    = ".problem-summary-and-actions"
+					/>
+				</div>
+				{{! START - TABS SECTION }}
+				<div class="tcpr-tabs problem-tabs" id="problem-tabs-container"></div>
+			</pageSection.title>
+		</StickyElement>
+
+		<pageSection.content class="page-content-with-sidebar">
+			<div class="tcpr-details-page-content">
+				{{#unless this.fetchProblemTabs.isRunning}}
+					<UiComponents::MultitabNav
+						@tabs                      = {{this.tabs}}
+						@module                    = "problem-details"
+						@moduleName                = {{this.modulePlural}}
+						@destination               = "problem-tabs-container"
+						@renderInPlace             = {{false}}
+						@retainCurrentTab          = {{true}}
+						@responsiveTabNav          = {{true}}
+						@isStaticPaneRender        = {{false}}
+						@onTabSelect               = {{this.onTabSelect}}
+						@responsiveTabNavConfig    = {{this.responsiveTabConfig}}
+						@hideTabs                  = {{this.hiddenTabs}}
+						as |parentNav|
+					>
+						{{#each parentNav.tabs as |tab|}}
+							<UiComponents::MultitabPane
+								@setPaneReference = {{parentNav.setPaneReference}}
+								@contextFor 			= {{tab.name}}
+								@paneId						= {{parentNav.id}}
+							>
+								{{#if tab.componentName}}
+									{{component tab.componentName
+										config               = this.moduleConfig
+										moduleName           = this.moduleConfig.module
+										model                = @model
+										parentModel          = @model
+										permissions          = this.permissions
+										updateTabCount       = parentNav.updateTabCount
+										updateTabTitle       = parentNav.updateTabTitle
+										options              = this.options
+										shortcutCallback     = this.shortcutCallback
+										additionalOps        = (compute this.additionalOptions tab.name)
+										currentTab           = parentNav.currentTab
+										addInteractivityBeacon            = true}}
+								{{/if}}
+							</UiComponents::MultitabPane>
+						{{/each}}
+
+						{{compute (fn this.setMultiTabNavFn parentNav.updateTabPane)}}
+					</UiComponents::MultitabNav>
+				{{/unless}}
+				{{! END - TABS SECTION }}
+			</div>
+		</pageSection.content>
+
+		<pageSection.sidebar>
+			<ModuleProblems::Details::Sidebar
+				@model							= {{this.model}}
+				@canViewTimeEntries	= {{this.canViewTimeEntries}}
+				@sidebarLoading			= {{this.fetchProblemTabs.isRunning}}
+				@isInvalidEntity 		= {{this.modelState.isDeleted}}
+			>
+				{{#if this.fetchProblemTabs.isRunning}}
+					<UiComponents::Shimmer @type="widget-sidebar" @colorType="dark" />
+				{{else}}
+					{{! 1. Summary section }}
+					{{#unless this.modelState.isDeleted}}
+						<ModuleProblems::Details::Summary
+							@model               = {{this.model}}
+							@isFormFieldsLoading = {{this.isFormFieldsLoading}}
+							@editPermission			 = {{this.permissions.canEdit}}
+						/>
+					{{/unless}}
+
+					<AppComponents::TcprCommon::PropertyForm
+						@config                       = {{this.moduleConfig}}
+						@model                        = {{this.model}}
+						@hidePropertyForm             = {{this.modelState.isDeleted}}
+						@page                         = "problem"
+						@reloadBaseComponent          = {{this.reloadTicketShowComponent}}
+						@afterFieldsFetchedCallback   = {{this.afterFieldsFetchedCallback}}
+						@closureRuleNavigation        = {{this.closureRuleNavigation}}
+						@setReferenceToParent         = {{fn this.setChildReference "propertyForm"}}
+						@moduleBasedFieldConfig       = {{this.moduleBasedFieldConfig}}
+						@reloadBaseModel              = {{this.refreshModel}}
+						@redirectCB                   = {{this.redirectCB}}
+						@onFieldChangeCallback        = {{this.onFieldChangeCallback}}
+						@afterSubmitCallback          = {{this.afterSubmitCallback}}
+						@statusNameAttr               = "selectedStatusName"
+						@switchTab                    = {{this.switchTab}}
+					/>
+
+					{{! 3. Time tracker }}
+					{{#if this.permissions.timeEntries.show}}
+						<AppComponents::TcprCommon::TimeEntries
+							@model  		 = {{this.model}}
+							@module 		 = {{this.moduleConfig.module}}
+							@permissions = {{this.permissions.timeEntries}}
+						/>
+					{{/if}}
+
+					{{! 4. Atlassian Jira app }}
+					{{#if this.nativeIntegration.isListAppsFetched}}
+						{{#if this.jiraAppInstalled}}
+							<AppComponents::NativeIntegrations::Jira
+								@model 	= {{this.model}}
+								@module = {{this.moduleConfig.module}}
+							/>
+						{{/if}}
+					{{/if}}
+
+				{{/if}}
+			</ModuleProblems::Details::Sidebar>
+		</pageSection.sidebar>
+	</AppLayout::PageWrapper>
+</div>

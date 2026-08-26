@@ -1,0 +1,229 @@
+<% content_for :layoutType do -%>itil_new_form ticket_form<%- end %>
+<% content_for :sidebar do -%>
+  <div class="tkt-sidebar">
+    <%= render :partial => "itil/shared/integrations", :locals => {:mod => "helpdesk_tickets_new"}%>
+    <script type='text/javascript'>
+      var page_type = "newTicket",
+          context = "0",
+          MAX_EMAIL_COUNT = <%= TicketConstants.max_email_count %>;
+
+      window.sidebarLoaded = true;
+    </script>
+    <% if can_render_mkp_apps_on_dev? %>
+      <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "new_ticket_sidebar"} %>
+      <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "new_ticket_background"} %>
+      <%= render :partial => "itil/shared/list_marketplace_app", :locals => {:placeholder => "new_ticket_description_editor"} %>
+    <% end %>
+    <%= render :partial => "solution/shared/related_articles_list" %>
+
+    <% if can_render_mkp_apps_on_dev? %>
+        <% inst_plugs = installed_mkp_apps %>
+        <% if (!inst_plugs.kind_of?(Hash) && inst_plugs.length > 0 || params[:dev] == "true") %>
+          <%= render "helpdesk/tickets/new/marketplace_data" %>
+        <% end %>
+    <% end %>
+
+  </div>
+<%- end %>
+<% content_for :header_title do%>
+  <!-- redirection code with Pjax - when clicking ticket link on breadcrumb -->
+  <div class="non-sticky">
+    <div class="ticket_header breadcrumbs_header">
+          <a data-pjax="#ember-body-content" 
+          data-ember-transition="<%= Ember::Constants::ROUTES[:tickets].to_json %>" 
+          data-parallel-placeholder="#ticket-leftFilter" rel="link_ticket_list" 
+          href="<%= Ticket::PathHelper.ember_ticket_list_path %>"
+          class="lightgrey">
+            <%= t('breadcrumb.ticket') %>
+          </a>
+      <i class="ficon-arrow-right delimiter"></i>
+      <span><%= t("ticket.new_ticket") %></span>
+    </div>
+    <div class="pull-right buttons_container"></div><div class="clear"></div>
+  </div>
+<% end %>
+
+<div class="templates-header-wrapper">
+  <%= content_tag(:h3, t("ticket.submit_ticket_title"), :class => "lead itil-hide") %>
+  <div class="tkt-details-sticky collapsed" data-collapsed="true" data-scroll-top="true" data-sticky-bottom="true" id="sticky_header" rel="sticky">
+    <div class="pull-right buttons_container ticket-save">
+      <%= link_to t('cancel'), (@item.new_record? ? {:action => 'index'} : @item ), :class => "btn" %>
+        <span class="btn-group dropdown">
+          <button class="btn btn-primary has_attachment_form" id="helpdesk_ticket_submit" data-loading-text="<%= t('ticket.submit_loading')  %> " form="NewTicket">
+            <%= t('save') %>
+            <button class="btn btn-primary dropdown-toggle" data-toggle="dropdown">
+              <span class="caret"></span>
+            </button>
+          </button>
+          <ul class="dropdown-menu" data-domhelper-name="ticket-save-options">
+              <li>
+                <%= link_to t('save_and_new').html_safe, '#', :name => "action_save", :id => "save_and_new", :"data-domhelper-name" => "saveAndNew", :class => "has_attachment_form" %>
+              </li>
+              <li>
+                <%= link_to t('save_and_close').html_safe, '#', :name => "action_save", :id => "save_and_close", :"data-domhelper-name" => "saveAndClose", :class => "has_attachment_form" %>
+              </li>
+          </ul>
+      </span>  
+    </div>
+    <div class="clear"></div>
+    <i id="scroll-to-top" class="visible"></i>
+  </div>
+  <div id="new-ticket-header">  
+    <%= content_tag(:h3, t("ticket.submit_ticket_title"), :class => "admin-title") %>
+    <% if Account.current.features_included?(:form_templates) %>    
+        <div id="template-wrapper" class="template-wrapper">    
+        <%= render :partial => "ticket_template", :locals => {:form => "new_ticket"} %>    
+      </div>   
+    <% end %>
+  </div>
+  <div id="ticket-fields-wrapper">
+    <%form_class_name = (@item.errors.present? or @closure_rules_error_msg.present? or @br_err_msg.present?) ? "error_new_ticket_form" : ""%>
+    <%= form_for @item, :html => {:multipart => true, :id => "NewTicket", :"data-class-name" => form_class_name, :ignore => "" , :rel=>"validate"} do |f| %>
+      <ul class="ui-form">
+        <%= render :partial => "ticket_form", :object => f, :locals => { :is_edit => false, :f => f } %>
+        <% unless @action.eql?(:apply_workspace) %>
+          <li id="ticket-attachment-form" data-field-section="attachment_ids">
+              <%= render( :partial => "/itil/shared/helpdesk_attachment_form" ) %>
+          </li>
+        <% end %>
+        <% if is_application_installed?("screenr") %>
+          <li>
+            <%= render :partial => "shared/screenr_recorder" , :locals => { :location => "agent_ticket" } %>
+          </li>
+        <% end %>
+      </ul>
+      <div class="btn-toolbar pull-right itil-hide">
+        <%= link_to t('cancel'), (@item.new_record? ? {:action => 'index'} : @item ), :class => "btn" %>
+        <span class="btn-group dropup">
+          <button class="btn btn-primary">
+            <%= t('save') %>
+            <button class="btn btn-primary dropdown-toggle" data-toggle="dropdown" href="#">
+              <span class="caret"></span>
+            </button>
+          </button>
+
+          <ul class="dropdown-menu pull-right">
+            <li>
+              <%= link_to t('save_and_close').html_safe, '#', :name => "action_save", :id => "save_and_close" %>
+            </li>
+            <li>
+              <%= link_to t('save_and_new').html_safe, '#', :name => "action_save" %>
+            </li>
+          </ul>
+        </span> 
+      </div>
+    <% end %>
+  </div>
+</div> 
+<%= render :partial => "/helpdesk/tickets/canned_loading"  %>
+
+<%= javascript_tag do %>
+ jQuery(document).ready(function(){
+   <%if @item.errors.present? or @closure_rules_error_msg.present?%>
+      var cis_container = jQuery('.item-list').find('div.associate_ci_list');
+      var cmdb_ids = [];
+      <% @item.cmdb_requests.each do |cmdb_request|%>
+        cis_container.prepend("<div class='associate_ci_item' id='<%="row_#{cmdb_request.item.id}"%>'><span>"+unescapeHtml('<%=cmdb_request.item.name%>')+"</span><span class='icon-minus delete-row delete_btn'></span>");
+        cmdb_ids.push("<%=cmdb_request.item.id%>");
+      <%end%>
+      <%if @item.cmdb_requests.any? %>
+        jQuery('.add_ci .title.main-title').show();
+        jQuery('.item-list').find('span.no-data').hide();
+        jQuery("#helpdesk_ticket_cmdb_requests_attributes_item_ids").val(cmdb_ids.uniq().join(','));
+         jQuery("#itil_item_sec").removeClass('hide'); 
+      <%end%>
+    <%attachment_dom = ""
+      attachments = @item.attachments
+      cloud_files = @item.cloud_files
+      if attachments.present?
+        attachments.each do |att|
+          attachment_dom << send(:description_attachment, {filename: "#{escape_javascript(att.content_file_name)}", size: "#{att.content_file_size}", value: "#{att.id}", name: "helpdesk_ticket[attachments][][resource]"})
+        end
+      end
+      if cloud_files.present?
+        cloud_files.each do |att|
+          attachment_dom << send(:description_attachment, {filename: "#{escape_javascript(att.content_file_name)}", size: "#{att.content_file_size}", value: "#{att.serialize}", name: "[cloud_file_attachments][]"})
+        end
+      end
+      if attachments.present? or cloud_files.present?%>
+        jQuery('#ticket-attachments').html('<%= escape_javascript(attachment_dom).html_safe %>')
+        jQuery("#ticket-container").show();
+        jQuery(".attach_wrapper .uploader .filename").text(jQuery("#ticket-attachments div.item:visible").length + " file(s) selected");
+      <%end%>
+   <%end%>
+   });
+  var itil_class_name = "<%= @item.class.name.parameterize('_') %>";
+  jQuery('a[name="action_save"]').bind('click', function(ev){
+    preventDefault(ev);
+    var _form = jQuery(this).parents("form");
+    if(jQuery(this).prop('id') == 'save_and_close') {
+      jQuery('#helpdesk_ticket_status').val('<%= ::Ticket::TicketField::TicketStatus::CLOSED %>')
+      jQuery('#helpdesk_ticket_status').trigger('change')
+    }
+    else {
+      var hidden_input = jQuery('<input>').attr({'type': 'hidden', 'name':'save_and_create', value: true});
+      _form.append(hidden_input);
+    }
+    _form.submit();
+  });
+  jQuery('#NewTicket').bind("submit", function(){
+    var _form = jQuery(this);
+    if(_form.valid())
+    {
+      jQuery('.ui-form .number :input').each(function(){
+          $(this).value = $(this).value.replaceAll(/,/g , '')
+        });
+
+      if (_form.find('input[name="cc_emails[]"]').length > <%= TicketConstants.max_email_count %>) {
+        alert('You can add upto <%= TicketConstants.max_email_count %> CC emails');
+        return false;
+      }
+      _form.find("button, a.btn").attr('disabled',true);
+    }
+  });
+  var isWLMEnabled = <%= current_account.workload_management_enabled? %>;
+  jQuery(document).ready(function() {
+    if(isWLMEnabled) {
+			if(jQuery('#helpdesk_ticket_planned_start_date_date').length && jQuery('#helpdesk_ticket_planned_end_date_date').length){
+				datetime_pair_automation('#helpdesk_ticket_planned_start_date_date','#helpdesk_ticket_planned_start_date_time','#helpdesk_ticket_planned_end_date_date','#helpdesk_ticket_planned_end_date_time');
+			}
+      if(jQuery('#helpdesk_ticket_planned_effort').length) {
+        jQuery('#helpdesk_ticket_planned_effort').attr('placeholder', '<%=t('workload-management.effort_placeholder')%>');
+      }
+    }
+      jQuery("#helpdesk_ticket_subject").on("blur", function(){
+        var searchString = this.value.replace(/^\s+|\s+$/g, "");
+        if(searchString != '' && searchString.length > 1){
+          jQuery(this).addClass("sloading loading-small loading-right");
+          callbackToSolutionSearch(searchString,"/search/solutions?agent_suggest=true&term=","/search/solutions?term="+searchString,<%= Search::Utils::SUGGEST_CARDS_SIZE %>)
+        } else{
+          jQuery(this).removeClass("sloading loading-small loading-right");
+          jQuery('#new-ticket-search-soln').removeClass('no-related-article has-articles');
+        }
+      });
+
+      // For loading ticket page temaplates
+      jQuery("#helpdesk_ticket_subject").trigger("blur");
+
+    <% if Workspace.multi_workspace_mode? %>
+      setTimeout(function(){
+        ItilUtil.redefineWsSelect2("#helpdesk_ticket_workspace_id");
+      }, 0);
+    <% end %>
+
+  });
+<% end %>
+<script type="text/javascript">
+  jQuery(function(){
+      handleDynamicSection();
+  });
+</script>
+<%= render :partial => "/helpdesk/tickets/render_lookup" %>
+
+<% if @has_business_rules.present? %>
+  <%
+    rules_filters = {form_type: :new_form, user_type: :agent}
+    form_options = {formSelector: '#NewTicket', submitSelector: '#helpdesk_ticket_submit', moduleName: 'helpdesk_ticket', form_type: 'new_form'}
+  %>
+  <%= render partial: "helpdesk/shared/business_rules_validator", locals: {rules_filters: rules_filters, form_fields: ticket_fields_with_picklists(workspace: @item.workspace), form_options: form_options} %>
+<% end %>

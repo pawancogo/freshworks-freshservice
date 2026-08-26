@@ -1,0 +1,508 @@
+<% content_for :pagefixed do %>
+  <%= stylesheet_link_tag_with_rtl :'cdn/autosuggest_inquisitor' %>
+  <%= javascript_include_tag :'cdn/reports_conditional' %>
+  <%= javascript_tag do %>
+    var construct_select_dom = function(type, filter, initFeed, value, _class_name, _data_attr){
+          var c_dom;
+          if(type === "dropdown"){
+              //Singleselect
+              var agent_updated_flag;
+              // hack for agent updated event to avoid migration - Setting a flag
+              if (initFeed.name === "responder_id" && initFeed[value] === undefined) { agent_updated_flag = 1; }
+              initFeed[value] = initFeed[value] || "";
+              
+              c_dom = FactoryUI.dropdownwithoptioncls(construct_choices(filter), value, _class_name, _data_attr);
+              if(agent_updated_flag === 1){
+                jQuery(c_dom).val("--");
+              }
+              else{
+                jQuery(c_dom).val(initFeed[value]);
+              }
+              //Monkey patch
+              if(initFeed[value] === ''){
+                jQuery(c_dom).attr('placeholder', "<%= t("admin.shared.filter_jsinit.none") %>"); 
+              }
+              else{
+                jQuery(c_dom).attr("current_val", initFeed[value]);
+              }
+          }
+          else{
+              //Multiselect
+              var place_holder = (filter.name === "add_watcher") ? ("<%= I18n.t('select_watchers') %>") : filter.place_holder ;
+              c_dom = FactoryUI.dropdownwithoptioncls(construct_choices(filter), "value", "select2 required");
+              jQuery(c_dom).attr('placeholder',place_holder);
+              jQuery(c_dom).prop({'multiple':'multiple'}).val(initFeed["value"]);
+          }   
+          jQuery(c_dom).attr("id", "autogen_"+ Math.floor(Math.random() * 1000) + "_" + Math.floor(Math.random() * 10));
+          return c_dom;     
+    };
+
+    var construct_custom_select = function(type, filter, initFeed, value, _class_name, _dataAttr){
+
+          //To accomodate multiselect dropdown
+          var dom = jQuery('<div>').attr("id", "reports_options");
+          var sel_operator = _dataAttr.onchange_val ? _dataAttr.onchange_val : (initFeed.operator ? initFeed.operator : 'is');
+
+          if(sel_operator === "in" || sel_operator === "not_in"){
+            type = "multiple_select";
+            filter.place_holder = '<%= t("select_a_value") %>';
+            if(filter.domtype !== 'multiple_select_subconditions'){
+              dom.addClass('w47');  
+            }
+          }
+          else if(sel_operator === "is" || sel_operator === "is_not"){
+            type = "dropdown";  
+          }
+
+          dom.html(construct_select_dom(type, filter, initFeed, value, _class_name, _dataAttr));
+          return dom;
+    };
+
+    var construct_choices = function(filter){
+        var choices = [];
+
+        if(filter.domtype === 'nested_multi_select'){
+            filter.choices.each(function(choice) {
+                var obj = {name: choice['name'], value: unescapeHtml(choice['value']), cls: choice['cls']};
+                choices.push(obj);
+            });
+        } else {
+            if(filter.domtype === "timer_calendar_combo" || filter.domtype === "timer_text_input"){
+                filter.choices = filter.timer_options;
+            }
+            filter.choices.each(function(arrayItem){
+                var obj = {name: arrayItem[0], value: unescapeHtml(arrayItem[1]) };
+                if(arrayItem[2]){
+                    obj["cls"] =  arrayItem[2];
+                }
+                choices.push(obj);
+            });
+        }
+        return choices;
+    };
+
+    var construct_timer_fields = function(filter,initFeed,id){
+        var dropdown =  FactoryUI.dropdown(construct_choices(filter), "timer_type", 'customDropdown operator select2', {'minimumResultsForSearch':'10'});
+        var c_dom = jQuery("<div class='customTimerPeriodContainer'>");
+        c_dom.append(jQuery("<input type='text'>").prop({ "name" : "value", "value" : initFeed.value || "", "id": id, "class": "customTimerPeriod required digits" }));
+        dropdown.val(initFeed.timer_type || 1);
+        c_dom.append(dropdown); 
+        return c_dom;
+    };
+
+    function createDateDOM(filter,initFeed,_dataAttr){
+      var c_dom = jQuery('<div>').attr("id", "date_options");
+      var sel_operator = _dataAttr.onchange_val ? _dataAttr.onchange_val : (initFeed.operator ? initFeed.operator : 'time_period');
+      /* Default Report Date must be "Last 30 days". Hence, correspoding value (i.e 2) is added from DEFAULT_TIME_PERIOD constant for "Last 30 days" */
+      var selected_val = initFeed.value ? initFeed.value : 2 ;
+      var today_date = moment(filter.default_date_range.split("-")[1]).format('DD MMM YYYY');
+      var date_val = initFeed.value ? initFeed.value : today_date;
+      var date_range_val = initFeed.value ? initFeed.value : filter.default_date_range;
+      if(sel_operator === "time_period"){
+        var choices = filter.choices;
+        var dropdown =  FactoryUI.dropdown(choices, "value", 'operator select2', {'minimumResultsForSearch':'10'}); 
+        dropdown.val(selected_val);
+        c_dom.append(dropdown);
+      }
+      else if(sel_operator === "greater_date" || sel_operator === "lesser_date" || sel_operator === "on_date"){
+        var date_div = jQuery("<div>").addClass("date_time_box");
+        var date_input = jQuery("<input>").attr({name:"value", type:"text", value: date_val, readonly: true });
+        date_div.html(date_input);
+        date_input.datepicker({
+          'dateFormat': "dd M yy",
+          'autoclose': true
+        });
+        c_dom.html(date_div);
+      }
+      else{
+        var date_input = jQuery('<input type="text" name="value" autocomplete="off">').attr('value', date_range_val).addClass("date_range");
+        date_input.bootstrapDaterangepicker(
+          {
+            ranges: {
+            },
+            startDate: date_range_val.split("-")[0],
+            endDate: date_range_val.split("-")[1],
+            minDate: Date.parse('1/1/2010'),
+            format: "DD MMM YYYY",
+            dateLimit: { months: 5 } 
+          });
+          date_input.bind('keypress keyup keydown', function(ev) {
+          ev.preventDefault();
+          return false;
+        });
+          c_dom.append(date_input);
+          // Added this to hide other datepicker ranges 
+          jQuery(".ranges").hide();
+          c_dom.on("show",function(){
+              jQuery(".ranges .active").click();
+          });
+      }
+      return c_dom;
+    }
+
+    // Condition Parsing 
+    // This template contains the dom population information
+    var conditional_dom = function(filter, id, compName, initFeed, val, classname, _dataAttr){
+      var type      = filter.domtype;
+      var initFeed  = initFeed || {};
+      var compName  = compName || "filter";
+      var value = val || "value";
+      var _data_attr = _dataAttr || {};
+      var _class_name = classname || '';
+
+      // Conditional Dom created based on the options available 
+      var c_dom = "";
+
+    switch (type) {
+        case 'text':
+        case 'number':
+        case 'decimal':
+        case 'autocompelete':
+          var text_field_dom = FactoryUI.text("", value, initFeed[value], type + ' required text row-fluid ');
+          jQuery(text_field_dom).prop("id", id);
+          c_dom = jQuery('<div>').addClass('textfield_div').append(text_field_dom);
+          
+        break;
+        case 'dropdown':
+          c_dom = construct_select_dom(type, filter, initFeed, value, _class_name, _data_attr);
+        break;
+
+        case 'autocomplete_dropdown':
+          var is_multiple = false;
+          c_dom = FactoryUI.hidden("value", "").attr('id', id).addClass("required autocomplete_dropdown");
+          var operator_val = initFeed.operator || _dataAttr.onchange_val;
+          if(operator_val === "in" || operator_val === "not_in"){
+              is_multiple = true;
+              c_dom.addClass('w47');
+          }
+          setTimeout(function(){
+            jQuery(c_dom).select2({
+                  placeholder: '<%= t("select_a_value") %>',
+                  minimumInputLength: 2,
+                  multiple: is_multiple,
+                  allowClear: true,
+                  ajax: { 
+                    url: filter.url,
+                    dataType: 'json',
+                    data: function (term) {
+                        return {
+                            q: term
+                        };
+                    },
+                    results: function (data, page, obj) {
+                      var results = [];
+                      var term = obj.term.toLowerCase();
+                      jQuery.each(data.results, function(i, item){
+                          results.push({id: item.id, text: item.value || item.name });
+                      });
+
+                      if("none".indexOf(term.substring(0)) === 0)
+                        results.push({id: "-1", text: "<%= t("admin.shared.filter_jsinit.none") %>"});
+                      return {results: results}
+                    }
+                  },
+                  initSelection : function (element, callback) { callback(initFeed.value); },
+                  formatLoadMore: function (pageNumber) { return "<%= I18n.t('loading_more_results') %>" + "..."; },
+                  formatSearching: function () { return "<%= I18n.t('searching') %>" + "..."; },
+                  formatNoMatches: function () { return "<%= I18n.t('no_matching_results_found') %>"; },
+                  formatInputTooShort: function (input, min) { 
+                    var n = min - input.length;
+                    return ("<%= I18n.t('pls_type') %> " + n + " <%= I18n.t('or_more_letters') %>"); 
+                  }
+            }).change(function(){
+                jQuery(this).parents('fieldset').find('label.error').hide();
+            });
+            if(initFeed.value !== undefined){
+                var val;
+                if(jQuery.isArray(initFeed.value))
+                  val = _.pluck(initFeed.value, "id");
+                else
+                  val = initFeed.value.id;
+                jQuery(c_dom).select2("val", val);
+            }
+          }, 100);
+        break;
+
+        case 'one_time_ajax':
+          var filter = filter;
+          if(filter.choices && filter.choices.length !== 0){
+              c_dom = construct_custom_select(type, filter, initFeed, value, _class_name, _data_attr);
+          }
+          else{
+              var selector = '[value="' + filter.fieldtype + '"]';
+              jQuery(selector).parent().append(jQuery("<span>").addClass("loading-box"));
+              jQuery.ajax({
+              url: filter.url,
+              data:{
+                field_type : filter.fieldtype,
+                ci_type_id : jQuery("#ciDOM").find(".dependent select:last").val()
+              },
+              success: function(data){
+                  filter.choices = data;
+                  c_dom = construct_custom_select(type, filter, initFeed, value, _class_name, _data_attr);
+                  jQuery(jQuery(selector).parent().find("span.loading-box")).remove();
+                  jQuery(selector).parent().append(c_dom);
+              }
+            });
+        }
+        break;
+
+        case 'requester_dropdown':
+          c_dom = jQuery("<input type='hidden' />").prop({ "name" : "value", "value" : "", "id": id, "class": "required" });
+        break;
+
+        case 'dropdown_with_cls':
+          c_dom = construct_custom_select(type, filter, initFeed, value, _class_name, _data_attr);
+        break;
+        
+        case 'custom_select':
+          c_dom = construct_custom_select(type, filter, initFeed, value, _class_name, _data_attr);
+        break;
+
+        case 'date_range':
+          /*
+            All options will be recreated during each onchange of "timeperiod". Values will be obtained either from initfeed or from onchange.
+            onchange values will be given preference over initfeed and default values.
+          */
+          // var added to prevent input fields from changing into autocomplete dropdown.
+          c_dom = createDateDOM(filter,initFeed,_dataAttr);
+          break; 
+        case 'timer_calendar_combo':
+          // onchange or edit case
+          if(_dataAttr.onchange_val || initFeed.operator){
+            if(_dataAttr.onchange_val === "timer_text" || initFeed.operator === "timer_text")
+              c_dom = construct_timer_fields(filter,initFeed,id); 
+            else
+              c_dom = createDateDOM(filter,initFeed,_dataAttr); 
+          }else{
+            // first time loadcase
+            c_dom = construct_timer_fields(filter,initFeed,id);
+          }
+          break;
+
+        case 'timer_text_input': 
+          c_dom = construct_timer_fields(filter,initFeed,id);
+        break;
+
+        case 'checkbox':
+          if (compName === 'action' || compName === 'event') {
+            var choices = [{
+              name: 1,
+              value: compName === 'action' ? "<%= t("admin.shared.filter_jsinit.selected") %>" : "<%= t("admin.shared.filter_jsinit.checked") %>"
+            }, {
+              name: 0,
+              value: compName === 'action' ? "<%= t("admin.shared.filter_jsinit.not_selected") %>" : "<%= t("admin.shared.filter_jsinit.unchecked") %>"
+            }];
+            c_dom = FactoryUI.dropdown(choices, value, _class_name, _data_attr);
+            jQuery(c_dom).val(initFeed[value]);
+          } 
+        break;
+
+        case 'multiple_select':
+          c_dom = construct_select_dom(type, filter, initFeed, value, _class_name, _data_attr);
+        break;
+
+        case 'nested_multi_select':
+
+          var context = arguments[7];
+
+          var $parentFS = jQuery(context).parents('fieldset').last();
+          var isMultipleSubConditions = $parentFS.attr('class') && $parentFS.attr('class').indexOf('multiple_select_subconditions') > -1;
+
+          if(isMultipleSubConditions && !initFeed) { // nested multi select inside service-request sub-conditions
+            var $subconditions = jQuery(context).closest('.conditionset.subconditions'); 
+          } else {
+            $subconditions = $parentFS.find('.conditionset.subconditions').last();
+          }
+
+          var level1 = $subconditions.hasClass('level-1');
+          var level2 = $subconditions.hasClass('level-2');  
+          var level0 = !(level1 || level2);
+
+          var cls = (level0 ? 'nested_sub_conditions_div' :
+                        (level1 ? 'nested_sub_conditions_div_level1' :
+                            (level2 ? 'nested_sub_conditions_div_level2' : '')));
+
+          c_dom = jQuery("<div>").addClass(cls);
+
+          var $selectDom = construct_custom_select(type, filter, initFeed, value, _class_name, _data_attr);
+          $selectDom.val(initFeed["value"]);
+
+          // append plus icon ?
+          if(!level2) {
+              var $subTrigger = jQuery('<div>',{ class: cls + "_trigger", title: '<%= t('admin.va_rule.nested_sub_condition_helptext')%>' });
+              $subTrigger.qtip({
+                    prerender: false,
+                    position: { my: 'bottom center',at: 'top center'},
+                    style : { classes: 'ui-tooltip-ticket ui-tooltip-rounded center-qtip'}
+               });
+              var _operator = (_data_attr && _data_attr.onchange_val) || (initFeed && initFeed.operator);
+              if(_operator === undefined){
+                _operator = "is";
+              }
+              if(_operator === "is" ||  _operator === 'in'){
+                $selectDom.append($subTrigger.append("<i class='ficon-plus'></i>"));
+              }
+          }
+
+          c_dom.append($selectDom);
+        break;
+
+        case 'multiple_select_subconditions':
+
+          var context = arguments[7];
+          var $subconditions = jQuery(context).closest('fieldset').find('.subconditions');
+          $subconditions.remove();
+          
+          jQuery('.subcondition_add').remove();
+          var disabled_str = "disabled";
+          
+          var place_holder = (filter.name === "add_watcher") ? String("<%= I18n.t('select_watchers') %>") : filter.place_holder ;
+          c_dom = jQuery("<div>").attr("id", "sub_conditions_div");
+          var select_dom = construct_custom_select(type, filter, initFeed, value, _class_name, _data_attr);
+          jQuery(select_dom).val(initFeed["value"]);
+
+          if(!jQuery.isEmptyObject(initFeed))
+            disabled_str = "";
+
+          var sub_trigger = jQuery("<div id='sub_conditions_trigger' class="+ disabled_str  + ">").attr("title",
+          "<%= t('admin.va_rule.sub_condition_helptext')%>");
+          sub_trigger.qtip({
+                prerender: false,
+                position: { 
+                  my: 'bottom center',
+                  at: 'top center'
+                }, 
+                style : {
+                    classes: 'ui-tooltip-ticket ui-tooltip-rounded center-qtip'
+                }
+           });
+
+          var operator = (_data_attr && _data_attr.onchange_val) || (initFeed && initFeed.operator);
+
+          if(operator === undefined){
+            operator = "is";
+          }
+
+          if(operator === "is" ||  operator === 'in'){
+            select_dom.append(sub_trigger.append("<i class='ficon-plus'></i>"));
+          }
+          
+          c_dom.append(select_dom);
+        break;
+        case 'nested_field':
+          value = value || "value";
+          var nested_fields_name = "";
+          switch (value)
+          {
+          case undefined:
+          case 'value':
+            nested_fields_name = 'nested_rules';
+            break;
+          default :
+            nested_fields_name = value+"_nested_rules"
+          }
+          initFeed['nested_rules'] = initFeed[nested_fields_name];
+          initFeed['value'] = initFeed[value];
+          var _opts = { category_name: filter.name,
+                    nested_fields: filter.nested_fields,
+                    type: compName, 
+                    initData: initFeed };
+          if (compName === 'event')
+            { _class_name = 'event_nested_field'; }
+          else
+            { _class_name = 'nested_field'; }
+
+          if(!filter.tree) filter.tree = new NestedField(filter.choices);
+          c_dom = jQuery("<div>").addClass(_class_name).nestedselectreports(filter.tree, _opts, value, _data_attr);
+        break;
+
+        default:
+        c_dom = "";
+      }     
+      return c_dom;
+    };
+
+    /* 
+     *  DOMTYPE: nested_multi_select
+     *    - Trims the default zero entries in every first row of the nested array
+     *    - Formats the filter data array -> name-value pairs
+     */
+    var formatNestedChoices = function(data) {
+        if(!data) return;
+
+        var fillNone = function(arr) {
+            if(arr && arr[0] && (arr[0][0] === '0' || arr[0][0] === '')) {
+                arr[0][0] = "-1";
+                arr[0][1] = "<%= t("admin.shared.filter_jsinit.none") %>";
+            }
+            return arr;
+        };
+
+        var format = function(arr, result) {
+            if(_.isArray(arr)) {
+                arr = fillNone(arr);
+                _.each(arr, function(val) {
+                    _.size(val[2]) > 0
+                        ? result.push({ name: val[0], value: val[1], children: format(val[2], []) })
+                        : result.push({ name: val[0], value: val[1] });
+                })
+            }
+            return result;
+        };
+
+        data.choices = format(data.choices, []);
+        return data;
+    };
+
+    //FOR MODULE FILTERS
+    <% @date_input = @date_data.to_json.html_safe %>
+    <% @ci_input = @ci_data.to_json.html_safe %>
+    <% @ticket_type_input = @ticket_type_data.to_json.html_safe %>
+    
+    <% @filter_input = @edit_filter_data.to_json.html_safe %>
+
+    var op_hash = preProcessCondition(<%= @properties_obj.op_types.to_json.html_safe if @properties_obj.op_types %>, <%= @properties_obj.op_list.to_json.html_safe if @properties_obj.op_list %>);
+
+    <% if @properties_obj.module_type == "cmdb" %>
+      ci_rule = new report_rules_filter("ci", <%= @properties_obj.ci_type_filter.to_json.html_safe %>, "#ciDOM",
+                                        {"operators": op_hash, "no_sorting": true, "init_feed": $A(<%= @ci_input if @ci_input %>)});
+    <%end%>
+
+    date_rule = new report_rules_filter("date", <%= @properties_obj.date_filter.to_json.html_safe %>, "#dateDOM",
+                                        {"operators": op_hash, "no_sorting": true, "init_feed": $A(<%= @date_input if @date_input %>)});
+
+    <% if @properties_obj.module_type == "ticket" %>
+      ticket_type_rule = new report_rules_filter("ticket_type",<%= @properties_obj.ticket_type_filter.to_json.html_safe %>,"#ticketDOM",
+                                                 {"operators": op_hash, "no_sorting": true, "init_feed": $A(<%= @ticket_type_input if @ticket_type_input %>)});
+    <% end %>
+
+    var filterData = $A(<%= @properties_obj.filter_data.to_json.html_safe if @properties_obj.filter_data %>);
+
+    /* DOMTYPE : nested_multi_select (NMS) related changes */
+
+    var nestedMultiSelectFilterData = filterData.findAll(function(data){ return data.domtype === 'nested_multi_select'; });
+
+    // Force domtype 'nested_multi_select' as 'nested_field' for Change reports
+    <% if @properties_obj.module_type == "change" %>
+
+        _.map(nestedMultiSelectFilterData, function(item){ item.domtype = "nested_field"; item.operatortype = "only_is"; return; });
+        window.cache_arr.set('nested_multiple_select_filter_data', {});
+
+    <% else %>
+
+        _.each(nestedMultiSelectFilterData, formatNestedChoices);
+
+         var NMSFilterDataObject = {}; _.map(nestedMultiSelectFilterData, function(data){ NMSFilterDataObject[data.name] = data; });
+         window.cache_arr.set('nested_multiple_select_filter_data', NMSFilterDataObject);
+
+    <% end %>
+
+    filter_rule = new report_rules_filter("filter", filterData, "#filterDOM", { "operators": op_hash,
+                                                                                "subcondition_remove": false,
+                                                                                "init_feed": $A(<%= @filter_input if @filter_input %>),
+                                                                                "max_dom_size": 4
+                                                                              });
+    <% end %>
+
+<% end %>

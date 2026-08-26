@@ -1,0 +1,431 @@
+<div class="tkt-wrapper ticket_show" data-showing="notes">
+	<div class="tkt-wrapper-inner clearfix">
+		<div id="cmdb_tabs_item">
+			<div id="change_tabs" class="cmdb_tabs">
+				<ul class="tabs ui-tabs-vertical ui-helper-clearfix" data-tabs="tabs">
+					<li class="active ui-corner-left">
+						<%= link_to t("cmdb.contract.overview"), "#overview", "data-remote-load" => "", :id => "OverviewTab", 
+						:class => "icon-cord" %>
+					</li>					
+					<%unless @contract.software_contract? %>
+						<li>
+							<% if Account.current.itam_powered_from_device42? %>
+							<%# workspace archival handling may be needed %>
+								<%= link_to ( t(@contract.software_contract? ? "cmdb.contract.assets_software" : 'cmdb.contract.inventory') + (content_tag :span, "#{@contract.contract_items.where(item_type: Cmdb::ContractItem::D42_ITEM_TYPES.values).count}", :class => 'tab_count', :id => "AssetCount")).html_safe, "#list_assets", "data-remote-load" => list_assets_cmdb_contract_path(:id => @contract.display_id), :id => "list_assetsTab", :class => "icon-cube" %>
+							<% else %>
+								<%= link_to ( t(@contract.software_contract? ? "cmdb.contract.assets_software" : "cmdb.contract.assets") + (content_tag :span, "#{@contract.config_items.exclude_archived_ws.count}", :class => 'tab_count', :id => "AssetCount")).html_safe, "#list_assets", "data-remote-load" => list_assets_cmdb_contract_path(:id => @contract.display_id), :id => "list_assetsTab", :class => "icon-cube" %>
+							<% end %>
+						</li>
+					<%end%>
+					<li class="ui-corner-left <%= @history.size > 1 ? '' : 'hide'%>">
+						<%= link_to t("cmdb.contract.renewal_extension"), "#list_history", "data-remote-load" => list_history_cmdb_contract_path(:id => @contract.display_id), :id => "list_historyTab",:class => "ficon-contract-history" %>
+					</li>
+					<li>
+						<%= link_to ( t("general.activities") + (content_tag :span, "#{@contract.activities.count}", :class => 'tab_count', :id => "ActivitiyCount")).html_safe, "#list_activities", "data-remote-load" => list_activities_cmdb_contract_path(:id => @contract.display_id), :id => "list_activitiesTab", :class => "icon-busy" %>
+					</li>
+				</ul>
+				<div class="tab-content cmdb_tabs_content hide">
+					<div id="overview" class="active">
+						<div class="parent_data" id="field_data">
+							<% unless @contract.description.blank? || @contract.description == t("not_given") %>
+								<div class="description_html contract-details-container">
+									<h2><%= t("cmdb.contract.desc")%></h2>	
+                  <% sanitizer = Rails::Html::SafeListSanitizer.new  %>							
+									<div class="light-color details-row description reset-colors-in-dark-theme"><%= sanitizer.sanitize( @contract.description_html,  tags: %w[b i u ol ul li a p], attributes: %w[href] ).to_s.html_safe %></div>	
+                  </div>
+							<% end %>
+							<!-- General details container -->
+							<div class="general-details contract-details-container">
+								<h2><%= t("cmdb.contract.general_details")%></h2>
+
+								<div class="details-row">
+									<div class="details-column">
+										<label>
+											<%= t("cmdb.contract.id") %>
+										</label>
+										<span class="value">
+											<%= @contract.contract_id %>
+										</span>
+									</div>
+									<div class="details-column">
+										<label>
+											<%= t("cmdb.contract.vendor")%>
+										</label>
+										<span class="value">
+												<% if privilege?(:manage_configuration_settings) %>
+													<%= link_to @contract.vendor_name || '--', vendor_link(@contract) %>
+												<% else %>
+													<%= @contract.vendor_name || '--' %>
+												<% end %>
+										</span>
+									</div>
+								</div>
+								<div class="details-row">
+									<div class="details-column">
+										<label>
+											<%= t("cmdb.contract.type") %>
+										</label>
+										<span class="value">
+											<%= @contract.type.name %>
+										</span>
+									</div>
+									<div class="details-column">
+										<label>
+											<%= t("cmdb.contract.status") %>
+										</label>
+										<span class="value">
+											<%= Contract::ContractConstants::status_names.key(@contract.status) %>
+										</span>
+									</div>
+								</div>
+								<div class="details-row">
+									<div class="details-column">
+										<label>
+											<%= t("cmdb.contract.group") %>
+										</label>
+										<span class="value">
+											<%= @contract.group ? (link_to CGI.unescapeHTML(@contract.group.name), group_path(@contract.group)) : "-" %>
+										</span>
+									</div>
+									<div class="details-column">
+										<label>
+											<%= t("cmdb.contract.cost") %>
+										</label>
+										<span class="value">
+											<%= @contract.cost ? "#{@currency_symbol} " + number_with_precision(@contract.cost, :precision => 2) : "-" %>
+										</span>
+									</div>
+								</div>
+								<div class="details-row">
+									<div class="details-column">
+										<label>
+											<%= t("cmdb.contract.approver")%>
+										</label>
+										<span class="value">
+											 <%if privilege?(:view_contacts) && @contract.approver %>
+												<%= link_to(@contract.approver.name,@contract.approver, :class => "tooltip", :title => @contract.approver.email ) %>
+											<% else %>
+												<% if @contract.approver%>
+													<span class="tooltip" title="<%= @contract.approver.email %>"><%= @contract.approver.name %> </span>
+												<% else %>
+													-
+												<% end %>
+											<%end%>
+										</span>
+									</div>
+									<div class="details-column">
+										<label>
+											<%= t("cmdb.contract.active_from")%>
+										</label>
+										<span class="value">
+											<%= get_validity %>
+										</span>
+									</div>
+								</div>
+								<% if (@contract.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:rejected]) || (@contract.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:decline_esign])%>
+								<div class="details-row">
+									<label>
+										<%= t("cmdb.contract.comments")%>
+									</label>
+									<span class="value">
+										<%= @contract.comments%>
+									</span>
+								</div>
+								<% end %>
+							</div>
+							<!-- Cost details container -->
+							<% if @contract.contract_type == Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software] 
+									billing_cycle = {
+										1 => "subscription_plan.billing_cycle.monthly",
+										3 => "subscription_plan.billing_cycle.quarterly",
+										6 => "subscription_plan.billing_cycle.sixmonth",
+										12 => "subscription_plan.billing_cycle.annual",
+										0 => "cmdb.contract.one_time",
+									}
+								%>
+								<div class="cost-details contract-details-container">
+									<h2><%= t("cmdb.contract.cost_details_header")%></h2>
+
+									<div class="details-row software-name">
+										<div class="details-column">
+											<label>
+												<%= t("cmdb.contract.software") %>
+											</label>
+											<span class="value">
+												<% if privilege?(:view_ci) %>
+													<%= link_to @contract.software_name || '--', software_link(@contract) %>
+												<% else %>
+													<%= @contract.software_name || '--' %>
+												<% end %>
+											</span>
+										</div>
+									</div>
+
+									<% @contract.current_data.renewal_items.each do |item| %> 
+										<div class="line-item-container">
+											<h3><%= item.name %></h3>
+											<span class="pricing-model">
+												<label><%= t("js_translations.cmdb.pricing_model")%>:</label>
+												<span class="value">
+													<%= t(Contract::ContractConstants::PRICING_MODEL_VALUES_BY_TOKEN[item.pricing_model]) %>
+												</span>
+											</span>
+											<span class="cost">
+												<label><%= t("js_translations.conversational_ui.catalog.cost")%>:</label>
+												<span class="value">
+													<%= item.cost ? "#{@currency_symbol}" + number_with_precision(item.cost, :precision => 2) : "-" %>
+												</span>
+											</span>
+											<span class="count">
+												<label><%= t("js_translations.cmdb.count")%>:</label>
+												<span class="value">
+													<%= item.item_count.present? ? item.item_count : t("js_translations.cmdb.unlimited") %>
+												</span>
+											</span>
+											<br/>
+											<span class="comments">
+												<label><%= t("js_translations.conversational_ui.comments")%>:</label>
+												<span class="value">
+													<%= item.comments.present? ? item.comments : "-" %>
+												</span>
+											</span>
+										</div>
+									<% end %>
+									<div class="details-row billing_cycle">
+										<div class="details-column">
+											<label>
+												<%= t("js_translations.downgrade_policy.billing_cycle") %>
+											</label>
+											<span class="value">
+												<%= t(billing_cycle[@contract.billing_cycle]) %>
+											</span>
+										</div>
+									</div>
+								</div>
+							<% end %>
+							<!-- Type specific container -->
+							<% if @template_fields.present? || Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software] == @contract.contract_type %>
+								<div class="type-specific-fields contract-details-container">
+									<h2><%= @contract.type.name %> Properties</h2>
+									<% if Contract::ContractConstants::TYPE_KEYS_BY_TOKEN[:software] == @contract.contract_type %>
+									<div class="details-row">
+										<div class="details-column">
+											<label>
+												<%= t("cmdb.contract.license_type") %>
+											</label>
+											<span class="value">
+												<%= t(Contract::ContractConstants::LICENSE_TYPE_OPTIONS[@contract.license_type]) %>
+											</span>
+										</div>
+										<div class="details-column">
+											<label>
+												<%= t("cmdb.contract.license_key") %>
+											</label>
+											<span class="value">
+												<%= @contract.license_key ? @contract.license_key : "-" %>
+											</span>
+										</div>
+									</div>
+									<% end %>
+									<!-- Here goes custom field values -->
+									<% counter = 0 %>
+									<% new_row = true %>
+									<% ff_data = @contract.current_data.flexifield %>
+									<% @template_fields.each_with_index do |f, i| %>
+										<!-- Handling Textarea & Last Item fields to occupy entire row width -->
+										<% label, value = show_field( f, ff_data[f.column_name], ff_data.new_record? ) %>
+										<% is_paragraph = (f.dom_type == :paragraph) %>
+										<% if (new_row) %>
+										<div class="details-row">
+										<% new_row = false %>
+										<% end %>
+										<% if (counter == 1) && is_paragraph %>
+										</div><div class="details-row">
+										<% end %>	
+										<% if is_paragraph %>
+										<label><%= label %></label>
+										<span class="value"><%= value %></span>
+										<% else %>
+										<div class="details-column">
+											<label><%= label %></label>
+											<span class="value"><%= value %></span>
+										</div>
+										<% counter+= 1 %>
+										<% end %>
+										<% if (counter == 2) || is_paragraph %>
+										<% counter = 0 %>
+										<% new_row = true %>
+										</div>
+										<% end %>
+									<% end %>
+									<% if (counter == 1) %>
+										</div>
+									<% end %>
+								</div>
+							<% end %>
+
+							<% no_attached_files = @contract.attachments.empty? && @contract.cloud_files.empty? %>
+							<% allow_attach =  @contract.attachments_allowed? && privilege?(:manage_contracts, @contract)%>
+							<!-- Associations container -->
+							<% if !no_attached_files || allow_attach %>
+							<div class="cost-details contract-details-container">
+								<h2><%= t("cmdb.contract.associations")%></h2>
+								<% unless no_attached_files %>
+								<div class="control-group">
+									<ul>  
+										<div class="contract_show attachments-wrap form_wrapper clearfix">
+											<div class="attachment-info-wrapper">
+												<span><%= pluralize(@contract.attachments.size + @contract.cloud_files.size, t('attachment'), t('attachments'))%></span>
+												<span class="attachment-tooltip tooltip" title="<%= t('helpdesk.tickets.attachments_virus_scan_info') %>"><i class="icon-info"></i></span>
+											</div>
+											<ul class="attachment_list">
+												<% @contract.attachments.each do |attached| %> 
+												<%= attachment_list(attached, privilege?(:manage_contracts, @contract), "itil_attachment",nil) %>
+												<% end %>
+												<% @contract.cloud_files.each do |attached| %> 
+												<%= attachment_list(attached, privilege?(:manage_contracts, @contract), "cloud_file",nil) %>
+												<% end %>
+											</ul>
+										</div>
+									</ul>
+								</div>
+								<% end %>
+								<% if allow_attach %>
+								<%= form_for(@contract, :url => attach_file_cmdb_contract_path, html: { multipart: true}) do |f|%>
+									<div class="control-group wrapper-attach-file"><%= render :partial => "/cmdb/items/attachment_form", :locals => { :attach_id => "cmdb_contract", :nsc_param => "cmdb_contract" } %></div>  
+									<div class="ticket-actions">
+										<ul class="pull-right">
+											<li class="ticket-btns">
+												<%= link_to("Attach", "#", :class => "btn attach hide") %>
+											</li>
+										</ul>
+									</div>
+								<% end %>
+								<% end %>
+							</div>
+							<% end %>
+							<!-- Docusign container -->
+							<% if @resource && !(@docusign_contract.status == Contract::ContractConstants::STATUS_KEYS_BY_TOKEN[:pending]) && (!([Contract::ContractConstants::STATUS_KEYS_BY_TOKEN[:active]].include?(@docusign_contract.status)) || 
+									(@remove_resource = [Contract::ContractConstants::DOCUSIGN_STATUS[:completed],Contract::ContractConstants::DOCUSIGN_STATUS[:declined]].include?(@resource.config_data[:envelope_status]))) %>
+								<div class="contract-details-container">
+										<h2><%=t('cmdb.contract.recipients')%></h2>
+										<h5 class="mt10 muted" id="docusign-list"> 
+										<%= "#{t('cmdb.contract.document_sent')}: #{get_docusign_attachment_names(@resource.config_data[:attachments])}" %>
+										
+										</h5>
+										<div id="recipient-wrapper" class="mt10">
+										<% @resource.config_data[:recipients].each do |recipient|%>
+											<div class="clearfix">
+													<div class="pull-left">
+														<%= recipient.values[0][:name] %> 
+														<span class="muted">(<%=recipient.keys.to_s%>)</span>
+													</div>
+													<div class="pull-right">
+														<%= recipient.values[0][:status] %>
+													</div>
+												</div>
+										<%end%>
+										</div>
+								</div>
+							<%end%>
+						</div>
+					</div>
+					<div id="list_assets">
+							<div class="loading-box"></div>
+					</div>
+					<div id="list_history">
+							<div class="loading-box"></div>
+					</div>
+					<div id="list_activities">
+							<div class="loading-box"></div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+	<div class="sidepanel">
+		<div id="ticket_details_sidebar" class="tkt-sidebar">
+			<div id="default_fields">
+				<div class="item-summery">
+					<span class="status_icon <%= get_current_icon(@contract.current_data) %>">
+						<%= Contract::ContractConstants::status_names.key(@contract.status) %>
+					</span>
+					<% if @contract.current_renewal && !@current_contract_data.cancelled? %>
+						<span class="status-badge">
+							<%= @contract.current_renewal.status_name %>
+						</span>
+					<% end %>
+				</div>
+
+				<% if Workspace.multi_workspace_mode? %>
+					<div class="item-summery">
+						<span class="field_label">
+							<%= t("cmdb.contract.workspace") %>
+						</span>
+						<span class="field_text">
+							<%= render(partial: 'admin/workspace/logo', locals: {workspace_id: @contract.workspace.try(:display_id), css_cls: 'small-drop', show_name: true}) %>
+						</span>
+					</div>
+				<% end %>
+
+				<div class="item-summery">
+					<span class="field_label"><!-- 
+						--><%= t("cmdb.contract.type")%></span>
+					<% type_name =  @contract.type.name %>
+						<span class="field_text" title = "<%= type_name %>" >
+							 <%= link_to_if(privilege?(:manage_configuration_settings), type_name, edit_cmdb_contract_type_field_path(@contract.contract_type)) %>
+						</span>
+				</div>
+				<div class="item-summery">
+					<span class="field_label">
+						<%= @contract.auto_renew ? t("cmdb.contract.dor") : t("cmdb.contract.doe") %>
+					</span>
+					<span class="field_text">
+						<% if @contract.end_date %>
+							<%= formated_date(@contract.end_date, {:format => :short_day_with_week, :include_year => true}) %>
+						<% else %>
+							<%= t("cmdb.contract.does_not_expire") %>
+						<% end %>
+					</span>
+				</div>
+				<% if @contract.cost %>
+					<div class="item-summery">
+						<span class="field_label"><!-- 
+							--><%= t("cmdb.contract.cost")%></span>
+						<span class="field_text">
+							<%= "#{@currency_symbol} " + number_with_precision(@contract.cost, :precision => 2) %>
+						</span>
+					</div>
+				<% end %>
+				<%#if privilege?(:manage_contracts) || @contract.requester == current_user %>
+					<div class="item-summery">
+						<%= render :partial => "edit_properties"%>
+					</div>
+				<%# end %>
+			</div>
+		</div>	
+	</div>
+</div>
+
+<%= javascript_tag do %>
+	jQuery(document).ready(function() {
+		// Remove below code if not required
+		removeResource = <%= @remove_resource %>
+		contractId = <%= @contract.id %>
+		var attachFile = jQuery(".contract-details-container .attach_file label");
+		if(!removeResource){
+			jQuery.ajax({
+				type: 'DELETE',
+				data: {'id': contractId },
+				url: '<%=remove_resource_data_cmdb_contracts_path%>',
+				success: function(data){
+					console.log('deleted');
+				}
+			});			
+		}
+		attachFile.addClass('ficon-attachment');
+		attachFile.on("click", function(){
+			jQuery('.contract-details-container .attach_file .uploader input[name="emptyfile"]').click();
+		});
+	});
+<% end%>

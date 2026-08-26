@@ -1,0 +1,59 @@
+name: Get PR Author FR User Id
+
+on:
+  workflow_call:
+    inputs:
+      can_run_job:
+        required: false
+        default: 'true'
+        type: string
+    outputs:
+      FR_OWNER_ID:
+        value: ${{ jobs.get_pr_author_fr_user_id.outputs.fr_user_id }}
+      FR_OWNER_FOUND:
+        value: ${{ jobs.get_pr_author_fr_user_id.outputs.fr_user_found }}
+
+
+jobs:
+  get_pr_author_fr_user_id:
+    if: ${{ inputs.can_run_job == 'true' }}
+    runs-on: [fs-shared]
+    env:
+       ImageOS: ubuntu-latest
+    outputs:
+      fr_user_id: ${{ steps.parsed_owner_id.outputs.FR_OWNER }}
+      fr_user_found: ${{ steps.parsed_owner_id.outputs.FR_OWNER_FOUND }}
+
+    steps:
+      - uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+      - run: git fetch --no-tags --prune --depth=1 origin ${{ github.base_ref }}
+
+      - name: Get user's e-mail
+        id: user_email
+        run: |
+          echo 'Can Run: ${{ inputs.can_run_job }}'
+          user_email=$(git log -n 1 --pretty=format:%ae HEAD)
+          echo "PR Opened by ${{ github.event.pull_request.user.login }}"
+          echo "PR_AUTHOR_EMAIL=$user_email" >> $GITHUB_ENV
+
+      - name: Get Owner
+        id: get_fr_owner_id
+        if:  env.PR_AUTHOR_EMAIL
+        uses: freshactions/http-request-action@master
+        with:
+          url: "https://freshworks.freshrelease.com/FS/users/suggest?q=${{ env.PR_AUTHOR_EMAIL }}"
+          method: 'GET'
+          customHeaders: '{"Content-Type": "application/json","Authorization":"Token ${{secrets.FR_SECRET}}" }'
+
+      - name: Parse Owner ID
+        id: parsed_owner_id
+        if:  env.PR_AUTHOR_EMAIL
+        run: |
+          set +e
+          if [ ${{ fromJson(steps.get_fr_owner_id.outputs.response).users }} ] ; then
+            fr_owner_id=${{ fromJson(steps.get_fr_owner_id.outputs.response).users[0].id }}
+            echo "FR_OWNER=$fr_owner_id" >> $GITHUB_OUTPUT
+            echo "FR_OWNER_FOUND=true" >> $GITHUB_OUTPUT
+          fi

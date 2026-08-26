@@ -1,0 +1,200 @@
+<% content_for :layoutType do -%>new_helpdesk_dashboard<%- end %>
+
+<% @page_title = t('agent_dashboard.title') %>
+
+<%= render :partial => "header" %>
+<% if year_in_review_enabled? %>
+  <div class="dashboard-review-container">
+    <%= render :partial => "/helpdesk/year_in_review/banner" %>
+  </div>
+<% end %>
+<% new_user_login = current_user.agent.default_dashboard.nil? %>
+<div id="announcement_sidebar_container" class="hide">
+  <div id="announcements_sidebar" class="content_container">
+  </div>
+</div>
+<% trial_days = current_account.subscription_from_cache.trial_days %>
+<% if (current_account.subscription_from_cache.trial? or current_account.subscription_from_cache.trial_expired?) and trial_days < AppConfig['show_trail_notifier_in_days']  and !current_account.is_sandbox? and !current_account.cloned_account? %>
+	<div id="trial_notifier" class="preview_hidden">
+			<span id="trial_notifier_leftCol">
+				<span id="trial_notifier_msg">
+				<% if trial_days <= 0 %>
+					<p class="expire"><%= t("trial_expired_msg") %></p>
+				<% elsif trial_days == 1 %>
+					<%= t("trial_expiring_in_hours_msg") %>
+				<% else %>
+					<%= t("trial_expiring_msg", :no_days =>trial_days).html_safe %>
+				<% end %>
+				</span>
+				<% if current_user.is_account_admin? || current_user.is_admin? %>
+				<span id="trial_notifier_actions">
+						<a id="trial_notifier_chat" href="javascript:void(0)" class="btn"><%= t("talk_to_us")%></a>
+					<% if current_user.privilege?(:manage_account) %>
+						<a href="<%= subscription_url%>" class="btn"><%= t("choose_plan")%></a>
+					<% end %>
+				</span>	
+				<% end %>
+			</span>
+			<span id="trial_notifier_rightCol">
+					<a id="trail_notifier_mail" href="mailto:sales@freshservice.com" target="_top">sales@freshservice.com</a>
+					<p id="trail_notifier_call"><%= t("call")%>:</p> <div id="trial_notifier_number">+1 (866) 832-3090</div>
+			</span>
+	</div>
+<% end%>
+
+<div id="announcements_unread_notifications" class="preview_hidden"></div>
+
+<div class="new_agent_dashboard pjax-leave-page preview_hidden hide-on-load">
+	<div class="dashboard-empty">
+		<div class="view_mode hide">
+			<span class="no-widgets-image"></span>
+			<h4 class="dashboard-empty-text">
+				<span><%= t('js_translations.agent_dashboard.team_dashboard.no_widget').html_safe %></span>
+			</h4>
+		</div>
+		<div class="edit_mode hide">
+			<span class="drag-and-drop-image"></span>
+			<p class="dashboard-empty-text">
+				<span><%= t('js_translations.agent_dashboard.team_dashboard.add_widget').html_safe %></span>
+			</p>
+		</div>
+	</div>
+  <div class="grid-stack-6 grid-stack"></div>
+  <div class="widgets_sidebar tkt-details-sticky collapsed" data-collapsed="true" data-scroll-top="true" data-sticky-bottom="true" rel="sticky" style="" data-offset-top="112"></div>
+</div>
+
+<% if new_user_login %>
+	<div id="switch_dashboard_preview" class="hide">
+		<div id="dashboard_preview_text">
+			<i class="ficon-info_icon"></i>
+			<p><%= t('agent_dashboard.switch_preview_msg_new').html_safe %></p>
+		</div>
+		<%= image_tag "itil/agent_dashboard/dashboard_preview.png", alt: t(:logo), class: "dashboard_preview", width: "100%" %>
+	</div>
+	<div id="dashboard_video" class="hide">
+	</div>
+<% end %>
+
+<div id="agent_dashboard_sidebar" class="hide" data-for-id="">
+  <div class="chart"></div>
+</div>
+
+<div id="agent_dashboard_activities" class="hide">
+	<div id="activity_sidebar">
+		<div id="new_recent_activities"></div>
+		<%= render :partial => "activities" %>
+	</div>
+</div>
+
+<div id="warning_popup" class="remove_widget hide"><p></p></div>
+
+<div class="hide" id="user_onboarding_info_modal">
+  <div class="close_header">
+    <p><i class="ficon-close" id="close_onborading"></i></p>
+  </div>
+  <div>
+    <div class="welcome_content">
+      <div class="product-logo">
+        <%= image_tag "logos/logo.svg", :height => "25px", :id => "logo" %>
+      </div>
+
+      <div class="welcome-text">
+        <p><%= t('user_onboarding.welcome_page.welcome_text', :user_name => current_user.name).html_safe %></p>
+      </div>
+
+      <div class="welcome-info">
+        <p><%= t('user_onboarding.welcome_page.welcome_info').html_safe %></p>
+      </div>
+
+      <button class="btn" id="proceedOnboarding"><%= t('user_onboarding.welcome_page.proceed_setup') %></button>
+    </div>
+    <div class="welcome_image">
+      <%= image_tag "logos/user_onboarding/welcome_image.svg", :height => "385px", :id => "welcome_image" %>
+    </div>
+  </div>
+</div>
+
+<!-- PJAX issue - Set highcharts to null and load the latest version of highchart -->
+<script type="text/javascript">
+	window.Highcharts = null;
+	window.dashboard_asset_url = '<%=asset_host_url%>';
+	window.API_V2_PATH = '<%=API_V2_PATH%>';
+	window.new_user_login = <%= new_user_login %>;
+	window.analytics_enabled = <%= Account.current.is_analytics_enabled? %>;
+	if(new_user_login){
+		jQuery(".preview_hidden").toggleClass("hide",true);
+		jQuery("#switch_dashboard_preview").toggleClass("hide",false);
+		jQuery("#dashboard_dropdown").addClass("preview_events_disabled");
+	}
+	var onboard_user = <%= !!@onboard_user && current_account.nuo_enabled? %>;
+  if(onboard_user) {
+  	jQuery(window).on('load', function(){
+    	jQuery("#trigger_welcome").trigger("click");
+    });
+  }
+  jQuery("#close_onborading").on("click", function() {
+    jQuery("#user_onboarding_info_modal").modal("toggle");
+  });
+
+  jQuery("#proceedOnboarding").on("click", function() {
+    jQuery("#user_onboarding_info_modal").modal("toggle");
+    jQuery("#triggerOnboarding").click();
+	});
+	
+	jQuery(document).ready(function() {
+    if(jQuery.cookie("change_url_done") == "true") {
+      jQuery.cookie("change_url_done", null, {path: "/", domain: "."+"<%= AppConfig[:base_domain][Rails.env] %>"});
+      jQuery("#triggerOnboarding").trigger("click");
+    }
+  });
+	window.announcementConstants = {
+		create_announcements: <%= privilege?(:create_announcements) %>,
+		manage_announcements: <%= privilege?(:manage_announcements) %>,
+		msp_enabled:  <%= msp_enabled? %>,
+		department_search_enabled: <%= department_search_enabled? %>,
+		announcementVisibilityConst: <%=Itil::Announcement::VISIBILITY_BY_SYMBOL.to_json.html_safe%>,
+		placeholder_format: '<%=placeholder_format%>'
+	};
+	window.placeholder_format = '<%=placeholder_format%>';
+	window.autoLoadAnnouncementId= '<%= @announcement_id %>';
+	window.customMessages = {
+		confirmNavigate: I18n.t('js_translations.agent_dashboard.leave_site')
+	};
+  jQuery.getScript('<%= asset_path("cdn/itil_dashboard.js") %>', function(){
+    jQuery(document).ready(function() {
+      window.underscore = _.noConflict();
+      window.agent_dashboard = new AgentDashboard({
+				dashboard_api_base_url: '<%= "#{API_V2_PATH}"%>', 
+				dashboard_count: <%=User.current.agent.shared_dashboards.count%>,
+				team_dashboard_feature: <%= feature?(:team_dashboard) %>,
+      	gamification_feature:<%=gamification_feature?(current_account)%>,
+				agent_availability_feature:<%=round_robin?%>,
+				freshvisuals_feature : <%= Account.current.features_included?(:freshvisuals) %>,
+				view_changes: <%= feature?(:itil_modules) && privilege?(:view_changes) %>,
+				view_problems: <%= feature?(:itil_modules) && privilege?(:view_problems) %>,
+				view_releases: <%= feature?(:itil_modules) && privilege?(:view_releases) %>,
+				manage_agents: <%= current_user.privilege?(:manage_agents) %>,
+				all_module_permission: <%= User.current.all_module_permission %>,
+				canonical_name: '<%= Account.current.subscription_from_cache.subscription_plan.canon_name.to_s %>',
+				widget_limitations: JSON.parse('<%= Dashboard::Constants::WIDGET_COUNT_LIMITATION_PER_PLAN[current_account.subscription_from_cache.subscription_plan.canon_name].to_json.html_safe %>')
+      });
+			agent_dashboard.init();
+		});
+  });
+</script>
+
+<% if current_account.account_additional_settings_from_cache.additional_settings[:email_only_signup] %>
+	<script type="text/javascript">
+		jQuery(document).ready(function(){
+			// when the modal is shown, when clicked from "get started" button and email only signup is enabled, show account signup detail menu
+			jQuery(document).on('shown', '#userOnboardingModal', function(){
+				if(localStorage.getItem('emailOnlySignup') === null){
+					setTimeout(function(){
+						jQuery('#userOnboardingModal .started-items .signup').trigger('click');
+					}, 500);
+					localStorage.setItem('emailOnlySignup', true);
+				}
+			});
+		});
+	</script>
+<% end %>

@@ -1,0 +1,180 @@
+<% content_for :layoutType do -%>ticket_list templates_index reports_index<%- end %>
+<%= stylesheet_link_tag_with_rtl :'cdn/reports' %>
+<%= stylesheet_link_tag_with_rtl :'cdn/itil_reports' %>
+<% content_for :header_title do %>
+  <%= generate_breadcrumbs(params, nil, :page_title => t("admin.home.index.form_templates"), :show_button => false, :no_sticky_header => true) %>
+<% end %>
+<%
+  showClientTabs = WorkspaceStrategies::Helpers::FormTemplates.fetch(:form_templates_tab_view?) && !Workspace.current.global_workspace?
+  displayId = Workspace.current.try(:display_id)
+%>
+
+<div class="containerFull form-template-new-ui">
+   <div class="itil-tab-header tkt-details-sticky">
+     <%= generate_breadcrumbs(params, nil, :ignore_path => true, :page_title => t("admin.home.index.form_templates"), :show_button => false, :no_sticky_header => true) %>
+    <div class="btn-group dropdown pull-right">
+        <% if Account.current.esm_cloud_type? %>
+          <button class="btn btn-primary">
+            <%= link_to t('form_templates.new_template'), resource_locator(:ticket_template, :new), :id => "new_ticket_template", :class => "ticket-form-template-btn"%>
+          </button>
+        <% else %>
+          <button class="btn btn-primary dropdown-toggle" data-toggle="dropdown"><%= t("form_templates.new_template")%>
+              <span class="caret"></span>
+          </button>
+          <ul class="dropdown-menu">
+            <% if privilege?(:manage_ticket_templates) %>
+              <li><%= link_to t('custom_reports.ticket_report'), resource_locator(:ticket_template, :new), :id => "new_ticket_template"%></li>
+            <% end %>
+            <% if(privilege?(:manage_change_templates) && Workspace.current.itil_enabled?)%>
+              <li><%= link_to t("ticket.change_btn"), resource_locator(:change_template, :new), :id => "new_change_template" %></li>
+            <% end %>
+          </ul>
+        <% end %>
+    </div>  
+     <div class="clear"></div>
+   </div>
+   <div id="leftcol">
+      <div class="left-filter">
+        <div class="report_category_container">
+          <ul class="unstyled">
+            <% if privilege?(:manage_ticket_templates) %>
+              <li>
+                <div class="title">
+                  <label class= "category_name" id="ticket" data-link="<%= resource_locator(:ticket_templates, :index) %>">
+                    <i class="ficon-tickets"></i><%= t("form_templates.tickets")%>
+                  </label>
+                </div>
+              </li>
+            <% end %>
+            <% if(privilege?(:manage_change_templates) && Workspace.current.itil_enabled?)%>
+              <li>
+                <div class="title">
+                  <label class= "category_name" id="change" data-link="<%= resource_locator(:change_templates, :index) %>">
+                    <i class="ficon-changes"></i><%= t("form_templates.changes")%>
+                  </label>
+                </div>
+              </li>
+            <% end %>
+          </ul>
+        </div>
+      </div>
+  </div>
+  <div id="rightCol">
+    <div class="report-content-wrapper template-content-wrapper">
+      <% if showClientTabs %>
+        <nav data-tabs="tabs" class="client-tabs">
+          <ul class="tabs nav-tabs">
+            <li class="nav-item">
+              <a href="#" role="button"
+                class="nav-link global-ws-link"
+                data-workspace-id="<%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID %>"
+                data-toggle="tab"
+              >
+                <i class="fsize-18 mr5 ficon-public text-center inline-block"></i>
+                <%= Workspace.global_workspace_name %>
+              </a>
+            </li>
+            <li class="nav-item active">
+              <a href="#" role="button"
+                class="nav-link local-ws-link"
+                data-workspace-id="<%= displayId %>"
+                data-toggle="tab"
+              >
+                <%= render partial: 'admin/workspace/logo',
+                  locals: {
+                    workspace_id: displayId,
+                    css_cls: 'small-drop',
+                    show_name: true
+                  }
+                %>
+              </a>
+            </li>
+          </ul>
+        </nav>
+      <% end %>
+      <div id="templates_list_container">
+        
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal hide fade modal-medium" style="width:600px;margin-left: -300px" id="index-delete-template-modal" aria-hidden="true" role="dialog">
+  <div class="modal-header">
+    <button class="close" data-dismiss="modal"></button>
+    <h3><%= t('ticket_templates.delete_template_title') %></h3>
+  </div>
+  <div class="modal-body">
+    <%=t("ticket_templates.delete_templates")%>
+  </div>
+  <div class="modal-footer">
+    <%= link_to(t('ticket_templates.edit_template.cancel'), '' ,:class => "btn",:data => { :dismiss => 'modal' } )%>
+    <%= link_to(t('ticket_templates.edit_template.confirm'), '' ,:class => "btn btn-primary index-delete-confirm",:method => 'delete' )%>  
+  </div>
+</div>
+<script type="text/javascript">  
+  jQuery(document).ready(function(){    
+    <% params[:page]=1 if params[:page].nil? %>
+    var pagenum = "<%=params[:page]%>"
+    var default_click =true; //For pagination fix
+    jQuery(document).on('click', '.category_name', function(){
+      jQuery("label.category_name").removeClass("selected_category");
+      jQuery(this).addClass("selected_category");
+      if (!default_click){
+        pagenum = 1;
+      }
+      jQuery.ajax({
+                  url:jQuery(this).data('link'),
+                  data: {"page" : pagenum},
+                  beforeSend:function(){
+                    loading_box("#templates_list_container");
+                  },
+                  type:'GET',
+                  success: function(data){
+                    jQuery("#templates_list_container").html(data);
+                    default_click=false;
+                  }
+     });
+    });
+
+    <% if showClientTabs %>
+      jQuery(document).on('click', '.client-tabs .nav-link', function(e) {
+
+        // Remove 'page' query parameter from the URL on tab switch
+        var currentUrl = new URL(window.location.href);
+        currentUrl.searchParams.delete('page');
+        history.replaceState(null, '', currentUrl.toString());
+        
+        var pagenum = 1;
+        var workspaceId = jQuery(this).data('workspaceId');
+
+        jQuery.ajax({
+            url:'/ws/' + workspaceId + '/admin/ticket_templates',
+            data: {"page" : pagenum},
+            beforeSend:function(){
+              loading_box("#templates_list_container");
+            },
+            type:'GET',
+            success: function(data){
+              jQuery("#templates_list_container").html(data);
+            }
+      });
+      })
+    <% end %>
+
+    var module_type_present = "<%=params[:module] || false %>"
+    if(module_type_present == "false"){
+      jQuery("#leftcol .category_name:first").addClass("selected_category"); // Highlighting selected category tab
+      jQuery("#leftcol .category_name:first").click();
+    }
+    else{
+      var module_type= "<%=params[:module]%>";
+      jQuery("label#"+module_type).addClass("selected_category"); // Highlighting selected category tab
+      jQuery("#"+module_type).click();
+    }
+    
+    jQuery("#index-delete-template-modal").detach().appendTo("body");
+    jQuery("body").on("click",".btn.index-delete-template",function(){
+      jQuery("#index-delete-template-modal .index-delete-confirm").attr("href",jQuery(this).data("delete-url"));
+    });
+  });
+</script>

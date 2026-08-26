@@ -1,0 +1,586 @@
+<div class="filter-search-container">
+  <button
+    type="button"
+    class="btn filter hide"
+    data-modal="#filter-workflows-modal"
+    title="<%= t('filter') %>"
+    data-backdrop="static"
+    data-target="#filter-workflows-modal"
+    data-reset-on-close="false"
+    data-submit-label="<%= t('js_translations.apply') %>"
+    data-close-label="<%= t('admin.workflow.cancel') %>"
+    data-classes="filter-workflows-modal side-modal"
+    rel="freshdialog">
+    <i class="ficon-filter"></i>
+  </button>
+</div>
+
+<div id="filter-workflows-modal" class="hide">
+  <%= form_tag("", :method => :get, :class =>"filter-form", :role=>"filter") do %>
+    <%# TODO [CLEANUP_CLASSIC_UI]: Remove the below block once classic ui is sunset%>
+    <% if classic_ui_enabled? %>
+        <button type="reset" class="form-reset btn-link bold">
+            <%= image_tag "itil/workflows/refresh.svg", alt: t('reset') %>
+            <%= I18n.t("reset") %>
+        </button>
+    <% end %>
+    <div class="form-field status-field">
+      <label for="status"><%= t('admin.workflow.filter_form.status') %></label>
+      <select class="form-control select2" id="status" name="status" placeholder="<%= t('admin.workflow.filter_form.select_status') %>" multiple="true">
+        <% Workflow::STATES.except(:archive).each do |name, id| %>
+          <option value="<%= id %>"><%= I18n.t("admin.workflow.#{name}") %></option>
+        <% end %>
+      </select>
+    </div>
+
+    <%= render :partial => "admin/workflows/paginated/filter_date_input",
+      :locals => {
+        type: 'created'
+      }
+    %>
+
+    <div class="form-field">
+      <label for="workflow_updated_by_filter"><%= t('admin.workflow.filter_form.updated_by') %></label>
+      <%= render :partial => "helpdesk/shared/autocomplete_select",
+        :locals => {
+          url: "/search/autocomplete/agents",
+          container: "workflow_updated_by",
+          dropdownCss: 'workflow-updated-by',
+          noMatchesString: 'js_translations.requesters_groups.no_matching_users_found',
+          objectName: {
+            singular: 'users.activations.user',
+            plural: 'users.activations.users'
+          },
+          selected_values: []
+        }
+      %>
+    </div>
+
+    <%= render :partial => "admin/workflows/paginated/filter_date_input",
+      :locals => {
+        type: 'updated'
+      }
+    %>
+
+    <div class="form-field">
+      <label for="workflow_activated_by_filter"><%= t('admin.workflow.filter_form.activated_by') %></label>
+      <%= render :partial => "helpdesk/shared/autocomplete_select",
+        :locals => {
+          url: "/search/autocomplete/agents",
+          container: "workflow_activated_by",
+          dropdownCss: 'workflow-activated-by',
+          noMatchesString: 'js_translations.requesters_groups.no_matching_users_found',
+          objectName: {
+            singular: 'users.activations.user',
+            plural: 'users.activations.users'
+          },
+          selected_values: []
+        }
+      %>
+    </div>
+
+    <%= render :partial => "admin/workflows/paginated/filter_date_input",
+      :locals => {
+        type: 'activated'
+      }
+    %>
+
+    <div class="form-field">
+      <label for="workflow_deactivated_by_filter"><%= t('admin.workflow.filter_form.deactivated_by') %></label>
+      <%= render :partial => "helpdesk/shared/autocomplete_select",
+        :locals => {
+          url: "/search/autocomplete/agents",
+          container: "workflow_deactivated_by",
+          dropdownCss: 'workflow-deactivated-by',
+          noMatchesString: 'js_translations.requesters_groups.no_matching_users_found',
+          objectName: {
+            singular: 'users.activations.user',
+            plural: 'users.activations.users'
+          },
+          selected_values: []
+        }
+      %>
+    </div>
+
+    <%= render :partial => "admin/workflows/paginated/filter_date_input",
+      :locals => {
+        type: 'deactivated'
+      }
+    %>
+  <% end %>
+  <%# TODO [CLEANUP_CLASSIC_UI]: Remove the condition once classic ui is sunset%>
+  <% unless classic_ui_enabled? %>
+    <button type="button" class="btn-link form-reset reset-hidden" style="display: none;">
+      <%= image_tag "itil/workflows/refresh.svg", alt: t("reset"), class: "mr4" %>
+      <%= I18n.t("reset") %>
+    </button>
+  <% end %>
+</div>
+
+<script type="text/javascript">
+  (function($){
+    var ACCOUNT_FORMAT = getDateFormat("filter_format");
+    var filterFormInitialData, filterApplied;
+    var filterContainer = jQuery('#filter-workflows-modal');
+    var filterForm = filterContainer.find('.filter-form');
+    var filterResetBtn = filterContainer.find('.form-reset');
+    var filterFields = {
+      status: filterForm.find('#status'),
+      updatedBy: filterForm.find('#workflow_updated_by_filter'),
+      activatedBy: filterForm.find('#workflow_activated_by_filter'),
+      deactivatedBy: filterForm.find('#workflow_deactivated_by_filter'),
+      createdAt: filterForm.find('#created'),
+      createdDateRange: filterForm.find('#created-date-range'),
+      updatedAt: filterForm.find('#updated'),
+      updatedDateRange: filterForm.find('#updated-date-range'),
+      activatedAt: filterForm.find('#activated'),
+      activatedDateRange: filterForm.find('#activated-date-range'),
+      deactivatedAt: filterForm.find('#deactivated'),
+      deactivatedDateRange: filterForm.find('#deactivated-date-range')
+    };
+    var workflowListWrapper = jQuery('.workflow-list-wrapper');
+    var filterQueryParam;
+    var tabContent = jQuery('.workflow-list-wrapper .tab-content');
+
+    // set form field dirty state & submit disabled state
+    var setFormState = function() {
+      var dirty = filterFormInitialData !== filterForm.serialize();
+      filterForm.toggleClass('dirty', dirty);
+      jQuery('#filter-workflows-modal-submit').toggleClass('disabled', !dirty);
+
+      var resetBtn = jQuery('#filter-workflows-modal .modal-footer .form-reset');
+      if (resetBtn.length) {
+        resetBtn.toggleClass('reset-hidden', !dirty);
+      }
+
+      draftData['dirty'] = dirty;
+    };
+
+    // apply data on modal show
+    var applyFilterData = function(data) {
+      var dirty = false;
+
+      if (data.status) {
+        filterFields.status.select2('val', data.status);
+        dirty = true;
+      }
+      if (data.UpdatedBy) {
+        filterFields.updatedBy.select2('data', data.updatedByData);
+        dirty = true;
+      }
+      if (data.ActivatedBy) {
+        filterFields.activatedBy.select2('data', data.activatedByData);
+        dirty = true;
+      }
+      if (data.DeactivatedBy) {
+        filterFields.deactivatedBy.select2('data', data.deactivatedByData);
+        dirty = true;
+      }
+      <% %w(created updated activated deactivated).each do |date_type| %>
+        if (data.<%= date_type %>) {
+          filterFields.<%= date_type %>At.select2('val', data.<%= date_type %>);
+          if (data.<%= date_type %> === 'time_range') {
+            filterFields.<%= date_type %>DateRange
+              .val(data.<%= date_type %>DateRange)
+              .closest('.date-range').removeClass('hide');
+          }
+          dirty = true;
+        }
+      <% end %>
+      filterForm.toggleClass('dirty', dirty);
+      filterApplied = dirty;
+    };
+
+    jQuery(document).on('shown.bs.modal', '#filter-workflows-modal', function(e) {
+      <%# TODO [CLEANUP_CLASSIC_UI]: Remove flag once classic ui is sunset%>
+      <% unless classic_ui_enabled? %>
+        var modal = jQuery(this);
+        var footer = modal.find('.modal-footer');
+        var resetBtn = filterContainer.find('.form-reset');
+
+        if (footer.length && resetBtn.length && !footer.find('.form-reset').length) {
+            resetBtn.removeAttr('style').removeClass('reset-hidden');
+            footer.prepend(resetBtn);
+            
+            // Update reset button state after a short delay to ensure form is fully loaded
+            setTimeout(function() {
+            setFormState();
+            }, 100);
+        }
+      <% end %>
+    });
+
+    // init on modal show
+    jQuery(document).on('show.bs.modal', '#filter-workflows-modal', function(e) {
+      if (e.target.className.indexOf('filter-workflows-modal') === -1) return;
+
+      jQuery('#filter-workflows-modal .status-field').toggleClass('hide', isTrashView);
+
+      if(!filterFormInitialData) {
+        filterFormInitialData = filterForm.serialize();
+        jQuery('#filter-workflows-modal-submit').addClass('disabled');
+
+        var resetBtn = jQuery('#filter-workflows-modal .modal-footer .form-reset');
+        if (resetBtn.length) {
+          resetBtn.addClass('reset-hidden');
+        }
+      } else {
+        if (_.isEmpty(filterData) ||
+          (Object.keys(filterData).length === 1 && filterData.search_term)) {
+          filterData = {};
+          filterApplied = false;
+          filterResetBtn.trigger('click', true);
+          filterForm.removeClass('dirty');
+          filterForm.find('.date-range').addClass('hide');
+          // Hide reset button when no filters applied
+          var resetBtn = jQuery('#filter-workflows-modal .modal-footer .form-reset');
+          if (resetBtn.length) {
+            resetBtn.addClass('reset-hidden');
+          }
+        } else {
+          draftData = _.clone(filterData);
+          applyFilterData(draftData);
+          jQuery('#filter-workflows-modal-submit').addClass('disabled');
+
+          var resetBtn = jQuery('#filter-workflows-modal .modal-footer .form-reset');
+          if (resetBtn.length) {
+            resetBtn.removeClass('reset-hidden');
+          }
+        }
+      }
+
+      changeFilterList();
+    });
+
+    function changeFilterList() {
+      var isSubflowScreen = (workflowType === 'subflow');
+
+      var $activatedLabel = jQuery('label[for="activated"]');
+      var $activatedByLabel = jQuery('label[for="workflow_activated_by_filter"]');
+      var $deactivatedParent = jQuery('label[for="deactivated"]').parent();
+      var $deactivatedByParent = jQuery('label[for="workflow_deactivated_by_filter"]').parent();
+      var $statusSelect = filterForm.find('#status');
+
+      if (isSubflowScreen) {
+          $activatedLabel.html(I18n.t('js_translations.workflows.subflows.filter_form.last_published'));
+          $activatedByLabel.html(I18n.t('js_translations.workflows.subflows.filter_form.last_published_by'));
+          $deactivatedParent.hide();
+          $deactivatedByParent.hide();
+          var $inactiveOption = $statusSelect.find('option[value="' + statusIdMap.inactive + '"]');
+          if ($inactiveOption.length) {
+              $statusSelect.data('detached-inactive', $inactiveOption.detach());
+              $statusSelect.trigger('change', true);
+          }
+      } else {
+          $activatedLabel.html("<%= t('admin.workflow.filter_form.activated') %>");
+          $activatedByLabel.html("<%= t('admin.workflow.filter_form.activated_by') %>");
+          $deactivatedParent.show();
+          $deactivatedByParent.show();
+          var $detached = $statusSelect.data('detached-inactive');
+          if ($detached) {
+              $statusSelect.find('option[value="' + statusIdMap.active + '"]').after($detached);
+              $statusSelect.removeData('detached-inactive');
+              $statusSelect.trigger('change', true);
+          }
+      }
+    }
+
+    // Reset function
+    var resetForm = function(skipChangeTrigger) {
+      filterForm.find('.select2-container').select2('val', '');
+      filterFields.updatedBy.val('').trigger('change', skipChangeTrigger);
+      filterFields.activatedBy.val('').trigger('change', skipChangeTrigger);
+      filterFields.deactivatedBy.val('').trigger('change', skipChangeTrigger);
+      filterFields.createdAt.val('').trigger('change', skipChangeTrigger);
+      filterFields.activatedAt.val('').trigger('change', skipChangeTrigger);
+      filterFields.deactivatedAt.val('').trigger('change', skipChangeTrigger);
+      filterFields.updatedAt.val('').trigger('change', skipChangeTrigger);
+      draftData = draftData.search_term ? { search_term: draftData.search_term } : {};
+      jQuery('#filter-workflows-modal-submit').toggleClass('disabled', !filterApplied);
+      jQuery('.actions-container').removeClass('filter-applied');
+      
+      var resetBtn = jQuery('#filter-workflows-modal .modal-footer .form-reset');
+      if (resetBtn.length) {
+        resetBtn.addClass('reset-hidden');
+      }
+    };
+
+    filterForm.on('click', '.form-reset', function(e, skipChangeTrigger) {
+      e.preventDefault();
+      resetForm(skipChangeTrigger);
+    });
+
+    jQuery(document).on('click', '#filter-workflows-modal .modal-footer .form-reset', function(e) {
+      e.preventDefault();
+      resetForm();
+    });
+
+    // filter reset from list
+    workflowListWrapper.on('click', '.filter-reset-btn', function(e) {
+      jQuery('#filter-workflows-modal-submit').addClass('disabled');
+      filterData = {};
+      if (draftData.search_term){
+        draftData = { search_term: draftData.search_term };
+      } else {
+        draftData = {};
+      }
+      jQuery('.actions-container').removeClass('filter-applied');
+      jQuery('.filter-form').submit();
+    });
+
+    // date filter
+    filterForm.on('change', '.date-select', function(e, skipChangeTrigger) {
+      if (skipChangeTrigger) return;
+      draftData[this.id] = this.value;
+      setFormState();
+      var dateRangeInput = filterFields[this.id + 'DateRange'];
+
+      if (this.value === 'time_range') {
+        var date = new Date();
+        date.setDate(date.getDate() - 30);
+        var startDate = date.clearTime(), endDate = new Date();
+        dateRangeInput.closest('.date-range').removeClass('hide');
+        dateRangeInput.bootstrapDaterangepicker({
+          format: ACCOUNT_FORMAT,
+          startDate: startDate,
+          endDate: endDate,
+          opens: 'left',
+          drops: 'auto',
+          linkedCalendars: true
+        });
+        if (dateRangeInput.val() === '') {
+
+          var value = moment().locale('en').subtract(30, 'days').format(ACCOUNT_FORMAT) + ' - ' + moment().locale('en').format(ACCOUNT_FORMAT);
+            
+          dateRangeInput.val(value);
+        }
+      } else {
+        dateRangeInput.val('');
+        dateRangeInput.closest('.date-range').addClass('hide');
+      }
+    });
+
+    <% %w(created updated activated deactivated).each do |date_type| %>
+      filterForm.on('change', '#<%= date_type %>-date-range', function(e) {
+        setFormState();
+      });
+    <% end %>
+
+    // status filter
+    filterForm.on('change', '#status', function(e, skipChangeTrigger) {
+      if (skipChangeTrigger) return;
+      draftData['status'] = jQuery(this).val();
+      setFormState();
+    });
+
+    // updated by filter
+    filterForm.on('change', '#workflow_updated_by_filter', function(e, skipChangeTrigger) {
+      if (skipChangeTrigger) return;
+      draftData['UpdatedBy'] = this.value;
+      setFormState();
+      if (this.value) {
+        draftData['updatedByData'] = jQuery(this).select2('data');
+      }
+    });
+
+    filterForm.on('change', '#workflow_activated_by_filter', function(e, skipChangeTrigger) {
+      if (skipChangeTrigger) return;
+      draftData['ActivatedBy'] = this.value;
+      setFormState();
+      if (this.value) {
+        draftData['activatedByData'] = jQuery(this).select2('data');
+      }
+    });
+
+    filterForm.on('change', '#workflow_deactivated_by_filter', function(e, skipChangeTrigger) {
+      if (skipChangeTrigger) return;
+      draftData['DeactivatedBy'] = this.value;
+      setFormState();
+      if (this.value) {
+        draftData['deactivatedByData'] = jQuery(this).select2('data');
+      }
+    });
+
+    var filterMeta = {
+      event: 0,
+      schedule: 1,
+      subflow: 3
+    };
+
+    // open filter modal
+    workflowListWrapper.on('click', '.filter-btn', function(e) {
+      workflowListWrapper.find('.filter-search-container .filter').trigger('click');
+    });
+
+    $(document).on('input', '.search-workflow', _.debounce(function () {
+      var searchForm = jQuery(this).closest('form.search');
+      if (this.value.length) {
+        searchForm.find('.close-icon').show();
+        searchForm.find('.search-info-container').toggleClass('valid', this.value.length > 2);
+      } else if (!draftData.search_term) {
+        searchForm.find('.close-icon').hide();
+      }
+    }, 200));
+
+    $(document).on('focus', '.search-workflow', function () {
+      jQuery(this).closest('form.search').find('.search-info-container').removeClass('hide').toggleClass('valid', this.value.length > 2);
+    });
+
+    $(document).on('blur', '.search-workflow', function () {
+      jQuery(this).closest('form.search').find('.search-info-container').addClass('hide');
+    });
+
+    var searchWorkflow = function(inputEl, action) {
+      var value = inputEl.val();
+      if (action === 'reset') {
+        inputEl.val('').trigger('change');
+        inputEl.closest('form.search').find('.close-icon').hide();
+        if (draftData.search_term) {
+          delete draftData.search_term;
+          jQuery('.filter-form').submit();
+        } else if (value) {
+          jQuery('.filter-form').submit();
+        }
+      } else if (draftData.search_term !== value) {
+        draftData.search_term = value;
+        if (draftData.search_term.length > 2){
+          jQuery('.filter-form').submit();
+        }
+      }
+    };
+
+    function fetchFilteredWorkflows(page, perPage, callback, renderList) {
+      tabContent.html('<div class="loading-box active"></div>');
+      // As the alert module trash list is not supported, passing 1 as moduleId to skip the module-specific alert path.
+      privateApiAjax({
+        url: WORKFLOW_APIS.filter(isTrashView ? 1 : moduleId, activeWsId, perPage, page),
+        type: 'GET',
+        data:  filterQueryParam,
+        success: function(res) {
+          filterData = draftData;
+          jQuery('.filter-workflows-modal').modal('hide');
+          if (filterData.dirty) {
+            jQuery('.actions-container').toggleClass('filter-applied', filterData['dirty']);
+          }
+
+          if (renderList) {
+            return renderWorkflows(res.workflows, 'filter-mode');
+          }
+          callback(res);
+        }
+      });
+    }
+
+    $(document).on('submit', '.search', (function (e) {
+      e.preventDefault();
+      jQuery('.search-workflow').blur();
+      searchWorkflow(jQuery(this).find('.search-workflow'), 'submit');
+    }));
+
+    $(document).on('click', '.close-icon', function () {
+      searchWorkflow(jQuery(this).closest('form.search').find('.search-workflow'), 'reset');
+    });
+
+    $(document).on('click', '.search-icon', function () {
+      searchWorkflow(jQuery(this).closest('form.search').find('.search-workflow'), 'submit');
+    });
+
+    // form submit
+    filterContainer.on('submit', '.filter-form', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      // if no filter params then load index list view
+      if (!Object.keys(draftData).length) {
+        handleTabChange();
+        jQuery('.filter-workflows-modal').modal('hide');
+        return;
+      }
+
+      jQuery('.actions-container').attr('data-view', 'filter');
+
+      page = 1;
+      var params;
+
+      if (isTrashView) {
+        params = {
+          deleted: true
+        }
+      } else {
+        params = {
+          workflow_type: filterMeta[workflowType],
+          module_id: moduleIdMap[moduleType]
+        }
+      }
+
+      if(draftData.search_term){
+        params['search_term'] = draftData.search_term;
+      }
+      if (!isTrashView && draftData.status) {
+        params['status'] = draftData.status.join();
+      }
+      if (draftData.UpdatedBy) {
+        params['last_updated_user_id'] = draftData.UpdatedBy;
+      }
+      if (draftData.ActivatedBy) {
+        params['activated_by'] = draftData.ActivatedBy;
+      }
+      if (draftData.DeactivatedBy) {
+        params['deactivated_by'] = draftData.DeactivatedBy;
+      }
+      <% %w(created updated activated deactivated).each do |date_type| %>
+        if (draftData.<%= date_type %>) {
+          if (draftData.<%= date_type %> === 'time_range') {
+            draftData['<%= date_type %>DateRange'] = jQuery('#<%= date_type %>-date-range').val();
+            params['<%= date_type %>_at'] = {
+              time_range: draftData['<%= date_type %>DateRange']
+            };
+          } else {
+            params['<%= date_type %>_at'] = {
+              months_ago: draftData.<%= date_type %>
+            };
+          }
+        }
+      <% end %>
+
+      filterQueryParam = {};
+      if (params['search_term']) {
+        filterQueryParam['search_term'] = JSON.stringify(params['search_term']);
+        delete params['search_term'];
+      }
+
+      filterQueryParam['filter'] = JSON.stringify(params);
+      jQuery('.pagination-container, .pager-container').html('');
+
+      fetchFilteredWorkflows(page, perPage, function(res) {
+        renderWorkflows(res.workflows, 'filter-mode');
+          <% if show_ws_tab %>
+            if (typeof res.meta.total_global_workflow_entries !== "undefined") {
+              jQuery('.workspace-tabs .global-ws-link .total-count').html(res.meta.total_global_workflow_entries ? `<span class="">${res.meta.total_global_workflow_entries}</span>` : '');
+              jQuery('.workspace-tabs .local-ws-link .total-count').html(res.meta.total_entries ? `<span class="">${res.meta.total_entries}</span>` : '');
+            }
+          <% end %>
+
+          new Paginator({
+            containerSelector: '.pagination-container',
+            pagerContainerSelector: '.pager-container',
+            perPage: perPage,
+            perPageOptions: <%= PerPageCountValidation::ALLOWED_VALUES.to_json.html_safe %>,
+            totalCount: +res.meta.total_entries,
+            isPager: true,
+            isPagination: true,
+            pagerTemplate: HBSUtils.getTemplate('paginator/pager'),
+            paginationTemplate: HBSUtils.getTemplate('paginator/pagination'),
+            fetchData: fetchFilteredWorkflows,
+            onPageChange: function(pageNumber) {
+              page = pageNumber;
+            },
+            onPerPageChange: function(perPageCount) {
+              perPage = perPageCount;
+              localStorage.setItem("workflowPerPage", perPage);
+            }
+          });
+      });
+    });
+  })(jQuery);
+</script>

@@ -1,0 +1,226 @@
+<% content_for :layoutType do -%>cmdb-item-detail contract-details<%- end %>
+<% if @installed_app %>
+	<%= javascript_include_tag :'cdn/itil_docusign'%>
+<% end %>
+
+<% content_for :header_title do -%>
+  <%= generate_breadcrumbs(params, nil, :page_title => @contract.name, :show_button => false, :no_sticky_header => true, :module_name => "contract") %>
+<%- end %>
+
+
+<div id="sticky_header" class="single problem-details ticket_details tkt-details-sticky" rel="sticky" data-scroll-top = "true" data-collapsed="true" data-sticky-bottom="true">
+    <div class="pull-left"><h2 class="title"><%= @contract.name %></h2></div>
+    <div class="sticky_right">
+		<div class="ticket-actions">	
+			<ul>
+				<%if privilege?(:manage_contracts, @contract)%>
+					<li class="ticket-btns">
+						<%= link_to(t('ticket.edit_btn'), edit_cmdb_contract_path(@contract), :class => "btn") %>
+					</li>
+				<% end %>
+				
+				<!-- Doucsign integration Actions -->
+				<% if privilege?(:manage_contracts, @contract)
+					if @current_renewal && @current_renewal.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:approved] && @current_renewal.renewal? && @installed_app%>
+					<%if @resource %>
+						<%= link_to(t('cmdb.contract.renewal_edit_envelope'), edit_envelope_cmdb_contract_path(@contract), :method => :post	,:id=> "resume_signing", :class => "btn") %>
+					<%else%>
+						<%= link_to(t('cmdb.contract.renewal_esign'), "#", :class => @contract.attachments.blank? ? "btn disabled" : "btn" , :rel => "freshdialog", "data-target" => "#docusign", :title => t('integrations.docusign.send_for_signing'), :"data-submit-label" => t('support.catalog.continue'),  :"data-close-label" => t('cancel'), "data-reset-on-close" => true, :id => "renewal_esign_btn") %>
+					<%end%>
+				<% elsif @current_renewal && @current_renewal.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:pending_esign] && @resource && @current_renewal.renewal? %>
+					<%= link_to(t('cmdb.contract.renewal_void_esign'), "#", :class => "btn", :rel => "freshdialog", "data-target" => "#void_esign") %>	
+				<%end
+				end%>
+
+				<!-- Doucsign button ends here --> 
+
+				<% btn_txt = @contract.type.approval_required ? t('cmdb.contract.submit') : t('cmdb.contract.renew') %>
+				<%if privilege?(:manage_contracts, @contract) && @renewal && @contract.end_date %>
+					<li class="ticket-btns">
+						<%= link_to(t('cmdb.contract.renew'), renew_cmdb_contract_path(@contract), :class => "btn") %>
+					</li>
+					<% if @contract.current_data.active? %>
+						<li class="ticket-btns">
+							<%= link_to(t('cmdb.contract.extend'), extend_cmdb_contract_path(@contract), :class => "btn") %>
+						</li>
+					<% end %>
+				<% end %>
+				<% if @current_renewal && !@current_contract_data.cancelled? && @current_renewal.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:pending] && (@current_renewal.approver_id == current_user.id || @current_renewal.delegatee_id == current_user.id )%>
+          <% force_authenticated = current_account.force_authn_for_public_url? &&
+              !check_force_authenticated_redis_key?(@current_renewal)%>
+          <% if force_authenticated %>
+            <li class="ticket-btns">
+              <%= link_to(@current_renewal.renewal_type == Cmdb::Contract::RENEWAL_TYPE_TOKEN_OPTIONS[:renewal] ? t('cmdb.contract.approve_renewal') : t('cmdb.contract.approve_extension'), support_login_path, :class => "btn btn-primary" )%>
+            </li>
+            <li class="ticket-btns">
+              <%= link_to(@current_renewal.renewal_type == Cmdb::Contract::RENEWAL_TYPE_TOKEN_OPTIONS[:renewal] ? t('cmdb.contract.reject_renewal') : t('cmdb.contract.reject_extension'), support_login_path, :class => "btn btn-primary") %>
+            </li>
+          <% else %>
+            <li class="ticket-btns">
+              <%= link_to(@current_renewal.renewal_type == Cmdb::Contract::RENEWAL_TYPE_TOKEN_OPTIONS[:renewal] ? t('cmdb.contract.approve_renewal') : t('cmdb.contract.approve_extension'), approve_renewal_cmdb_contract_path(@contract), :class => "btn btn-primary", :method => :put) %>
+            </li>
+            <li class="ticket-btns">
+              <%= link_to(@current_renewal.renewal_type == Cmdb::Contract::RENEWAL_TYPE_TOKEN_OPTIONS[:renewal] ? t('cmdb.contract.reject_renewal') : t('cmdb.contract.reject_extension'), reject_renewal_comments_cmdb_contract_path(@contract), :id => "reject_contract", :class => "btn", "data-target" => "#reject_dialog", :rel => 'freshdialog') %>
+            </li>
+          <% end %>
+				<% end %>
+				<%if @contract.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:pending] && (@contract.approver == current_user || @contract.delegatee_id == current_user.id) %>
+          <% force_authenticated = current_account.force_authn_for_public_url? &&
+              !check_force_authenticated_redis_key?(@contract)%>
+          <% if force_authenticated %>
+            <li class="ticket-btns">
+              <%= link_to(t('cmdb.contract.approve'), support_login_path, :class => "btn btn-primary") %>
+            </li>
+            <li class="ticket-btns">
+              <%= link_to t('cmdb.contract.reject'), support_login_path, :class => "btn" %>
+            </li>
+          <% else %>
+            <li class="ticket-btns">
+              <%= link_to(t('cmdb.contract.approve'), approve_cmdb_contract_path(@contract), :class => "btn btn-primary", :method => :put) %>
+            </li>
+            <li class="ticket-btns">
+              <%= link_to t('cmdb.contract.reject'), reject_comments_cmdb_contract_path(@contract), :id => "reject_contract", :class => "btn", "data-target" => "#reject_dialog", :rel => 'freshdialog'%>
+            </li>
+          <% end %>
+				<% end %>
+
+				<% if privilege?(:manage_contracts, @contract)  %>
+					<% if @contract.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:draft] && @contract.approver %> 
+						<li class="ticket-btns">
+							<%= link_to(t('cmdb.contract.submit_for_approval'), submit_for_approval_cmdb_contract_path(@contract), :method => :put, :class => "btn") %>
+						</li>
+						<!-- Docusign integration actions --> 
+					<%elsif (@contract.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:approved] || (@contract.approver.nil? && @contract.status ==  Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:draft])) && @installed_app %>
+						<li class="ticket-btns">
+						<%if @resource %>
+							<%= link_to(t('cmdb.contract.edit_envelope'), edit_envelope_cmdb_contract_path(@contract), :method => :post, :id=> "resume_signing",:class => "btn") %>
+						<%else%>
+							<%= link_to(t('cmdb.contract.esign'), "#", :class => @contract.attachments.blank? ? "btn disabled" : "btn" , :rel => "freshdialog", "data-target" => "#docusign", :title => t('integrations.docusign.send_for_signing'), :"data-submit-label" => t('support.catalog.continue'),  :"data-close-label" => t('cancel'), "data-reset-on-close" => true, :id => "esign_btn") %>
+						<%end%>
+						</li>
+					<%elsif @contract.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:pending_esign] && @resource%>
+							<%= link_to(t('cmdb.contract.void_esign'), "#", :class => "btn", :rel => "freshdialog", "data-target" => "#void_esign") %>
+					<% end %>
+					<!-- Docusign ends here -->
+				<%end%>
+				<%if privilege?(:manage_contracts, @contract) && @contract.status == Cmdb::Contract::STATUS_KEYS_BY_TOKEN[:active]%>
+					<li class="ticket-btns">
+					<%= link_to(t('cmdb.contract.cancel'), cancel_cmdb_contract_path(@contract), class: "btn", method: :put, data: {
+						confirm: t('cmdb.contract.terminate_msg') }) %>
+					</li>
+				<% end %>
+
+				<%
+					show_move = privilege?(:manage_contracts, @contract) && Workspace.multi_workspace_mode?
+					show_delete = privilege?(:delete_contracts, @contract)
+				%>
+        <% if show_move || show_delete %>
+          <div class="btn-group inline-block" id="contracts-more-actions-button">
+            <a href="#" class="btn ficon-more" data-toggle="dropdown"></a>
+            <ul class="dropdown-menu pull-right">
+              <% if show_move %>
+                <li>
+                  <%=
+                    link_to(
+                      t('canned_folders.move'),
+                      "#",
+                      title: "#{t('canned_folders.move')} #{t('cmdb.contract.default')}",
+                      id: "contract_ws_move_btn",
+                      rel: "freshdialog",
+                      "data-target": "#contract_ws_move",
+                      "data-classes": "side-modal",
+                      "data-submit-label": t('canned_folders.move'),
+                      "data-close-label": t('cancel'),
+                      "data-reset-on-close": true
+                    )
+                  %>
+                </li>
+              <% end %>
+              <% if show_delete %>
+                <li>
+                  <%=
+                    link_to(
+                      t('ticket.delete_btn'),
+                      cmdb_contract_path(@contract),
+                      method: :delete,
+                      data: {confirm: t('cmdb.contract.confirm_from_show')}
+                    )
+                  %>
+                </li>
+              <% end %>
+            </ul>
+          </div>
+        <% end %>
+			</ul>
+		</div>
+
+		<div class="clear"></div>
+	</div>
+    <div class="clear"></div>
+</div>
+
+<div id ='docusign' class='hide'>
+	<%= render :partial => 'docusign_form' %> 
+</div>
+<div id='void_esign' class='hide'>
+	<%= render :partial => 'void_esign' %> 
+</div>
+<div id = 'contract_details'>
+	<%= render :partial => 'details' %>
+</div> 
+
+<div id="contract_ws_move" class="hide">
+	<%= render partial: "contract_ws_move" %>
+</div>
+	
+
+
+<% content_for :onload_script do -%>
+  var whitelisted_val = <%= raw Cmdb::ContractsHelper::CONTRACTS_TAB_WHITELIST.to_json %>;
+  var hash_val = window.location.hash;
+  if(hash_val && whitelisted_val.indexOf(hash_val) != -1 )
+    jQuery(hash_val+"Tab").trigger('click');
+
+    jQuery(".paragraph").readmore({
+    	selector: ".paragraph",
+    	collapsedHeight:50,
+    	moreLink: '<a href="#">Show more</a>',
+    	lessLink: '<a href="#">Show less</a>'
+    });
+<%- end %>
+<%= javascript_tag do %>
+  var model_name = "contract";
+  //jQuery("#TicketProperties #cmdb_config_item_submit_dup").hide();
+  jQuery(document).ready(function(){
+  	function set_reminder_status(isChecked){
+  		if(isChecked)
+  			jQuery("#TicketProperties #cmdb_config_item_submit_dup").show();
+  		else
+  			jQuery("#TicketProperties #cmdb_config_item_submit_dup").hide();
+  	}
+  	jQuery("body").on('click',"#cmdb_contract_notify_expiry",function(){
+  		var isChecked = jQuery(this).prop('checked');
+  		//set_reminder_status(isChecked);
+  	});	
+  	
+  	//set_reminder_status(jQuery('#cmdb_contract_notify_expiry').prop('checked'));
+  	jQuery(".attach").click(function(){
+  		if( jQuery(this).attr('disabled') != 'disabled' )
+  			jQuery(this).closest("form").submit();
+  		jQuery(this).attr('disabled',true).text('Attaching..');
+  	});
+  	jQuery(".attachments").bind("DOMSubtreeModified", function() {
+  		if(jQuery('.attachments .item').length > 0){
+  			jQuery('.attach').show();
+	  	}else{
+	  		jQuery('.attach').hide();
+	  	}
+	    
+	});
+
+		jQuery("body").on('click', "#void_esign-submit", function(){
+      if(jQuery("#void_esign form").valid())
+        jQuery(this).attr('disabled',true).addClass('disabled');
+    });
+  });
+<% end %>

@@ -1,0 +1,145 @@
+{{#if this.loadCollabList.isRunning}}
+ <div class="grey-bg">
+  <AppComponents::LoadingSpinner/>
+ </div>
+{{else}}
+	<div class="active-collab-list">
+		<AppComponents::CollabWidget::ShowMoreList @isVisible={{@isVisible}} @list={{this.collabList}} @displayCount={{2}} as |displayList|>
+			{{#each displayList as |collab|}}
+				<div class="active-collab grey-bg">
+					<div class="flex f-align-center f-justify-space-between">
+						<a class="channel-name-link" href={{collab.realmThreadUrl}} target="_blank" rel="noopener noreferrer">
+							<UiComponents::TippyTooltip @text={{collab.realmChannelName}} @disabled={{(lte collab.realmChannelName.length 33)}}>
+								<div class="channel-name ellipsis">
+									{{collab.realmChannelName}}
+								</div>
+							</UiComponents::TippyTooltip>
+						</a>
+						{{#if (and (not this.userCannotModify) (not this.threadToRemove.id))}}
+							<div class="collab-controls flex f-align-center">
+								{{#if this.hasProPlan}}
+									<UiComponents::TippyTooltip @text={{t "fs.collaborate.collab_widget.import.heading"}}>
+										<span data-test-id="collab-import-conv" class="collab-controls-btn import-btn" role="button" aria-haspopup="true" aria-label="{{t "fs.collaborate.collab_widget.import.heading"}}" {{on "click" (fn this.toggleImportSlider collab)}}>
+											{{svg-jar "import-conv" class="ember-svg size-24 fill-col-primary"}}
+										</span>
+									</UiComponents::TippyTooltip>
+								{{/if}}
+								{{#if (compute this.canDelete collab)}}
+									<BasicDropdownHover
+										@horizontalPosition="right"
+										@verticalPosition="below"
+										@openDelay={{100}}
+										@renderInPlace={{true}}
+										@closeDelay={{200}} as |dropdown|>
+										<dropdown.trigger>
+											<span roll="button" class="collab-controls-btn ml10">
+												{{svg-jar "more-dots-filled" class="ember-svg size-12"}}
+											</span>
+										</dropdown.trigger>
+										<dropdown.content @role="menu">
+											<div role="menu">
+												<button type="button" role="menuitem" class="basic-dropdown-item btn-link btn-block text-left collab-remove-btn" {{on "click" (fn this.showConfirmRemovePopup collab)}}>
+													{{t "fs.common.remove"}}
+												</button>
+											</div>
+										</dropdown.content>
+									</BasicDropdownHover>
+								{{/if}}
+							</div>
+						{{/if}}
+					</div>
+					<div class="channel-members">{{compute this.computeMemberText collab.members collab.memberCount}}</div>
+				</div>
+			{{/each}}
+		</AppComponents::CollabWidget::ShowMoreList>
+	</div>
+	<div class={{if (or this.collabList.length this.userCannotModify) "flex mt12" "start-btn-container grey-bg"}}>
+		{{#unless this.userCannotModify}}
+			<div id="collab-start-btn">
+				<button data-test-id="collab-start-new" type="button" class="btn-link collab-btn" {{on "click" this.toggleSlider}}>
+					{{svg-jar "plus-green" class="ember-svg size-16 mr6"}}
+					<span>{{t "collab_widget.start_new"}}</span>
+				</button>
+			</div>
+			{{#if (gt this.collabList.length 2)}}
+				<span class="dot-separator" />
+			{{/if}}
+		{{/unless}}
+		<div id="view-more-collab-btn"/>
+	</div>
+{{/if}}
+<AppComponents::CollabWidget::Tools::Slack::Slider
+	@collabList={{this.collabList}}
+	@isVisible={{this.isSliderVisible}}
+	@closeModal={{this.toggleSlider}}
+	@contextId={{@contextId}}
+	@context={{@context}}
+	@isAuthRequired={{this.isAuthRequired}}
+	@isAuthInfoLoading={{this.isAuthInfoLoading}}
+	@ticketType={{@source.type}}
+	@workspaceId={{@source.workspaceId}}
+	@showFailedUsers={{this.showFailedUsers}}
+	@isCollabLimitReached={{this.isCollabLimitReached}}
+ />
+
+<EmberWormhole @to="ember-body-content">
+	<div class="slack-collab-flash-toaster-msg {{if this.showFailedUserToaster "active"}}">
+		{{svg-jar "collab-warning" class="ember-svg size-16 mr16 mt2"}}
+		<div class="toaster-msg">
+			<p class="mb0 ml1">{{t "fs.collaborate.collab_widget.slack.failed_user_toaster_msg"}}</p>
+			<button class="view-emails-btn btn-link bold" type="button" {{on "click" this.showFailedUserSlider}}>{{t "fs.collaborate.collab_widget.slack.view_failed_emails"}}</button>
+		</div>
+		<button type="button" class="toaster-close-btn" {{on "click" this.closeFailedUserToaster}}>
+			{{svg-jar "cross" class="ember-svg size-22"}}
+		</button>
+	</div>
+</EmberWormhole>
+
+<UiComponents::UiModal
+	@hasOverlay             = {{true}}
+	@translucentOverlay     = {{true}}
+	@showSubmit             = {{false}}
+	@defaultModal           = {{false}}
+	@toggleModal            = {{this.failedUserSliderVisible}}
+	@modalTitle             = {{t "fs.collaborate.collab_widget.slack.failed_email_slider_header"}}
+	@modalClassBindings	= "ember-modal-side ember-modal-side-right new-channel-failed-user-slider"
+	@sideModalDirection	= "right" as |modal|>
+	<modal.header />
+	<modal.body>
+		<p class="failed-user-info">{{t "fs.collaborate.collab_widget.slack.failed_email_info"}}</p>
+		{{#each this.failedUsers as |user|}}
+			<div data-test-id="failed-user-email" class="bold mb8">{{user}}</div>
+		{{/each}}
+	</modal.body>
+</UiComponents::UiModal>
+
+{{#if this.isImportSliderVisible}}
+	<AppComponents::CollabWidget::Import::ImportSlider
+		@tool="slack"
+		@isVisible={{this.isImportSliderVisible}}
+		@closeModal={{this.toggleImportSlider}}
+		@contextId={{@contextId}}
+		@context={{@context}}
+		@isAuthRequired={{this.isAuthRequired}}
+		@isAuthInfoLoading={{this.isAuthInfoLoading}}
+		@thread={{this.threadToImport}}
+		@restrictBusinessAgentAccess={{@restrictBusinessAgentAccess}}
+		@updateConversationList={{@updateConversationList}}
+		@isVersionSupported={{true}}
+	/>
+{{/if}}
+{{#if this.removePopupVisible}}
+	<UiComponents::UiModal
+		@ariaLabel					        =	{{t "fs.collaborate.collab_widget.remove.remove_collab"}}
+		@renderInPlace			        =	{{true}}
+		@toggleModal				        =	{{this.removePopupVisible}}
+		@submitAction				        =	{{this.onRemoveConfirm}}
+		@closeAction								=	{{this.onRemoveCancel}}
+		@submitText					        =	{{t "fs.common.remove"}}
+		@closeOnOutsideClick	      = {{false}}
+		@modalTitle 				        =	{{t "fs.collaborate.collab_widget.remove.remove_collab"}}
+		@modalClassBindings			    =	"remove-collab-confirm-modal"
+		@submitButtonClassBindings 	= {{"btn-danger remove-btn-confirm"}}>
+		{{html-safe (t "fs.collaborate.collab_widget.remove.remove_confirmation" app=this.app.title  channel=this.threadToRemove.realmChannelName)}}
+	</UiComponents::UiModal>
+{{/if}}

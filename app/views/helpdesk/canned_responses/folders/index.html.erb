@@ -1,0 +1,339 @@
+<% if @current_folder%>
+	<% use_workspace_dropdown = Account.current.itsm_canned_resp_ui_v2? || Account.current.msp? || false %>
+	<%
+		help_link = "<a class='btn-hyperlink semi-bold #{use_workspace_dropdown ? '' : 'mr20'} p5 inline-block' href='#{defined?(Freshservice::Kbase) ? Freshservice::Kbase.fetch_link(key: 'canned_responses', modifiers: ['learn_more']) : "#"}' target='_blank'>
+				#{t('ticket_list_view.bulk_actions.canned_responses.learn_more').html_safe} <i class='ficon-new_window1 ml5'></i>
+			</a>"
+		btn_grp_margins = use_workspace_dropdown ? 'ml16' : 'ml20'
+		if privilege?(:manage_canned_responses)
+			create_folder_button =  "<li>#{ link_to t('canned_folders.folder'),
+						'#create_folder',
+						:'title' => t('canned_folders.create'),
+						:'data-width' => '400',
+						:'data-submit-label' => t('save'),
+						:'data-close-label' => t('cancel'),
+						:id => 'create-folder',
+						:'data-title' => t('canned_folders.create'),
+						:rel => 'freshdialog' }</li>"
+			button = help_link + "<div class='btn-group pull-right #{btn_grp_margins}'>
+			<button type='button' class='btn btn-primary dropdown-toggle' data-toggle='dropdown'>
+				#{use_workspace_dropdown ? t('common.create') : t('itil.tabs.add_new')}
+				<span class='ficon-arrow-down ml5'></span>
+			</button>    
+			<ul class='dropdown-menu mt5' role='menu'>
+				<li>#{ link_to t('admin.audit_log.event_type.canned_response'),
+						resource_locator('folder_response', :new, folder_id: @current_folder, workspace_id: @current_folder.workspace_id),
+						:id => 'new_resp' }</li>" + create_folder_button +
+			"</ul>
+			</div>".html_safe
+		else
+			button = help_link + "#{ link_to t('canned_folders.new_response'),
+						resource_locator('folder_response', :new, folder_id: @current_folder, workspace_id: @current_folder.workspace_id),
+						:id => 'new_resp', :class => "btn btn-primary #{btn_grp_margins}" }"
+		end
+	%>
+	<% content_for :header_title do %>
+		<div class="header_title">
+			<%= generate_breadcrumbs(params, nil, {:force_index => true, :show_button => false , :page_title => t('canned_folders.responses'), :no_sticky_header => true})%>
+		</div>
+	<% end %>
+
+	
+	<% is_personal = (@current_folder.personal? && @current_folder.is_default) || false %>
+	<div class="canned_response_home esm-page-wrap <%= use_workspace_dropdown ? 'canned-response-new-ui' : '' %>">
+		<%= generate_breadcrumbs(params, nil, {:force_index => true, :ignore_path => true, :show_button => false ,:extra_buttons_html => button, :page_title => t('canned_folders.responses')})%>
+		<% if use_workspace_dropdown %>
+			<div class="canned-response-tabs" id="canned-response-tabs">
+				<ul class="nav nav-tabs" data-tabs="tabs">
+					<li class="<%= is_personal ? 'active' : '' %>">
+						<a
+							data-pjax="#body-container"
+							data-target="#body-container"
+							data-hash-url="false"
+							id="personal-tab"
+							href="/ws/<%= @current_folder.workspace_id %>/admin/canned_responses/folders?tab=private"
+							data-toggle="tab">
+							<%= t('canned_folders.personal_tab') %>
+						</a>
+					</li>
+					<% if privilege?(:manage_canned_responses) %>
+						<li class="<%= is_personal ? '' : 'active' %>">
+							<a
+								data-pjax="#body-container"
+								data-target="#body-container"
+								data-hash-url="false"
+								id="shared-tab"
+								href="/ws/<%= @current_folder.workspace_id %>/admin/canned_responses/folders?tab=shared" 
+								data-toggle="tab">
+								<%= t('canned_folders.shared_tab') %>
+							</a>
+						</li>
+					<% end %>
+				</ul>
+			</div>
+		<% end %>
+		<div class="clear"></div>
+		<div class="clearfix">
+			<div class="display-flex <%= use_workspace_dropdown && is_personal ? 'flex-column' : '' %>">
+				<% if use_workspace_dropdown %>
+					<%= render :partial => '/helpdesk/canned_responses/folders/sidebar/sidebar' %>	
+				<% else %>
+					<%= render :partial => '/helpdesk/canned_responses/folders/sidebar/old' %>	
+				<% end %>
+				<!-- New UI -->
+				<div id="cannedResponses" class="vertical-list-content">
+					<div class="canned-response-page list-page"  id="can-res-full">
+					<div id="folder-list" class ="ca-resp-folder-header esm-canned-header">
+						<% unless use_workspace_dropdown && is_personal %>
+							<h3 class="semi-bold <%=  use_workspace_dropdown ? 'p16' : 'p20' %>">
+									<%= @current_folder.display_name %>
+									<% if privilege?(:manage_canned_responses) && !@current_folder.is_default %>
+										<span id="folder-controls" class="btn-group ml10">
+											<button class="btn dropdown-toggle" type="button" data-toggle='dropdown'><span class="ficon-more"></span></button>
+											<ul class="dropdown-menu hide" role="menu">
+												<li>
+													<%= link_to( t('canned_folders.edit'), "#folder_edit_form", 
+													:"data-width" => "400", 
+													:"data-submit-label" => t('save'), 
+													:"data-close-label" => t('cancel'), 
+													:rel => 'freshdialog', 
+													:id => "edit-ca-folder",
+													:"data-title" => t('canned_folders.rename_folder') )%>
+												</li>
+												<li>
+													<%= link_to( t('canned_folders.delete'), "#ca-folder-delete-confirmation" , 
+													:id => "del",
+													:rel => "freshdialog",
+													:'data-href' =>  resource_locator('folder', :index, id: @current_folder, workspace_id: @current_folder.workspace_id),
+													:title => t('canned_folders.delete'),
+													:'data-submit-label' => t('confirm'),
+													:'data-width' => '400px',
+													:'data-close-label' => t('cancel')) %>
+												</li>
+											</ul>
+										</span>
+									<%end%>
+							</h3>
+							<% end %>
+							<div id="editing" class="hide">
+								<div id="edit_form" class="center">
+									<%= form_for(@current_folder, :url => resource_locator('folder', :index, id: @current_folder), :html => { :method => "put", :id => "folder_edit_form" }) do |f| %>
+						<%= f.error_messages :object_name => 'canned_response_folder' %>
+									<div class="form-horizontal">
+										<%= f.error_messages :object_name => 'canned_response_folder' %>
+										<%= f.text_field :name, :class => "text required presence_in_list", :minlength => "3", "data-current-folder" => @current_folder.name %>
+									</div>
+									<% end %>
+								</div>
+							</div>
+						<%= form_for :admin_canned_response,
+								:remote => true,
+								:url => resource_locator('folder_responses', :delete_multiple, folder_id: @current_folder), 
+								:html => {:method => :delete, :id => "ca_res_form"} do |f|%>
+
+							<div class="response-list list-page-body">
+								<div class="list-page-table-header">
+									<input type="checkbox" id="responses-select-all" class="adjust-margin" />
+									<label class="<%= use_workspace_dropdown ? 'mr16' : 'mr20 pr20' %>" for="responses-select-all"><%= t('export_data.select_all')%></label>
+									<%= f.submit t('canned_folders.del') , :class => "btn", :disabled => "disabled" ,:rel => 'freshdialog', :'data-target' => "#cr-delete-confirmation",:'data-title' => t('canned_folders.del'),:'data-width' => '400',:'data-submit-label' => t('confirm'), :'data-close-label' => t('cancel') %>
+									<%# TODO [CLEANUP_CLASSIC_UI]: Remove data-width from rel="freshdialog" below %>
+									<% if privilege?(:manage_canned_responses) %>
+										<button id="move" class="btn", disabled="disabled"
+										rel="freshdialog"
+										data-target="#moves"
+										data-title="<%= t('canned_folders.Move_to_folder') %>"
+										data-width="500"
+										data-classes="modal-medium"
+										data-submit-label= "<%= t('canned_folders.move') %>" data-close-label = "<%= t('cancel') %>"><%= t('canned_folders.move') %>
+										</button>
+									<% end %>
+								</div>
+								<div id="responses" class="load"><%= render :partial => 'show', locals: { f: f, use_workspace_dropdown: use_workspace_dropdown, is_personal: is_personal } %></div>
+							</div>
+						<% end %>
+						
+						<div class="hide" id="cr-delete-confirmation">
+							<p class="margin-bottom lead-desc"><%= t('canned_folders.delete_canned_response') %></p>
+						</div>
+						
+						<div id="moves" class="hide ca-response-move-options">
+						<%= form_for :admin_canned_response,
+							:url => resource_locator('folder_responses', :update_folder, folder_id: @current_folder, workspace_id: @current_folder.workspace_id), 
+							:html => {:method => "put", :id => "ca_move_form"} do |f|%>
+							<div class="row-fluid form-horizontal">
+								<div class="hide" id="visibility">
+									<div class='alert alert-msg visibility-msg'>
+										<%= t('canned_folders.visibility_change').html_safe %>
+									</div>
+									<% if @current_folder.id == @pfolder.id%>
+											<%= f.fields_for :visibility do |access| %>	
+												<div class='control-group mt20'>
+													<label class="control-label"><%=t('canned_responses.available_for').html_safe%> :</label>
+													<div class="controls">
+														<label class="radio" id="all_agent">
+														<%= access.radio_button  :visibility, Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:all], {:onclick =>"toggleGroup(this.value)",:class => "radio required", :name => 'visibility'} %> 
+														<%= t('canned_responses.all_agents') %>
+														<%= access.hidden_field :user_id, :value =>current_user.id %>
+														</label>
+													</div>
+													<div class="controls">
+														<label class="radio" id="group_agent">
+														<%= access.radio_button  :visibility, Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups],{:onclick =>"toggleGroup(this.value)" , :class => "radio required",  :name => 'visibility'} %> 
+														<%= t('canned_responses.groups') %>
+														</label>
+													</div>
+													<div class='controls'>
+														<label for="admin_canned_response_visibility_visibility_1" class='error'></label>
+													</div>
+													<div class='controls'>
+														<div class="hide tabbed" id="accessible_group">
+														<%= access.select_tag("admin_canned_response[visibility][group_id]", options_for_select(WorkspaceStrategies::Scoper::Base.new(mod: :groups_from_cache, workspace: Workspace.current).call.collect{ |group| [CGI.unescapeHTML(group['name']), group['id']] }), {multiple: true, class: "select2 input-medium", size: 4, placeholder: t('canned_folders.select_groups')}) %>
+														</div>
+													</div>
+												</div>
+											<%end%>
+									<%end%>
+								</div>
+								<div class='control-group' id="move_to_folder" >
+									<label class='control-label'> <%= t('canned_folders.folder') %> : </label>
+									<div class='controls'>
+										<%= f.select_tag "move_folder_id", content_tag(:option,"",:value=>"")+options_from_collection_for_select(@ca_res_folders, 'id', 'display_name'), :class =>"select2 span8 required ca_same_folder_validity", 'data-dropdown-css-class' => 'folder-select', 'data-current-folder' => @current_folder.id, :placeholder => t("canned_folders.select_folder"), :onchange=>"pfolderCheck(this.value)"%>
+									</div>
+								</div>
+
+								<div id="pfolder_visibility" class="hide alert alert-msg">
+									<%= t('canned_folders.pfolder_visibility_alert').html_safe %>
+								</div>
+							</div>   
+						<% end %>
+						</div>
+					</div>
+				</div>
+				<% if use_workspace_dropdown %>
+					<% content_for :helpcard do %>
+							<%= render :partial => "helpnote_folder" %>
+					<% end %>
+				<% end %>
+			</div>
+			<div class="clear"></div>
+		</div>
+	</div>
+	<div class="hide canned_delete_folder" id="ca-folder-delete-confirmation">
+		<p class="margin-bottom lead-desc"><%= @ca_responses.present? ? t('canned_folders.delete_folder').html_safe : t('canned_folders.delete_empty_folder') %></p>
+	</div>
+	<div class="hide canned_create_folder" id="create_folder">
+	<%= form_for @new_ca_res_folder, :url => resource_locator('folders', :index), :html => { :rel => "validate", 
+			:method => :post } do |f| %>
+			<%= render :partial => "folder_form", :locals => { :f => f, :use_workspace_dropdown => use_workspace_dropdown } %>
+	<% end %>
+	</div> 
+
+	<%= javascript_tag do -%>
+		var folder_id   = <%= @current_folder.id %>;
+		var folder_name = "<%= @current_folder.name %>";
+		var use_workspace_dropdown = <%= use_workspace_dropdown || false %>;
+		var pfolder_id = <%= @pfolder.id %>;
+		var pfolder_visibility = <%=Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:users]%>;
+		var visibility_change_message = '<%= t('canned_folders.visibility_change').html_safe %>';
+		var new_ca_path = "<%= resource_locator('folder', :new) %>";
+		var ca_path = "<%= resource_locator('folders', :index) %>/";
+		var is_personal = <%= is_personal %>;
+
+		jQuery(document).on('shown', '.modal', function(){
+			if(jQuery(this).attr('id') == 'moves') {
+				var length = jQuery('input[type=checkbox][name="ids[]"]:checked').length;
+				jQuery('.visibility-msg').html(visibility_change_message.replace("{{num_responses}}", length));
+			}
+		});
+	jQuery('#ca_move_form').off('dialog:submit').on('dialog:submit', function(e){
+		e.preventDefault();
+		var $form = jQuery(this),
+			selected_responses = jQuery('input[type=checkbox][name="ids[]"]:checked');
+
+		jQuery.each(selected_responses, function(index,response) {		
+			$form.append(jQuery('<input/>').attr({
+				name : 'ids[]',
+				value: jQuery(response).val(),
+				type: 'hidden'
+			}));
+		});
+
+	});
+
+	function pfolderCheck(sel_folder_id) {
+		var sel_folder_name=jQuery('#move_folder_id :selected').text();
+		if(sel_folder_id==pfolder_id && folder_id!=pfolder_id) {
+		jQuery('#pfolder_visibility').show();
+		} else {
+		jQuery('#pfolder_visibility').hide();
+		}
+	}
+
+	function toggleGroup(access_id) { 
+		if (access_id == '<%=Helpdesk::Access::ACCESS_TYPES_KEYS_BY_TOKEN[:groups]%>') {
+		jQuery('#accessible_group').show().find('select').addClass('required');
+		jQuery("#admin_canned_response_visibility_group_id").select2();
+		} else {
+		jQuery('#admin_canned_response_visibility_group_id').select2('val',"");
+		jQuery('#accessible_group').hide().find('select').removeClass('required');         
+		}
+	}
+
+	jQuery(".presence_in_list").data("list", <%= raw @ca_res_folders.map(&:name).map(&:downcase).to_json%>)
+	<% if use_workspace_dropdown %>
+		.on("click", function(e) {
+			// Adjust dropdown menu position: if the dropdown would overflow the viewport at the bottom,
+			// add 'dropdown-up' class to display it upwards instead.
+			var $tr = jQuery(e.target).closest('tr');
+			if ($tr.length) {
+				var $dropdownMenu = $tr.find('.dropdown-menu');
+				var rect = $tr[0].getBoundingClientRect();
+				if ($dropdownMenu.length) {
+					var positionUp = rect.bottom > window.innerHeight - 180;
+					$dropdownMenu.toggleClass('dropdown-up', positionUp);
+				}
+			}
+		});
+
+		// Set initial table height and update on window resize
+		function setTableContainerHeight() {
+			// Calculate the available vertical space below the sticky header.
+			// Set this height to both the sidebar and the table container to ensure they fit within the viewport.
+			var $headerContainer = jQuery('.canned_response_home #sticky_header');
+			var $tableContainer = jQuery('.ca-resp-folder-header');
+			if (!$headerContainer || $headerContainer.length === 0) return;
+			var rect = $headerContainer[0].getBoundingClientRect();
+			var spaceBetweenTableAndTabs = is_personal ? 178 : 84;
+			var tableHeight = Math.max(window.innerHeight - (rect.bottom + (use_workspace_dropdown ? spaceBetweenTableAndTabs  : 0)), 150);
+			$tableContainer.css('height', tableHeight + 'px');
+			var $sideNav = jQuery('#canned_response_sidebar_nav');
+			if ($sideNav.length) {
+				$sideNav.css('height', tableHeight + 'px');
+			}
+			var $sideBar = jQuery('#Sidebar');
+			if ($sideBar.length) {
+				$sideBar.css('height', window.innerHeight - rect.top + 'px');
+			}
+		}
+		setTableContainerHeight();
+		var debounceCannedResponseResize = function(wait) {
+			var timeout;
+			return function() {
+				clearTimeout(timeout);
+				timeout = setTimeout(setTableContainerHeight, wait);
+			};
+		};
+		jQuery(window).off('resize').on('resize', debounceCannedResponseResize(300));
+	<% end %>
+
+	<% end %>
+
+	<script src="/javascripts/app/ca_admin_view.js" type="text/javascript"></script>
+
+	<%else%>
+		<% content_for :header_title do %>
+			<div class="header_title">
+				<%= generate_breadcrumbs(params, nil, {:force_index => true, :show_button => false , :page_title => t('canned_folders.responses'), :no_sticky_header => true})%>
+			</div>
+		<% end %>
+<%end%>

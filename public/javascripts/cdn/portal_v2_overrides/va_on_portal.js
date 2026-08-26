@@ -1,0 +1,1 @@
+//= require ../../portal_v2/customization-overrides/overrides/va_on_portal.js

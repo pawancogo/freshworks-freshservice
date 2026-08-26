@@ -1,0 +1,1 @@
+//= require ../app/table_inline_edit

@@ -1,0 +1,105 @@
+<div id="freshdesk-ticket-info">
+<div class = "side-modal-wrapper">
+  <% if fd_ticket.dig(:meta, :field_info).detect { |field| field[:name] == 'subject' }&.dig(:displayed_to_customers)%>
+  	<div class = "ticket-subject">
+  		<img src= "<%= asset_path("freshdesk/integration.svg") %>" class="fd-icon pull-left"/>
+  		<span class="fd-subject pull-left"><%= fd_ticket[:subject] %></span>
+  	</div>
+  <% end %>
+  <div class="issue-type"><%= I18n.t('js_translations.fs-fd.source.fd_issue', id: "##{fd_ticket[:id]}") %></div>
+	<div class = "fd-props">
+		<% TicketConstants::FD_PROPS.each do |label, value| %>
+      <% next unless label == :due_by || fd_ticket.dig(:meta, :field_info).detect { |field| field[:name] == label.to_s }&.dig(:displayed_to_customers) %>
+			<div class="field-box">
+				<span class="field-label">
+					<% if label == :due_by %>
+					  <%= I18n.t('helpdesk_search.due_by') %>
+					<% else %>
+					  <%= fd_ticket[:meta][:field_info].map {|x| x[:label] if x[:name] == label.to_s }.compact.first %>
+					<% end %>		
+				</span>
+				<span class="field-value">
+					<% if label.eql?(:due_by) %>
+					   <%= fd_ticket[value].present? ? formated_date(Time.zone.parse(fd_ticket[value])) : '-' %>
+					<% elsif label.eql?(:responder_id) %>
+					   <%= fd_ticket.dig(:responder, :name) || '-' %>
+					<% else %>
+					   <%= fd_ticket.dig(:resolved_properties, value) || '-' %>
+					<% end %>
+				</span>
+			</div>
+		<% end %>
+		<a class="show-more-props"><%= t("js_translations.fs-fd.show_props") %><span class="ficon-arrow-down ml5"></span></a>
+		<a class="hide-more-props"><%= t("js_translations.fs-fd.hide_props") %><span class="ficon-arrow-up ml5"></span></a>
+	</div>
+	<div id="fd_notes">
+		<% if fd_ticket[:description].present?  %>
+      <div class="note-wrap">
+        <% if fd_ticket.dig(:meta, :field_info).detect { |field| field[:name] == 'description' }&.dig(:displayed_to_customers)%>
+          <span class="note-user note-info">
+            <span class="report"> <%= sanitize(I18n.t("js_translations.fs-fd.source.report", name: fd_ticket.dig(:requester, :name))) %></span>
+          </span>
+          <span class="note-info note-time">
+            <%= sanitize(I18n.t("js_translations.fs-fd.time", note_date: formated_date(Time.zone.parse(fd_ticket[:created_at])), timestamp: Time.zone.parse(fd_ticket[:created_at]).to_i )) %>
+          </span>
+          <div class="note-body"><%= sanitize(fd_ticket[:description]) %></div>
+        <% end %>
+        <% if fd_ticket[:attachments].present? %>
+          <div class="fd-attachments">
+            <% fd_ticket[:attachments].each do |attached| %>
+              <%= fd_attachment_list(attached.with_indifferent_access, fd_ticket[:id]) %>
+            <%end%>
+          </div>
+        <%end%>
+			</div>
+		<% end %>
+		<% if fd_ticket[:notes] %>
+			<%= render :partial => 'helpdesk/fd_tickets/fd_notes_view', locals: { notes: fd_ticket[:notes], next_link: fd_ticket[:next_link] } %>
+		<% end %>
+	</div>
+  <div class="fd-note-summary-loader loading-box hide"></div>
+  <div class="fd_conversation_thread hide" id="show_more_fd">
+    <input type="button" class="btn fd-load-more-btn" value="<%=I18n.t('portal.load_more') %>"/>
+    <div class="conversations-divider mt8"></div>
+  </div>
+</div>
+</div>
+<script>
+  // if children length is 2 then we have only (show/hide)-more-props
+  if (jQuery('.fd-props').children().length == 2){
+    jQuery('.fd-props').hide();
+  }
+    jQuery(document).on('click', '.show-more-props', function(e) {
+        jQuery('.fd-props').addClass('more-props');
+
+    });
+    jQuery(document).on('click', '.hide-more-props', function(e) {
+        jQuery('.fd-props').removeClass('more-props');
+    });
+    jQuery(document).on('click', '#show_more_fd', function(e) {
+        e.preventDefault();
+        jQuery(".fd-note-summary-loader").toggleClass('hide');
+        jQuery('#show_more_fd').hide();
+        jQuery.ajax({
+            type: 'GET',
+            url: '/helpdesk/fd_tickets/'+'<%= @ticket.display_id %>'+'/fd_notes',
+            data: { next_link: jQuery('#next-page').val() },
+            success: function(response){
+                jQuery('#next-page').remove();
+                jQuery('#fd_notes').append(response);
+                jQuery('.note-wrap:last')[0].scrollIntoView();
+                var nextPageLink = jQuery('#next-page').val();
+                if(nextPageLink !== '' && nextPageLink !== undefined) {
+                    jQuery('#show_more_fd').show();
+                }
+                jQuery(".fd-note-summary-loader").toggleClass('hide');
+            },
+            error: function(err) {
+              var err_msg = I18n.t("js_translations.fs-fd.conversation_error");
+              toastr.error(err_msg);
+              jQuery(".fd-note-summary-loader").toggleClass('hide');
+              jQuery('#show_more_fd').show();
+            }
+        });
+    });
+</script>

@@ -1,0 +1,81 @@
+export default {
+	"meta": {
+		"last_sync": {
+			"id": "100",
+			"status":"SUCCEEDED",
+			"start_time":"2024-02-21T12:52:12.065+00:00",
+			"end_time":"2024-02-21T13:34:15.062+00:00",
+			"docs_added":0,
+			"docs_deleted":0,
+			"docs_modified":0,
+			"docs_failed":0
+		}
+	},
+	"sync_history": [{
+		"id": "1",
+		"status":"SUCCEEDED",
+		"start_time":"2024-02-20T12:52:12.065+00:00",
+		"end_time":"2024-02-20T13:34:15.062+00:00",
+		"docs_added":418,
+		"docs_deleted":0,
+		"docs_modified":0,
+		"docs_failed":12
+	}, {
+		"id": "2",
+		"status": "FAILED",
+		"start_time": "2024-02-08T07:30:53.046+00:00",
+		"end_time": "2024-01-14T15:26:44.962Z",
+		"docs_added": 1,
+		"docs_deleted": 1,
+		"docs_modified": 1,
+		"docs_failed": 0,
+	},{
+		"id": "3",
+		"status": "SYNCING_INDEXING",
+		"start_time": "2024-01-14T15:26:44.962Z",
+		"end_time": "2024-01-14T15:26:44.962Z",
+		"docs_added": 1,
+		"docs_deleted": 1,
+		"docs_modified": 1,
+		"docs_failed": 1,
+	},{
+		"id": "4",
+		"status": "SYNCING",
+		"start_time": "2024-01-14T15:26:44.962Z",
+		"end_time": "2024-01-14T15:26:44.962Z",
+		"docs_added": 1,
+		"docs_deleted": 1,
+		"docs_modified": 1,
+		"docs_failed": 1,
+	},
+	{
+		"id": "5",
+		"status": "FAILED",
+		"start_time": "2024-02-08T07:30:53.046+00:00",
+		"end_time": "2024-01-14T15:26:44.962Z",
+		"docs_added": 10,
+		"docs_deleted": 5,
+		"docs_modified": 50,
+		"docs_failed": 2,
+	},
+	{
+		"id": "6",
+		"status": "PARTIALLY_SUCCEEDED",
+		"startTime": "2024-02-08T07:30:53.046+00:00",
+		"endTime": "2024-01-14T15:26:44.962Z",
+		"docs_added": 1,
+		"docs_deleted": 1,
+		"docs_modified": 1,
+		"docs_failed": 0,
+	},
+	{
+		"id": "7",
+		"status": "SUCCEEDED",
+		"startTime": "2024-02-08T07:30:53.046+00:00",
+		"endTime": "2024-01-14T15:26:44.962Z",
+		"docs_added": 0,
+		"docs_deleted": 0,
+		"docs_modified": 0,
+		"docs_failed": 0,
+	},]
+}

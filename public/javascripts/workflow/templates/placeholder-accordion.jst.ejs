@@ -1,0 +1,169 @@
+<% if (activities && activities.length > 0) { %>
+<div
+  class="accordion-placeholder"
+  id="accordion-placeholder"
+>
+  <% activities.forEach(function(activity, index) { %>
+  <div class="accordion-item">
+    <!-- This is Accordion Header -->
+    <div class="accordion-header">
+      <p class="wf-searched-ph wf-chosen-item ellipsis"><%= activity[1] %></p>
+
+      <div class="btn btn-mini dropdown-toggle accordion-toggle"  data-index="<%= activity[0] %>"
+        data-journey="<%= journey_id %>" data-toggle="dropdown"  >
+        <span class="caret"></span>
+      </div>
+    </div>
+    <!-- This is Accordion Content -->
+    <div
+      class="accordion-content"
+      id="accordion-content-<%= activity[0] %>"
+    ></div>
+  </div>
+  <% }); %>
+  <!-- This is sentinel for infinite scroll -->
+  <div id="sentinel"></div>
+</div>
+<script>
+  var page = <%= page %>;
+  var isLoading = false;
+  var hasMore = true;
+  var SHIMMER_COUNT = 12;
+
+  var sentinel = document.getElementById('sentinel');
+  var accordionPlaceholder = document.getElementById('accordion-placeholder');
+  var observer = new IntersectionObserver(entries => {
+    if (entries[0].isIntersecting) {
+      loadMoreItems();
+    }
+  }, {
+    rootMargin: '100px',
+  });
+  observer.observe(sentinel);
+
+  function fetchItems(){
+    jQuery.ajax({
+      type: "GET",
+      contentType: "application/json",
+      url: "/admin/ticket_automators/" + workflow_id + "/journey_metadata",
+      data: {
+          journey_id: <%= journey_id %>,
+          token: workflow_token,
+          page: page
+      },
+      success: function (data) {
+
+        isLoading = false;
+
+        if (data.meta_data.length === 0) {
+          hasMore = false;
+          observer.disconnect();
+          return;
+        }
+
+        data.meta_data.forEach((item, index) => {
+          var accordionItem = document.createElement('div');
+          accordionItem.className = 'accordion-item';
+
+          var accordionHeader = document.createElement('div');
+          accordionHeader.className = 'accordion-header';
+
+          var paragraph = document.createElement('p');
+          paragraph.className = 'wf-searched-ph wf-chosen-item ellipsis';
+          paragraph.textContent = item[1];
+
+          var dropdownToggle = document.createElement('div');
+          dropdownToggle.className = 'btn btn-mini dropdown-toggle accordion-toggle';
+          dropdownToggle.setAttribute('data-toggle', 'dropdown');
+          dropdownToggle.setAttribute('data-journey', <%= journey_id %>);
+          dropdownToggle.setAttribute('data-index', ((page - 1) * 50) + index);
+
+          var caret = document.createElement('span');
+          caret.className = 'caret';
+
+          dropdownToggle.appendChild(caret);
+          accordionHeader.appendChild(paragraph);
+          accordionHeader.appendChild(dropdownToggle);
+
+          var accordionContent = document.createElement('div');
+          accordionContent.className = 'accordion-content';
+          accordionContent.id = "accordion-content-"+(((page - 1) * 50) + index);
+
+          accordionItem.appendChild(accordionHeader);
+          accordionItem.appendChild(accordionContent);
+          accordionPlaceholder.insertBefore(accordionItem, sentinel);
+        });
+
+        page++;
+      },
+      error: function (xhr, status, error){
+        console.error('Error fetching data:', error);
+      }
+    });
+  }
+
+  function loadMoreItems() {
+    if (isLoading || !hasMore) return;
+    isLoading = true;
+    fetchItems(page);
+  }
+
+  jQuery('#accordion-placeholder').on('click',".accordion-toggle, .accordion-toggle span", function (ev) {
+    ev.stopPropagation(); 
+    var toggleButton = jQuery(this).closest(".accordion-toggle");  
+    toggleButton = jQuery(toggleButton);
+    var activityId = toggleButton.data('index');
+    var journeyId = toggleButton.data('journey');
+    var content = jQuery(`#accordion-content-${activityId}`);
+
+    toggleButton.parent().toggleClass('dropup');
+    content.toggleClass('active');
+    if (content.children().length === 0) {
+      var div = document.createElement("div");
+      div.classList.add("shimmer-container");
+
+      for (var i = 0; i < SHIMMER_COUNT; i++) {
+          var li = document.createElement("li");
+          li.classList.add("ph-shimmer-item", "ph-item");
+          div.append(li);
+      }
+
+      content.append(div);
+      jQuery.ajax({
+          type: 'GET',
+          contentType: 'application/json',
+          url: "/admin/ticket_automators/" + workflow_id + "/journey_metadata",
+          data: {
+            journey_id: journeyId, 
+            token: workflow_token,
+            activity_id: activityId 
+          },
+          success: function (data, status, xhr) {
+            content.empty();
+            if(data.meta_data.length == 0) {
+              content.append('<p class="no-data">' + translate('journey_task_error') + '</p>');
+              return;
+            }
+            data.meta_data.forEach((item) => {
+              var listItem = '';
+              if(esmJourneyLookupSupport){
+                listItem = JST['workflow/templates/forms/placeholder_item']({ field: item });
+              } else {
+                var field = [`{{${item[0]}}}`, ...Array(3).fill(item[1])];
+                listItem = JST['workflow/templates/forms/placeholder_item']({ field: field });
+              }
+
+              content.append(listItem);
+            });
+
+          },
+          error: function (xhr, status, error) {
+            console.error('Error fetching data:', error);
+          }
+        });
+      }
+  });
+</script>
+<% } else { %>
+<p><%= I18n.t('js_translations.workflows.journey_field_error') %></p>
+<% } %>

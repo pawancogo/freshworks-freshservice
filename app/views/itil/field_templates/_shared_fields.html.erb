@@ -1,0 +1,263 @@
+<% enable_ws_reorder = Workspace.multi_workspace_mode? %>
+<%= stylesheet_link_tag_with_rtl :'cdn/filter-component' %>
+<% df_status = current_account.features_included?(:default_category) ? true : false %>
+<% if WorkspaceStrategies::Helpers::Workspace.fetch('show_shared_fields?') %>
+	<% unless current_account.esm_cloud_type? %>
+		<h3 class="title"><%= t('custom_fields.shared_fields.title') %></h3>
+		<p class="shared_fields_text"><%= t('custom_fields.shared_fields.description') %></p>
+		<p class="task_shared_fields_text"><%= t('custom_fields.shared_fields.task_description') %></p>
+		<ul class="shared_fields_els custom-fields">
+			<% if enable_ws_reorder %>
+				<li class="ficon-dropdown_blank edit-link">
+					<span><%= CustomTranslate.by_strategy('js_translations.common.workspace') %></span>
+					<% if Workspace.current.global_workspace? %>
+					<a
+						id="workspace_edit"
+						href="#"
+						data-backdrop="static"
+						data-target="#itil_workspace_field"
+						data-original-title="<%= t('js_translations.create_ticket_reorder_title') %>"
+						data-classes="side-modal"
+						data-submit-label="<%= t('custom_fields.shared_fields.save') %>"
+						rel="freshdialog"
+						class="tooltip ficon-edit"></a>
+					<% end %>
+				</li>
+			<% end %>
+			<li>
+				<ul id="defaultNestedField" class="default_category custom-fields">
+					<li id="default_nested" class="field ui-draggable <%= 'disabled' if df_status %>" data-drag-info="<%= t('ticket_fields.index.default_field') %>" data-type="nested_field" data-df="true" data-field-type="nested_field" data-fresh="true">
+								<span class="ficon-nested_field dom-icon"></span>
+					</li>
+					<li><span class="category_status <%= 'disabled' if df_status %>"><%= t('custom_fields.shared_fields.default_fields.category') %></span></li>
+					<li><a id="nested_a" 
+							data-target="#itil_default_fields" 
+							href="#" 
+							data-backdrop="static" 
+							data-original-title="<%= t('custom_fields.shared_fields.tooltips.category') %>"
+							class="tooltip ficon-edit <%= 'disabled' if !df_status %>"
+							data-classes="side-modal"
+							data-submit-label="<%= t('custom_fields.shared_fields.save') %>"
+							rel="freshdialog" >
+						</a>
+					</li>
+				</ul>
+			</li>
+			<li class="ficon-dropdown_blank edit-link">
+				<span><%= t('custom_fields.shared_fields.default_fields.group') %></span>
+				<a href="/groups" target="_blank" title="<%= t('custom_fields.shared_fields.tooltips.group') %>" class="tooltip ficon-edit"></a>
+			</li>
+			<li class="ficon-dropdown_blank edit-link">
+				<span><%= t('custom_fields.shared_fields.default_fields.agent') %></span>
+				<a href="/agents" target="_blank" title="<%= t('custom_fields.shared_fields.tooltips.agent') %>" class="tooltip ficon-edit"></a>
+			</li>
+			<li class="ficon-dropdown_blank edit-link">
+				<span><%= msp_content_change("custom_fields.shared_fields.default_fields.department") %></span>
+				<a href="/itil/departments" target="_blank" title="<%= msp_content_change('custom_fields.shared_fields.tooltips.department') %>" class="tooltip ficon-edit"></a>
+			</li>
+			<li class="ficon-dropdown_blank edit-link">
+				<span><%= t('custom_fields.shared_fields.default_fields.priority') %></span>
+			</li>
+		</ul>
+
+		<ul class="shared_fields_els task-custom-field hide">
+			<li class="ficon-dropdown_blank task-group">
+				<span><%= t('custom_fields.shared_fields.default_fields.group') %></span>
+				<a href="/groups" target="_blank" title="<%= t('custom_fields.shared_fields.tooltips.group') %>" class="tooltip ficon-edit"></a>
+			</li>
+			<li class="ficon-dropdown_blank edit-link">
+				<span><%= t('custom_fields.shared_fields.default_fields.assign_to') %></span>
+				<a href="/agents" target="_blank" title="<%= t('custom_fields.shared_fields.tooltips.agent') %>" class="tooltip ficon-edit"></a>
+			</li>
+		</ul>
+	<% end %>
+<% end %>
+
+<div id="itil_default_fields" class="hide">
+		<div id="nested-field-columns"></div>
+<script type="text/javascript">
+	var df_categories_data,
+	df_categories = <%= @category_choices.html_safe %>;
+	df_status = <%= df_status %>;
+	level3_present = false; 
+	level_change_data = null;
+	jQuery(document).ready(function(){
+		if(typeof df_categories === 'string'){
+			var df = new DefaultCategoryNestedTree(df_categories);
+			df.nestedTree.readData(df_categories)
+			df.nestedTree.parseString(df.nestedTree.toString());
+			level3_present = df.nestedTree.third_level;
+			df.attachDefaultEvents();
+		}
+
+		jQuery('body.new_ticket_theme_body').on('shown.bs.modal', '#itil_default_fields', function() {
+			jQuery("#itil_default_fields-submit").removeAttr('data-submit');
+			jQuery('body').animate({ scrollTop:0 }, '500');
+			jQuery('body').css('overflow', 'hidden');
+			if(jQuery("#nested_a").data("disabled")){
+			jQuery("#itil_default_fields-submit").addClass("disabled");
+			}
+		});	    
+
+		jQuery('body.new_ticket_theme_body').on('hidden.bs.modal', '#itil_default_fields', function () {
+			if(jQuery("#defaultNestedEdit").css('display') == "none"){
+			jQuery("#default-nested-edit-button").trigger('click');
+			}
+			jQuery('body').css('overflow', 'auto');
+			jQuery('#defaultNestedTextarea-error').remove();
+			// to revert changes on modal close/cancel actions
+			df_categories_data = df_categories;
+		});
+
+		jQuery("#nested_a").on('click',function(){
+			if(jQuery(this).data("disabled")){
+				jQuery("#tab-change-confirm").trigger("click");
+				return false;
+			}
+			df_categories_data = _.clone(df_categories_data || df_categories);
+			jQuery('#nested-field-columns').html(JST['itil/custom-form/template/nested_field_column']({'obj': {
+											'id': -1,
+											'admin_choices': df_categories_data
+										},
+										'modalSelector': '#itil_default_fields', 'modalClass': 'customFormFieldsDialog'}
+									));
+			jQuery('#nested-field-preview').find('select').select2('destroy');
+		});
+
+		jQuery("body.new_ticket_theme_body").on('click',"#itil_default_fields-submit", function(e){
+			e.preventDefault();
+			if(df_status){
+				var form_type = jQuery('.tabs li.active').text().split(' ')[0].toLowerCase();
+				var defaultSubmitField = jQuery("#itil_default_fields-submit");
+				
+				defaultSubmitField.trigger('validate');
+				if(jQuery('#itil_default_fields #nested_column_data').data('valid') === false) return false;
+
+				jQuery.ajax({
+					url: <%= "'#{update_category_values_ticket_fields_path}'".html_safe %>,
+					type: 'PUT',
+					dataType: 'json',
+					data : {
+						choices: df_categories_data.fs_toJSON(),
+						form_type: form_type,
+						workspace_id: "<%= Workspace.current.display_id %>"
+					},
+					beforeSend: function(){
+						defaultSubmitField.addClass("disabled");
+					},
+					success:function(data){
+						toastr.success("<%= t('custom_fields.shared_fields.categories_saved_success') %>");
+						df_categories_data = data.choices;
+						df_categories = data.choices;
+					},
+					error: function(response) {
+						toastr.error(JSON.parse(response.responseText).error)
+				    },
+				    complete: function() {
+						jQuery('#itil_default_fields').modal('hide');
+						defaultSubmitField.removeClass('disabled');
+					}
+				});
+			}
+			else if(df_status && jQuery('#defaultNestedTextarea').valid()){
+				var nestedData = df.getAllChoices();
+				var current_level3_presence = df.thirdLevelStatus();
+				var level_change = level3_present == current_level3_presence ? false : true;
+				var form_type = jQuery('.tabs li.active').text().split(' ')[0].toLowerCase();
+				var defaultSubmitField = jQuery("#itil_default_fields-submit");
+				
+				jQuery.ajax({
+					url: <%= "'#{update_category_values_ticket_fields_path}'".html_safe %>,
+					type: 'PUT',
+					dataType: 'json',
+					data : {
+						choices: nestedData.fs_toJSON(),
+						level_change: level_change,
+						form_type: form_type
+					},
+					beforeSend: function(){
+						defaultSubmitField.addClass("disabled");
+					},
+					success:function(data){
+						level_change_data = data.third_lvl != null ? data.third_lvl.nested_ticket_field : null;
+						df_categories = data.choices;
+						df.nestedTree.readData(df_categories);
+						df.nestedTree.parseString(df.nestedTree.toString());
+						level3_present = df.nestedTree.third_level;
+						df.getChoicesAsString(df_categories);
+						toastr.success("<%= t('custom_fields.shared_fields.categories_saved_success') %>");
+					},
+					error: function(response) {
+						toastr.error(JSON.parse(response.responseText).error)
+				    },
+				    complete: function() {
+						jQuery('#itil_default_fields').modal('hide');
+						defaultSubmitField.removeClass('disabled');
+					}
+				});
+			}else if(jQuery('#defaultNestedTextarea').valid()){
+				df_categories = df.getAllChoices();
+				jQuery('#itil_default_fields').modal('hide');
+			}
+		});
+	});
+</script>
+</div>
+
+<% if WorkspaceStrategies::Helpers::Workspace.fetch('show_shared_fields?') %>
+	<% if enable_ws_reorder %>
+	<div id="itil_workspace_field" class="hide">
+		<h4><%= t("ticket_fields.formfield_props.dropdown_choices") %></h4>
+		<div id="workspace-reorder-comp"></div>
+		<script type="text/javascript">
+			workspaces = <%= @workspaces.html_safe %>;
+
+			function getSortedWorkspaces() {
+				var newPosHash = $H();
+				jQuery.each(jQuery('#itil_workspace_field .workspace-field-reorder li'), function(index) {
+					var wsId = jQuery(this).data('workspaceId');
+					newPosHash.set(wsId, index + 1);
+				});
+				return newPosHash;
+			}
+
+			jQuery(document).ready(function (){
+				jQuery('#workspace_edit').on('click', function() {
+					jQuery('#workspace-reorder-comp').html(JST['itil/custom-form/template/workspace_reorder']({
+						workspaces: workspaces,
+						disableReorder: false
+					}));
+				});
+
+				jQuery('body.new_ticket_theme_body').on('click','#itil_workspace_field-submit', function(){
+					var submitBtn = jQuery('#itil_workspace_field-submit');
+					jQuery.ajax({
+						url: <%= "'#{reorder_workspace_ticket_fields_path}'".html_safe %>,
+						type: 'PUT',
+						dataType: 'json',
+						data : {
+							reorderlist: getSortedWorkspaces().fs_toJSON()
+						},
+						beforeSend: function(){
+							submitBtn.addClass('disabled');
+						},
+						success:function(data){
+							toastr.success("<%= t('custom_fields.shared_fields.workspace_reordered_success') %>");
+						},
+						error: function(response) {
+							toastr.error(JSON.parse(response.responseText).error)
+						},
+						complete: function() {
+							jQuery('#itil_workspace_field').modal('hide');
+							submitBtn.removeClass('disabled')
+							window.location.reload();
+						}
+					});
+				});
+
+			});
+		</script>
+	</div>
+	<% end %>
+<% end %>
+

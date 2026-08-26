@@ -1,0 +1,153 @@
+<% logo_class = "application-logo-#{integration_name}" %>
+<% desc_path = "integrations.#{integration_name}.desc" %>
+
+<% content_for :sidebar do %>
+  <%= render :partial => "integrations/saas_discovery/helpnote", :locals=>{:integration_name => integration_name  }%>
+<% end %>
+
+<div class="saas-home-page saas-wrapper">
+	
+	<%-#header-%>
+	<%= generate_breadcrumbs(
+		params, 
+		nil, 
+		:page_title => t("integrations.#{integration_name}.label"), 
+		:show_button => false, 
+		:back_url => "/integrations/applications", 
+		:back_text => t("application.title"),
+		:extra_buttons_html => (link_to t("integrations.saas_common.new"), "/integrations/#{integration_name}_accounts/new", :class => "btn btn-primary hide")
+	)%>
+
+	<%-#account list container-%>
+	<div class="list-page" id="saas-account-list">
+		<%-#left bar content-%>
+		<div class="caption">
+			<div class="logo <%=logo_class%>"></div>
+			<div class="logo info-data">
+				<%= t(desc_path) %>
+			</div>				
+		</div>
+
+		<% unless @show_access_denied %>
+
+		<%-#main list content-%>
+		<div class="list-content">
+			<%-#error banner-%>
+			<% @cloud_service_accounts.each do |cloud_service_account| %>
+				<% if cloud_service_account.status == "failed" %>
+					<div class="error-banner" data-content ="<%= "#{t("integrations.#{integration_name}.errortext")} #{cloud_service_account.name}" %>" >
+					</div>
+				<% end %>
+			<%end%>
+
+			<div class="list-page-header">
+				<div class="row-fluid">
+					<h3><%= t("integrations.saas_common.title") %></h3>
+				</div>
+			</div>
+			<div class="list-page-body">
+				<table class="table">
+
+					<thead>
+						<tr role="row">
+							<th><%=t("ci_type_fields.default_aws_account")%></th>
+							<th colspan=2><%=t("integrations.saas_common.last_sync_time")%></th>
+						</tr>
+					</thead>
+
+					<tbody>
+					<%@cloud_service_accounts.each do |cloud_service_account| %>
+						<% edit_url = "/integrations/#{controller_name}/#{cloud_service_account.id}/edit" %>
+						<% delete_url = "/integrations/#{controller_name}/#{cloud_service_account.id}" %>
+
+						<tr class="saas-list">
+							<td class="account-name">
+								<%= link_to cloud_service_account.name, edit_url %>
+							</td>
+							<td class="last-sync-time">
+								<%=formated_date(cloud_service_account.last_audit_time,{:include_year => true})%>
+							</td>
+							<td class="text-right action-icons">
+
+								<% if cloud_service_account.status %>
+								<span class="status-icon">
+									<i class="ficon-<%= cloud_service_account.status == "failed" ? "alert" : "success" %> m6"></i>
+								</span>
+								<% end %>
+
+								<%=link_to "", edit_url, :class => 'tooltip icon-marketplace-settings edit-btn', :title => t('edit') %>
+								<i class = "icon-trash delete-btn tooltip" data-url = <%=delete_url%> title = <%= t('delete') %>></i>
+							</td>
+						</tr>
+					<%end%>
+					</tbody>
+
+				</table>
+			</div>			
+		</div>
+
+		<% else %>
+
+		<%-# access denied state -%>
+		<%= render :partial => "integrations/saas_discovery/access_denied"%>
+
+		<% end %>
+
+	</div>	
+</div>
+
+<%= javascript_tag do %>
+jQuery(document).ready(function(){
+
+	jQuery('.error-banner').each(function(e,t){
+		var elem = jQuery(t);
+
+		elem.fsBanner({ 
+			type: 'error', 
+			content: elem.data('content'), 
+			canClose: true,
+			multiple: true,
+			timeout: false
+		});
+	});
+	
+	<%# TODO [CLEANUP_CLASSIC_UI]: Remove width from the modal config below %>
+	jQuery('.saas-home-page').on('click', '.delete-btn', function() {
+		ItilUtil.createConfirmModal({
+			width: "450px",
+			classes: 'modal-small',
+			title: '<%= t("integrations.saas_common.delete_header") %>',
+			content: '<p>'+'<%= t("integrations.saas_common.delete_conf") %>'+'</p>',
+			submit_label: '<%= t("delete") %>',
+			confirmCallback: deleteAccount.bind(this)
+		});
+	});
+
+	function deleteAccount() {
+		let elem = jQuery(this);
+		let url = elem.data('url');
+		let parentRow = elem.parents('tr');
+		let actionIcons = parentRow.find('.tooltip');
+
+		actionIcons.addClass('disabled');
+
+        jQuery.ajax({
+            type: 'DELETE',
+            url: url,
+            success: function() {
+				if(jQuery('.list-page-body tbody tr:visible').length > 1) {
+					parentRow.remove();
+				} else {
+					window.location.href = "/integrations/<%=integration_name%>_accounts/new?first=true";
+				}
+				
+				toastr.success("<%= t('integrations.saas_common.delete.success') %>");
+			},
+            error: function(error) {
+				actionIcons.removeClass('disabled');
+				toastr.error("<%= t('integrations.saas_common.delete.failure') %>");
+            }
+        });
+	};
+});
+<% end %>

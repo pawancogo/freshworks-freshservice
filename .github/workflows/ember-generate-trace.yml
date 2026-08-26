@@ -1,0 +1,106 @@
+name: Ember Generate Trace Job
+
+on:
+  workflow_dispatch: # Run on demand
+
+jobs:
+  ember_generate_trace:
+    runs-on: [fs-frontend]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3.5.0
+        with:
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          ref: prestaging
+
+      - name: Set up SSH key and known_hosts
+        run: |
+          sudo mkdir -p /home/runner/.ssh
+          sudo ssh-keyscan github.com | sudo tee -a /home/runner/.ssh/known_hosts
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" | sudo tee /home/runner/.ssh/id_rsa > /dev/null
+          sudo chmod 600 /home/runner/.ssh/id_rsa
+          sudo chown -R runner: /home/runner/.ssh
+    
+      - name: Install AWS CLI v2
+        run: |
+          curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+          unzip -q /tmp/awscliv2.zip -d /tmp
+          rm /tmp/awscliv2.zip
+          sudo /tmp/aws/install --update
+          rm -rf /tmp/aws/
+
+      - name: Setup node
+        uses: actions/setup-node@v3
+        with:
+          node-version: '16.20.2'
+    
+      - name: install dependencies
+        run: |
+          # Fix the expired GPG key for GitHub CLI
+          sudo apt-key del 23F3D4EA75716059
+          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /usr/share/keyrings/githubcli-archive-keyring.gpg > /dev/null
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+          
+          # Fix the missing GPG key for Google Chrome
+          sudo rm /etc/apt/sources.list.d/google-chrome.list
+          wget -qO - https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --dearmor -o /usr/share/keyrings/google-chrome.gpg
+          echo "deb [signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list > /dev/null
+
+          # Update and install dependencies
+          sudo apt-get update
+          sudo apt install -y libgconf-2-4 libatk1.0-0 libatk-bridge2.0-0 libgdk-pixbuf2.0-0 libgtk-3-0 libgbm-dev libnss3-dev libxss-dev libasound2 xvfb
+          sudo apt install -y openssh-server dpkg gnupg gnupg2 libxi6 libgconf-2-4 curl dnsutils ca-certificates lsb-release libpq-dev libxml2-dev libxslt-dev libffi-dev cmake musl build-essential lsof
+          sudo apt install -y libcurl4-openssl-dev openssl zlib1g zlib1g-dev libssl-dev libyaml-dev libncurses5-dev libsqlite3-0 libnss3-tools
+          sudo apt install -y libsqlite3-dev sqlite3 autoconf libc6-dev libgdbm-dev ncurses-dev automake libtool bison libicu-dev libxtst-dev screen
+          sudo apt install -y default-jdk xsel ssh wget
+
+      - name: NPM install step
+        run: |
+          # Add the below packages to devDependencies & resolutions
+          package1_name="istanbul-lib-instrument"
+          package1_version="git@github.com:freshworks/istanbuljs.git#fs-istanbul-lib-instrument-5.2.0"
+          package2_name="istanbul-lib-coverage"
+          package2_version="git@github.com:freshworks/istanbuljs.git#fs-istanbul-lib-coverage-3.2.0"
+          package_json=$(jq \
+            --arg package1_name "$package1_name" --arg package1_version "$package1_version" \
+            --arg package2_name "$package2_name" --arg package2_version "$package2_version" \
+            '.overrides[$package1_name] = $package1_version | .overrides[$package2_name] = $package2_version' \
+            package.json
+          )
+          echo "$package_json" > package.json
+          
+          npm install > /dev/null 2>&1
+        working-directory: ./frontend
+        shell: bash
+
+      - name: Frontend-Tests and Run coverage
+        run: |
+          google-chrome --version
+          sudo -- sh -c "echo 127.0.0.1 localhost.freshservice-dev.com >> /etc/hosts"
+          sudo -- sh -c "echo tmpfs      /dev/shm      tmpfs   defaults,size=4g   0   0  >> /etc/fstab"
+          sudo mount -o remount /dev/shm
+          df -k | grep shm
+          FROALA_EDITOR_KEY=${{ secrets.FROALA_EDITOR_KEY }} GENERATE_TRACE=true npm run build-test
+          npm run set-msp-mode-for-tests
+          FROALA_EDITOR_KEY=${{ secrets.FROALA_EDITOR_KEY }} GENERATE_TRACE=true npm run coverage-test-env-msp
+          npm run reset-mode-for-tests
+          FROALA_EDITOR_KEY=${{ secrets.FROALA_EDITOR_KEY }} GENERATE_TRACE=true npm run coverage-test-env
+        continue-on-error: true
+        working-directory: ./frontend
+
+      - name: Upload traces to s3
+        run: |
+          npm run coverage-merge
+          rm -rf coverage_*
+          if [ -d "coverage" ]; then
+            mkdir ember_prestaging_tracer
+            cp -r coverage/* ember_prestaging_tracer/
+            zip -r ember_prestaging_tracer.zip ./ember_prestaging_tracer > /dev/null 2>&1
+            aws s3 cp ember_prestaging_tracer.zip s3://fservice-test/ember_prestaging_tracer.zip > /dev/null 2>&1
+          else
+            echo "The 'coverage' folder does not exist."
+            exit 1
+          fi
+        working-directory: ./frontend
+
+      # TODO - Step to send email

@@ -1,0 +1,62 @@
+<li><%= problem_form.error_messages %></li>
+<%= render partial: 'itil/shared/workspace_field', locals: { form: problem_form, field_cls: 'Itil::ProblemField', mod: :itil_problem } %>
+<% @item.workspace.problem_fields_from_cache.each do |field|
+    if is_edit   
+      if(Helpdesk::TicketField::ALL_NESTED_FIELDS.include?(field.field_type))
+        field_value = {}
+        field.nested_levels.each do |ff|
+          field_value[(ff[:level] == 2) ? :subcategory_val : :item_val] = @item.send(ff[:name])
+        end
+        field_value.merge!({:category_val => @item.send(field.field_name)})
+      else
+        field_value = @item.send(field.field_name)
+      end
+    elsif field.is_default_field?
+      field_value = field.field_type.eql?("default_due_by") ? 2.days.from_now : @item.send(field.field_name)
+    end
+    field_label = ( field.is_default_field? ) ? (field.field_type.eql?("default_department") ? msp_content_change("itil.problem.fields.#{(field.name)}").html_safe : I18n.t("itil.problem.fields.#{(field.name)}").html_safe) : (field.label).html_safe
+  %>
+  <%= construct_itil_field_element problem_form, :itil_problem, field, field_label, field.dom_type, field.required, field_value , "" , false , is_edit %>
+
+<% end %>
+
+<%if current_account.features_included?(:cmdb) && privilege?(:view_ci)%>
+  <li class="add_ci">
+    <% if ["new", "edit", "apply_workspace"].include?(params[:action]) && !association_page %>
+      <%= problem_form.fields_for :cmdb_requests_attributes do |problem_request|%>
+        <%= problem_request.hidden_field :item_ids%>
+      <%end%>
+      <%= render :partial => "itil/shared/list_cmdb_items"%>
+    <%elsif params[:action] == "new_problem" || ( params[:action].eql?('apply_workspace') && association_page )%>
+      <%= render :partial => "itil/shared/select_ci_items", :locals => {:f => problem_form}%>
+    <%end%>
+  </li>
+<%end%>
+  <%= render partial: 'itil/shared/apply_workspace', locals: { mod: :problem, name_space: :itil_problem } %>
+
+<%= javascript_tag do %> 
+jQuery(document).ready(function() {
+invokeRedactor('itil_problem_problem_body_attributes_description_html', 'ticket');
+jQuery('.new_itil_problem select').select2({
+        minimumResultsForSearch: 10
+  }); 
+  jQuery('#itil_problem_group_id').off("change.apply_ws").on("change.apply_ws", function(e){
+    load_agent_for_group("itil_problem", this);
+  });
+
+  //jQuery('#itil_problem_due_by_date').addClass('current_date');
+  var today = new Date();
+  jQuery(document).ready(function(){
+    if(jQuery('#itil_problem_planned_start_date_date').length && jQuery('#itil_problem_planned_end_date_date').length){
+      datetime_pair_automation('#itil_problem_planned_start_date_date','#itil_problem_planned_start_date_time','#itil_problem_planned_end_date_date','#itil_problem_planned_end_date_time');
+    }
+    setTimeout(function(){
+      jQuery("#itil_problem_due_by_date").datepicker("option", "minDate", today)
+      },50);
+  });
+});
+<% end %>
+
+<%= javascript_tag do %>
+  var itil_class_name = "<%= @item.class.name.split('::').join('_').downcase%>";
+<%end%>

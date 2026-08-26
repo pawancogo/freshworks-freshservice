@@ -1,0 +1,155 @@
+<% is_self_edit_page = defined?(self_edit_page) && self_edit_page %>
+<% v2_enabled = current_account.freshid_org_v2_enabled? %>
+<% v1_enabled = current_account.freshid_enabled? %>
+<% integration_enabled = current_account.freshid_integration_enabled? %>
+<% user_info_background_color = is_self_edit_page ? 'user-info-white-background' : 'user-info-grey-background' %>
+<div class="freshid-user-info <%= user_info_background_color %>">
+  <div class="profile-container">
+    <!-- Show profile upload if self edit page and not v2 account -->
+    <% if is_self_edit_page && !v2_enabled %>
+      <div class="profile-pic">
+        <%= user_avatar(user, :medium, 'avatar-wrap') %>
+        <%= fields_for "user[avatar_attributes]", user.avatar do |avatar_form| %>
+          <div class="info-data"><%= t('user.profile_img_info').html_safe %></div>
+          <%= avatar_form.file_field :content, :size => 10, :class => 'upload_size_validity validate_image', :accept => 'image/*' %>
+          <div class="upload-overlay">
+            <i class="ficon-upload"></i>
+          </div>
+        <% end %>
+        <input accept="image/*" class="upload_size_validity validate_image hide profile_image" id="user_avatar_attributes_content" onchange="update_image(this)" name="user[avatar_attributes][content]" type="file">
+      </div>
+    <% else %>
+      <%= user_avatar(user, :medium, "profile_pic") %>
+    <% end %>
+    <% if integration_enabled || !is_self_edit_page %>
+      <h1 align="center" class='lead break-word'><%= h(user.display_name_with_crown.html_safe) %> </h1>
+    <% end %>
+  </div >
+  <div class='freshid-field-info'>
+    <ul class="freshid-fields-info">
+      <% if v2_enabled && user.customer? && user.email %>
+        <li class="show-field">
+          <p class="field-label break-word"><%=t('user.email')%></p>
+          <p class="field-value break-word"><%=h(user.email)%></p>
+        </li>
+      <% end %>
+      <% if integration_enabled || !is_self_edit_page %>
+        <% list_view_freshid_fields.each do |field| %>
+          <%= render_as_list nil, field %>
+        <% end %>
+      <% end %>
+      <% if v1_enabled || (v2_enabled && session[:_fid_state].present?) %>
+        <% if is_self_edit_page %>
+          <li class="show-field">
+            <% freshid_profile_link = v2_enabled ? Freshid::V2::UrlGenerator.profile_url("") : Freshid::Config.profile_url(Freshid::Config.login_url(freshid_authorize_callback_url, freshid_logout_url)) %>
+            <a href="<%= freshid_profile_link %>" class="profile-edit-link" target="_blank"><%= I18n.t('user.update_pass_or_info') %>  <i class="ficon-new_window1 anchor-color"></i></a>
+            <p class="profile-edit-link-info"> <%= I18n.t('freshid.profile_link_info_agent')%>  </p>
+          </li>
+        <% elsif v2_enabled && current_user.organisation_admin? && user.freshid_authorization %>
+          <li class="show-field">
+            <a href="<%= User.generate_freshid_profile_url(current_account.organisation_domain, user.freshid_uuid) %>" class="profile-edit-link" target="_blank"><%= I18n.t('user.update_info') %>  <i class="ficon-new_window1 anchor-color"></i></a>
+            <p class="profile-edit-link-info"> <%= I18n.t('freshid.profile_link_info_requester')%>  </p>
+          </li>
+        <% end %>
+      <% end %>
+    </ul>
+  </div>
+  <% unless is_self_edit_page %>
+    <% fields = user.agent? ? custom_fields : view_contact_fields %>
+    <div class="non-freshid-fields-info">
+      <ul class='show-fields'>
+        <% if user.agent? %>
+          <!-- Agent department  -->
+          <% unless user.departments.blank? %>
+            <li class="show-field">
+              <p class="field-label break-word"><%= msp_content_change ('user.department')%></p>
+              <% user.departments.each do |department|%>
+                <p class="field-value break-word"><%=link_to CGI.unescapeHTML(department.name),itil_department_path(department.id), target: "_blank", rel: "noopener noreferrer" %></p>
+              <% end %>
+            </li>
+          <% end %>
+          <% unless user.department_head.blank? %>
+            <li class="show-field">
+              <p class="field-label break-word"><%= msp_content_change ('user.department_head')%></p>
+              <p class="field-value"><%=h(user.department_head ? I18n.t('plain_yes') : I18n.t('plain_no'))%></p>
+            </li>
+          <% end %>
+          <% unless user.reporting_manager.blank? %>
+            <li class="show-field">
+              <p class="field-label break-word"><%=t('user.reporting_manager')%></p>
+              <p class="field-value break-word"><%=h(user.reporting_manager.name)%></p>
+            </li>
+          <% end %>
+          <% unless user.address.blank? %>
+            <li class="show-field">
+              <p class="field-label break-word"><%=t('user.address')%></p>
+              <p class="field-value break-word"><%=h(user.address).gsub(/\n/, '<br />').html_safe%></p>
+            </li>
+          <% end %>
+          <% if !v2_enabled %>
+            <li class="show-field">
+              <p class="field-label break-word"><%=t('account.time_zone')%></p>	
+              <p class="field-value break-word"><%=h(user.time_zone)%></p>	
+            </li>
+          <% end %>
+          <% unless user.location_id.blank? %>
+            <li class="show-field">
+              <p class="field-label break-word"><%=t('user.location')%></p>
+              <p class="field-value break-word"><%=h(user.location.get_path)%></p>
+            </li>
+          <% end %>
+        <% end %>
+        <% fields.each do |field|%>
+          <%if field.field_type.eql?(:default_location_id)%>
+            <% if @user.location_id.present? %>
+              <li class="show-field">
+                <p class="field-label break-word"><%=field.label%></p>
+                <p class="field-value break-word"><%= @user.location.get_path%></p>
+              </li>
+            <%end%>
+          <%elsif field.field_type.eql?(:default_department) %>
+            <%if (user_departments = @user.departments.select(:id, :name)).present? %>
+              <li class="show-field">
+                <p class="field-label break-word"><%=field.label%></p>
+                <% if privilege?(:view_department) %>
+                  <% user_departments.each do |department|%>
+                    <p class="field-value break-word"><%=link_to CGI.unescapeHTML(department.name),itil_department_path(department.id), target: "_blank", rel: "noopener noreferrer" %></p>
+                  <% end %> 
+                <% else %>
+                  <p class="field-value break-word"><%= @user.department_names_csv%></p>
+                <% end %>
+              </li>
+            <%end%>
+          <%else%>
+              <%=  render_as_list nil, field %>
+          <%end%>
+        <%end%>
+        <% unless (g_names = group_names).blank? %>
+          <li class="show-field">
+            <p class="field-label break-word"><%=t('admin.groups')%></p>
+            <p class="field-value break-word"><%= CGI.unescapeHTML(g_names) %></p>
+          </li>
+        <% end %>
+      </ul>
+    </div>
+    <% if current_account.workload_management_enabled? && (@user.agent? || current_account.memoised_pm_requesters_ids.include?(@user.id.to_s)) %>
+      <div class="non-freshid-fields-info">
+        <ul class='show-fields'>
+          <li class="show-field">
+            <div class="ficon-calendar pull-right"></div>
+            <p class="field-label break-word"><%=t('account.work_schedule')%></p>
+            <p class="field-value break-word"><%= @user.work_schedule&.name %></p>
+          </li>
+          <li class="show-field">
+            <p class="field-label break-word"><%=t('business_hours.working_days')%></p>
+            <p class="field-value break-word">
+              <% @user && @user.work_schedule && @user.business_calendar.abbreviated_workdays.each do |day| %>
+                <span class="business-hour-days"><%= day %></span>
+              <% end %>
+            </p>
+          </li>
+        </ul>
+      </div>
+    <% end %>
+  <% end %>
+</div>

@@ -1,0 +1,232 @@
+<div id="similar_ticket_detail" class="similar-tickets-details standlone-article-details-pane">
+</div>
+<script type="text/javascript">
+
+	window.SimilarTickets = function(options) {
+		this.ticketArray = getSimilarTicketArray();
+		this.conversationLimit = 10;
+		this.similartktModalTemplate = HBSUtils.getTemplates('similar-tickets-modal');
+		this.ticketId = this.ticketArray[0];
+		this.conversationCount = 0;
+		this.prevIndex = 0;
+		this.nextIndex = 0;
+		this.selectedcontent = "";
+		this.range;
+	};
+	SimilarTickets.prototype = {
+		similarModalSimilarTicktesDetails: function(tktIndex) {
+			this.prevIndex = tktIndex - 1;
+			this.nextIndex = tktIndex + 1;
+			this.ticketId = this.ticketArray[tktIndex];
+			jQuery("#similar_tickets_modal #similar_ticket_detail").show().html('<div class=\"loading-box mt20 pt20\"> </div>');
+			privateApiAjax({
+				url: API_V2_PATH + '/tickets/'+this.ticketId+'/load_ticket?limit='+this.conversationLimit,
+				type: 'GET',
+				success: jQuery.proxy(function(response){
+					jQuery("#similar_ticket_detail")
+						.html(this.similartktModalTemplate.similar_tickets_detail_modal({
+							ticket: response.ticket,
+							API_V2_PATH: API_V2_PATH
+					}));
+					jQuery("#similar_tickets_modal .article-title").ellipsis({lines:2});
+					if (response.ticket.meta) {
+						jQuery("#similar_ticket_detail .ticket-conversations")
+							.html(this.similartktModalTemplate.conversation({
+								conversations: response.ticket.notes.reverse(),
+								can_reply: jQuery("#TicketPseudoReply [data-note-type='reply']").length>0
+						}));
+						this.conversationCount = response.ticket.meta.conversations_count;
+						this.updateLoadMore();
+					}
+					jQuery(".twipsy").remove();
+					jQuery("#similar_tickets_modal #next-items .prev_page").toggleClass('disabled',
+						this.prevIndex < 0);
+					jQuery("#similar_tickets_modal #next-items .next_page").toggleClass('disabled',
+						this.nextIndex >= this.ticketArray.length);
+				},this),
+				error: function() {
+					toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+				}
+			});
+		},
+		loadMoreConversation: function () {
+			var loaded_items = jQuery("#similar_ticket_detail .ticket-conversations .conv-body").length;
+			jQuery("#similar_ticket_detail .load-conversations").addClass("loading");
+			privateApiAjax({
+				url: API_V2_PATH + '/tickets/'+this.ticketId+'/fetch_conversations?include=user&per_page='
+										+this.conversationLimit+'&offset='+loaded_items,
+				type: 'GET',
+				success: jQuery.proxy(function(response){
+					jQuery("#similar_ticket_detail .load-conversations").removeClass("loading");
+					jQuery("#similar_ticket_detail .ticket-conversations")
+						.prepend(this.similartktModalTemplate.conversation({
+							conversations: response.conversations.reverse(),
+							can_reply: jQuery("#TicketPseudoReply [data-note-type='reply']").length>0
+					}));
+					this.updateLoadMore();
+				}, this),
+				error: function(){
+					toastr.error(I18n.t("js_translations.common.something_went_wrong"));
+				}
+			});
+		},
+		updateLoadMore: function () {
+			var loaded_items = jQuery("#similar_ticket_detail .ticket-conversations .conv-body").length;
+			if (loaded_items < this.conversationCount) {
+				jQuery("#similar_ticket_detail .load-count").text(this.conversationCount - loaded_items);
+				jQuery("#similar_ticket_detail .load-conversations").removeClass("hide");
+			} else {
+				jQuery("#similar_ticket_detail .load-conversations").addClass("hide");
+			}
+		},
+		insertConversationToEditor: function(event){
+			var target = jQuery(event.currentTarget);
+			var currentOpenEditor = openTktEditorIfNotOpened();
+			insertConversationAsReply(target, this.ticketId, currentOpenEditor.editorId)
+			setTimeout(function(){
+				similarTicketFeedback('similar_incident_insert_response', this.ticketId);
+			});
+			jQuery('#similar_tickets_details_modal').trigger('click');
+			return false;
+		},
+		insertSelectedContentToEditor: function(){
+			var currentOpenEditor = openTktEditorIfNotOpened();
+			insertSolutionContent(this.selectedcontent, currentOpenEditor.editorId)
+			setTimeout(function(){
+				similarTicketFeedback('similar_incident_insert_response', this.ticketId);
+			});
+			jQuery('#similar_tickets_details_modal').trigger('click');
+			return false;
+		},
+		updateSuggestionValues: function(){
+			var statusVal = jQuery("#similar_ticket_detail .tkt-status .result").text();
+			var agenetEle = jQuery("#similar_ticket_detail .tkt-agent .result");
+			var ticketSuggestion = jQuery('.freddy-ticket-page-suggestor [data-type="similarIncidents"] .article-list .article-list-card[data-display-id="'+this.ticketId+'"]');
+			if(ticketSuggestion.length){
+				ticketSuggestion.find('.ticket-status .suggestion-value').text(statusVal);
+				ticketSuggestion.find('.ticket-assignee .group-agent-parent').data('original-title', agenetEle.parent().data('original-title'));
+				ticketSuggestion.find('.ticket-assignee .suggestion-value').attr({
+					'data-group-id': jQuery(agenetEle).data('group-id'),
+					'data-group-name': jQuery(agenetEle).data('group-name'),
+					'data-agent-id': jQuery(agenetEle).data('agent-id'),
+					'data-agent-name': jQuery(agenetEle).data('agent-name'),
+				}).html(jQuery(agenetEle).html());
+			}
+		},
+		getParentForClass: function(el, cls) {
+	        while (!el.classList.contains(cls) && (el = el.parentElement));
+	        return el;
+    	},
+    	getSelectionVpLoc: function(containerEl) {
+            var range = window.getSelection().getRangeAt(0);
+            var rects=range.getClientRects();
+            var extremeBoundary = {left: Infinity, right:0};
+            for(var i=0;i<rects.length;i++) {
+                if(extremeBoundary.left > rects[i].left) {
+                    extremeBoundary.left = rects[i].left;  // minimum left
+                }
+                if(extremeBoundary.right < rects[i].right) {
+                    extremeBoundary.right = rects[i].right;  // maximum right
+                }
+            }
+            // First rect has top most range's numbers
+            extremeBoundary.top = rects[0].top;
+            extremeBoundary.center = (extremeBoundary.right - extremeBoundary.left)/2;
+            return extremeBoundary;
+        },
+        hideAnnotation: function(){
+        	jQuery("#similar_ticket_detail .insert-option-dd").css({
+                left: 0,
+                top: 0,
+                display: "none"
+	        });
+        },
+		showAnnotation: function(element){
+			var selection, noteElem, focusNodeElem, isValidSelection, selectionText, selectionRectsForVp, insertOptionsDD, leftcontentRects, range, selectionRange;
+			insertOptionsDD = jQuery("#similar_ticket_detail .insert-option-dd");
+			selection = window.getSelection();
+			noteElem = selection.anchorNode ? 
+					this.getParentForClass(selection.anchorNode.parentNode, "conv-content") : null;
+            focusNodeElem = selection.focusNode ? 
+            			this.getParentForClass(selection.focusNode.parentNode, "conv-content") : null;
+            isValidSelection = noteElem === focusNodeElem ? !!noteElem : false;
+            if (isValidSelection && !insertOptionsDD.is(':hidden') || selection.toString().length <= 0){
+            	this.hideAnnotation();
+            	selection.empty();
+				return false;
+            }
+            var container = element.find('.conv-description').get(0);
+            if (!isValidSelection){ // triple click event & valid text selection
+            	if (!!noteElem) {
+            		selectionRange = {
+            			end: selection.anchorNode,
+            			endOffset: selection.anchorOffset
+            		}
+            	} else{
+            		selectionRange = {
+            			end: selection.focusNode,
+            			endOffset: selection.focusOffset
+            		}	
+            	}
+            	selection.setBaseAndExtent(container, 0, selectionRange.end, selectionRange.endOffset)  	
+            }
+            if (selection.toString().length <= 0) selection.getRangeAt(0).setEnd(container, 2)
+            range = selection.getRangeAt(0);
+        	if(range.endContainer.parentElement.nodeName == "TD"){
+        		range.setStart(this.getParentForClass(
+        			range.startContainer.parentElement, 'conv-description'), 0);
+        	}
+            this.selectedcontent = jQuery('<div></div>').append
+            			(range.cloneContents()).html();
+            selectionRectsForVp = this.getSelectionVpLoc(element);
+            leftcontentRects = jQuery("#similar_ticket_detail #article-content")[0].getBoundingClientRect();
+            var dropDownPos = {
+                left: selectionRectsForVp.right - leftcontentRects.left - selectionRectsForVp.center - (insertOptionsDD.width()/2),
+                top: selectionRectsForVp.top - leftcontentRects.top - 31
+            };
+            insertOptionsDD.css({
+                left: dropDownPos.left,
+                top: dropDownPos.top,
+                display: 'block'
+            });
+		},
+		initEvents: function(){
+			jQuery("#similar_ticket_detail").on('click.similar_tickets_modal','.load-more-btn', jQuery.proxy(
+				this.loadMoreConversation, this));
+			jQuery("#similar_ticket_detail").on('click.similar_tickets_modal','.insert-reply', jQuery.proxy(
+				this.insertConversationToEditor, this));
+			jQuery("#similar_ticket_detail").on('click.similar_tickets_modal','#next-items .prev_page', jQuery.proxy(function() {
+				this.updateSuggestionValues();
+				if (this.prevIndex >= 0) {
+					this.similarModalSimilarTicktesDetails(this.prevIndex)
+				}
+			},this));
+			jQuery("#similar_ticket_detail").on('click.similar_tickets_modal', '#next-items .next_page', jQuery.proxy(function() {
+				this.updateSuggestionValues();
+				if (this.nextIndex < this.ticketArray.length) {
+					this.similarModalSimilarTicktesDetails(this.nextIndex)
+				}
+			},this));
+			jQuery('.ticket_details').on('hidden.bs.modal','#similar_tickets_modal', jQuery.proxy(this.updateSuggestionValues, this));
+			jQuery("#similar_ticket_detail").on('click.similar_ticket_detail', '.group-agent-parent', function(e){
+				e.stopPropagation();
+			});
+			jQuery("#similar_ticket_detail").on('click.similar_tickets_detail','.insert-option-dd', jQuery.proxy(this.insertSelectedContentToEditor, this));
+			jQuery("#similar_ticket_detail").on('click.similar_tickets_detail',jQuery.proxy(function(){
+				if (window.getSelection().toString().length <= 0){
+					this.hideAnnotation();
+				}
+			}, this));
+			jQuery("#similar_ticket_detail").on('mouseup.similar_ticket_detail', '.conv-body',jQuery.proxy(function(e){
+				if (jQuery("#TicketPseudoReply [data-note-type='reply']").length){
+					this.showAnnotation(jQuery(e.currentTarget));
+				}
+			},this));	
+		}
+	}
+	jQuery(document).ready(function() {
+		window.similar_incidents = new SimilarTickets();
+		similar_incidents.initEvents();
+		similar_incidents.similarModalSimilarTicktesDetails(<%= params[:similar_inc_index] %>);
+	});
+</script>	

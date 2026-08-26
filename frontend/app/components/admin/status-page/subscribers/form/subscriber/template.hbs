@@ -1,0 +1,158 @@
+{{page-title this.title}}
+<EmberWormhole @to="header-page-title-container">
+	<div class="ember-breadcrumbs" {{did-insert this.didInsert}}>
+		<UiComponents::LongBreadcrumbs
+			@breadcrumbs={{this.breadcrumbs}}
+			@showFirstBreadcrumb={{true}}
+			@breadcrumbClass="breadcrumb subscribers-list-breadcrumb"
+			@allPathsLoaded={{false}}
+			@isAdminPage={{true}}
+		/>
+	</div>
+</EmberWormhole>
+<AppLayout::PageWrapper @class="status-pg status-pg-subscribers-form" as |section|>
+	<section.content>
+		<div class="title-container with-border">
+			<div class="flex f-align-center {{if this.isNew 'pb12'}}">
+				<h2 class="title-normal bold mr8 ellipsis" data-test-id="status-new-title">
+					{{this.title}}
+				</h2>
+
+				{{#unless this.isNew}}
+					{{#if this.statusBadge}}
+						<div class="ember-badge {{this.statusBadge.className}}">
+							{{t this.statusBadge.label}}
+						</div>
+					{{/if}}
+				{{/unless}}
+			</div>
+
+			{{#unless this.isNew}}
+				<p class="type-of-subscriber">{{this.typeOfSubscriber}}</p>
+			{{/unless}}
+		</div>
+		<div class="form-container">
+			{{!-- template-lint-disable no-passed-in-event-handlers --}}
+			<FormFor
+				@class   = "ember-form"
+				@object  = {{this.model}}
+				@update  = {{this.onFormUpdate}}
+				@submit  = {{perform this.saveModel}} as |f|>
+				<div class="form-wrapper">
+					{{#if this.canShowAlertBanner}}
+						<UiComponents::Alerts @type="info" @iconClass="ember-svg" @icon="circle-info" @class="mb12">
+							{{t 'fs.status_page.subscribers.new.private_info_msg'}}
+						</UiComponents::Alerts>
+					{{/if}}
+
+					{{#if this.isStakeholderFromModel}}
+						<UiComponents::Alerts @type="info" @iconClass="ember-svg" @icon="circle-info" @class="mb12">
+							{{t "fs.status_page.subscribers.stakeholders.info_msg"}}
+						</UiComponents::Alerts>
+					{{/if}}
+					{{#if this.showVerificationRequiredAlert}}
+						<UiComponents::Alerts @type="info" @iconClass="ember-svg" @icon="circle-info" @class="group-alert {{if this.isStakeholderFromModel 'stacked'}}">
+							{{t "fs.status_page.subscribers.edit.verification_required_msg"}}
+						</UiComponents::Alerts>
+					{{/if}}
+
+					{{#if (and this.isNew this.newSubscriberFields.length)}}
+						{{#each this.newSubscriberFields as |field|}}
+							<Admin::StatusPage::Subscribers::Form::Subscriber::NewRecordField
+								@f={{f}}
+								@field={{field}}
+								@parent={{this}}
+							/>
+						{{/each}}
+					{{/if}}
+
+					{{#if this.showStakeholderToggle}}
+						<Admin::StatusPage::Subscribers::Form::ToggleStakeholder
+							@model={{@model}}
+							@dataTestId="toggle-stakeholder"
+							@isStakeholder={{this.isStakeholderFromModel}}
+							@fieldOptions={{hash onToggle=this.onStakeholderToggle}} />
+					{{/if}}
+
+					{{#if this.isNew}}
+						<Admin::StatusPage::Subscribers::Form::SendVerificationEmailToggle
+							@model={{this.model}}
+							@dataTestId="send-verification-email-toggle"
+							@schema={{this.sendVerificationEmailSchema}}
+							@isStakeholder={{this.isStakeholderRoute}}
+							@fieldOptions={{hash onToggle=this.onVerificationToggle}} />
+					{{/if}}
+
+					<div class="title-container">
+						<h3 class="sub-title">{{t "fs.modules.Services"}}</h3>
+						{{#if this.serviceComponents.length}}
+							<p class="helper-text">{{t "fs.status_page.subscribers.new.services_helper"}}</p>
+						{{/if}}
+					</div>
+					{{#if this.loadStatusPageComponents.isRunning}}
+						<UiComponents::Shimmer @type="split-card" @count={{4}} />
+					{{else if this.loadStatusPageComponents.lastPerformed.isFinished}}
+						<Admin::StatusPage::ServiceGroup::List
+							@serviceComponents = {{this.serviceComponents}}
+							@top               = {{this.stickyHeaderTop}}
+							@selectedServices  = {{this.model.subscribedServices}}
+							@onSelect          = {{this.onSelect}}
+							@isSelectable      = {{true}}
+							@serviceValidation = {{this.model.validations.attrs.subscribedServices}}
+							@showError         = {{this.showError}}
+							@loadServices      = {{true}} as |serviceGroupList|>
+							<serviceGroupList.emptyState>
+								<AppComponents::EmptyState
+									@imgUrl="/a/assets/images/module-status-page/empty-service-components.svg"
+									@emptyMessage={{t "fs.status_page.subscribers.new.empty_text1"}}
+									@hintText={{html-safe (t "fs.status_page.subscribers.new.empty_text2"
+										attrs=this.addServicesLink)}}
+									{{did-insert this.didInsertEmptyState}} />
+							</serviceGroupList.emptyState>
+						</Admin::StatusPage::ServiceGroup::List>
+					{{/if}}
+
+					<EmberWormhole @to="status-pg-new-subscriber-footer">
+						<button type="button" class="btn btn-secondary" {{on "click" this.handleCancel}}>
+							{{t "fs.form.button.cancel"}}
+						</button>
+						<f.submit class="btn btn-primary {{if this.isSubmitDisabled 'disabled'}}"
+							data-test-id="manage-subscribers-save-button"
+							disabled={{this.isSubmitDisabled}}>
+							{{t (if this.isNew this.addButtonKey "fs.common.save")}}
+						</f.submit>
+					</EmberWormhole>
+				</div>
+			</FormFor>
+		</div>
+		<div class="sticky-footer">
+			<div id="status-pg-new-subscriber-footer" class="action-container"></div>
+		</div>
+	</section.content>
+	<section.sidebar>
+		<AppComponents::SideBar @sidebar={{this.sidebar}} />
+	</section.sidebar>
+	{{#if this.isPageLoaded}}
+		<InteractivityBeacon />
+	{{/if}}
+</AppLayout::PageWrapper>
+{{#if this.showInternalUserConfirmDialog}}
+	<UiComponents::UiModal
+		@closeOnOutsideClick={{false}}
+		@closeOnEscape={{true}}
+		@toggleModal={{this.showInternalUserConfirmDialog}}
+		@modalClassBindings="cancel-confirmation-modal"
+		@modalTitle={{t "fs.status_page.subscribers.new.internal_only.confirm_title"}}
+		@cancelText={{t "fs.status_page.subscribers.new.internal_only.cancel"}}
+		@submitText={{t "fs.status_page.subscribers.new.internal_only.proceed"}}
+		@submitAction={{this.onConfirmSaveProceed}}
+		@closeAction={{this.onCancelSaveProceed}}
+		@confirmModal={{true}}
+		@defaultModal={{false}} as |modal|>
+		<modal.header />
+		<modal.body>
+			{{this.internalUserConfirmMessage}}
+		</modal.body>
+		<modal.footer />
+	</UiComponents::UiModal>
+{{/if}}

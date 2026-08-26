@@ -1,0 +1,140 @@
+<%= show_flash %>
+<% content_for :layoutType do -%>itil-schedules<%- end %>
+<% content_for :sidebar do -%>
+	<%= render :partial => "helpnote" %>
+<%- end %>
+<% content_for :header_title do %>
+	<%= generate_breadcrumbs(params, nil, :redirect_to_admin => true, :force_admin => true, :show_button => false, :page_title => t('itil.schedule.schedules'), :no_sticky_header => true, back_url: resource_locator('schedules', :index)) %>
+<% end %>
+<div class="list-page schedules_home">
+<%= generate_breadcrumbs(params, nil, :ignore_path => true, :redirect_to_admin => true, :force_admin => true, :show_button => true, new_url: resource_locator('schedule', :new), :page_title => t('itil.schedule.schedules')) %>
+        <%if @schedules.present?%>
+          <div class="sort-menu fsize-12 ml24">
+            <%= t("portal.sort_by") %>:
+            <button class="btn-link p0 fsize-12" type="button" data-toggle="dropdown">
+              <span id="sort-schedules-by" class="semi-bold"><%= t("portal.date_created") %></span>
+              <i class="ml8 ficon-arrow-down"></i>
+              <i class="ml8 ficon-arrow-up"></i>
+            </button>
+            <ul class="dropdown-menu" role="menu" aria-labelledby="sort-schedules" id="sort-schedules" data-property="created" data-order="asc">
+              <li class="property created mb4 active">
+                <a href="javascript:void(0)" data-type="property" data-value="created" class="fsize-12" type="button">
+                  <%= t("portal.date_created") %>
+                </a>
+              </li>
+              <li class="property name mb8">
+                <a href="javascript:void(0)" data-type="property" data-value="name" class="fsize-12" type="button">
+                  <%= t('itil.schedule.scheduler_name')%>
+                </a>
+              </li>
+              <li class="divider"></li>
+              <li class="order asc mb4 mt8 active">
+                <a href="javascript:void(0)" data-type="order" data-value="asc" class="fsize-12" type="button">
+                  <%= t("portal.ascending") %>
+                </a>
+              </li>
+              <li class="order desc">
+                <a href="javascript:void(0)" data-type="order" data-value="desc" class="fsize-12" type="button">
+                  <%= t("portal.descending") %>
+                </a>
+              </li>
+            </ul>
+          </div>
+          <div class="list-page-body"> 
+            <table class="table table-striped agent-list-page" id="scheduler-list">
+        		  <% @schedules.each do |schedule| %>
+        			<tr id="<%=dom_id schedule%>"  data-name="<%= h(schedule.name).html_safe %>" data-created="<%= schedule.created_at.to_i %>">
+        				<td id="status_on_off_hold">
+       						<%= content_tag(:span, "<input rel=\"toggle\" type=\"checkbox\" data-checked-label=\"ON\" data-unchecked-label=\"OFF\" #{"checked=\"checked\"" if (schedule.status != Itil::Schedule::STATUS_KEYS_BY_TOKEN[:on_hold])} data-url = #{resource_locator('schedule', :update_status, id: schedule.id)} />".html_safe, :class => "activities_toggle tooltip-bottom clearfix tooltip") %>        		  						
+        				</td>
+        				<td>
+        					<strong>
+                                <%=link_to h(schedule.name).html_safe, resource_locator('schedule', :edit, id: schedule), :class=>"breakall" %>
+                            </strong>
+        					<div class="muted"><%= t('itil.schedule.schedule_type')%> <%=(t(Itil::Schedule::SCHEDULE_TYPE_NAMES_BY_KEY[schedule.schedule_type]))%></div>
+        					<div class="muted"><%= t('itil.schedule.frequency_:')%> <%=(t(Itil::Schedule::FREQUENCY_NAMES_BY_KEY[schedule.frequency]))%></div>
+        					   <div class="muted"><%= t('itil.schedule.next_run_time')%>  <%=h(schedule.next_schedule_time ? formated_date(schedule.next_schedule_time, :include_year => true)  : t('itil.schedule.dash'))%></div>
+                </td>
+                <td>
+                  <div class="schedule-menu">
+                    <div class="btn-group">
+                      <button type="button" class="schedule-index-menu btn dropdown-toggle pull-right" data-toggle="dropdown">
+                        <i class="ficon-more"></i>
+                      </button>
+                      <ul class="dropdown-menu" id="schedule_options" role="menu">
+                        <li>
+                          <%= link_to(t('edit'), resource_locator('schedule', :edit, id: schedule)) %>
+                        </li>
+                        <li>
+                          <%= link_to(t('clone'), resource_locator('schedule', :clone_rule, id: schedule)) %>
+                        </li>
+                        <li>
+                          <%= link_to(t('delete'), resource_locator('schedule', :index, id: schedule), :method => :delete, data: { :confirm => t('itil.schedule.confirm_delete') }) %>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+              <% end %>
+        		</table>
+        	</div>
+        <%else%>
+        	<div class="big-info">
+					<div class="no-info-text">										
+						<%=t('itil.schedule.no_schedules') %><br>
+						<span class="small"><%= t('itil.schedule.create') %><a href= <%=resource_locator('schedule', :new)%>><%=t('itil.schedule.new') %></a></span>
+					</div>
+			</div>  		
+        <%end%>
+</div>
+<%= javascript_tag do %>
+	jQuery('body').on('change', '#status_on_off_hold .activities_toggle input[type=checkbox]', function(ev){
+		var _checkbox = jQuery(this);
+	  	jQuery.ajax({
+	  		type: 'post',
+	  		url: jQuery(this).data('url'),
+	  		data : {'value': _checkbox.next().hasClass('active')}
+	    });
+  	});
+    // sort list
+    jQuery(document).ready(function(){
+      var container = jQuery('#scheduler-list');
+      var sortSchedulesByText = jQuery('#sort-schedules-by');
+      var list = container.find('tr');
+      var sortContainer = jQuery('#sort-schedules');
+      var sortFuntionMap = {
+        asc: function(a, b) {
+          return (a < b) ? -1 : (a > b) ? 1 : 0;
+        },
+        desc: function(a, b) {
+          return (a < b) ? 1 : (a > b) ? -1 : 0;
+        }
+      };
+      var sortSchedulerList = function(property, order) {
+        list.sort(function(a, b) {
+          return sortFuntionMap[order](
+            a.getAttribute(property).toUpperCase(),
+            b.getAttribute(property).toUpperCase()
+          );
+        });
+        list.detach().appendTo(container);
+      }
+      sortContainer.on('click', 'li a', function(){
+        var type = this.dataset.type;
+        var value = this.dataset.value;
+        sortContainer.find('.' + type).removeClass('active');
+        sortContainer.find('.' + value).addClass('active');
+        sortContainer.attr('data-' + type, value);
+        sortSchedulerList('data-' + sortContainer.attr('data-property'), sortContainer.attr('data-order'));
+        if (type === 'property') {
+          sortSchedulesByText.text(this.text);
+        }
+      });
+      sortSchedulerList('data-created', 'asc');
+    });
+<%- end %>
+
+
+
+

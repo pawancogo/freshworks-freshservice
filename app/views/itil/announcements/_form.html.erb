@@ -1,0 +1,297 @@
+<ul class="ui-form announcement_form">
+	<li class="field">
+		<h3 class="admin-title"><%= t("announcement.#{params[:action]}") %></h3>
+	</li>
+	<li class="text default_subject field">
+		<%= f.label :title, required_star(t('title')) %>
+		<%= f.text_field :title, :class => "required" %>
+	</li>
+	<%= f.fields_for @post do |post|%>
+		<li class="html_paragraph default_description field">
+			<%= post.label :body, required_star(t('announcement.body')) %>
+			<%= post.text_area :body_html, :id => "add_announcement_text", :class => "required_redactor" %>
+		</li>
+	<% end %>
+	<li class="field">
+		<h4 class="mt15"> <%= t('announcement.schedule.label') %></h4>
+		<p class="sub_text"><%= t('announcement.schedule.desc') %></p>
+		<div class="row-fluid">
+			<div class="span3">
+				<%= f.label :planned_start_date, required_star(t('cmdb.contract.start_date')) %>
+				<div class="date_time_box">
+					<%= f.text_field :planned_start_date_date, :class => "datepair date required", :placeholder => placeholder_format, :value => account_date_format(@announcement.planned_start_date, "date") %>
+					<%= f.text_field :planned_start_date_time, :class => "datepair time required", :placeholder => "HH:MM", :value => account_date_format(@announcement.planned_start_date, "time") %>
+				</div>
+			</div>
+			<div class="span4">
+				<%= f.label :planned_end_date, t('cmdb.contract.end_date') %> <i class="icon-info ml5 custom-tip-top" title="<%= t('announcement.schedule.end_desc') %>"></i>
+				<div class="date_time_box">
+					<%= f.text_field :planned_end_date_date, :class => "datepair date", :placeholder => placeholder_format, :value => account_date_format(@announcement.planned_end_date, "date") %>
+					<%= f.text_field :planned_end_date_time, :class => "datepair time", :placeholder => "HH:MM", :value => account_date_format(@announcement.planned_end_date, "time") %>
+				</div>
+			</div>
+			<div class="span1">
+				<a href="#" class="hide" id="clear_end_date"><i class="ficon-reject"></i></a>
+			</div>
+		</div>
+	</li>
+	<li class="field visibility">
+		<h4> <%= t('announcement.visibility.label') %><sup class="required_star">*</sup></h4>
+		<p class="sub_text"><%= t('announcement.visibility.label_desc') %></p>
+
+		<div id="visibility_holder" class="">
+
+			<%# select2 container %>
+			<input type='text' id='visibilityStates' class='required'></input> 
+
+			<input type='hidden' id='ann_visibility' name='itil_announcement[visibility]' value='<%= @announcement.visibility %>'/>
+		</div>
+		<div class="send_email mt10">
+			<div class='send-email-also'>
+				<%= f.check_box :send_email, :checked => @announcement.send_email %> 
+				<%= f.label :send_email, t('announcement.send_email') %>
+			</div>
+			<div class="cc_holder">
+				<%= f.label :cc_list, t('announcement.cc.announcement_label') %> 
+				<%= f.text_field :cc_list, :class => "select2 multiemail_showinvalids", :id => "cc_list", :placeholder => t('announcement.cc.field') %>
+			</div>
+		</div>
+	</li>
+</ul>
+
+<script type="application/javascript">
+jQuery(document).ready(function(ev) {
+	invokeRedactor("add_announcement_text", 'announcement');
+
+	// Dropdown related code starts here
+
+	function initSelectBox() { 
+
+		function addIcon(state) {
+			if(!state.id) { return state.text; }
+			if(state.id.indexOf("rg") != -1) { return "<i class='mr5 ficon-group'></i>" + state.text; }
+			else if(state.id.indexOf("d") != -1) { return "<i class='mr5 ficon-departments'></i>" + state.text; }
+		}
+
+		if(<%= department_search_enabled? %> != true){
+		    jQuery.ajax({
+		      url: "<%= fetch_groups_and_depts_itil_announcements_path %>",
+		      type: "GET",
+		      success: function(data) {
+				c_dom = FactoryUI.optgroup(data, 'item_accessibles[]', 'hide');
+				jQuery(c_dom)
+					.attr('placeholder',"<%= msp_content_change('announcement.visibility.grouped_visibility_placeholder')%>")
+					.attr('id','add_groups');
+
+				// assign empty string by default. if val is present, assign it as array - only way to handle both cases.
+				jQuery(c_dom).prop({'multiple':'multiple'}).val("");
+				<% if @accessible_values.present? %>
+					jQuery(c_dom).val(<%=@accessible_values.to_json.html_safe%>)
+				<% end %>
+				jQuery(c_dom).appendTo("li.field.visibility #visibility_holder");
+
+				//edit case. initialize init values with select box values if init values exists.
+				if(typeof(init_values) != 'undefined' && init_values != null) init_values_on_load();
+				jQuery('#add_groups').select2({
+					placeholder: "<%= msp_content_change('announcement.visibility.grouped_visibility_placeholder')%>",
+			    	formatResult: addIcon,
+			      	formatSelection: addIcon,
+			      	specialFormatting: true,
+			      	escapeMarkup: function(m) { return m; }
+				});
+
+				jQuery("li.visibility.field #add_groups").removeClass("hide");
+				jQuery("#add_groups").attr("required", true);
+				jQuery("li.visibility.field .loading-box").remove();
+		      }
+		    });
+		}
+		else{
+				c_dom = FactoryUI.text("",'item_accessibles[]', '', 'hide');
+				jQuery(c_dom).attr('id','add_groups');
+				jQuery(c_dom).appendTo("li.field.visibility #visibility_holder");
+				
+				jQuery('#add_groups').select2({
+					placeholder: "<%= msp_content_change('announcement.visibility.grouped_visibility_placeholder')%>",
+			    	minimumInputLength: 2,
+				    multiple: true,
+				    allowClear: true,
+				    data: [],
+				    ajax: {
+				        url: "<%= fetch_groups_and_depts_autocomplete_itil_announcements_path %>",
+				        dataType: 'json',
+				        data: function (term) { return { v: term }; },
+				        results: function (data) { return { results: data.results }; }
+				    },
+				    initSelection : function (element, callback) {
+				   		data = <%=raw @accessible_values.to_json%>;
+					    data && callback(data);
+					},
+					formatResult: addIcon,
+			      	formatSelection: addIcon,
+			      	specialFormatting: true,
+			      	escapeMarkup: function(m) { return m; }
+				});
+
+				jQuery('#add_groups').select2('val',[]);
+				jQuery("li.visibility.field #add_groups").removeClass("hide");
+				jQuery("#add_groups").attr("required", true);
+		      }
+		}
+	
+	// Dropdown related code ends here
+
+	jQuery(".new_itil_announcement, .edit_itil_announcement").submit(function(){
+		if(!jQuery(this).valid()) return false;
+		jQuery(this).find(".buttons_container .btn").attr("disabled", true);
+	});
+
+	jQuery("#clear_end_date").click(function(event){
+		event.preventDefault();
+		jQuery("#itil_announcement_planned_end_date_date, #itil_announcement_planned_end_date_time").val("");
+		jQuery("#clear_end_date").addClass("hide");
+	});
+
+	jQuery("#itil_announcement_planned_end_date_date, #itil_announcement_planned_end_date_time").change(function(){
+		if(jQuery(this).val()) 
+			jQuery("#clear_end_date").removeClass("hide");
+	});
+
+	jQuery(document).ready(function($){
+
+		datetime_pair_automation("#itil_announcement_planned_start_date_date", "#itil_announcement_planned_start_date_time", "#itil_announcement_planned_end_date_date", "#itil_announcement_planned_end_date_time", {"minStart": true});
+
+		<% if @accessible_values.present? %>
+			initSelectBox();
+			if(<%= department_search_enabled? %> != true){
+				var container = jQuery("<div>").addClass("loading-box");
+				jQuery("li.visibility.field #visibility_holder").append(container);
+			}
+		<% end %>
+
+		jQuery("#itil_announcement_planned_end_date_time").trigger("change");
+
+
+		/**
+		 * Visibility state change handling
+		 */
+		
+		<% visibility_options = construct_visibility_options(Itil::Announcement::VISIBILITY_BY_SYMBOL, @announcement.visibility) %>
+		
+		var visibilityStates = JSON.parse('<%= escape_javascript(visibility_options.to_json.html_safe) %>');
+
+		var announcementVisibility = '<%= (@mode == "new") ? 0 : @announcement.visibility %>' || 0;
+
+		// Enable 'send by email' checkbox only on valid visibility values
+		function updateSendByEmailCheckBox() {
+			var $sendEmailRow = $('.send-email-also');
+			var $sendEmailChkBox = $sendEmailRow.find('input[type=checkbox]');
+			var selectedVisibility = $('#visibilityStates').val();
+			if(+selectedVisibility) {
+				$sendEmailRow.removeClass('disabled');
+				$sendEmailChkBox[0].disabled = false;
+			}else { 
+				$sendEmailRow.addClass('disabled'); 
+				$sendEmailChkBox[0].disabled = true;
+			}
+		}
+
+		// Init announcement visibility options
+		$("#visibilityStates")
+			.select2({
+				placeholder: '- ' + '<%= I18n.t("announcement.select") %>' + ' -',
+			  	data: visibilityStates,
+			  	minimumResultsForSearch: -1, // disable search
+			  	escapeMarkup: function(markup) { return markup; }
+			})
+			.select2('val', announcementVisibility);
+
+		// Remove subtext onload
+		$('#visibilityStates').prev('.select2-container').find('.select2-chosen .subtext').remove();
+
+		updateSendByEmailCheckBox();
+
+		// Visibility state change handler
+		$('#visibilityStates').on('change', function(){
+			var $this = $(this);
+			var selectedVisibility = $this.val();
+
+			// Remove subtext on selection
+			jQuery(this).prev('.select2-container').find('.select2-chosen .subtext').remove();
+
+			// update the hidden field
+			$('#ann_visibility').val(selectedVisibility); 
+
+			$this.valid(); 
+			updateSendByEmailCheckBox();
+
+	  		// can show departments selection dropdown ?
+			if(jQuery(this).val() == "<%= Itil::Announcement::VISIBILITY_BY_SYMBOL[:grouped_visibility]%>") {
+				if(jQuery("li.visibility.field #add_groups").length < 1) {
+					initSelectBox();
+					if(<%= department_search_enabled? %> != true){				
+						var container = jQuery("<div>").addClass("loading-box");
+						jQuery("li.visibility.field #visibility_holder").append(container);
+					}
+				}
+				else {
+					jQuery("li.visibility.field #add_groups").removeClass("hide");
+					jQuery("#add_groups").attr("required", true);
+				}
+			}
+			else {
+				jQuery("li.visibility.field #add_groups").addClass("hide");
+				jQuery("#add_groups").removeAttr("required");
+				jQuery("#add_groups ~ label.error").remove();
+			}
+		});
+
+		// List to be checked before allowing form submit
+		var invalidCCEmails = [];
+
+		// CC list - Multiemail validator which highlights invalid emails in red
+		$.validator.addMethod("multiemail_showinvalids", function(value, element) {
+		     if (this.optional(element)) // return true on optional element
+		       return true;
+		     var emails = value.split( new RegExp( "\\s*,\\s*", "gi" ) );
+		     valid = true;
+
+		     $.each(emails, function(i, email){            
+		        valid = ItilUtil.REGEX_EMAIL.test(email);                     
+		        if(!valid) { // highlight invalid emails
+					jQuery(element).prev('.select2-container')
+						.find('ul.select2-choices > li:nth-child(' + (i+1) + ')')
+						.addClass('invalid');
+		        	invalidCCEmails.indexOf(email) === -1 && invalidCCEmails.push(email);
+		        } 
+		        else {
+		        	var index = invalidCCEmails.indexOf(email);
+		        	index > -1 && invalidCCEmails.splice(index, 1);
+		        }
+		     });
+
+		     return invalidCCEmails.length === 0;
+	  	}, '<%= I18n.t("js_translations.validation_messages.invalid_emails_highlighted") %>');
+	  	$.validator.addClassRules("multiemail_showinvalids", { multiemail_showinvalids: true });
+
+		// Email CC list change handler
+		$('#cc_list').on('change.select2', function(e) {
+			$(this).valid();
+			var $this = jQuery(e.currentTarget);
+			var val = $this.val();
+			var splitValues = val.trim().split(',');
+			invalidCCEmails = _.filter(invalidCCEmails, function(item){ return splitValues.indexOf(item) > -1; }); // filter out non existing entries
+		});
+
+		// Validate CC field on blur
+		$('#cc_list').on('select2-blur', function(e) { 
+			$(this).valid();
+		});	
+
+		// Block form submit when invalid CC emails are found
+		$('body.announcements_list').on('submit', 'form.new_itil_announcement, form.edit_itil_announcement', function(e){
+			return (invalidCCEmails.length === 0);
+		});
+	});
+})
+</script>

@@ -1,0 +1,161 @@
+<% content_for :layoutType do %>workflow-page workflow-enhanced workflows-paginated<% end %>
+<%= stylesheet_link_tag_with_rtl :'cdn/itil_workflow' %>
+<%= javascript_include_tag :"cdn/workflow_modal_service.js#{script_params}", script_attrs %>
+<%= javascript_include_tag :'cdn/esm-utils' %>
+<%= stylesheet_link_tag_with_rtl :'cdn/paginator' %>
+<%= javascript_include_tag :'cdn/paginator' %>
+<%= render partial: "translations" %>
+
+<%
+  modules = []
+  alert_user_access = User.current.privilege?(:manage_alert_workflows)
+  modules.push('ticket') if User.current.privilege?(:manage_dispatch_rules)
+  unless User.current.business_agent?
+    modules.push('problem', 'change', 'release') if Workspace.current.itil_enabled? && User.current.privilege?(:manage_dispatch_rules)
+    modules.push('alert') if Account.current.alert_automator? && !Workspace.current.try(:global_workspace?) && alert_user_access && Account.current.alert_management_enabled? && Workspace.current.features_included?(:alert_management)
+	modules.push('task') if User.current.privilege?(:manage_dispatch_rules)
+    if Account.current.itam_enabled? && User.current.privilege?(:manage_dispatch_rules)
+      modules.push('asset') unless Account.current.itam_powered_from_device42? && Workspace.current.try(:global_workspace?)
+    end
+    if User.current.privilege?(:manage_dispatch_rules) && !Account.current.itam_powered_from_device42?
+      modules.concat("WorkspaceStrategies::Helpers::Workflow::#{Account.current.mode.to_s.camelize}::BaseConfiguration".constantize.fetch('application_user'))
+    end
+  else
+    modules.push('task') if User.current.privilege?(:manage_dispatch_rules)
+  end
+
+  module_icon_map = {
+    ticket: 'ficon-tickets',
+    problem: 'ficon-problems',
+    change: 'ficon-changes',
+    release: 'ficon-release',
+    task: 'ficon-task_dashboard_new',
+    asset: 'ficon-assets',
+    alert: 'ficon-alert',
+    application_user: 'ficon-software'
+  }
+
+  is_subflow_list_enabled = Account.current.er_subflow_list? && Account.current.er_subflows?
+
+  workflow_types = ['event']
+  workflow_types << 'schedule' if User.current.privilege?(:manage_dispatch_rules)
+  workflow_types << 'subflow' if is_subflow_list_enabled && Account.current.subflows_enabled?
+  show_ws_tab = Workspace.multi_workspace_mode? && User.current.privilege?(:manage_dispatch_rules) && !Workspace.current.global_workspace?
+%>
+
+<script type="text/javascript">
+	var moduleIdMap = <%= Workflow::WF_MODULES_LIST.to_json.html_safe %>;
+	moduleIdMap['asset'] = moduleIdMap.configitem;
+	moduleIdMap['task'] = moduleIdMap.ittask;
+	moduleIdMap['alert'] = 7;
+	moduleIdMap['application_user'] = moduleIdMap.applicationuser;
+	var statusIdMap = <%= Workflow::STATES.to_json.html_safe %>;
+	var usersMap = null;
+	var perPage = +localStorage.getItem("workflowPerPage") || <%= ApiConstants::DEFAULT_PAGINATE_OPTIONS[:per_page] %>;
+	var page = <%= ApiConstants::DEFAULT_PAGINATE_OPTIONS[:page] %>;
+	var currentWsId = <%= Workspace.current.display_id %>;
+	var CURRENT_WS_ID = currentWsId; // to support existing alert CRUD code
+	var moduleType = "<%= modules.first %>";
+	var moduleId = moduleIdMap[moduleType];
+	var workflowType = "<%= workflow_types.first %>";
+	var activeWsId = currentWsId;
+	var renderWorkflows, handleTabChange;
+	var filterData = {};
+	var draftData = {};
+	var isTrashView = false;
+	var isAlertModule = false;
+	var isSubflowEnabled = <%= is_subflow_list_enabled %>;
+	var subflowsInGracePeriod = <%= Account.current.subflows_in_grace_period? %>;
+	var subflowsFeatureEnabled = <%= Account.current.subflows_enabled? %>;
+	window.isWaasAssetWorkflowEnabled = <%= (Account.current.features_included?(:hardware_asset_management) && Account.current.itam_powered_from_device42?) || false %>;
+	window.isWaasBasedAssetWorkflow = window.isWaasAssetWorkflowEnabled && workflowType === 'asset';
+	window.ci_types = <%= Itam::Constants::WAAS_ENTITIES.to_json.html_safe %>;
+</script>
+
+<!-- header -->
+<%= render partial: "admin/workflows/paginated/header" %>
+
+<div class="workflow-list-wrapper" data-list-for="event">
+
+	<!-- aside (modules menu) -->
+	<%= 
+		render partial: "admin/workflows/paginated/aside#{ is_subflow_list_enabled ? '_enhanced' : ''}",
+		locals: {
+			workflow_types: workflow_types,
+			modules: modules,
+			module_icon_map: module_icon_map
+		}
+	%>
+	<!-- main (list) -->
+	<%= render partial: "admin/workflows/paginated/main",
+		locals: {
+			show_ws_tab: show_ws_tab,
+			is_subflow_list_enabled: is_subflow_list_enabled
+		}
+	%>
+
+	<div id="new_workflow_sidemodal" class="hide"></div>
+
+	<%=
+	  render partial: "workflow_common_form",
+	  locals: {
+	    id: "clone_workflow_indexpage_modal",
+	    data_type: "clone",
+	    data_url: "",
+	    name: "",
+	    description: ""
+	  }
+	%>
+
+	<%=
+    	render partial: "workflow_settings_form",
+    	locals: {
+			isDisabled: show_ws_tab
+    	}
+  %>
+
+	<div id="empty-trash-modal" class="hide">
+		<div class="fs-banner error mt0">
+			<div class="banner-content">
+				<%= t("delete_confirm.hard_delete") %>
+			</div>
+		</div>
+		<p><%= t("admin.workflow.empty_trash_confirmation") %></p>
+	</div>
+	<button
+		id="bulk-delete-forever-modal-trigger"
+		class="hide"
+		title="<%= t("admin.workflow.delete_forever") %>"
+		data-backdrop="static"
+		data-target="#bulk-delete-forever-modal"
+		data-reset-on-close="false"
+		data-submit-label="<%= t("delete") %>"
+		data-submit-class="btn btn-danger"
+		data-close-label="<%= t('cancel') %>"
+		data-classes="itil_new_dialog custom_modal"
+		rel="freshdialog">
+		<%= t("admin.workflow.delete_forever") %>
+	</button>
+	<div id="bulk-delete-forever-modal" class="hide">
+		<div class="fs-banner error mt0">
+			<div class="banner-content">
+				<%= t("delete_confirm.hard_delete") %>
+			</div>
+		</div>
+		<p class="confirmation-msg">
+			<span class="single"><%= t("admin.workflow.delete_forever_confirmation") %></span>
+			<span class="bulk"><%= t("admin.workflow.bulk_delete_forever_confirmation") %></span>
+		</p>
+	</div>
+
+</div>
+
+<!-- scripts -->
+<%= render partial: "admin/workflows/paginated/script",
+	locals: {
+		workflow_types: workflow_types,
+		modules: modules,
+		module_icon_map: module_icon_map,
+		show_ws_tab: show_ws_tab
+	}
+%>

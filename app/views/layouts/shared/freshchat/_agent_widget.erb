@@ -1,0 +1,158 @@
+<%# Freshcaller open/close + iframe sizing is handled by vendor `fc_widget.js` (loaded with Freshcaller). It binds %>
+<%# toggle behavior to the legacy trigger (`#fcall-widget-button` / `.fcall-widget-button`) and expects those hooks %>
+<%# to exist. When React FreshLNB owns the footer UI, render a hidden anchor so vendor binding remains intact. %>
+<% if current_account&.freshcaller_agent_enabled? && current_account&.emb_lnb_customisation? %>
+  <a
+    id="fcall-widget-button"
+    class="fcall-widget-button menu-tab fresh-caller"
+    href="javascript:void(0)"
+    role="menuitem"
+    tabindex="-1"
+    aria-hidden="true"
+    style="position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;"
+  ></a>
+<% end %>
+
+<%= javascript_tag do %>
+    var freshLnbEnabled = <%= current_account&.emb_lnb_customisation?.to_json %>;
+    // Classic UI: toggle .active on footer anchors. Fresh LNB: React owns icons — dispatch once to re-sync active state.
+    function setFooterWidgetActiveState(widget, action) {
+      if (freshLnbEnabled) {
+        // Defer briefly so the Freshcaller/Freshchat widget iframe can finish opening/closing (layout + CSS classes)
+        // before FreshLNB recomputes active/highlight state.
+        window.setTimeout(function() {
+          window.dispatchEvent(new CustomEvent('FRSHLNB:REFRESHACTIVESTATE', { bubbles: true }));
+        }, 50);
+        return;
+      }
+      var $el = widget === 'freshcaller'
+        ? jQuery('#fcall-widget-button')
+        : jQuery('#freshchat-icon-widget').find('a');
+      if (action === 'add') { $el.addClass('active'); }
+      else if (action === 'remove') { $el.removeClass('active'); }
+      else if (action === 'toggle') { $el.toggleClass('active'); }
+    }
+    jQuery('#fcall-widget-button').ready(function() {
+     <% if current_account.present? && current_account.freshcaller_agent_enabled? %> 
+    jQuery.when(
+        jQuery.getScript("<%= FreshcallerConfig['asset_url'] %>")
+    ).done(function () { 
+      // This check is to wait untill DOM elements loaded. Then FreshcallerWidget can bind the click to `fcall-widget-button`
+      if (document.readyState === 'complete') {
+        initFreshcallerWidget();
+      } else {
+        window.addEventListener("load", initFreshcallerWidget);
+      }
+      function initFreshcallerWidget() {
+          window.freshcallerWidget = new window.FreshcallerWidget({
+              widgetUrl: "https://<%=current_account.freshcaller_config[:domain_name]%>/widget/", 
+              productName: 'freshservice', 
+              freshidEnabled:false, 
+              token: "<%= Freshcaller::Api.sign_payload({:email => current_user.email},FreshcallerConfig['jwt_default_expiry']) %>", 
+              styleOptions: { left: ' left: 50px;', zindex: ' z-index: 9;' }
+          });
+          function handleFreshcallerClick() {
+            if (freshLnbEnabled) {
+              var btn = document.getElementById('fcall-widget-button');
+              if (btn && typeof btn.click === 'function') {
+                btn.click();
+              }
+              setFooterWidgetActiveState('freshcaller', 'add');
+              return;
+            }
+            jQuery("iframe#fc-widget").css("height","420px");
+            jQuery("iframe#fc-widget").addClass("nav-normal");
+            setFooterWidgetActiveState('freshcaller', 'add');
+          }
+          if (freshLnbEnabled) {
+            window.addEventListener('LNB:FreshcallerClick', handleFreshcallerClick);
+          } else {
+            jQuery("#bottom-icons-wrapper #fcall-widget-button").on("click", handleFreshcallerClick);
+          }
+        }
+    })
+    <%end%>
+    <%if current_account.present? && current_account.freshchat_linked?%>
+    jQuery.when(
+        jQuery.getScript("https://"+ "<%= current_account.freshchat_configs[:domain] || FreshchatConfig['agentWidgetHostUrl']%>"+ "/js/agent-widget.js")
+        ).done(function () { 
+        var widgetOpen = localStorage.getItem("widgetopen")
+        window.fcAgentWidget.init({
+        host: "<%= "https://"+current_account.freshchat_configs[:domain] || FreshchatConfig['agentWidgetHostUrl']%>",
+        token: "<%=current_account.freshchat_configs[:app_id]%>",
+        locale: "<%=current_portal.language%>",
+        blockAutoLoad: true,
+        config:{
+                colorCustomization:{
+                    widgetHeaderColor: "<%=current_account.main_portal.preferences[:tab_color]%>",
+                    },
+                    position:{
+                                leftOffset: "70",
+                                zIndex: "9",
+                            }
+                }
+        });
+        openfcwidget = function(){ 
+            fcAgentWidget.open();
+            jQuery("iframe#fc-widget").css("height","0px");
+            jQuery("#unity_agent_div").css("z-index","9");
+            // need to add nav-normal or nav-expanded based on rails nav state
+            jQuery("#unity_agent_div").addClass('nav-normal');
+            jQuery("iframe#fc-widget").removeClass('nav-normal nav-expanded');
+            setFooterWidgetActiveState('freshchat', 'add');
+        }
+        leavePage = function(){  
+            if(jQuery("#unity_agent_div").hasClass("unity_widget_maximized") && !jQuery("#unity_agent_div").hasClass("fc-hide")){
+                localStorage.setItem("widgetopen","true");
+            }
+            else if(jQuery("#unity_agent_div").hasClass("fc-hide") || jQuery("#unity_agent_div").hasClass("msg-notification"))
+            {
+                localStorage.setItem("widgetopen","false");
+            }
+            else{
+                localStorage.setItem("widgetopen","false");
+            }
+        }
+        window.addEventListener('beforeunload', leavePage)
+        if(widgetOpen === "true") {  
+            setFooterWidgetActiveState('freshchat', 'add');
+            openfcwidget();
+        }
+        else
+        {
+            fcAgentWidget.close();
+        }
+        function handleFreshchatClick() {
+          if (widgetOpen === "true" && !jQuery("#unity_agent_div").hasClass("fc-hide")) {
+            fcAgentWidget.close();
+            localStorage.setItem("widgetopen","false");
+            widgetOpen = "false";
+          } else if (widgetOpen === "false" || jQuery("#unity_agent_div").hasClass("fc-hide")) {
+            openfcwidget();
+            widgetOpen = "true";
+            setFooterWidgetActiveState('freshcaller', 'remove');
+          }
+        }
+        if (freshLnbEnabled) {
+          window.addEventListener('LNB:FreshchatClick', handleFreshchatClick);
+        } else {
+          jQuery("#bottom-icons-wrapper").on('click', '#freshchat-icon-widget', handleFreshchatClick);
+        }
+        fcAgentWidget.on("widget:closed", function(){
+            setFooterWidgetActiveState('freshchat', 'toggle');
+        });
+        function closeFreshchatWhenCallTriggered() {
+          setFooterWidgetActiveState('freshchat', 'remove');
+          fcAgentWidget.close();
+          jQuery("#unity_agent_div").removeClass('nav-normal nav-expanded');
+          widgetOpen = "false";
+        }
+        if (freshLnbEnabled) {
+          window.addEventListener('LNB:FreshcallerClick', closeFreshchatWhenCallTriggered);
+        } else {
+          jQuery("#bottom-icons-wrapper").on('click', '#fcall-widget-button', closeFreshchatWhenCallTriggered);
+        }
+        })
+    <%end%>
+    });  
+ <%end%>

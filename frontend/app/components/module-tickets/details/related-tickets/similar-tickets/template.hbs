@@ -1,0 +1,189 @@
+{{#if (or this.fetchSimilarTickets.isRunning this.fetchUpdatedSimilarTickets.isRunning)}}
+	<UiComponents::Shimmer @type="split-card" />
+{{else}}
+	<div class="related-tickets similar-tickets">
+		<p>
+			{{#if (dew-freddy-icon-enabled)}}
+				{{svg-jar "freddy-dew" class="ember-svg size-20 element-inline-top"}}
+			{{else}}
+				{{svg-jar "freddy" class="ember-svg size-20 element-inline-top"}}
+			{{/if}}
+			<span>
+				<span class="similar-tickets-title">{{t "fs.freddy_suggestions.similar_tickets"}}</span>
+				<UiComponents::TippyTooltip @tooltipClass="tooltip--popper-style" @arrow={{false}}>
+					<:target>
+						<span role="tooltip" id="similar-tickets-tooltip">
+							{{svg-jar "dew-info-circle" class="ember-svg size-22 similar-tickets-info-icon"}}
+						</span>
+					</:target>
+					<:tooltip>
+						<span class="tooltip-heading">{{t "fs.freddy_suggestions.tooltip.heading"}}</span>
+						<br><br>
+						{{t "fs.freddy_suggestions.tooltip.paragraph_1"}}
+						<br><br>
+						{{html-safe (t "fs.freddy_suggestions.tooltip.paragraph_2")}}
+						<br><br>
+						{{html-safe (t "fs.freddy_suggestions.tooltip.paragraph_3")}}
+					</:tooltip>
+				</UiComponents::TippyTooltip>
+			</span>
+		</p>
+		{{#if this.noSuggestedTickets}}
+			<div class="empty-tab-content-list-section similar-tickets-empty-section" data-test-id="similar-tickets-empty-state">
+				<AppComponents::EmptyState @imgUrl="/a/assets/images/empty-states/empty-child-tickets.svg"
+					@emptyMessage={{t "fs.freddy_suggestions.no_suggestion" }}
+					@hintText={{t "fs.freddy_suggestions.no_suggestion_hint" }} />
+			</div>
+		{{else}}
+			<UiComponents::MultitabNav @isStaticPaneRender={{false}} @tabs={{this.tabs}} @module="related_tickets"
+				@renderInPlace={{true}} @currentTabPosition={{if (eq this.currentTab this.SIMILAR_TICKETS_TABS.unresolved) 0 1}}
+				@onTabSelect={{this.onTabSelect}} as |parentNav|>
+
+				{{! Banner to open the copilot sidebar }}
+				{{#if (and this.isCopilotSidebarEnabled (eq this.currentTab this.SIMILAR_TICKETS_TABS.resolved) (gt this.resolvedSimilarIncidents.length 0))}}
+					<ModuleTickets::Details::RelatedTickets::OpenCopilotSidebarCard	/>
+				{{/if}}
+
+				{{#each parentNav.tabs as |tab|}}
+					<UiComponents::MultitabPane @setPaneReference={{parentNav.setPaneReference}} @contextFor={{tab.name}}
+						@paneId={{parentNav.id}}>
+						{{#if this.showCurrentTabIncidents}}
+							{{#if this.shouldShowSimilarTicketActions}}
+								<div class="similar-tickets-actions">
+									<span class="select-all-btn">
+										<UiComponents::CheckBox @value={{this.selectAllState.value}}
+											@indeterminate={{this.selectAllState.indeterminate}} @showLabelOnSelected={{true}}
+											@showLabelOnUnSelected={{true}} @checkBoxEvent={{this.selectAllRows}} />
+									</span>
+									{{#if this.selectedList.length}}
+										<span>
+											{{#each this.similarTicketActions as |action index|}}
+												{{#if (eq action.name 'reassign')}}
+													<UiComponents::AssignTo
+															@assignToButton={{true}}
+															@defaultResponderId={{this.ticketModel.responderId}}
+															@defaultGroupId={{this.ticketModel.groupId}}
+															@selectedRows={{this.selectedList}}
+															@resetSelectionCallback={{this.resetSelectedList}}
+															@options={{hash canEdit=true}}
+															@workspaceId={{this.ticketModel.workspaceId}}
+															@updateModal={{this.onReassignFailureUpdate}}
+															@openFailureModel={{this.showReassignPartialError}}
+															@onBulkActionSuccessCallback={{this.updateSimilarTickets}}
+															@horizontalPosition="right"
+															@buttonLabel={{t (concat "fs.tickets.similar_bulk_actions."action.name)}} />
+												{{else}}
+													{{#if (lt index 3)}}
+														{{#if (and (eq action.name this.similarTicketActionsConstants.ADD_AS_PARENT_TICKET) action.disable)}}
+															<UiComponents::TippyTooltip @text={{t "fs.tickets.similar_tickets.multiple_parent_tickets_disabled"}} @side="top">
+																<div class="tooltip-wrapper" tabindex="0">
+																	<button
+																		class             = "btn"
+																		type              = "button"
+																		data-test-id      = {{action.name}}
+																		disabled          = {{action.disable}}
+																		aria-disabled     = {{action.disable}}
+																		{{on 'click' (fn this.clickSimilarTicketAction action) }}>
+																		{{t (concat "fs.tickets.similar_bulk_actions."action.name)}}
+																	</button>
+																</div>
+															</UiComponents::TippyTooltip>
+														{{else}}
+															<button
+																class             = "btn"
+																type              = "button"
+																data-test-id      = {{action.name}}
+																disabled          = {{action.disable}}
+																aria-disabled     = {{action.disable}}
+																{{on 'click' (fn this.clickSimilarTicketAction action) }}>
+																{{t (concat "fs.tickets.similar_bulk_actions."action.name)}}
+															</button>
+														{{/if}}
+													{{/if}}
+												{{/if}}
+											{{/each}}
+											{{#if this.moreDropdownActions.length}}
+												<BasicDropdown @class="btn-more-dots" @verticalPosition="below" @horizontalPosition="right"
+													@renderInPlace={{true}} @enforcePassedPosition={{true}} as |dropdown|>
+													<dropdown.trigger @class="bulk-more-trigger" ariaLabel={{t 'fs.tickets.bulk_actions.ally_labels.more_button'
+														}} aria-haspopup="true">
+														<span class="btn btn-icon bulk-action-btn">
+															{{svg-jar "dew-more-dots-filled" }}
+														</span>
+													</dropdown.trigger>
+													<dropdown.content @class="bulk-more-content">
+														<div role="menu">
+															{{#each this.moreDropdownActions as |action|}}
+																<button
+																	type              = "button"
+																	role              = "menuitem"
+																	class             = "basic-dropdown-item btn-link btn-block text-left"
+																	data-test-id      = {{action.name}}
+																	disabled          = {{action.disable}}
+																	aria-disabled     = {{action.disable}}
+																	{{on 'click' (fn this.clickSimilarTicketAction action) }}>
+																	{{t (concat "fs.tickets.similar_bulk_actions."action.name)}}
+																</button>
+															{{/each}}
+														</div>
+													</dropdown.content>
+												</BasicDropdown>
+											{{/if}}
+										</span>
+									{{/if}}
+									{{#if (and (eq this.currentTab this.SIMILAR_TICKETS_TABS.unresolved) this.showOnlyRecentUnresolved)}}
+										<div class="similar-tickets-showing-results"> {{t "fs.freddy_suggestions.showing_results_last"}}</div>
+									{{/if}}
+								</div>
+							{{/if}}
+
+							{{#if this.shouldShowRecentsRemovedException}}
+								<div class="all-recents-downvoted">{{t "fs.freddy_suggestions.all_recent_ticket_viewed"}}</div>
+							{{/if}}
+
+							<ModuleTickets::Details::RelatedTickets::TicketsCard @ticketModel={{@ticketModel}}
+								@childTicketsList={{this.currentTabIncidents}} @openTicketInModal={{true}} @hideTicketState={{true}}
+								@disableSummaryEdit={{if (eq this.currentTab this.SIMILAR_TICKETS_TABS.resolved) true false}} @allowSelect={{this.showTicketCardCheckBox}} @showLinkedItems={{if (eq this.currentTab
+								this.SIMILAR_TICKETS_TABS.unresolved) true false}} @onTicketSelect={{this.onTicketSelect}}
+								@openLinkedAssociations={{@openLinkedAssociations}} @onDownvote={{this.onDownvote}} @isSimilarticketsCard={{true}} />
+
+							{{#if (and (eq this.currentTab this.SIMILAR_TICKETS_TABS.unresolved) this.showOnlyRecentUnresolved)}}
+								<button type="button" class="btn-link show-more-tickets pl0 border-all--none" {{on "click" this.showRemainingUnresolved}} data-test-id="show-older-tickets">
+									{{t "fs.freddy_suggestions.show_older_tickets"}}
+									{{svg-jar "dew-chevron-down" class="ember-svg fill-col-link"}}
+								</button>
+							{{/if}}
+						{{else}}
+							<div class="empty-tab-content-list-section similar-tickets-empty-section"
+								data-test-id="similar-tickets-tab-empty-state">
+								<AppComponents::EmptyState @imgUrl="/a/assets/images/empty-states/empty-child-tickets.svg"
+									@emptyMessage={{t "fs.freddy_suggestions.no_suggestion" }}
+									@hintText={{t "fs.freddy_suggestions.no_suggestion_hint" }} />
+							</div>
+						{{/if}}
+					</UiComponents::MultitabPane>
+				{{/each}}
+			</UiComponents::MultitabNav>
+		{{/if}}
+	</div>
+{{/if}}
+
+{{#if this.mergeEntitiesModal}}
+	<UiComponents::CommonModule::MergeEntities
+		@config                = {{this.moduleConfig}}
+		@callback              = {{this.mergeSuccessCallback}}
+		@updateModal           = {{this.updateModal}}
+		@toggleModal           = {{this.mergeEntitiesModal}}
+		@searchEntities        = {{this.mergeSearchEntities}}
+		@disableSort           = "true"
+		@selectedEntities      = {{this.mergeTicketsList}}
+		@editorReplacePasteWithSpan = {{true}}/>
+{{/if}}
+
+{{#if this.showCreateProblemModal}}
+	<UiComponents::CommonModule::Tabs::Associations::SideModal
+		@config={{this.problemConfig}}
+		@showModal={{this.showCreateProblemModal}}
+		@handleCustomAssociation = {{this.handleCustomAssociation}}
+		@ticketIds = {{this.consolidatedTicketListIds}}/>
+{{/if}}

@@ -1,0 +1,72 @@
+  <% is_support_v2 = is_support_v2 || nil %>
+  <% skip_omnibar = local_assigns.fetch(:skip_omnibar, false) %>
+
+  <link rel="stylesheet" href="<%= OmnibarConfig['stylesUrl'] %>">
+
+  <% unless skip_omnibar %>
+  <freshworks-omnibar class="omnibar-icon" data-omnibar-environment="<%= OmnibarConfig['omnibarEnvironment'] %>"
+        data-omnibar-product="freshservice" data-omnibar-user-role="<%= (current_user.is_admin? ? 'Admin' : 'User') %>"
+        data-omnibar-region="<%= current_region_for_omnibar %>"
+        data-omnibar-organisation-domain="<%= current_account_org_domain %>"
+        data-omnibar-client-id="<%= FRESHID_V2_CLIENT_ID %>"
+        data-omnibar-session-state="<%= session[:_fid_state] %>"
+        data-omnibar-product-logout-url="<%= current_portal.full_url.concat(logout_path) %>"
+        data-omnibar-session-token="<%= session[:_fid_token] %>"
+        data-omnibar-theme="<%= {'mode' => classic_ui_enabled? ? 'classic' : 'dew', 'theme' => (current_user.theme_preference || 'light').to_s}.to_json %>"
+        <% if current_account.freshid_org_v2_enabled? %>data-omnibar-account-url-origin="<%= current_account_domain %>"<% end %>>
+  </freshworks-omnibar>
+
+  <span class="omnibar-placeholder" id="omnibar-placeholder">
+    <%= t('portal.freshworks_apps')%>
+  </span>
+  <% end %>
+
+  <script type="text/javascript">
+    if (!(!!navigator.userAgent.match(/Trident/g) || !!navigator.userAgent.match(/MSIE/g))) {
+      jQuery.getScript("<%= OmnibarConfig['scriptUrl'] %>");
+
+      (function() {
+        var AUTHORIZE_URL = '<%= freshid_logout_path %>';
+        window.freshworksOmnibar = {
+          onSessionStateChanged : function(options) {
+            //deleting the cookie which is set while trying to view secondary portal. Refer in multiple_portals/index.html.erb
+            if(getCookie("omnibar_logout_restrict")) {
+              deleteCookie('omnibar_logout_restrict', '/');
+            } else {
+              if(AUTHORIZE_URL) {
+                // Store idle logout flag in sessionStorage for toast message if IdleLoggedOut is true
+                if (options && options.isIdleSessionLogout === true && <%=  Account.current.er_mfa_fid_idle_session? || false %> ) {
+                  if (typeof ItilUtil !== 'undefined' && ItilUtil.sessionStorage) {
+                    var logoutData = {
+                      flag: 'true',
+                      timestamp: Date.now()
+                    };
+                    ItilUtil.sessionStorage.set('idle_session_logout', logoutData);
+                  }
+                }
+                window.location = AUTHORIZE_URL;
+                AUTHORIZE_URL = null;
+              }
+            }
+          },
+          <% if is_support_v2 %>
+            onOmnibarLoadComplete: function() {
+              if(jQuery('#omnibar-trigger-button').length && jQuery('#main-nav #omnibar-container').length == 0) {
+                jQuery('#main-nav .main-nav-items').append(jQuery('#omnibar-container'));
+              }
+            }
+          <% end %>
+        }
+
+        // Listen for theme change event and update omnibar theme attribute
+        document.addEventListener('FS::ThemePreferenceUpdated', function(event) {
+            var omnibarElement = document.querySelector('freshworks-omnibar');
+            if (omnibarElement) {
+              var currentThemeData = JSON.parse(omnibarElement.getAttribute('data-omnibar-theme') || '{}');
+              currentThemeData.theme = window.themePreference;
+              omnibarElement.setAttribute('data-omnibar-theme', JSON.stringify(currentThemeData));
+          }
+        });
+      })();
+    }
+  </script>

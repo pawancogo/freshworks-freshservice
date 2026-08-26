@@ -1,0 +1,148 @@
+<div>
+    <div class="help-card manage-access-card hide" id="fw-support-agent-access-card">
+      <div class="card-header">
+          <h4 class="title"><%= t('js_translations.fw_support_agent.title') %></h4>
+      </div>
+      <div class="card-body">
+        <p class="description"></p>
+        <% if showManageAccess %>
+            <a class="btn" id="fw-support-agent-access" href="#" data-width="600px" data-backdrop="static" rel="freshdialog"
+              data-target="#fw-agent-access-form"
+              data-classes="side-modal manage-fw-agent-access-side-modal"
+              data-template-footer=""
+              data-title="<%= t('js_translations.fw_support_agent.side_modal.title') %>">
+                  <%= t('js_translations.fw_support_agent.button_label') %>
+            </a>
+        <% end %>
+        <a class="mt8" id="fw-support-agents" href="#" data-width="600px" data-backdrop="static" rel="freshdialog"
+          data-target="#fw-support-agent-list"
+          data-classes="side-modal fw-agent-list-side-modal hide"
+          data-template-footer=""
+          data-title="<%= t('js_translations.fw_support_agent.support_agents.title') %>">
+              <%= t('js_translations.fw_support_agent.button_label2') %>
+        </a>
+      </div>
+    </div>
+        
+    <div id="fw-agent-access-form" class="hide" ></div>
+
+    <div id="fw-support-agent-list" class="hide" ></div>
+</div>
+
+<%
+    roles_list = []
+    admin_roles = roles.select { |role| role.privilege?(:manage_account) || role.privilege?(:admin_tasks) }
+                      .map { |role| { id: role.id, label: escape_javascript(get_translated_role_attributes(role)[:name]), role_type: role.role_type } }
+    workspace_roles = []
+    role_without_admin_privilege = []
+    if roles
+      roles.each do |role|
+        role_obj = get_translated_role_attributes(role)
+        roles_list << {id: role.id, label: escape_javascript(role_obj[:name]), role_type: role.role_type}
+        unless admin_roles.map { |ar| ar[:id] }.include?(role.id)
+          role_without_admin_privilege << {id: role.id, label: escape_javascript(role_obj[:name]), role_type: role.role_type}
+        end
+      end
+    end
+    is_single_workspace_mode = Workspace.single_workspace_mode
+%>
+
+
+<script type="application/javascript">
+  jQuery(document).ready(function($){	
+    // Expose Ruby variables to JS
+    var adminRoles = <%= raw admin_roles.to_json %>;
+    var rolesList = <%= raw roles_list.to_json %>;
+    var roleWithoutAdminPrivilege = <%= raw role_without_admin_privilege.to_json %>;
+    var isSingleWorkspaceMode = <%= is_single_workspace_mode %>;
+    var workspaces =  <%= raw workspaces.to_json.html_safe %>.filter(function(item){
+      return item.workspace.display_id !== <%= Workspace::GLOBAL_WORKSPACE_DISPLAY_ID.to_i %>
+    });
+    var adminRoleWithoutAccountLevelPermission = roleWithoutAdminPrivilege.filter((el)=>el.role_type === 1);  
+    var workspaceRoles = roleWithoutAdminPrivilege;
+
+    var response = {};
+    var isNewForm;
+    var accountRoles = isSingleWorkspaceMode ? rolesList : adminRoles.concat(adminRoleWithoutAccountLevelPermission);
+
+    privateApiAjax({
+        url: API_V2_PATH + '/agents?type=freshworks_agent&per_page=50',
+        type: 'GET',
+        contentType: 'application/json',
+        success: function (res) {
+          response = res.agents.filter((el)=> el.active);
+          getFwAgentConfigData(response.length > 0);
+          if(response.length > 0){
+            $('#fw-support-agents').css('display', 'block');
+            showSupportAgentList(response);
+          }
+        },
+        error: function (xhr) {
+          getFwAgentConfigData(false);
+          toastr.error(I18n.t("js_translations.fw_support_agent.support_agents.error"));
+        }
+    });
+    
+    function showSupportAgentList(res){
+        var managefwAgentAccessListTemplate = HBSUtils.getTemplate('agents/fw-support-agent-list')({
+          agentList: sortAgentByLastActive(res) || [],
+        });
+        jQuery("#fw-support-agent-list").html(managefwAgentAccessListTemplate);
+    }
+
+    function sortAgentByLastActive(agents){
+      return agents.sort((a, b) => {
+        const dateA = a.last_active_at ? new Date(a.last_active_at) : new Date(0);
+        const dateB = b.last_active_at ? new Date(b.last_active_at) : new Date(0);
+        return dateB - dateA;
+      });
+    }
+
+    function appendDescription(newForm, data) {
+      var description;
+      if(!newForm && data.active){
+        description = I18n.t('js_translations.fw_support_agent.description2', {access_end_date: moment(data.access_end_date).format('MMM DD YYYY, HH:mm') } );
+      }else{
+        description = I18n.t('js_translations.fw_support_agent.description')
+      }
+      $('.card-body .description').append(description);
+    }
+
+    function getFwAgentConfigData(hasAgentAssigned){
+      privateApiAjax({
+        url: API_V2_PATH + '/freshworks_support',
+        type: 'GET',
+        contentType: 'application/json',
+        success: function (res) {
+          response = res.freshworks_support;
+          isNewForm = false;
+          appendDescription(isNewForm, response);
+          accessFwAgentAccessForm(response, hasAgentAssigned);
+        },
+        error: function (xhr) {
+          isNewForm = true;
+          appendDescription(isNewForm, false, '');
+          accessFwAgentAccessForm({}, hasAgentAssigned);
+        },
+        complete: function () {
+          $('#fw-support-agent-access-card').removeClass('hide');
+        }
+      });
+    }
+    
+
+    function accessFwAgentAccessForm(res, hasAgentAssigned){
+      var manageFwAgentAccessFormTemplate = HBSUtils.getTemplate('agents/manage-fw-agent-access-form')({
+        workspaces: workspaces,
+        workspaceRoles: workspaceRoles,
+        accountRoles: accountRoles,
+        hasAgentAssigned: hasAgentAssigned,
+        singleWorkspaceMode: isSingleWorkspaceMode,
+        isNewForm: isNewForm,
+        data: res
+      });
+      jQuery("#fw-agent-access-form").html(manageFwAgentAccessFormTemplate);
+    }
+ 
+  });
+</script>
